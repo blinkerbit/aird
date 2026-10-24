@@ -1,0 +1,19 @@
+# Aird LiveKit — matches host-1-PORT.provider.test firewall pattern.
+# Signaling: TCP 8899 → wss://host-1-8899.provider.test
+# Media: TCP 8900 (ICE/TCP), UDP 8901 (ICE/UDP mux) — open separately on the firewall.
+
+port: 8899
+
+log_level: info
+
+rtc:
+  tcp_port: 8900
+  udp_port: 8901
+  use_external_ip: true
+  allow_tcp_fallback: true
+
+room:
+  auto_create: true
+  empty_timeout: 300
+
+# API keys are injected via LIVEKIT_KEYS in docker-compose (not committed).
