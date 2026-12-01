@@ -58,11 +58,28 @@ def _migrate_user_columns(conn: sqlite3.Connection) -> None:
             "used_bytes": "ALTER TABLE users ADD COLUMN used_bytes INTEGER NOT NULL DEFAULT 0",
             "authentik_username": "ALTER TABLE users ADD COLUMN authentik_username TEXT",
             "display_name": "ALTER TABLE users ADD COLUMN display_name TEXT",
+            "email": "ALTER TABLE users ADD COLUMN email TEXT",
         },
     )
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_authentik_username "
         "ON users(authentik_username) WHERE authentik_username IS NOT NULL AND authentik_username != ''"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email "
+        "ON users(email) WHERE email IS NOT NULL AND email != ''"
+    )
+
+
+def _migrate_session_columns(conn: sqlite3.Connection) -> None:
+    _add_missing_columns(
+        conn,
+        "user_sessions",
+        {
+            "client": (
+                "ALTER TABLE user_sessions ADD COLUMN client TEXT NOT NULL DEFAULT 'web'"
+            ),
+        },
     )
 
 
@@ -341,9 +358,11 @@ def init_db(conn: sqlite3.Connection) -> None:
             last_active_at TEXT NOT NULL,
             expires_at TEXT NOT NULL,
             ip_address TEXT,
-            user_agent TEXT
+            user_agent TEXT,
+            client TEXT NOT NULL DEFAULT 'web'
         )
         """)
+    _migrate_session_columns(conn)
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_username "
         "ON user_sessions(username)"
@@ -351,6 +370,10 @@ def init_db(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_last_active "
         "ON user_sessions(last_active_at)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_user_sessions_username_client "
+        "ON user_sessions(username, client)"
     )
     conn.execute("""
         CREATE TABLE IF NOT EXISTS upload_allowed_extensions (
@@ -598,8 +621,41 @@ def init_db(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user
         ON push_subscriptions (username)
         """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS invites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL,
+            authentik_username TEXT NOT NULL DEFAULT '',
+            authentik_invite_id TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL,
+            nominated_by TEXT NOT NULL DEFAULT '',
+            expires_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """)
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_invites_open_email
+        ON invites(email) WHERE status IN ('pending', 'sending', 'sent')
+        """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS email_budget (
+            day TEXT NOT NULL,
+            recipient TEXT NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0,
+            prepaid INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (day, recipient)
+        )
+        """)
 
     conn.commit()
+
+    try:
+        from aird.mail.schema import ensure_mail_schema
+
+        ensure_mail_schema(conn)
+    except Exception:  # pragma: no cover - defensive
+        logger.debug("ensure_mail_schema failed", exc_info=True)
 
     # Seed default policies after the schema is committed so the inserts
     # happen in their own transaction and can fail without rolling back

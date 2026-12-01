@@ -211,6 +211,24 @@ class EnhancedSecureHub:
             self._pair[key] = room.room_id
             return _view(room)
 
+    def has_epk(self, username: str, room_id: str) -> bool:
+        """True if this member already published a room key (rejoin safe)."""
+        if not username or not room_id:
+            return False
+        if self._db_path:
+            with self._lock:
+                row = self._db().execute(
+                    "SELECT host, peer, host_epk, peer_epk FROM rooms WHERE room_id=?",
+                    (room_id,),
+                ).fetchone()
+            if row is None or username not in (row["host"], row["peer"]):
+                return False
+            raw = row["host_epk"] if username == row["host"] else row["peer_epk"]
+            return bool(raw)
+        with self._lock:
+            room = self._rooms.get(room_id)
+            return bool(room and room.has(username) and username in room.pubs)
+
     def join(self, username: str, room_id: str, epk, sig: str | None = None) -> dict:
         pub = validate_public_jwk(epk)
         signature = _require_sig(sig)
@@ -398,12 +416,14 @@ class EnhancedSecureHub:
         for row in rows:
             view = self._row_view(row)
             if view["peer"] == username and username not in view["pubs"]:
+                host_epk = view["pubs"].get(view["host"])
                 notes.append({
                     "type": "enhanced_request",
                     "room_id": view["room_id"],
                     "from": view["host"],
-                    "epk": view["pubs"].get(view["host"]),
+                    "epk": host_epk,
                     "sig": (view.get("sigs") or {}).get(view["host"]),
+                    "preview": f"{view['host']} wants to start an Enhanced Secure Chat.",
                 })
             elif view["ready"]:
                 other = view["peer"] if username == view["host"] else view["host"]

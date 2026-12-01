@@ -85,6 +85,16 @@ class EmailService:
                 "<p><small>If prompted for an access token, contact the person who "
                 "shared this with you.</small></p>"
             )
+            from aird.email.budget import LIMIT_MESSAGE, BudgetError, charge, release
+
+            try:
+                allowed = charge(conn, email, 1)
+            except BudgetError:
+                logger.warning("Share email skipped; the daily cap could not be checked")
+                continue
+            if not allowed:
+                logger.info("Share email skipped for %s: %s", uname, LIMIT_MESSAGE)
+                continue
             if self._client.send(
                 email,
                 subject,
@@ -94,4 +104,9 @@ class EmailService:
             ):
                 sent += 1
                 logger.info("Share notification email sent to %s (%s)", uname, email)
+            else:
+                try:
+                    release(conn, email, 1)
+                except BudgetError:
+                    logger.warning("Share email slot was not released")
         return sent

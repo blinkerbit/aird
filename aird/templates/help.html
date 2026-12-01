@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% include '_theme_early.html' %}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
+  <link rel="icon" href="{{ static_url('favicon.png') }}" type="image/png" />
+  {% include '_pwa_head.html' %}
+  <title>Help · Aird</title>
+</head>
+<body class="bg-base-200 min-h-screen">
+  <div class="aird-shell aird-shell--wide">
+    {% set nav_title = "Aird" %}
+    {% include '_app_nav_header.html' %}
+    <div class="aird-page">
+      <header class="pb-3 mb-6 border-b border-base-300">
+        <h1 class="aird-page-title">Help</h1>
+        <p class="aird-page-lead">Mail, calendar, and support for your Aird account.</p>
+      </header>
+
+      <div class="space-y-4">
+        <div class="card bg-base-100 shadow-sm border border-base-300">
+          <div class="card-body">
+            <h2 class="font-semibold">Support</h2>
+            <p class="text-sm mt-2">Write to <a class="link" href="mailto:{{ escape(support) }}">{{ escape(support) }}</a> for account and product questions.</p>
+          </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-sm border border-base-300">
+          <div class="card-body">
+            <h2 class="font-semibold">Your mailbox</h2>
+            <p class="text-sm mt-2">Each username has a mailbox at <span class="font-mono">username@{{ escape(mail['domain']) }}</span>. Sign in to mail clients with that full address and your Aird password.</p>
+            <ul class="text-sm mt-3 space-y-1">
+              <li>Storage: 2 GB. Incoming mail is not counted against a daily cap.</li>
+              <li>Outgoing mail: 10 messages per mailbox per day. Further messages wait until the next day.</li>
+              <li>Password reset uses a verified backup email, which must be an address outside this mailbox.</li>
+            </ul>
+            <p class="text-sm mt-3"><a class="link" href="/reset-password">Reset a forgotten password</a></p>
+          </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-sm border border-base-300">
+          <div class="card-body">
+            <h2 class="font-semibold">Thunderbird, Outlook, and Gmail</h2>
+            <p class="text-sm mt-2">Thunderbird on desktop and mobile is the client we set up for. It can add the account from the email address. Mail uses the server’s own address, not the aiccloud website URL. Use these settings if it asks:</p>
+            <ul class="text-sm mt-3 space-y-1 font-mono">
+              <li>IMAP {{ escape(mail['imap_host']) }} port {{ mail['imap_port'] }} SSL</li>
+              <li>SMTP {{ escape(mail['smtp_host']) }} port {{ mail['smtp_port'] }} SSL</li>
+              <li>CalDAV {{ escape(mail['caldav_url']) }}</li>
+            </ul>
+            <p class="text-sm mt-3">Outlook can use the same address with autodiscover, or IMAP and CalDAV. Gmail can add the mailbox as IMAP. To copy Aird meetings and reminders into Google Calendar or Outlook, subscribe to the calendar link on your Settings page. That copy follows Aird. A CalDAV address on Settings also writes the same events into another calendar.</p>
+            <p class="text-sm mt-3">Meetings you schedule and to-do reminders appear on your Aird calendar.</p>
+          </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-sm border border-base-300">
+          <div class="card-body">
+            <h2 class="font-semibold">Files</h2>
+            <p class="text-sm mt-2">Library lists the files, chat copies, and share copies for a mailbox. Open a file from there, or create a share for it. Mail attachments are listed when the mailbox is connected.</p>
+            <p class="text-sm mt-3"><a class="link" href="/library">Open library</a></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -38,6 +38,15 @@ def resolve_user_email(conn: sqlite3.Connection | None, username: str) -> str | 
         return None
     if conn is not None:
         try:
+            from aird.db.invites import get_user_email
+
+            stored = get_user_email(conn, username)
+        except Exception:
+            stored = ""
+        if stored:
+            return stored
+    if conn is not None:
+        try:
             attrs = get_user_attributes(conn, username)
             raw = (attrs.get("email") or attrs.get("mail") or "").strip()
             if looks_like_email(raw):

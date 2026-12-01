@@ -4,6 +4,8 @@ import os
 
 from aird.ms.jwt_auth import routes as jwt_routes
 from aird.ms.routers.auth import routes as auth_routes
+from aird.ms.routers.mail_pages import account_routes as mail_account_routes
+from aird.ms.routers.mail_pages import public_routes as mail_public_routes
 from aird.ms.routers.auth_verify import routes as verify_routes
 from aird.ms.routers.extra_api import routes as extra_routes
 from aird.ms.routers.health import routes as health_routes
@@ -15,6 +17,8 @@ routes = [
     *health_routes,
     *verify_routes,
     *auth_routes,
+    *mail_public_routes,
+    *mail_account_routes,
     *jwt_routes,
     *select_routes(extra_routes, prefixes=("/api/webauthn",)),
     *select_routes(extra_routes, exact=("/.well-known/assetlinks.json",)),

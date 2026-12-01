@@ -57,7 +57,9 @@ def test_notify_share_created(mock_send, _mock_flag):
     with patch(
         "aird.services.email_service.resolve_user_email",
         side_effect=lambda _c, u: f"{u}@example.com",
-    ), patch("aird.services.email_service.public_base_url", return_value="https://aird.test"):
+    ), patch("aird.services.email_service.public_base_url", return_value="https://aird.test"), patch(
+        "aird.email.budget.charge", return_value=True
+    ):
         sent = svc.notify_share_created(
             conn,
             share_id="abc123",

@@ -167,6 +167,157 @@ import {
   let keyWaitTimer = null;
   let keyWaitConv = '';
   const presence = {};
+  /** In-tab thread cache so switching DMs/groups does not blank-reload every time. */
+  const THREAD_CACHE_MAX = 500;
+  const threadCache = new Map();
+
+  function msgSortKey(msg) {
+    return `${msg?.created_at || ''}\0${msg?.id || ''}`;
+  }
+
+  function sortMessages(list) {
+    return [...list].sort((a, b) => (msgSortKey(a) < msgSortKey(b) ? -1 : msgSortKey(a) > msgSortKey(b) ? 1 : 0));
+  }
+
+  function cloneCachedMessage(msg) {
+    if (!msg || !msg.id) return null;
+    return {
+      id: msg.id,
+      conversation_id: msg.conversation_id,
+      sender_username: msg.sender_username,
+      sender_display_name: msg.sender_display_name,
+      sender_id: msg.sender_id,
+      msg_type: msg.msg_type,
+      body: msg.body,
+      metadata: (() => {
+        try {
+          return msg.metadata == null ? msg.metadata : structuredClone(msg.metadata);
+        } catch (_) {
+          try { return JSON.parse(JSON.stringify(msg.metadata)); } catch { return msg.metadata; }
+        }
+      })(),
+      reply_to_id: msg.reply_to_id,
+      edited_at: msg.edited_at,
+      created_at: msg.created_at,
+      reactions: Array.isArray(msg.reactions) ? msg.reactions.map((r) => ({ ...r })) : [],
+      e2e: msg.e2e,
+      file_url: msg.file_url,
+      _mine: msg._mine,
+      _e2e: msg._e2e,
+      _decryptOk: msg._decryptOk,
+    };
+  }
+
+  function cacheGet(convId) {
+    return convId ? threadCache.get(convId) || null : null;
+  }
+
+  function cachePut(convId, {
+    messages = [],
+    pins: nextPins = [],
+    receipts: nextReceipts = [],
+    hasOlder: older = false,
+  } = {}) {
+    if (!convId) return;
+    const cleaned = sortMessages(
+      messages.map(cloneCachedMessage).filter(Boolean),
+    ).slice(-THREAD_CACHE_MAX);
+    threadCache.set(convId, {
+      messages: cleaned,
+      pins: Array.isArray(nextPins) ? nextPins.map((p) => ({ ...p })) : [],
+      receipts: Array.isArray(nextReceipts) ? nextReceipts.map((r) => ({ ...r })) : [],
+      hasOlder: !!older,
+    });
+  }
+
+  function cacheUpsert(convId, msg) {
+    if (!convId || !msg?.id) return;
+    const cur = cacheGet(convId) || { messages: [], pins: [], receipts: [], hasOlder: false };
+    const next = cur.messages.filter((m) => m.id !== msg.id);
+    next.push(cloneCachedMessage(msg));
+    cachePut(convId, {
+      messages: next,
+      pins: cur.pins,
+      receipts: cur.receipts,
+      hasOlder: cur.hasOlder,
+    });
+  }
+
+  function cacheRemove(convId, messageId) {
+    const cur = cacheGet(convId);
+    if (!cur || !messageId) return;
+    cachePut(convId, {
+      messages: cur.messages.filter((m) => m.id !== messageId),
+      pins: cur.pins.filter((p) => String(p.message_id) !== String(messageId)),
+      receipts: cur.receipts,
+      hasOlder: cur.hasOlder,
+    });
+  }
+
+  function cacheMergeOlder(convId, olderMsgs) {
+    const cur = cacheGet(convId) || { messages: [], pins: [], receipts: [], hasOlder: true };
+    const byId = new Map(cur.messages.map((m) => [m.id, m]));
+    for (const msg of olderMsgs || []) {
+      if (msg?.id) byId.set(msg.id, cloneCachedMessage(msg));
+    }
+    cachePut(convId, {
+      messages: [...byId.values()],
+      pins: cur.pins,
+      receipts: cur.receipts,
+      hasOlder: cur.hasOlder,
+    });
+  }
+
+  async function fetchMessagesByIds(convId, ids) {
+    const clean = [...new Set((ids || []).map((id) => String(id || '').trim()).filter(Boolean))];
+    const out = [];
+    for (let i = 0; i < clean.length; i += 40) {
+      const chunk = clean.slice(i, i + 40);
+      const data = await api(
+        `/api/chat/conversations/${convId}/messages?ids=${chunk.map(encodeURIComponent).join(',')}`,
+      );
+      out.push(...(data.messages || []));
+    }
+    return out;
+  }
+
+  async function repairThreadGaps(convId, messages) {
+    const list = sortMessages(messages || []);
+    if (list.length < 2) return list;
+    const first = list[0].id;
+    const last = list[list.length - 1].id;
+    const idx = await api(
+      `/api/chat/conversations/${convId}/messages?index=1&since_id=${encodeURIComponent(first)}&until_id=${encodeURIComponent(last)}&limit=500`,
+    );
+    const serverRows = idx.ids || [];
+    const serverIds = serverRows.map((row) => row.id);
+    const serverSet = new Set(serverIds);
+    const have = new Set(list.map((m) => m.id));
+    const missing = serverIds.filter((id) => !have.has(id));
+    let merged = list;
+    if (idx.complete) {
+      merged = list.filter((m) => serverSet.has(m.id));
+    }
+    if (missing.length) {
+      const fetched = await fetchMessagesByIds(convId, missing);
+      const byId = new Map(merged.map((m) => [m.id, m]));
+      for (const msg of fetched) {
+        if (msg?.id) byId.set(msg.id, msg);
+      }
+      merged = [...byId.values()];
+    }
+    return sortMessages(merged);
+  }
+
+  async function paintThreadMessages(msgs) {
+    clearMessagesView();
+    if (!msgs.length) {
+      showEmptyThread();
+      return;
+    }
+    msgs.forEach((m) => paintMessage(m));
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
 
   function lastMessageId() {
     const nodes = messagesEl?.querySelectorAll('[data-msg-id]');
@@ -190,13 +341,21 @@ import {
         await appendMessage(m);
         added = true;
         if (!m._e2e || m._decryptOk) lastReadable = m;
+      } else {
+        cacheUpsert(activeConvId, m);
       }
     }
     if (data.pins) {
       pins = data.pins;
+      const cur = cacheGet(activeConvId);
+      if (cur) cachePut(activeConvId, { ...cur, pins, receipts: data.receipts || cur.receipts });
       renderPins();
     }
-    if (data.receipts) receipts = data.receipts;
+    if (data.receipts) {
+      receipts = data.receipts;
+      const cur = cacheGet(activeConvId);
+      if (cur) cachePut(activeConvId, { ...cur, receipts });
+    }
     if (added) {
       if (lastReadable) markRead(lastReadable);
     }
@@ -495,10 +654,6 @@ import {
         const group = document.createElement('div');
         const mine = run[0].classList.contains('chat-msg-row--mine');
         group.className = `chat-msg-run ${mine ? 'chat-msg-run--mine' : 'chat-msg-run--theirs'}`;
-        const fill = document.createElement('div');
-        fill.className = 'chat-run-fill';
-        fill.style.gridRow = `1 / span ${run.length}`;
-        group.appendChild(fill);
         run[0].before(group);
         run.forEach((row) => group.appendChild(row));
         const tail = run[run.length - 1];
@@ -2138,6 +2293,8 @@ import {
     if (!messagesEl) return;
     await prepareMessage(msg);
     tagMine(msg);
+    if (msg.conversation_id) cacheUpsert(msg.conversation_id, msg);
+    else if (activeConvId) cacheUpsert(activeConvId, msg);
     if (settlePending(msg)) {
       reclusterMessages(msg.id);
       return;
@@ -2156,6 +2313,8 @@ import {
   async function replaceMessage(msg) {
     await prepareMessage(msg);
     tagMine(msg);
+    if (msg.conversation_id) cacheUpsert(msg.conversation_id, msg);
+    else if (activeConvId) cacheUpsert(activeConvId, msg);
     const el = messagesEl?.querySelector(`[data-msg-id="${cssEscape(msg.id)}"]`);
     if (!el) {
       runAsync(() => appendMessage(msg), 'appendMessage');
@@ -2167,9 +2326,10 @@ import {
     reclusterMessages();
   }
 
-  function removeMessageEl(messageId) {
+  function removeMessageEl(messageId, convId) {
     const id = String(messageId || '');
     if (!id) return;
+    cacheRemove(convId || activeConvId, id);
     const el = messagesEl?.querySelector(`[data-msg-id="${cssEscape(id)}"]`);
     el?.remove();
     reclusterMessages();
@@ -2211,6 +2371,9 @@ import {
         hasOlder = msgs.length >= 50;
         if (!msgs.length) break;
         for await (const m of msgs) await prepareMessage(m);
+        cacheMergeOlder(activeConvId, msgs);
+        const cur = cacheGet(activeConvId);
+        if (cur) cachePut(activeConvId, { ...cur, hasOlder });
         const firstDay = messagesEl.querySelector('.chat-day');
         const frag = document.createElement('div');
         let prevDay = '';
@@ -2241,6 +2404,68 @@ import {
     }
   }
 
+  async function refreshOpenThread(convId, gen, { fromCache = false } = {}) {
+    const cached = cacheGet(convId);
+    const afterId = cached?.messages?.length
+      ? cached.messages[cached.messages.length - 1].id
+      : '';
+    const [tailData, recentData] = await Promise.all([
+      afterId
+        ? api(`/api/chat/conversations/${convId}/messages?after_id=${encodeURIComponent(afterId)}&limit=100`)
+        : api(`/api/chat/conversations/${convId}/messages?limit=50`),
+      afterId
+        ? api(`/api/chat/conversations/${convId}/messages?limit=50`)
+        : Promise.resolve(null),
+    ]);
+    if (gen !== loadGen || activeConvId !== convId) return;
+
+    const data = tailData;
+    pins = data.pins || recentData?.pins || cached?.pins || [];
+    receipts = data.receipts || recentData?.receipts || cached?.receipts || [];
+    renderPins();
+
+    let merged = cached?.messages ? cached.messages.map(cloneCachedMessage) : [];
+    const newer = data.messages || [];
+    const recent = recentData?.messages || [];
+    for await (const m of newer) await prepareMessage(m);
+    for await (const m of recent) await prepareMessage(m);
+    if (!afterId) {
+      merged = newer.map(cloneCachedMessage);
+      hasOlder = newer.length >= 50;
+    } else {
+      const byId = new Map(merged.map((m) => [m.id, m]));
+      for (const m of recent) byId.set(m.id, cloneCachedMessage(m));
+      for (const m of newer) byId.set(m.id, cloneCachedMessage(m));
+      merged = sortMessages([...byId.values()]);
+      hasOlder = cached?.hasOlder ?? true;
+    }
+
+    try {
+      merged = await repairThreadGaps(convId, merged);
+      for await (const m of merged) await prepareMessage(m);
+    } catch (err) {
+      console.debug('thread gap repair failed', err);
+    }
+    if (gen !== loadGen || activeConvId !== convId) return;
+
+    cachePut(convId, { messages: merged, pins, receipts, hasOlder });
+
+    const paintedIds = [...(messagesEl?.querySelectorAll('[data-msg-id]') || [])]
+      .map((el) => el.dataset.msgId);
+    const mergedIds = merged.map((m) => m.id);
+    const same =
+      fromCache
+      && paintedIds.length === mergedIds.length
+      && paintedIds.every((id, i) => id === mergedIds[i]);
+    if (!same) {
+      await paintThreadMessages(merged);
+    }
+
+    if (hasOlder && threadFits()) runAsync(() => loadOlderMessages(), 'loadOlderMessages');
+    const last = merged.toReversed().find((msg) => !msg._e2e || msg._decryptOk);
+    if (last) markRead(last);
+  }
+
   async function openConversation(convId) {
     stickToEnd = true;
     window.AirdEnhancedSecure?.closeView?.();
@@ -2266,7 +2491,20 @@ import {
     renderShelf(convId, me).catch(() => {});
     hideRequest();
     composer.classList.add('hidden');
-    messagesEl.innerHTML = '<div class="chat-empty"><p>Loading…</p></div>';
+    const cached = cacheGet(convId);
+    const hadCache = !!(cached?.messages?.length);
+    if (hadCache) {
+      pins = cached.pins || [];
+      receipts = cached.receipts || [];
+      hasOlder = !!cached.hasOlder;
+      clearMessagesView();
+      for (const m of cached.messages) tagMine(m);
+      cached.messages.forEach((m) => paintMessage(m));
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      renderPins();
+    } else {
+      messagesEl.innerHTML = '<div class="chat-empty"><p>Loading…</p></div>';
+    }
     renderConvList();
     setPollEnabled(true);
     setMobileView('thread');
@@ -2284,22 +2522,14 @@ import {
     }
     composer.classList.remove('hidden');
     try { await e2eReady(convId); } catch (err) { console.debug('e2e ready on openConversation failed', err); }
-    const data = await api(`/api/chat/conversations/${convId}/messages?limit=50`);
+    try {
+      await refreshOpenThread(convId, gen, { fromCache: hadCache });
+    } catch (err) {
+      console.debug('refreshOpenThread failed', err);
+      if (!hadCache && gen === loadGen) showEmptyThread();
+    }
     if (gen !== loadGen) return;
-    clearMessagesView();
-    pins = data.pins || [];
-    receipts = data.receipts || [];
-    renderPins();
-    const msgs = data.messages || [];
-    hasOlder = msgs.length >= 50;
-    for await (const m of msgs) await prepareMessage(m);
-    if (!msgs.length) showEmptyThread();
-    else msgs.forEach((m) => paintMessage(m));
-    if (msgs.length) messagesEl.scrollTop = messagesEl.scrollHeight;
-    if (hasOlder && threadFits()) runAsync(() => loadOlderMessages(), 'loadOlderMessages');
     if (convFilter) runSearch(searchInput?.value || convFilter);
-    const last = msgs.toReversed().find((msg) => !msg._e2e || msg._decryptOk);
-    if (last) markRead(last);
     const params = new URLSearchParams(location.search);
     params.set('c', convId);
     params.delete('attach');
@@ -2518,7 +2748,11 @@ import {
         appendMessage(msg).then(() => markRead(msg)).catch((err) => {
           console.debug('appendMessage failed', err);
         });
+      } else {
+        cacheUpsert(msg.conversation_id, msg);
       }
+    } else if (msg.conversation_id) {
+      cacheUpsert(msg.conversation_id, msg);
     }
     runAsync(() => loadConversations(), 'loadConversations');
     runAsync(() => updateNavBadge(), 'updateNavBadge');
@@ -2547,7 +2781,13 @@ import {
     chat_message: onWsChatMessage,
     chat_message_deleted: (data) => {
       const mid = data.message_id || data.id;
-      if (!enhancedSecureView && data.conversation_id === activeConvId) removeMessageEl(mid);
+      if (!enhancedSecureView) {
+        if (data.conversation_id && data.conversation_id !== activeConvId) {
+          cacheRemove(data.conversation_id, mid);
+        } else if (data.conversation_id === activeConvId) {
+          removeMessageEl(mid, data.conversation_id);
+        }
+      }
       runAsync(() => loadConversations(), 'loadConversations');
       runAsync(() => updateNavBadge(), 'updateNavBadge');
     },
@@ -2557,6 +2797,8 @@ import {
         replaceMessage(data.message).catch((err) => {
           console.debug('replaceMessage failed', err);
         });
+      } else if (data.message?.conversation_id) {
+        cacheUpsert(data.message.conversation_id, data.message);
       }
     },
     chat_reaction: (data) => {
@@ -3354,7 +3596,12 @@ import {
       sendEditorMessage().catch((err) => alert(err.message));
       return;
     }
-    window.AirdChatWS?.send({ type: 'chat_typing', conversation_id: activeConvId });
+    const enhancedRoom = window.AirdEnhancedSecure?.viewing?.();
+    if (enhancedRoom) {
+      window.AirdChatWS?.send({ type: 'enhanced_typing', room_id: enhancedRoom });
+    } else if (activeConvId) {
+      window.AirdChatWS?.send({ type: 'chat_typing', conversation_id: activeConvId });
+    }
   }, true);
 
   editor?.addEventListener('input', () => {
@@ -4552,7 +4799,8 @@ import {
     if (acceptBtn) {
       e.preventDefault();
       e.stopPropagation();
-      window.AirdEnhancedSecure?.accept(acceptBtn.dataset.enhancedAccept);
+      Promise.resolve(window.AirdEnhancedSecure?.accept(acceptBtn.dataset.enhancedAccept))
+        .catch((err) => alert(err?.message || 'Could not accept Enhanced Secure Chat'));
       return;
     }
     const declineBtn = e.target.closest('[data-enhanced-decline]');

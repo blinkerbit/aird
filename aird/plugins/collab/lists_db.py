@@ -303,6 +303,8 @@ def create_list(
             )
     assign_slug(conn, "collab_lists", list_id, title.strip(), slug)
     conn.commit()
+    for row in conn.execute("SELECT id FROM list_items WHERE list_id = ?", (list_id,)).fetchall():
+        _sync_list_calendar(conn, organizer, row[0])
     return get_list(conn, list_id) or {}
 
 
@@ -394,13 +396,15 @@ def add_item(
     order_key = mid_order(last["order_key"] if last else None, None, username)
     due = parse_stamp(due_at) if row_kind == "checkbox" and due_at else None
     remind = parse_stamp(remind_at) if row_kind == "checkbox" and remind_at else due
+    item_id = _new_id()
     conn.execute(
         "INSERT INTO list_items (id, list_id, text, done, sort_order, labels_json, notes, due_at, remind_at, created_at, updated_at, kind, depth, order_key, collapsed, version) "
         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (_new_id(), list_id, body, 0, order, json.dumps(labels or []), _note(notes), due, remind, now, now, row_kind, 0, order_key, 0, 1),
+        (item_id, list_id, body, 0, order, json.dumps(labels or []), _note(notes), due, remind, now, now, row_kind, 0, order_key, 0, 1),
     )
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (now, list_id))
     conn.commit()
+    _sync_list_calendar(conn, username, item_id)
     return list_detail(conn, list_id, username)
 
 
@@ -416,6 +420,7 @@ def delete_item(
     conn.execute("DELETE FROM list_items WHERE id = ? AND list_id = ?", (item_id, list_id))
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
     conn.commit()
+    _drop_list_calendar(conn, item_id)
     return list_detail(conn, list_id, username)
 
 
@@ -502,7 +507,26 @@ def patch_item(
         conn.execute("UPDATE list_items SET reminded_at = NULL WHERE id = ?", (item_id,))
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (now, list_id))
     conn.commit()
+    _sync_list_calendar(conn, username, item_id)
     return list_detail(conn, list_id, username)
+
+
+def _sync_list_calendar(conn, actor: str, item_id: str) -> None:
+    try:
+        from aird.mail.bridge import on_list_item
+
+        on_list_item(conn, actor, item_id)
+    except Exception:
+        return
+
+
+def _drop_list_calendar(conn, item_id: str) -> None:
+    try:
+        from aird.mail.bridge import on_list_item_removed
+
+        on_list_item_removed(conn, item_id)
+    except Exception:
+        return
 
 
 def _list_row(row: sqlite3.Row) -> dict:

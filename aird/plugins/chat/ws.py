@@ -43,13 +43,18 @@ def msg_is_heartbeat(message) -> bool:
     return message.strip().startswith('{"type":"ping"') or message.strip().startswith('{"type": "ping"')
 
 
-def _deliver_enhanced(conn, username: str, payload: dict) -> None:
+def _deliver_enhanced(conn, username: str, payload: dict) -> bool:
+    """Push one enhanced frame to a local socket. False means keep it queued."""
     if conn is None or not username:
-        return
+        return False
     uid = chat_db.resolve_user_id(conn, username)
     if uid is None or not get_chat_hub().is_online(uid):
-        return
+        return False
+    # Prefer a socket on this worker; remote-only presence would drop the frame.
+    if username not in get_chat_hub().local_usernames():
+        return False
     get_chat_hub().send_to_user(uid, payload)
+    return True
 
 
 def flush_enhanced(conn) -> None:
@@ -61,7 +66,8 @@ def flush_enhanced(conn) -> None:
         return
     hub.touch_presence(names)
     for username, payload in hub.take_outbox(names):
-        _deliver_enhanced(conn, username, payload)
+        if not _deliver_enhanced(conn, username, payload):
+            hub.enqueue(username, payload)
 
 
 def _ensure_enhanced_pump(app) -> None:
@@ -225,6 +231,8 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             self._handle_enhanced_msg(conn, data)
         elif msg_type == "enhanced_receipt":
             self._handle_enhanced_receipt(conn, data)
+        elif msg_type == "enhanced_typing":
+            self._handle_enhanced_typing(conn, data)
         elif msg_type == "enhanced_close":
             self._handle_enhanced_close(conn, data)
         elif msg_type in ("call_accept", "call_end", "call_decline", "call_mode", "call_invite_more"):
@@ -442,8 +450,14 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
 
     def _handle_enhanced_join(self, conn, data: dict) -> None:
         room_id = str(data.get("room_id") or "")
+        hub = get_enhanced_secure_hub()
+        # Rejoin/WS wake must not re-push the invite every time.
+        first_host_key = (
+            self._username
+            and not hub.has_epk(self._username, room_id)
+        )
         try:
-            view = get_enhanced_secure_hub().join(
+            view = hub.join(
                 self._username, room_id, data.get("epk"), data.get("sig")
             )
         except ValueError as exc:
@@ -452,12 +466,36 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         if view["ready"]:
             self._publish_enhanced_secure(conn, view)
             return
+        peer = view["peer"] if self._username == view["host"] else view["host"]
         self.write_message(json.dumps({
             "type": "enhanced_room",
             "room_id": view["room_id"],
-            "peer": view["peer"] if self._username == view["host"] else view["host"],
+            "peer": peer,
             "waiting": True,
         }))
+        # Host's first key publish only — once. Later rejoins stay quiet.
+        if (
+            first_host_key
+            and self._username == view["host"]
+            and view["pubs"].get(self._username)
+        ):
+            uid = chat_db.resolve_user_id(conn, peer)
+            if uid is not None:
+                announce_enhanced_invite(
+                    self._username,
+                    peer,
+                    uid,
+                    view["room_id"],
+                    view["pubs"].get(self._username),
+                )
+            if data.get("sig"):
+                self._emit_enhanced(conn, peer, {
+                    "type": "enhanced_request",
+                    "room_id": view["room_id"],
+                    "from": self._username,
+                    "epk": view["pubs"].get(self._username),
+                    "sig": data.get("sig"),
+                })
 
     def _handle_enhanced_msg(self, conn, data: dict) -> None:
         room_id = str(data.get("room_id") or "")
@@ -507,6 +545,28 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             "room_id": room_id,
             "message_id": message_id,
             "status": status,
+        })
+
+    def _handle_enhanced_typing(self, conn, data: dict) -> None:
+        room_id = str(data.get("room_id") or "")
+        if not room_id:
+            return
+        now = time.monotonic()
+        recent = getattr(self, "_enhanced_typing_at", None)
+        if recent is None:
+            recent = {}
+            self._enhanced_typing_at = recent
+        if now - recent.get(room_id, 0.0) < 0.8:
+            return
+        try:
+            peer = get_enhanced_secure_hub().peer_for(self._username, room_id)
+        except ValueError:
+            return
+        recent[room_id] = now
+        self._emit_enhanced(conn, peer, {
+            "type": "enhanced_typing",
+            "room_id": room_id,
+            "from": self._username,
         })
 
     def _handle_enhanced_close(self, conn, data: dict) -> None:

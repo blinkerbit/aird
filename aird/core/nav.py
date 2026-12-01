@@ -21,6 +21,10 @@ def nav_active_for_path(path: str | None) -> str:
         return "search"
     if raw.startswith("/profile"):
         return "profile"
+    if raw.startswith("/library"):
+        return "library"
+    if raw.startswith("/help"):
+        return "help"
     if raw.startswith("/admin"):
         return "admin"
     if raw.startswith("/gitlab"):

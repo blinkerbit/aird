@@ -1123,7 +1123,9 @@ class TestUserCreateHandler:
             handler, "render"
         ) as mock_render:
             handler.get()
-            mock_render.assert_called_once_with("user_create.html", error=None)
+            mock_render.assert_called_once()
+            assert mock_render.call_args[0][0] == "user_create.html"
+            assert mock_render.call_args.kwargs["error"] is None
 
     def test_post_renders_error_when_db_missing(
         self, mock_tornado_app, mock_tornado_request

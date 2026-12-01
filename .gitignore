@@ -12,6 +12,7 @@ htmlcov
 .ruff_cache
 .vscode
 deploy/livekit/secrets.env
+deploy/stalwart/secrets.env
 .env
 .env.local
 .env.development.local
@@ -70,6 +71,9 @@ aird.sqlite3
 coverage.xml
 *.err
 coverage.json
+
+# SMTP relay secret (Brevo login). Never commit.
+smtp.details
 
 # Local runtime, benches, and scratch (never commit)
 .aird/

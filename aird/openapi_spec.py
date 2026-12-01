@@ -282,16 +282,36 @@ def _paths() -> dict[str, Any]:
                 _json(
                     {
                         "type": "object",
-                        "required": ["token", "username", "role", "must_change_password"],
+                        "required": [
+                            "token",
+                            "username",
+                            "role",
+                            "must_change_password",
+                            "client",
+                        ],
                         "properties": {
-                            "token": {"type": "string", "description": "Send as Authorization: Bearer."},
+                            "token": {
+                                "type": "string",
+                                "description": "Send as Authorization: Bearer.",
+                            },
                             "username": {"type": "string"},
                             "role": {"type": "string"},
                             "must_change_password": {"type": "boolean"},
+                            "client": {
+                                "type": "string",
+                                "enum": ["android"],
+                                "description": "Always android for this route.",
+                            },
                         },
                     }
                 ),
-                description="JSON login for a native client. Does not require X-XSRFToken. Rate limited with the HTML login.",
+                description=(
+                    "JSON login for the Android / native client. Issues a long-lived "
+                    "session that does not expire until logout. A new login on another "
+                    "Android device revokes the previous Android session; browser "
+                    "sessions are unchanged. Does not require X-XSRFToken. Rate limited "
+                    "with the HTML login."
+                ),
                 body={
                     "required": True,
                     "content": {
@@ -949,7 +969,8 @@ def _chat_paths() -> dict[str, Any]:
                     + " Client frames: chat_send (conversation_id, body or e2e, reply_to_id),"
                     + " chat_read (conversation_id, message_id, decrypted),"
                     + " chat_typing, chat_e2e_need_key,"
-                    + " enhanced_invite, enhanced_join, enhanced_msg, enhanced_receipt, enhanced_close."
+                    + " enhanced_invite, enhanced_join, enhanced_msg, enhanced_receipt,"
+                    + " enhanced_typing, enhanced_close."
                 ),
                 security=session,
             )

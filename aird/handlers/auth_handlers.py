@@ -183,6 +183,7 @@ def establish_server_session(
     user_role: str,
     *,
     is_admin: bool = False,
+    client: str | None = None,
 ) -> str | None:
     """Create a DB-backed session and set auth cookies."""
     handler.regenerate_session()
@@ -195,6 +196,7 @@ def establish_server_session(
             is_admin=is_admin,
             ip_address=handler.request.remote_ip,
             user_agent=handler.request.headers.get("User-Agent"),
+            client=client,
         )
     opts = handler.session_cookie_opts()
     if session_id:
@@ -467,6 +469,28 @@ def _profile_authentik_password_url(handler) -> str:
         return ""
 
 
+def _profile_account_email(handler, user) -> str:
+    from aird.db.invites import get_user_email
+
+    username = _profile_username(user) if user else ""
+    if not username or handler.db_conn is None:
+        return ""
+    try:
+        return get_user_email(handler.db_conn, username)
+    except Exception:
+        return ""
+
+
+def _profile_mail(handler, user) -> dict:
+    from aird.mail.profile import profile_context
+
+    username = _profile_username(user) if user else ""
+    try:
+        return profile_context(handler.db_conn, username)
+    except Exception:
+        return profile_context(None, username)
+
+
 def _profile_render(handler, user, error=None, success=None, ldap_enabled=None, passkeys=None):
     """Render profile template with common kwargs."""
     if ldap_enabled is None:
@@ -485,6 +509,8 @@ def _profile_render(handler, user, error=None, success=None, ldap_enabled=None, 
         shared_with_me=_profile_shared_with_me(handler, user),
         user_plugins=user_facing_plugins(uname, handler.db_conn) if user else [],
         authentik_password_url=_profile_authentik_password_url(handler),
+        account_email=_profile_account_email(handler, user),
+        mail=_profile_mail(handler, user),
     )
 
 
@@ -681,12 +707,26 @@ class ApiLoginHandler(BaseHandler):
             self.write_json_error(401, INVALID_CREDENTIALS_MSG)
             return
         role = user["role"]
+        from aird.constants import SESSION_CLIENT_ANDROID
+        from aird.db.sessions import revoke_other_client_sessions
+
         session_id = establish_server_session(
-            self, username, role, is_admin=role == "admin"
+            self,
+            username,
+            role,
+            is_admin=role == "admin",
+            client=SESSION_CLIENT_ANDROID,
         )
         if not session_id:
             self.write_json_error(500, "Session store unavailable")
             return
+        # One Android device at a time; web sessions stay intact.
+        revoke_other_client_sessions(
+            self.db_conn,
+            username,
+            client=SESSION_CLIENT_ANDROID,
+            keep_session_id=session_id,
+        )
         _publish_user_authenticated(self, username=username, role=role)
         self.get_service("audit_service").log(
             self.db_conn, "login", username=username, ip=self.request.remote_ip
@@ -697,6 +737,7 @@ class ApiLoginHandler(BaseHandler):
                 "username": username,
                 "role": role,
                 "must_change_password": bool(user.get("must_change_password")),
+                "client": SESSION_CLIENT_ANDROID,
             }
         )
 
@@ -1118,6 +1159,7 @@ def _session_public_view(session: dict, current_session_id: str | None) -> dict:
         "expires_at": session["expires_at"],
         "ip_address": session.get("ip_address") or "",
         "user_agent": session.get("user_agent") or "",
+        "client": session.get("client") or "web",
         "current": session["id"] == current_session_id,
     }
 
@@ -1186,6 +1228,25 @@ class ProfileHandler(BaseHandler):
     @tornado.web.authenticated
     def post(self):
         ldap_enabled = self.settings.get("ldap_server") is not None
+        nominated = self.get_argument("nominate_email", "").strip()
+        if nominated and not self.get_argument("new_password", ""):
+            current = _profile_display_user(self.current_user)
+            if current is None or self.db_conn is None:
+                _profile_render(self, current, error="Sign in before nominating an email", ldap_enabled=ldap_enabled)
+                return
+            from aird.handlers.invite_handlers import nominate_email
+
+            error = nominate_email(
+                self.db_conn, nominated, str(current.get("username") or "")
+            )
+            _profile_render(
+                self,
+                current,
+                error=error,
+                success=None if error else "Nomination sent to an admin",
+                ldap_enabled=ldap_enabled,
+            )
+            return
         # Token-authenticated users cannot change their password via this form.
         current_user = self.current_user
         if _profile_display_user(current_user) is None:
