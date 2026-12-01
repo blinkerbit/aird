@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% include '_theme_early.html' %}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
+  <link rel="icon" href="{{ static_url('favicon.png') }}" type="image/png" />
+  {% include '_pwa_head.html' %}
+  <title>Library · Aird</title>
+</head>
+<body class="bg-base-200 min-h-screen">
+  <div class="aird-shell aird-shell--wide">
+    {% set nav_title = "Aird" %}
+    {% include '_app_nav_header.html' %}
+    <div class="aird-page">
+      <header class="flex items-end justify-between flex-wrap gap-3 pb-3 mb-6 border-b border-base-300">
+        <div>
+          <h1 class="aird-page-title">Library</h1>
+          <p class="aird-page-lead font-mono">{{ escape(library['address'] or library['owner']) }}</p>
+        </div>
+        {% if people %}
+        <form method="GET" class="flex items-center gap-2">
+          <label class="text-sm" for="library-user">Mailbox</label>
+          <select id="library-user" name="user" class="select select-bordered select-sm" onchange="this.form.submit()">
+            {% for name in people %}
+            <option value="{{ escape(name) }}" {% if name == library['owner'] %}selected{% end %}>{{ escape(name) }}</option>
+            {% end %}
+          </select>
+        </form>
+        {% end %}
+      </header>
+
+      <div class="space-y-6">
+        {% for section in library['sections'] %}
+        <section>
+          <h2 class="font-semibold mb-2">{{ escape(section['label']) }}</h2>
+          {% if not section['files'] %}
+          <p class="text-sm text-base-content/60">Nothing here yet.</p>
+          {% else %}
+          <div class="overflow-x-auto border border-base-300 rounded-lg bg-base-100">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Size</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in section['files'] %}
+                <tr>
+                  <td>
+                    <div class="font-medium">{{ escape(item['name']) }}</div>
+                    {% if item['subject'] %}
+                    <div class="text-xs text-base-content/60">{{ escape(item['subject']) }}</div>
+                    {% end %}
+                    {% if item['path'] %}
+                    <div class="text-xs font-mono text-base-content/50">{{ escape(item['path']) }}</div>
+                    {% end %}
+                  </td>
+                  <td class="whitespace-nowrap">{{ escape(item['size_label']) }}</td>
+                  <td class="text-right whitespace-nowrap">
+                    {% if item['href'] %}
+                    <a class="btn btn-ghost btn-xs" href="{{ escape(item['href']) }}">Open</a>
+                    {% end %}
+                    {% if item['shareable'] %}
+                    <button type="button" class="btn btn-ghost btn-xs" data-share-path="{{ escape(item['path']) }}">Share</button>
+                    {% end %}
+                  </td>
+                </tr>
+                {% end %}
+              </tbody>
+            </table>
+          </div>
+          {% end %}
+        </section>
+        {% end %}
+      </div>
+      <p id="library-msg" class="text-sm mt-4 hidden"></p>
+    </div>
+  </div>
+  <script nonce="{{ csp_nonce }}">
+  (function () {
+    var msg = document.getElementById('library-msg');
+    function token() {
+      var match = document.cookie.match(/(?:^|; )_xsrf=([^;]+)/);
+      return match ? decodeURIComponent(match[1]) : '';
+    }
+    document.querySelectorAll('[data-share-path]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var path = button.getAttribute('data-share-path');
+        fetch('/share/create', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-XSRFToken': token()},
+          body: JSON.stringify({paths: [path], share_type: 'static', allowed_users: []})
+        }).then(function (response) {
+          return response.json().then(function (body) {
+            return {ok: response.ok, body: body};
+          });
+        }).then(function (result) {
+          if (!msg) return;
+          msg.classList.remove('hidden');
+          if (result.ok && result.body && result.body.url) {
+            msg.textContent = 'Share created: ' + result.body.url;
+          } else {
+            msg.textContent = (result.body && result.body.error) || 'Could not create the share.';
+          }
+        }).catch(function () {
+          if (!msg) return;
+          msg.classList.remove('hidden');
+          msg.textContent = 'Could not create the share.';
+        });
+      });
+    });
+  })();
+  </script>
+</body>
+</html>

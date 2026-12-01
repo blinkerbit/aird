@@ -1,6 +1,7 @@
 """Core browse/file-operation microservice (Granian/Starlette, port 8001)."""
 
 from aird.ms.routers.browse import routes as browse_routes
+from aird.ms.routers.mail_pages import library_routes as mail_library_routes
 from aird.ms.routers.config_api import routes as config_routes
 from aird.ms.routers.extra_api import routes as extra_routes
 from aird.ms.routers.file_ops import routes as file_ops_routes
@@ -19,6 +20,7 @@ SERVICE = "aird-browse"
 routes = [
     *health_routes,
     *exclude_routes(browse_routes, exact=("/search", "/p2p")),
+    *mail_library_routes,
     *file_ops_routes,
     *config_routes,
     *exclude_routes(

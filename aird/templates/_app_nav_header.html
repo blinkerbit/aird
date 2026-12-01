@@ -54,6 +54,12 @@
       </button>
     </div>
 
+    {% if is_feature_enabled('aird_mail', True) %}
+    <a href="/library" class="btn btn-ghost btn-sm gap-1{% if _nav == 'library' %} aird-nav-link--active{% end %}" title="Library"{% if _nav == 'library' %} aria-current="page"{% end %}>
+      <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <span class="hidden sm:inline">Library</span>
+    </a>
+    {% end %}
     <a href="/files/" class="btn btn-ghost btn-sm gap-1{% if _nav == 'browse' %} aird-nav-link--active{% end %}" title="Browse files"{% if _nav == 'browse' %} aria-current="page"{% end %}>
       <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
       <span class="hidden sm:inline">Browse</span>
@@ -135,6 +141,12 @@
       <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       <span class="hidden sm:inline">⌘K</span>
     </button>
+    {% end %}
+    {% if is_feature_enabled('aird_mail', True) %}
+    <a href="/help" class="btn btn-ghost btn-sm gap-1{% if _nav == 'help' %} aird-nav-link--active{% end %}" title="Help"{% if _nav == 'help' %} aria-current="page"{% end %}>
+      <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <span class="hidden sm:inline">Help</span>
+    </a>
     {% end %}
     {% if current_user %}
     <form method="post" action="/logout" class="inline">

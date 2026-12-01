@@ -116,14 +116,24 @@ import { apiFetch } from './core/http.js';
     try {
       remote = (await api('/api/chat/e2e/identity'))?.backup || null;
     } catch (_) { /* keep the key this browser already has */ }
-    if (remote?.kid && remote.kid !== identity.kid) return;
+    // Always publish this browser's public key so Enhanced Secure signatures
+    // verify. A mismatched remote backup means this device needs a restore;
+    // skipping publish left invites broken on PWA / new profiles.
     if (!remote?.kid) {
-      const bundle = await exportBackup();
-      delete bundle.privateJwk;
-      await api('/api/chat/e2e/identity', {
-        method: 'PUT',
-        body: JSON.stringify({ backup: bundle }),
-      });
+      try {
+        const bundle = await exportBackup();
+        delete bundle.privateJwk;
+        await api('/api/chat/e2e/identity', {
+          method: 'PUT',
+          body: JSON.stringify({ backup: bundle }),
+        });
+      } catch (err) {
+        console.debug('chat e2e identity backup upload failed', err);
+      }
+    } else if (remote.kid !== identity.kid) {
+      console.warn(
+        'chat e2e: this browser key differs from the account backup; restore a key backup if normal chat decrypt fails',
+      );
     }
     await publishIdentity(api);
   }

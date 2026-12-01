@@ -152,6 +152,8 @@ def _user_select_suffix(conn: sqlite3.Connection) -> str:
         parts.append("authentik_username")
     if "display_name" in cols:
         parts.append("display_name")
+    if "email" in cols:
+        parts.append("email")
     return (", " + ", ".join(parts)) if parts else ""
 
 
@@ -172,6 +174,9 @@ def _user_from_row(row, *, cols: set[str]) -> dict:
         idx += 1
     if "display_name" in cols:
         user["display_name"] = (row[idx] or "") if idx < len(row) else ""
+        idx += 1
+    if "email" in cols:
+        user["email"] = (row[idx] or "") if idx < len(row) else ""
     return user
 
 

@@ -19,6 +19,8 @@ def set_user_attribute(
     """Upsert a user attribute. Returns True on success."""
     if conn is None or not username or not key:
         return False
+    if str(key).strip().lower() in {"email", "mail"}:
+        return False
     try:
         with conn:
             conn.execute(

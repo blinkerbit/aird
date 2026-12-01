@@ -465,6 +465,8 @@ class TestProfileHandlerExtended:
                 shared_with_me=ANY,
                 user_plugins=ANY,
                 authentik_password_url=ANY,
+                account_email=ANY,
+                mail=ANY,
             )
 
     def test_post_password_mismatch(self):
@@ -503,6 +505,8 @@ class TestProfileHandlerExtended:
                 shared_with_me=ANY,
                 user_plugins=ANY,
                 authentik_password_url=ANY,
+                account_email=ANY,
+                mail=ANY,
             )
 
 

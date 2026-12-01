@@ -22,6 +22,8 @@ import { escapeHtml as esc } from './core/dom-safe.js';
   const MAX_SEND_BYTES = 5 * 1024 * 1024;
 
   const rooms = new Map();
+  /** Inbound ciphertext held until the room AES key is derived (rejoin race). */
+  const pendingInbound = new Map();
   let viewing = null;
   let draftPeer = null;
 
@@ -121,6 +123,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     const room = rooms.get(roomId);
     if (room) revokeRoomMedia(room);
     rooms.delete(roomId);
+    pendingInbound.delete(roomId);
     saveStore();
     if (viewing === roomId) {
       viewing = null;
@@ -135,23 +138,54 @@ import { escapeHtml as esc } from './core/dom-safe.js';
 
   async function signEpk(roomId, epk) {
     const e2e = global.AirdChatE2E;
-    if (!e2e?.signText) throw new Error('Encryption keys are not ready');
+    if (!e2e?.signText) throw new Error('Encryption keys are not ready on this device');
     return e2e.signText(epkText(roomId, epk));
+  }
+
+  async function fetchPeerIdentity(peer) {
+    const res = await fetch(
+      `/api/chat/e2e/keys?users=${encodeURIComponent(peer)}&_=${Date.now()}`,
+      {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      },
+    );
+    if (!res.ok) return null;
+    const body = await res.json();
+    const jwk = body?.keys?.[peer];
+    if (!jwk?.x || !jwk?.y) return null;
+    return jwk;
   }
 
   async function verifyEpk(peer, roomId, epk, sig) {
     if (!peer || !epk?.x || !sig) return false;
-    const pinned = sessionStorage.getItem(`aird-identity-pin:${peer}`);
-    const res = await fetch(`/api/chat/e2e/keys?users=${encodeURIComponent(peer)}`, { credentials: 'same-origin' });
-    if (!res.ok) return false;
-    const body = await res.json();
-    const jwk = body?.keys?.[peer];
-    if (!jwk?.x || !jwk?.y) return false;
-    const finger = `${jwk.x}.${jwk.y}`;
-    if (pinned && pinned !== finger) return false;
-    const ok = await ecdsaVerify(jwk, new TextEncoder().encode(epkText(roomId, epk)), sig);
-    if (ok) sessionStorage.setItem(`aird-identity-pin:${peer}`, finger);
-    return ok;
+    const pinKey = `aird-identity-pin:${peer}`;
+    const tryVerify = async (clearPin) => {
+      if (clearPin) {
+        try { sessionStorage.removeItem(pinKey); } catch (_) { /* */ }
+      }
+      const pinned = sessionStorage.getItem(pinKey);
+      const jwk = await fetchPeerIdentity(peer);
+      if (!jwk) return false;
+      const finger = `${jwk.x}.${jwk.y}`;
+      if (pinned && pinned !== finger) return false;
+      const ok = await ecdsaVerify(jwk, new TextEncoder().encode(epkText(roomId, epk)), sig);
+      if (ok) {
+        try { sessionStorage.setItem(pinKey, finger); } catch (_) { /* */ }
+      }
+      return ok;
+    };
+    if (await tryVerify(false)) return true;
+    // Stale pin or rotated publish — common after PWA reinstall / key restore.
+    return tryVerify(true);
+  }
+
+  function failUser(message) {
+    const text = String(message || 'Enhanced Secure Chat failed');
+    status(text);
+    // List view may hide the status strip; surface it for PWA / Accept failures.
+    try { global.alert(text); } catch (_) { /* */ }
   }
 
   async function derive(room, theirPub) {
@@ -229,7 +263,9 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     messages.querySelectorAll('.chat-enhanced-img').forEach((img) => {
       img.addEventListener('dragstart', (e) => e.preventDefault());
     });
-    document.getElementById('chatEnhancedAccept')?.addEventListener('click', () => accept(room.roomId));
+    document.getElementById('chatEnhancedAccept')?.addEventListener('click', () => {
+      accept(room.roomId).catch((err) => failUser(err?.message || 'Could not accept'));
+    });
     document.getElementById('chatEnhancedDecline')?.addEventListener('click', () => decline(room.roomId));
     messages.scrollTop = messages.scrollHeight;
     const editor = document.getElementById('chatEditor');
@@ -271,6 +307,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
 
   function closeView() {
     viewing = null;
+    clearTyping();
     const editor = document.getElementById('chatEditor');
     if (editor) editor.dataset.placeholder = 'Write a message…';
     status('');
@@ -305,51 +342,70 @@ import { escapeHtml as esc } from './core/dom-safe.js';
   }
 
   async function ensureWs() {
+    try { global.AirdChatWS?.wake?.('enhanced'); } catch (_) { /* */ }
     if (global.AirdChatWS?.isOpen()) return true;
     if (typeof global.AirdChatWS?.whenOpen === 'function') {
-      return global.AirdChatWS.whenOpen(12000);
+      return global.AirdChatWS.whenOpen(15000);
     }
-    global.AirdChatWS?.connect();
-    return false;
+    global.AirdChatWS?.connect?.();
+    global.AirdChatWS?.reconnect?.();
+    if (typeof global.AirdChatWS?.whenOpen === 'function') {
+      return global.AirdChatWS.whenOpen(15000);
+    }
+    return !!global.AirdChatWS?.isOpen?.();
   }
 
   async function ensureE2e() {
     const e2e = global.AirdChatE2E;
-    if (!e2e) throw new Error('Encryption keys are not ready');
-    if (e2e.ready?.()) return;
+    if (!e2e) {
+      throw new Error('Encryption keys are not loaded yet. Open Chat and try again.');
+    }
     const me = global.__AIRD_CHAT_USER__ || '';
-    if (!me || typeof e2e.init !== 'function') throw new Error('Encryption keys are not ready');
-    await e2e.init(me);
-    if (!e2e.ready?.()) throw new Error('Encryption keys are not ready');
+    if (!me || typeof e2e.init !== 'function') {
+      throw new Error('Encryption keys are not ready on this device');
+    }
+    if (!e2e.ready?.()) {
+      await e2e.init(me);
+    }
+    if (!e2e.ready?.()) {
+      throw new Error('Encryption keys are not ready on this device. Restore a key backup from the lock icon.');
+    }
+    try {
+      await e2e.publishIdentity?.();
+    } catch (err) {
+      console.debug('enhanced publish identity failed', err);
+      throw new Error('Could not publish your encryption key. Check your connection and try again.');
+    }
   }
 
   async function start(peer) {
     const name = String(peer || '').trim();
     if (!name) return;
     if (!await ensureWs()) {
-      status('Chat connection is not open');
+      failUser('Chat connection is not open. Keep the app online and try again.');
       return;
     }
     try {
       await ensureE2e();
     } catch (err) {
-      status(err.message || 'Encryption keys are not ready');
+      failUser(err.message || 'Encryption keys are not ready');
       return;
     }
     const existing = [...rooms.values()].find((room) => room.peer === name);
     if (existing) {
       if (!existing.requested && !await sendJoin(existing)) {
-        status('Chat connection is not open');
+        failUser('Chat connection is not open. Keep the app online and try again.');
         return;
       }
       global.AirdChatPage?.refreshList?.();
+      show(existing.roomId);
       return;
     }
     const keys = await freshKey();
     await remember(name, keys);
     if (!global.AirdChatWS?.send({ type: 'enhanced_invite', peer: name })) {
       draftPeer = null;
-      status('Chat connection is not open');
+      failUser('Chat connection is not open. Keep the app online and try again.');
     }
   }
 
@@ -363,15 +419,19 @@ import { escapeHtml as esc } from './core/dom-safe.js';
 
   async function accept(roomId) {
     const room = rooms.get(roomId);
-    if (!room?.requested) return;
+    if (!room?.requested) {
+      failUser('That Enhanced Secure Chat invite is no longer available. Ask them to send a new one.');
+      return;
+    }
+    status('Accepting Enhanced Secure Chat…');
     if (!await ensureWs()) {
-      status('Chat connection is not open');
+      failUser('Chat connection is not open. Open Chat in the app (PWA) and accept again while online.');
       return;
     }
     try {
       await ensureE2e();
     } catch (err) {
-      status(err.message || 'Encryption keys are not ready');
+      failUser(err.message || 'Encryption keys are not ready');
       return;
     }
     const keys = await freshKey();
@@ -383,10 +443,11 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     if (!await sendJoin(room)) {
       room.requested = true;
       saveStore();
-      status('Chat connection is not open');
+      failUser('Could not join the secure chat. Stay online and tap Accept again.');
       return;
     }
     show(room.roomId);
+    status(`Waiting for ${room.peer} to finish key exchange…`);
   }
 
   function decline(roomId) {
@@ -472,6 +533,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
   }
 
   async function onRequest(msg) {
+    if (!msg?.room_id || !msg?.from) return;
     let room = rooms.get(msg.room_id);
     if (!room) {
       room = {
@@ -480,16 +542,33 @@ import { escapeHtml as esc } from './core/dom-safe.js';
         publicJwk: null,
         privateJwk: null,
         privateKey: null,
-        inviterEpk: msg.epk,
+        inviterEpk: msg.epk || null,
+        inviterSig: msg.sig || null,
         messages: [],
         open: false,
         requested: true,
-        unread: 0,
+        unread: 1,
       };
       rooms.set(room.roomId, room);
       saveStore();
+      global.AirdChatPage?.refreshList?.();
+      if (viewing === room.roomId) paint(room);
+      return;
     }
-    global.AirdChatPage?.refreshList?.();
+    // Duplicate invite frames (rejoin / wake) — update keys quietly, no spam.
+    const same =
+      room.requested
+      && (!msg.epk || room.inviterEpk?.x === msg.epk?.x)
+      && (!msg.sig || room.inviterSig === msg.sig);
+    room.requested = true;
+    room.open = false;
+    if (msg.epk) room.inviterEpk = msg.epk;
+    if (msg.sig) room.inviterSig = msg.sig;
+    if (!same) {
+      saveStore();
+      global.AirdChatPage?.refreshList?.();
+      if (viewing === room.roomId) paint(room);
+    }
   }
 
   async function sendJoin(room) {
@@ -517,23 +596,38 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     if (viewing === room.roomId) paint(room);
   }
 
-  async function onOpen(msg) {
-    const room = await ensureRoom(msg.room_id, msg.peer);
-    if (!await verifyEpk(msg.peer, msg.room_id, msg.epk, msg.sig)) {
-      status('Enhanced Secure Chat key was not signed by that person');
-      return;
-    }
-    await derive(room, msg.epk);
-    if (viewing === room.roomId) paint(room);
-    global.AirdChatPage?.refreshList?.();
-    if (viewing !== room.roomId && !viewing) {
-      status(`Enhanced Secure Chat with ${room.peer} is ready`);
+  async function flushPendingInbound(roomId) {
+    const room = rooms.get(roomId);
+    const queuedMsgs = pendingInbound.get(roomId);
+    if (!room?.aes || !queuedMsgs?.length) return;
+    pendingInbound.delete(roomId);
+    for (const held of queuedMsgs) {
+      await decryptInbound(room, held);
     }
   }
 
-  async function onMsg(msg) {
-    const room = rooms.get(msg.room_id);
-    if (!room?.aes) return;
+  async function onOpen(msg) {
+    const room = await ensureRoom(msg.room_id, msg.peer);
+    if (!msg.sig || !msg.epk) {
+      failUser(`Secure chat with ${msg.peer || 'them'} is missing a signed key. Both of you should reopen Chat while online.`);
+      return;
+    }
+    if (!await verifyEpk(msg.peer, msg.room_id, msg.epk, msg.sig)) {
+      failUser(
+        `Could not verify ${msg.peer || 'their'} encryption key. Ask them to open Chat once (so their key publishes), or restore a key backup from the lock icon, then start a new Enhanced Secure Chat.`,
+      );
+      return;
+    }
+    await derive(room, msg.epk);
+    await flushPendingInbound(room.roomId);
+    if (viewing === room.roomId) paint(room);
+    global.AirdChatPage?.refreshList?.();
+    status(`Enhanced Secure Chat with ${room.peer} is ready`);
+  }
+
+  async function decryptInbound(room, msg) {
+    if (!room?.aes || !msg?.message_id) return;
+    if (room.messages?.some((item) => item.id === msg.message_id)) return;
     try {
       const plain = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: unb64(msg.iv) },
@@ -575,6 +669,23 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     }
   }
 
+  async function onMsg(msg) {
+    const roomId = msg.room_id;
+    const room = rooms.get(roomId);
+    if (!room?.aes) {
+      const held = pendingInbound.get(roomId) || [];
+      if (!held.some((item) => item.message_id === msg.message_id)) {
+        held.push(msg);
+        pendingInbound.set(roomId, held);
+      }
+      if (room?.publicJwk && !room.requested) {
+        sendJoin(room).catch(() => {});
+      }
+      return;
+    }
+    await decryptInbound(room, msg);
+  }
+
   function onReceipt(msg) {
     const room = rooms.get(msg.room_id);
     const message = room?.messages?.find((item) => item.mine && item.id === msg.message_id);
@@ -582,6 +693,34 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     if (msg.status === 'seen' || !message.status) message.status = msg.status;
     saveStore();
     if (viewing === room.roomId) paint(room);
+  }
+
+  let typingTimer = null;
+
+  function clearTyping() {
+    const el = document.getElementById('chatTypingStatus');
+    if (el) {
+      el.textContent = '';
+      el.hidden = true;
+      el.classList.add('hidden');
+    }
+    if (typingTimer) {
+      clearTimeout(typingTimer);
+      typingTimer = null;
+    }
+  }
+
+  function onTyping(msg) {
+    if (!msg?.room_id || viewing !== msg.room_id) return;
+    const room = rooms.get(msg.room_id);
+    const who = room?.peer || msg.from || 'They';
+    const el = document.getElementById('chatTypingStatus');
+    if (!el) return;
+    el.textContent = `${who} is typing…`;
+    el.hidden = false;
+    el.classList.remove('hidden');
+    if (typingTimer) clearTimeout(typingTimer);
+    typingTimer = setTimeout(clearTyping, 1600);
   }
 
   function rejoin() {
@@ -602,7 +741,11 @@ import { escapeHtml as esc } from './core/dom-safe.js';
       else if (msg.type === 'enhanced_open') await onOpen(msg);
       else if (msg.type === 'enhanced_msg') await onMsg(msg);
       else if (msg.type === 'enhanced_receipt') onReceipt(msg);
-      else if (msg.type === 'enhanced_ended') wipe(msg.room_id);
+      else if (msg.type === 'enhanced_typing') onTyping(msg);
+      else if (msg.type === 'enhanced_ended') {
+        clearTyping();
+        wipe(msg.room_id);
+      }
       else if (msg.type === 'enhanced_error') status(msg.message || 'Enhanced Secure Chat failed');
       else if (msg.type === 'chat_ws_open') rejoin();
     } catch (err) {

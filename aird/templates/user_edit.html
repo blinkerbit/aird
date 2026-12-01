@@ -89,6 +89,13 @@
           </div>
 
           <div class="form-control">
+            <label class="label" for="email"><span class="label-text font-semibold">Email</span></label>
+            <input type="email" id="email" name="email" class="input input-bordered w-full"
+                   maxlength="320" autocomplete="off" value="{{ escape(user.get('email') or '') }}">
+            <p class="label-text-alt text-base-content/50 px-1 pt-1">The account holder cannot change this. Ask them to contact an admin. Changing it yourself is planned for a later version of Aird.</p>
+          </div>
+
+          <div class="form-control">
             <label class="label" for="authentik_username"><span class="label-text font-semibold">Authentik username</span></label>
             <input type="text" id="authentik_username" name="authentik_username" class="input input-bordered w-full"
                    maxlength="128" autocomplete="off" spellcheck="false"

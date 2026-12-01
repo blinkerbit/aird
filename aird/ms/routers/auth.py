@@ -595,6 +595,28 @@ async def admin_login_post(request: Request):
 # ---------------------------------------------------------------------------
 
 
+def _ms_account_email(conn, user) -> str:
+    from aird.db.invites import get_user_email
+
+    username = user.get("username", "") if isinstance(user, dict) else ""
+    if not username or conn is None:
+        return ""
+    try:
+        return get_user_email(conn, username)
+    except Exception:
+        return ""
+
+
+def _ms_mail(conn, user) -> dict:
+    from aird.mail.profile import profile_context
+
+    username = user.get("username", "") if isinstance(user, dict) else ""
+    try:
+        return profile_context(conn, username)
+    except Exception:
+        return profile_context(None, username)
+
+
 async def profile_get(request: Request):
     auth = _require_user(request)
     if isinstance(auth, RedirectResponse):
@@ -647,6 +669,8 @@ async def profile_get(request: Request):
         passkeys=passkeys,
         user_plugins=user_plugins,
         authentik_password_url=_profile_authentik_password_url(bridge),
+        account_email=_ms_account_email(db_conn, user),
+        mail=_ms_mail(db_conn, user),
     )
 
 

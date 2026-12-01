@@ -7,13 +7,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from aird.constants import SESSION_CLIENT_ANDROID, SESSION_IDLE_TIMEOUT_SECONDS
 from aird.db import init_db
 from aird.db.sessions import (
     SESSION_COOKIE_NAME,
-    SESSION_IDLE_TIMEOUT_SECONDS,
     create_session,
     get_session,
     list_sessions_for_user,
+    revoke_other_client_sessions,
     revoke_session_for_user,
 )
 from aird.handlers.base_handler import _try_cookie_auth
@@ -42,6 +43,7 @@ def test_create_and_validate_session(db_conn):
     assert session is not None
     assert session["username"] == "alice"
     assert session["user_role"] == "user"
+    assert session["client"] == "web"
 
 
 def test_idle_timeout_invalidates_session(db_conn):
@@ -55,6 +57,46 @@ def test_idle_timeout_invalidates_session(db_conn):
     )
     db_conn.commit()
     assert get_session(db_conn, session_id) is None
+
+
+def test_android_session_survives_idle_and_age(db_conn):
+    session_id = create_session(
+        db_conn,
+        username="alice",
+        user_role="user",
+        client=SESSION_CLIENT_ANDROID,
+    )
+    stale = (
+        datetime.now(timezone.utc) - timedelta(days=400)
+    ).isoformat().replace("+00:00", "Z")
+    db_conn.execute(
+        "UPDATE user_sessions SET last_active_at = ?, created_at = ? WHERE id = ?",
+        (stale, stale, session_id),
+    )
+    db_conn.commit()
+    session = get_session(db_conn, session_id)
+    assert session is not None
+    assert session["client"] == SESSION_CLIENT_ANDROID
+
+
+def test_android_login_keeps_only_one_android_session(db_conn):
+    web = create_session(db_conn, username="alice", user_role="user")
+    first = create_session(
+        db_conn, username="alice", user_role="user", client=SESSION_CLIENT_ANDROID
+    )
+    second = create_session(
+        db_conn, username="alice", user_role="user", client=SESSION_CLIENT_ANDROID
+    )
+    revoked = revoke_other_client_sessions(
+        db_conn,
+        "alice",
+        client=SESSION_CLIENT_ANDROID,
+        keep_session_id=second,
+    )
+    assert revoked == 1
+    assert get_session(db_conn, first) is None
+    assert get_session(db_conn, second) is not None
+    assert get_session(db_conn, web) is not None
 
 
 def test_revoke_session_for_user(db_conn):

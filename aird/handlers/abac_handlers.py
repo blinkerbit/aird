@@ -837,6 +837,10 @@ class AdminUserAttributeAPIHandler(XSRFTokenMixin, BaseHandler):
             self.set_status(400)
             self.write({"error": "username and key are required"})
             return
+        if key.lower() in {"email", "mail"}:
+            self.set_status(400)
+            self.write({"error": "Email is changed from the user edit page"})
+            return
         try:
             validate_user_attribute(username, key, value)
         except InputTooLongError as exc:
