@@ -29,7 +29,7 @@
     "daisyui": "^5",
     "esbuild": "^0.28.2",
     "eslint": "^10",
-    "eslint-plugin-sonarjs": "^4.2.2",
+    "eslint-plugin-sonarjs": "^4.2.3",
     "fflate": "^0.8.2",
     "globals": "^17",
     "happy-dom": "^21.0.4",
