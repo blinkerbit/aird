@@ -15,7 +15,7 @@ from aird.plugins.calls.config import (
     call_room_name,
     livekit_api_key,
     livekit_api_secret,
-    livekit_url,
+    livekit_client_url,
 )
 from aird.plugins.calls.notify import (
     call_record,
@@ -123,7 +123,7 @@ class ChatCallHandler(BaseHandler, XSRFTokenMixin):
             )
         self.write(
             {
-                "url": livekit_url(),
+                "url": livekit_client_url(self.request.host),
                 "token": token,
                 "room": room,
                 "mode": mode,

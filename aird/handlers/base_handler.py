@@ -15,7 +15,7 @@ import tornado.websocket
 
 import aird.config as config_module
 from aird.core.auth_secrets import verify_auth_secret
-from aird.core.csp import connect_src
+from aird.core.csp import connect_src, script_src, worker_src
 import aird.constants as constants_module
 from aird.db import get_user_attributes, get_user_by_username
 from aird.domain.models import (
@@ -1137,12 +1137,12 @@ class BaseHandler(tornado.web.RequestHandler):
         connect = connect_src()
         csp = (
             f"default-src 'self'; "
-            f"script-src 'self' 'nonce-{nonce}'; "
+            f"script-src {script_src(nonce)}; "
             f"style-src 'self' 'unsafe-inline'; "
             f"font-src 'self' data:; "
             f"img-src 'self' data: blob: https:; "
             f"connect-src {connect}; "
-            f"worker-src 'self'; "
+            f"worker-src {worker_src()}; "
             f"frame-src 'self' blob:; "
             f"object-src 'self' blob:; "
             f"frame-ancestors 'none'; "

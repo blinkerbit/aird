@@ -6,12 +6,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
   <link rel="stylesheet" href="{{ static_url('css/collab.css') }}" />
+  {% include '../_favicon.html' %}
+  {% include '../_pwa_head.html' %}
   <title>Lists · Aird</title>
 </head>
 <body>
   <div class="aird-shell aird-shell--wide">
 {% include '../_app_nav_header.html' %}
-    <main class="lists-hub collab-hub" data-hub="lists" data-me="{{ escape(current_user.get('username') if current_user else '') }}" data-reminders="{{ '1' if is_feature_enabled('reminders') else '0' }}">
+    <main class="lists-hub collab-hub aird-workspace" data-hub="lists" data-me="{{ escape(current_user.get('username') if current_user else '') }}" data-reminders="{{ '1' if is_feature_enabled('reminders') else '0' }}">
       <div class="lists-hub-body" id="listsHubBody" data-mobile-view="lists">
         <header class="ub-top">
           <button type="button" id="listsCollapse" aria-label="Collapse sidebar">≡</button>
@@ -20,7 +22,9 @@
             <button type="button" id="listsHelp" class="lists-help" aria-label="How to use lists" aria-expanded="false">i</button>
           </div>
           <div class="ub-top-actions">
-            <button type="button" id="listsViewBtn">View</button>
+            <button type="button" id="listsDoneToggle" aria-pressed="false" aria-label="Hide completed" title="Hide completed">
+              <svg class="lists-eye" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S3.8 3.8 8 3.8 14.5 8 14.5 8 12.2 12.2 8 12.2 1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+            </button>
             <button type="button" id="listsMetaToggle" class="is-on" aria-expanded="true" aria-controls="listsInspector">Details</button>
             <button type="button" id="listsMoreBtn" aria-label="More">⋮</button>
           </div>

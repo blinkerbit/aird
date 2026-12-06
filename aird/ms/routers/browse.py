@@ -30,6 +30,7 @@ from aird.utils.tag_display import tag_chip_inline_style
 from aird.utils.util import (
     augment_with_shared_status,
     browser_media_kind,
+    format_size,
     get_current_feature_flags,
     get_file_icon,
     get_files_in_directory,
@@ -174,6 +175,7 @@ def _render_file_view(request: Request, path: str, abspath: str) -> Response:
             media_src=f"{base}?mode=raw",
             download_href=f"{base}?download=1",
             file_size=file_size,
+            file_size_label=format_size(file_size),
         )
 
     return render_html(
@@ -186,6 +188,7 @@ def _render_file_view(request: Request, path: str, abspath: str) -> Response:
         open_editor=request.query_params.get("open_editor", "False"),
         full_file_content="",
         file_size=file_size,
+        file_size_label=format_size(file_size),
     )
 
 

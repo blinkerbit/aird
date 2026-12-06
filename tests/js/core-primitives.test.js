@@ -79,6 +79,19 @@ describe('copyToClipboard', () => {
     vi.useRealTimers();
   });
 
+  it('flashes a label span and leaves the icon in place', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async () => {}) } });
+    const btn = document.createElement('button');
+    btn.innerHTML = '<svg></svg><span data-btn-label>Copy</span>';
+    await expect(copyToClipboard('path', btn)).resolves.toBe(true);
+    expect(btn.querySelector('svg')).not.toBeNull();
+    expect(btn.querySelector('[data-btn-label]').textContent).toBe('Copied!');
+    vi.advanceTimersByTime(1500);
+    expect(btn.querySelector('[data-btn-label]').textContent).toBe('Copy');
+    vi.useRealTimers();
+  });
+
   it('reports failure when the clipboard is missing', async () => {
     vi.stubGlobal('navigator', {});
     const onDone = vi.fn();

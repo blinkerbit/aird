@@ -8,10 +8,11 @@
 
 function flashButtonText(btn, text) {
   if (!btn) return;
-  const orig = btn.textContent;
-  btn.textContent = text;
+  const node = btn.querySelector("[data-btn-label]") || btn;
+  const orig = node.textContent;
+  node.textContent = text;
   setTimeout(() => {
-    btn.textContent = orig;
+    node.textContent = orig;
   }, 1500);
 }
 

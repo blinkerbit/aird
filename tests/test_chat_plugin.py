@@ -127,6 +127,63 @@ def test_message_fanout_same_uuid(chat_env):
     assert chat_db.get_message("bob", msg["id"])["id"] == msg["id"]
 
 
+def test_add_member_requires_a_connection(chat_env):
+    from aird.plugins.chat import db as chat_db
+
+    alice = chat_db.resolve_user_id(chat_env, "alice")
+    bob = chat_db.resolve_user_id(chat_env, "bob")
+    carol = chat_db.resolve_user_id(chat_env, "carol")
+    pair = chat_db.create_dm_conversation(chat_env, bob, carol)
+    chat_db.respond_to_request(actor="carol", conversation_id=pair, action="accept")
+    pending = chat_db.create_dm_conversation(chat_env, alice, carol)
+    group = chat_db.create_group_conversation(
+        chat_env, creator_username="alice", title="Room", member_usernames=["bob"]
+    )
+    with pytest.raises(ValueError, match="connected"):
+        chat_db.add_member(chat_env, actor="alice", conversation_id=group, username="carol")
+    assert chat_db.get_conversation("alice", pending)["request"] == "outgoing"
+    added = chat_db.add_member(chat_env, actor="bob", conversation_id=group, username="carol")
+    assert added["username"] == "carol"
+    names = [m["username"] for m in chat_db.get_conversation("bob", group)["members"]]
+    assert names == ["alice", "bob", "carol"]
+
+
+def test_group_members_rename_and_set_photo(chat_env, tmp_path, monkeypatch):
+    import io
+
+    pytest.importorskip("PIL")
+    from PIL import Image
+
+    from aird.core.avatar import group_avatar_file, group_avatar_path, save_jpeg
+    from aird.plugins.chat import db as chat_db
+
+    monkeypatch.setattr("aird.constants.ROOT_DIR", str(tmp_path))
+    group = chat_db.create_group_conversation(
+        chat_env, creator_username="alice", title="Room", member_usernames=["bob"]
+    )
+    chat_db.set_muted("alice", group, True)
+    with pytest.raises(ValueError, match="Join the group"):
+        chat_db.rename_group(actor="bob", conversation_id=group, title="Nope")
+    renamed = chat_db.rename_group(actor="alice", conversation_id=group, title="  Planning  ")
+    assert renamed["title"] == "Planning"
+    assert renamed["muted"] is True
+    assert chat_db.get_conversation("bob", group)["title"] == "Planning"
+    assert renamed["avatar_url"] == ""
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (12, 40, 90)).save(buf, format="JPEG")
+    dest_err = save_jpeg(group_avatar_path(tmp_path, group), buf.getvalue())
+    assert dest_err is None
+    saved = group_avatar_file(tmp_path, group)
+    assert saved is not None and saved.is_file()
+    url = chat_db.get_conversation("alice", group)["avatar_url"]
+    assert url.startswith(f"/api/chat/conversations/{group}/avatar?v=")
+    chat_db.respond_to_request(actor="bob", conversation_id=group, action="accept")
+    again = chat_db.rename_group(actor="bob", conversation_id=group, title="Notes")
+    assert again["title"] == "Notes"
+    assert chat_db.get_conversation("alice", group)["title"] == "Notes"
+    assert again["avatar_url"].startswith(f"/api/chat/conversations/{group}/avatar?v=")
+
+
 def test_group_of_three(chat_env):
     from aird.plugins.chat import db as chat_db
 
@@ -635,17 +692,17 @@ def test_is_chat_enabled_requires_both():
             assert is_chat_enabled() is False
 
 
-def test_delete_message_sender_only(chat_env):
+def test_delete_message_for_everyone(chat_env):
     from aird.plugins.chat import db as chat_db
 
     a = chat_db.resolve_user_id(chat_env, "alice")
     b = chat_db.resolve_user_id(chat_env, "bob")
     conv = chat_db.create_dm_conversation(chat_env, a, b)
+    chat_db.respond_to_request(actor="bob", conversation_id=conv, action="accept")
     msg = chat_db.insert_message(
         chat_env, username="alice", conversation_id=conv, msg_type="text", body="x"
     )
-    assert chat_db.delete_message(actor="bob", conversation_id=conv, message_id=msg["id"]) is None
-    assert chat_db.delete_message(actor="alice", conversation_id=conv, message_id=msg["id"]) is not None
+    assert chat_db.delete_message(actor="bob", conversation_id=conv, message_id=msg["id"]) is not None
     assert chat_db.get_message("alice", msg["id"]) is None
     assert chat_db.get_message("bob", msg["id"]) is None
 
@@ -966,6 +1023,25 @@ def test_bind_conv_key_keeps_first_key(chat_env):
     assert kept["key"] == first["key"]
     assert load_conv_key("alice", conv)["key"] == first["key"]
     assert load_conv_key("bob", conv)["key"] == first["key"]
+
+
+def test_delivery_receipt_recorded_on_sender_mailbox(chat_env):
+    from aird.plugins.chat import db as chat_db
+
+    alice = chat_db.resolve_user_id(chat_env, "alice")
+    bob = chat_db.resolve_user_id(chat_env, "bob")
+    conv = chat_db.create_dm_conversation(chat_env, alice, bob)
+    chat_db.respond_to_request(actor="bob", conversation_id=conv, action="accept")
+    msg = chat_db.insert_message(
+        chat_env,
+        username="alice",
+        conversation_id=conv,
+        msg_type="text",
+        body="hello",
+    )
+    receipt = next(r for r in chat_db.list_receipts("alice", conv) if r["username"] == "bob")
+    assert receipt["last_delivered_id"] == msg["id"]
+    assert receipt["last_delivered_at"]
 
 
 def test_encrypted_read_receipt_requires_decryption_confirmation(chat_env):

@@ -107,17 +107,17 @@
 <body>
   <header class="edit-header">
     <div class="edit-title">
-      <div class="crumbs"><a href="/files/">🏠 Home</a>  Editing</div>
+      <div class="crumbs"><a href="/files/" class="inline-flex items-center gap-1"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11l9-8 9 8"/><path d="M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/></svg>Home</a> Editing</div>
       <div class="file">{{ filename }}</div>
       <div class="path" title="/{{ path }}">/{{ path }}</div>
     </div>
     <div class="edit-actions">
-      <a href="/profile" class="user-chip" title="Profile">👤 {{ handler.get_display_username() }}</a>
-      <button id="backBtn" type="button" class="edit-btn">← Back</button>
-      <button id="saveBtn" type="button" class="edit-btn primary" title="Save (Ctrl/Cmd+S)">💾 Save</button>
+      <a href="/profile" class="user-chip inline-flex items-center gap-1" title="Profile"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>{{ handler.get_display_username() }}</a>
+      <button id="backBtn" type="button" class="edit-btn"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>Back</button>
+      <button id="saveBtn" type="button" class="edit-btn primary" title="Save (Ctrl/Cmd+S)"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save</button>
       <form method="post" action="/logout" style="display:inline">
         {% raw xsrf_form_html() %}
-        <button type="submit" class="edit-btn">↩ Logout</button>
+        <button type="submit" class="edit-btn"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Logout</button>
       </form>
       <span id="status" class="status"></span>
     </div>

@@ -49,6 +49,7 @@ _WARM_EXACT = (
     "js/transfer-tracker.js",
     "js/pwa.js",
     "js/common/command-palette.js",
+    "js/common/context-menu.js",
     "js/feature-flags-live.js",
     "js/chat-ws.js",
     "js/chat-e2e.js",

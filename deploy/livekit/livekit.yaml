@@ -9,7 +9,10 @@ log_level: info
 rtc:
   tcp_port: 8900
   udp_port: 8901
-  use_external_ip: true
+  # STUN egress is 203.0.113.10. use_external_ip cached 203.0.113.20 and
+  # IPv4 clients sent media there, so the call died at 15s.
+  use_external_ip: false
+  node_ip: 203.0.113.10
   allow_tcp_fallback: true
 
 room:

@@ -22,12 +22,18 @@
     "vendor:qrcode": "esbuild node_modules/qrcode/lib/browser.js --bundle --platform=browser --format=iife --global-name=AirdQRCode --outfile=aird/static/js/vendor/qrcode-browser.js",
     "vendor:fflate": "esbuild node_modules/fflate/umd/index.js --bundle --platform=browser --format=iife --global-name=fflate --outfile=aird/static/js/vendor/fflate.js",
     "vendor:livekit": "esbuild node_modules/livekit-client/dist/livekit-client.esm.mjs --bundle --platform=browser --format=esm --outfile=aird/static/js/vendor/livekit-client.bundle.js",
+    "vendor:krisp": "cp node_modules/@livekit/krisp-noise-filter/dist/index.js aird/static/js/vendor/krisp-noise-filter.js",
+    "vendor:processors": "esbuild node_modules/@livekit/track-processors/dist/index.mjs --bundle --platform=browser --format=esm --outfile=aird/static/js/vendor/track-processors.js",
+    "vendor:mediapipe": "mkdir -p aird/static/js/vendor/mediapipe/wasm && cp node_modules/@mediapipe/tasks-vision/wasm/* aird/static/js/vendor/mediapipe/wasm/",
     "demo:record": "node scripts/record-demo.mjs"
   },
   "devDependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@tailwindcss/cli": "^4",
     "daisyui": "^5",
+    "@livekit/krisp-noise-filter": "0.4.6",
+    "@livekit/track-processors": "0.9.0",
+    "@mediapipe/tasks-vision": "0.10.14",
     "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-plugin-sonarjs": "^4.2.2",

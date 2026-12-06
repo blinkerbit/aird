@@ -9,7 +9,7 @@
   {% include '_pwa_head.html' %}
   <title>Settings · Aird</title>
 </head>
-<body class="bg-base-200 min-h-screen">
+<body class="min-h-screen">
   <div class="aird-shell aird-shell--wide">
     {% set nav_title = "Aird" %}
     {% set nav_search_path = "" %}
@@ -40,6 +40,40 @@
     {% end %}
 
     <div class="space-y-4">
+      {% if user %}
+      <div class="card bg-base-100 shadow-sm border border-base-300">
+        <div class="card-body gap-3">
+          <h3 class="font-semibold">Profile photo</h3>
+          <p class="text-sm text-base-content/60">JPEG, PNG, or WebP up to 10&nbsp;MB. Crop the square, then it is resized.</p>
+          <div class="flex items-center gap-4 flex-wrap">
+            <button type="button" class="aird-avatar-zoom" data-avatar-view="/api/avatar/{{ escape(user['username']) }}" aria-label="View profile photo">
+              <img id="avatar-preview" src="/api/avatar/{{ escape(user['username']) }}" alt="" class="w-16 h-16 rounded-full object-cover bg-base-300">
+            </button>
+            <form id="avatar-upload-form" class="flex gap-2 items-center flex-wrap">
+              <input id="avatar-file" type="file" name="avatar" accept="image/jpeg,image/png,image/webp" class="file-input file-input-bordered file-input-sm">
+            </form>
+          </div>
+          <p id="avatar-upload-msg" class="text-sm hidden"></p>
+          <dialog id="avatar-crop" class="modal">
+            <div class="modal-box max-w-lg">
+              <h3 class="font-semibold text-lg">Crop photo</h3>
+              <p class="text-sm text-base-content/60 mt-1">Drag the square to choose the photo. Fit centers it. Saving resizes it.</p>
+              <div class="avatar-crop-frame mt-4" id="avatar-crop-frame">
+                <img id="avatar-crop-img" alt="">
+                <div id="avatar-crop-box" class="avatar-crop-box"><span data-handle="se"></span></div>
+              </div>
+              <div class="modal-action">
+                <button type="button" class="btn btn-ghost btn-sm" id="avatar-crop-cancel">Cancel</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="avatar-crop-fit">Fit</button>
+                <button type="button" class="btn btn-primary btn-sm" id="avatar-crop-save">Save</button>
+              </div>
+            </div>
+            <form method="dialog" class="modal-backdrop"><button type="submit">Close</button></form>
+          </dialog>
+        </div>
+      </div>
+      {% end %}
+
       <!-- Appearance -->
       <div class="card bg-base-100 shadow-sm border border-base-300">
         <div class="card-body">
@@ -51,6 +85,8 @@
             <select class="select select-bordered select-sm theme-select" aria-label="Select theme">
               <option value="light">☀️ Light</option>
               <option value="dark">🌙 Dark</option>
+              <option value="neon">💜 Neon</option>
+              <option value="neonlight">💜 Neon Light</option>
               <option value="midnight">🌑 Midnight OLED</option>
               <option value="nord">❄️ Nord</option>
               <option value="dracula">🧛 Dracula</option>
@@ -209,7 +245,99 @@
         </div>
         {% end %}
 
+        {% if is_feature_enabled('aird_mail', True) %}
+        <div class="card bg-base-100 shadow-sm border border-base-300">
+          <div class="card-body">
+            <h3 class="font-semibold">Aird mail</h3>
+            <p class="text-sm mt-1 font-mono">{{ escape(mail['address']) }}</p>
+            <p class="text-sm text-base-content/60 mt-1">{{ escape(mail['quota_label']) }} storage. {{ mail['outbound_per_day'] }} outgoing messages a day. Incoming mail is not capped. Use this address in Thunderbird, Outlook, or Gmail.</p>
+            <ul class="text-sm mt-3 space-y-1 font-mono">
+              <li>IMAP {{ escape(mail['imap_host']) }}:{{ mail['imap_port'] }} SSL</li>
+              <li>SMTP {{ escape(mail['smtp_host']) }}:{{ mail['smtp_port'] }} SSL</li>
+              <li>CalDAV {{ escape(mail['caldav_url']) }}</li>
+            </ul>
+            <p class="text-sm mt-3">Username in the mail client is the full address. The password is your Aird password.</p>
+            {% if mail['feed_url'] %}
+            <p class="text-sm mt-3">Subscribe in Google Calendar or Outlook to copy meetings and reminders:</p>
+            <p class="text-sm font-mono break-all mt-1">{{ escape(mail['webcal_url']) }}</p>
+            {% end %}
+            <form method="POST" action="/profile/mail" class="space-y-3 mt-4">
+              {% raw xsrf_form_html() %}
+              <input type="hidden" name="action" value="backup_email">
+              <label class="form-control" for="backup_email">
+                <span class="label-text font-semibold">Backup email</span>
+                <input type="email" id="backup_email" name="backup_email" class="input input-bordered w-full" maxlength="320" required placeholder="name@example.com" value="{{ escape(mail['backup_email']) }}">
+              </label>
+              <p class="text-sm text-base-content/60">Must be outside {{ escape(mail['domain']) }}. We send a code before it can reset your password.
+                {% if mail['backup_verified'] %}Verified.{% elif mail['backup_pending'] %}Waiting for the code.{% end %}
+              </p>
+              <div class="flex justify-end">
+                <button type="submit" class="btn btn-primary btn-sm">Send code</button>
+              </div>
+            </form>
+            {% if mail['backup_pending'] %}
+            <form method="POST" action="/profile/mail" class="space-y-3 mt-3">
+              {% raw xsrf_form_html() %}
+              <input type="hidden" name="action" value="backup_verify">
+              <label class="form-control" for="backup_code">
+                <span class="label-text font-semibold">Code</span>
+                <input id="backup_code" name="code" class="input input-bordered w-full" inputmode="numeric" autocomplete="one-time-code" required>
+              </label>
+              <div class="flex justify-end">
+                <button type="submit" class="btn btn-outline btn-sm">Verify</button>
+              </div>
+            </form>
+            {% end %}
+            <form method="POST" action="/profile/mail" class="space-y-3 mt-4">
+              {% raw xsrf_form_html() %}
+              <input type="hidden" name="action" value="calendar_copy">
+              <p class="text-sm font-semibold">Copy events to another calendar</p>
+              <input class="input input-bordered w-full" name="label" placeholder="Label" maxlength="80">
+              <input class="input input-bordered w-full" name="url" placeholder="https:// calendar collection" required>
+              <input class="input input-bordered w-full" name="auth_user" placeholder="Username" autocomplete="off" required>
+              <input class="input input-bordered w-full" type="password" name="auth_secret" placeholder="Password" autocomplete="new-password" required>
+              <div class="flex justify-end">
+                <button type="submit" class="btn btn-outline btn-sm">Add calendar</button>
+              </div>
+            </form>
+            {% for item in mail['connections'] %}
+            <form method="POST" action="/profile/mail" class="flex items-center justify-between gap-3 mt-2">
+              {% raw xsrf_form_html() %}
+              <input type="hidden" name="action" value="calendar_remove">
+              <input type="hidden" name="id" value="{{ item['id'] }}">
+              <span class="text-sm truncate">{{ escape(item['label']) }}</span>
+              <button type="submit" class="btn btn-ghost btn-xs">Remove</button>
+            </form>
+            {% end %}
+            <p class="text-sm mt-3"><a class="link" href="/help">Mail help</a> · <a class="link" href="mailto:{{ escape(mail['support']) }}">{{ escape(mail['support']) }}</a></p>
+          </div>
+        </div>
+        {% end %}
+
         <h2 class="text-lg font-semibold pt-2">Account security</h2>
+
+        <div class="card bg-base-100 shadow-sm border border-base-300">
+          <div class="card-body">
+            <h3 class="font-semibold">Email</h3>
+            {% if account_email %}
+            <p class="text-sm mt-1">{{ escape(account_email) }}</p>
+            <p class="text-sm text-base-content/60 mt-1">This email cannot be changed after it is set. Ask an admin to change it. Changing it yourself is planned for a later version of Aird.</p>
+            {% else %}
+            <p class="text-sm text-base-content/60 mt-1">No email is stored on this account yet.</p>
+            {% end %}
+            <form method="POST" class="space-y-3 mt-3">
+              {% raw xsrf_form_html() %}
+              <label class="form-control" for="nominate_email">
+                <span class="label-text font-semibold">Nominate someone</span>
+                <input type="email" id="nominate_email" name="nominate_email" class="input input-bordered w-full" maxlength="320" required placeholder="name@example.com">
+              </label>
+              <p class="text-sm text-base-content/60">An admin has to approve this before an invite is sent.</p>
+              <div class="flex justify-end">
+                <button type="submit" class="btn btn-primary btn-sm">Submit nomination</button>
+              </div>
+            </form>
+          </div>
+        </div>
 
         {% if authentik_password_url %}
         <div class="card bg-base-100 shadow-sm border border-base-300">
@@ -672,6 +800,127 @@
   }
 
   globalThis.addEventListener('load', function () {
+    const avatarForm = document.getElementById('avatar-upload-form');
+    const avatarFile = document.getElementById('avatar-file');
+    const cropDialog = document.getElementById('avatar-crop');
+    const cropFrame = document.getElementById('avatar-crop-frame');
+    const cropImg = document.getElementById('avatar-crop-img');
+    const cropBox = document.getElementById('avatar-crop-box');
+    let cropUrl = '';
+    let cropDrag = null;
+    function avatarMsg(text, bad) {
+      const msg = document.getElementById('avatar-upload-msg');
+      if (!msg) return;
+      msg.textContent = text;
+      msg.classList.remove('hidden', 'text-success', 'text-error');
+      msg.classList.add(bad ? 'text-error' : 'text-success');
+    }
+    function placeCrop(left, top, size) {
+      cropBox.style.left = left + 'px';
+      cropBox.style.top = top + 'px';
+      cropBox.style.width = size + 'px';
+      cropBox.style.height = size + 'px';
+    }
+    function fitCrop() {
+      const width = cropFrame.clientWidth;
+      const height = cropFrame.clientHeight;
+      const size = Math.min(width, height);
+      placeCrop((width - size) / 2, (height - size) / 2, size);
+    }
+    function closeCrop() {
+      cropDrag = null;
+      if (cropDialog.open) cropDialog.close();
+      if (cropUrl) URL.revokeObjectURL(cropUrl);
+      cropUrl = '';
+      if (avatarFile) avatarFile.value = '';
+    }
+    if (avatarForm && avatarFile && cropDialog && cropFrame && cropImg && cropBox) {
+      avatarForm.addEventListener('submit', function (e) { e.preventDefault(); });
+      avatarFile.addEventListener('change', function () {
+        const file = avatarFile.files && avatarFile.files[0];
+        if (!file) return;
+        if (cropUrl) URL.revokeObjectURL(cropUrl);
+        cropUrl = URL.createObjectURL(file);
+        cropImg.onload = function () {
+          cropDialog.showModal();
+          requestAnimationFrame(fitCrop);
+        };
+        cropImg.src = cropUrl;
+      });
+      document.getElementById('avatar-crop-fit').addEventListener('click', fitCrop);
+      document.getElementById('avatar-crop-cancel').addEventListener('click', closeCrop);
+      cropDialog.addEventListener('close', function () {
+        if (cropUrl) URL.revokeObjectURL(cropUrl);
+        cropUrl = '';
+        if (avatarFile) avatarFile.value = '';
+      });
+      cropBox.addEventListener('pointerdown', function (e) {
+        const resizing = !!e.target.closest('[data-handle]');
+        cropDrag = {
+          resize: resizing,
+          x: e.clientX,
+          y: e.clientY,
+          left: cropBox.offsetLeft,
+          top: cropBox.offsetTop,
+          size: cropBox.offsetWidth,
+        };
+        cropBox.setPointerCapture(e.pointerId);
+      });
+      cropBox.addEventListener('pointermove', function (e) {
+        if (!cropDrag) return;
+        const width = cropFrame.clientWidth;
+        const height = cropFrame.clientHeight;
+        const dx = e.clientX - cropDrag.x;
+        const dy = e.clientY - cropDrag.y;
+        if (cropDrag.resize) {
+          const max = Math.min(width - cropDrag.left, height - cropDrag.top);
+          const size = Math.max(Math.min(48, max), Math.min(cropDrag.size + Math.max(dx, dy), max));
+          placeCrop(cropDrag.left, cropDrag.top, size);
+          return;
+        }
+        const left = Math.max(0, Math.min(cropDrag.left + dx, width - cropDrag.size));
+        const top = Math.max(0, Math.min(cropDrag.top + dy, height - cropDrag.size));
+        placeCrop(left, top, cropDrag.size);
+      });
+      cropBox.addEventListener('pointerup', function () { cropDrag = null; });
+      document.getElementById('avatar-crop-save').addEventListener('click', async function () {
+        const file = avatarFile.files && avatarFile.files[0];
+        const width = cropFrame.clientWidth;
+        const height = cropFrame.clientHeight;
+        if (!file || !width || !height) return;
+        const button = document.getElementById('avatar-crop-save');
+        button.disabled = true;
+        const body = new FormData();
+        body.append('avatar', file);
+        body.append('crop_x', String(cropBox.offsetLeft / width));
+        body.append('crop_y', String(cropBox.offsetTop / height));
+        body.append('crop_w', String(cropBox.offsetWidth / width));
+        body.append('crop_h', String(cropBox.offsetHeight / height));
+        body.append('_xsrf', getXsrfToken());
+        try {
+          const res = await fetch('/api/profile/avatar', {
+            method: 'POST',
+            body: body,
+            credentials: 'same-origin',
+            headers: { 'X-XSRFToken': getXsrfToken() },
+          });
+          const data = await res.json().catch(function () { return {}; });
+          if (!res.ok) throw new Error(data.error || 'Upload failed');
+          closeCrop();
+          const preview = document.getElementById('avatar-preview');
+          const stamp = '?v=' + Date.now();
+          if (preview) preview.src = preview.src.split('?')[0] + stamp;
+          document.querySelectorAll('.aird-nav-avatar img').forEach(function (img) {
+            img.src = img.src.split('?')[0] + stamp;
+          });
+          avatarMsg('Photo updated.', false);
+        } catch (err) {
+          avatarMsg(err.message || 'Upload failed', true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
     loadSessions();
     const KB = globalThis.AirdChatKeyBackup;
     if (KB?.initProfile) {

@@ -43,13 +43,18 @@ def msg_is_heartbeat(message) -> bool:
     return message.strip().startswith('{"type":"ping"') or message.strip().startswith('{"type": "ping"')
 
 
-def _deliver_enhanced(conn, username: str, payload: dict) -> None:
+def _deliver_enhanced(conn, username: str, payload: dict) -> bool:
+    """Push one enhanced frame to a local socket. False means keep it queued."""
     if conn is None or not username:
-        return
+        return False
     uid = chat_db.resolve_user_id(conn, username)
     if uid is None or not get_chat_hub().is_online(uid):
-        return
+        return False
+    # Prefer a socket on this worker; remote-only presence would drop the frame.
+    if username not in get_chat_hub().local_usernames():
+        return False
     get_chat_hub().send_to_user(uid, payload)
+    return True
 
 
 def flush_enhanced(conn) -> None:
@@ -61,7 +66,8 @@ def flush_enhanced(conn) -> None:
         return
     hub.touch_presence(names)
     for username, payload in hub.take_outbox(names):
-        _deliver_enhanced(conn, username, payload)
+        if not _deliver_enhanced(conn, username, payload):
+            hub.enqueue(username, payload)
 
 
 def _ensure_enhanced_pump(app) -> None:
@@ -89,10 +95,26 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
     def max_message_size(self):
         return 12 * 1024 * 1024
 
+    def reject_oversized_ws_message(self, message) -> bool:
+        """Enhanced Secure Chat photo chunks need headroom beyond the 64 KiB control default."""
+        limit = self.max_message_size
+        if isinstance(message, bytes):
+            nbytes = len(message)
+        else:
+            nbytes = len(str(message).encode("utf-8", errors="replace"))
+        if nbytes > limit:
+            self.write_message(
+                json.dumps({"type": "error", "message": "Message too large"})
+            )
+            return True
+        return False
+
     def __init__(self, application, request, **kwargs):
         super().__init__(application, request, **kwargs)
         self._user_id: int | None = None
         self._username: str | None = None
+        self._session_id: str | None = None
+        self._device_id: str | None = None
 
     def check_origin(self, origin: str) -> bool:
         return is_valid_websocket_origin(self, origin)
@@ -126,6 +148,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             return
         self._user_id = uid
         self._username = username
+        self._opened_at = time.monotonic()
         self._available = _query_available(self)
         chat_db.maybe_migrate_user(conn, username)
         get_chat_hub().add(uid, self, username)
@@ -217,6 +240,12 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             self._handle_typing(data)
         elif msg_type == "chat_e2e_need_key":
             self._handle_e2e_need_key(data)
+        elif msg_type == "session_hello":
+            self._session_id = str(data.get("session_id") or "")[:80] or None
+            self._device_id = str(data.get("device_id") or "")[:80] or None
+            self._session_bound_at = time.monotonic()
+            if self._user_id is not None and self._session_id:
+                get_chat_hub().claim_session(self._user_id, self._session_id, self)
         elif msg_type == "enhanced_invite":
             self._handle_enhanced_invite(conn, data)
         elif msg_type == "enhanced_join":
@@ -225,6 +254,10 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             self._handle_enhanced_msg(conn, data)
         elif msg_type == "enhanced_receipt":
             self._handle_enhanced_receipt(conn, data)
+        elif msg_type == "enhanced_part_ack":
+            self._handle_enhanced_part_ack(conn, data)
+        elif msg_type == "enhanced_typing":
+            self._handle_enhanced_typing(conn, data)
         elif msg_type == "enhanced_close":
             self._handle_enhanced_close(conn, data)
         elif msg_type in ("call_accept", "call_end", "call_decline", "call_mode", "call_invite_more"):
@@ -309,18 +342,22 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             return
         if not chat_db.user_in_conversation(self._username, conversation_id):
             return
-        chat_db.mark_read(
+        cursor = chat_db.mark_read(
             actor=self._username,
             conversation_id=conversation_id,
             message_id=message_id,
             decrypted=decrypted,
         )
+        if not cursor:
+            return
+        read_id, read_at = cursor
         dispatch_receipt(
             self._username,
             conversation_id,
-            message_id,
+            read_id,
             self._user_id,
             decrypted=decrypted,
+            read_at=read_at,
         )
 
     def _handle_available(self, data: dict) -> None:
@@ -374,12 +411,14 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         return uid is not None and get_chat_hub().is_online(uid)
 
     def _emit_enhanced(self, conn, username: str, payload: dict) -> None:
-        hub = get_enhanced_secure_hub()
-        if hub.shares_state():
-            hub.enqueue(username, payload)
-            flush_enhanced(conn)
-            return
-        self._push_named(conn, username, payload)
+        """Live tab delivery only — never durable outbox (other devices must not see it)."""
+        out = dict(payload)
+        room_id = str(out.get("room_id") or "")
+        if room_id and not out.get("to_session"):
+            sid = get_enhanced_secure_hub().session_for(room_id, username)
+            if sid:
+                out["to_session"] = sid
+        self._push_named(conn, username, out)
 
     def _publish_enhanced_secure(self, conn, view: dict) -> None:
         if not view.get("ready"):
@@ -399,6 +438,15 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                 "sig": (view.get("sigs") or {}).get(other),
             })
 
+    def _remember_session(self, data: dict) -> str | None:
+        sid = str(data.get("session_id") or "")[:80] or None
+        did = str(data.get("device_id") or "")[:80] or None
+        if sid:
+            self._session_id = sid
+        if did:
+            self._device_id = did
+        return self._session_id
+
     def _handle_enhanced_invite(self, conn, data: dict) -> None:
         peer = str(data.get("peer") or "").strip()
         if not peer or peer == self._username:
@@ -411,12 +459,17 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         if not dm_id or not chat_db.exchange_open(self._username, dm_id):
             self._enhanced_error("Start a normal chat with them first")
             return
+        session_id = self._remember_session(data)
+        hub = get_enhanced_secure_hub()
         try:
-            view = get_enhanced_secure_hub().invite(self._username, peer)
+            view = hub.invite(self._username, peer)
             if data.get("epk"):
-                view = get_enhanced_secure_hub().join(
+                view = hub.join(
                     self._username, view["room_id"], data.get("epk"), data.get("sig")
                 )
+            hub.bind_session(
+                view["room_id"], self._username, session_id, replace=True
+            )
         except ValueError as exc:
             self._enhanced_error(str(exc))
             return
@@ -425,6 +478,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             "room_id": view["room_id"],
             "peer": peer,
             "waiting": not view["ready"],
+            "to_session": session_id,
         }))
         if view["ready"]:
             self._publish_enhanced_secure(conn, view)
@@ -442,22 +496,55 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
 
     def _handle_enhanced_join(self, conn, data: dict) -> None:
         room_id = str(data.get("room_id") or "")
+        hub = get_enhanced_secure_hub()
+        session_id = self._remember_session(data)
+        # Rejoin/WS wake must not re-push the invite every time.
+        first_host_key = (
+            self._username
+            and not hub.has_epk(self._username, room_id)
+        )
         try:
-            view = get_enhanced_secure_hub().join(
+            view = hub.join(
                 self._username, room_id, data.get("epk"), data.get("sig")
             )
+            # Allow same-user refresh/reconnect to take over the tab session.
+            hub.bind_session(room_id, self._username, session_id, replace=True)
         except ValueError as exc:
             self._enhanced_error(str(exc))
             return
         if view["ready"]:
             self._publish_enhanced_secure(conn, view)
             return
+        peer = view["peer"] if self._username == view["host"] else view["host"]
         self.write_message(json.dumps({
             "type": "enhanced_room",
             "room_id": view["room_id"],
-            "peer": view["peer"] if self._username == view["host"] else view["host"],
+            "peer": peer,
             "waiting": True,
         }))
+        # Host's first key publish only — once. Later rejoins stay quiet.
+        if (
+            first_host_key
+            and self._username == view["host"]
+            and view["pubs"].get(self._username)
+        ):
+            uid = chat_db.resolve_user_id(conn, peer)
+            if uid is not None:
+                announce_enhanced_invite(
+                    self._username,
+                    peer,
+                    uid,
+                    view["room_id"],
+                    view["pubs"].get(self._username),
+                )
+            if data.get("sig"):
+                self._emit_enhanced(conn, peer, {
+                    "type": "enhanced_request",
+                    "room_id": view["room_id"],
+                    "from": self._username,
+                    "epk": view["pubs"].get(self._username),
+                    "sig": data.get("sig"),
+                })
 
     def _handle_enhanced_msg(self, conn, data: dict) -> None:
         room_id = str(data.get("room_id") or "")
@@ -473,28 +560,45 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             self._enhanced_error(str(exc))
             return
         hub = get_enhanced_secure_hub()
-        peer_online = (
-            hub.recently_online(peer)
-            if hub.shares_state()
-            else self._user_online(conn, peer) and self._user_online(conn, self._username)
+        peer_online = self._user_online(conn, peer) or (
+            hub.shares_state() and hub.recently_online(peer, window=600)
         )
         if not peer_online:
             self._enhanced_error("Both people need to be online")
             return
-        self._emit_enhanced(conn, peer, {
+        hub.touch_presence({self._username, peer})
+        from_device = str(data.get("device_id") or "")[:80]
+        from_session = str(data.get("session_id") or "")[:80]
+        out = {
             "type": "enhanced_msg",
             "room_id": room_id,
             "message_id": message_id,
             "from": self._username,
             "iv": blob["iv"],
             "ct": blob["ct"],
-        })
+        }
+        if from_device:
+            out["device_id"] = from_device
+        if from_session:
+            out["session_id"] = from_session
+        self._emit_enhanced(conn, peer, out)
+        # Relay accept only — clients must wait for peer decrypted/part-ack for real delivery.
+        self.write_message(
+            json.dumps(
+                {
+                    "type": "enhanced_receipt",
+                    "room_id": room_id,
+                    "message_id": message_id,
+                    "status": "delivered",
+                }
+            )
+        )
 
     def _handle_enhanced_receipt(self, conn, data: dict) -> None:
         room_id = str(data.get("room_id") or "")
         message_id = str(data.get("message_id") or "")
         status = str(data.get("status") or "")
-        if status not in {"decrypted", "seen"}:
+        if status not in {"delivered", "decrypted", "seen"}:
             return
         if not _ENHANCED_MESSAGE_ID_RE.fullmatch(message_id):
             return
@@ -502,11 +606,68 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             peer = get_enhanced_secure_hub().peer_for(self._username, room_id)
         except ValueError:
             return
-        self._emit_enhanced(conn, peer, {
+        note = {
             "type": "enhanced_receipt",
             "room_id": room_id,
             "message_id": message_id,
             "status": status,
+        }
+        device_id = str(data.get("device_id") or "")[:80]
+        session_id = str(data.get("session_id") or "")[:80]
+        if device_id:
+            note["device_id"] = device_id
+        if session_id:
+            note["session_id"] = session_id
+        self._emit_enhanced(conn, peer, note)
+
+    def _handle_enhanced_part_ack(self, conn, data: dict) -> None:
+        room_id = str(data.get("room_id") or "")
+        bid = str(data.get("bid") or "")
+        if not room_id or not bid:
+            return
+        try:
+            peer = get_enhanced_secure_hub().peer_for(self._username, room_id)
+        except ValueError:
+            return
+        try:
+            part = int(data.get("part"))
+        except (TypeError, ValueError):
+            return
+        note = {
+            "type": "enhanced_part_ack",
+            "room_id": room_id,
+            "bid": bid,
+            "part": part,
+            "from": self._username,
+        }
+        device_id = str(data.get("device_id") or "")[:80]
+        session_id = str(data.get("session_id") or "")[:80]
+        if device_id:
+            note["device_id"] = device_id
+        if session_id:
+            note["session_id"] = session_id
+        self._emit_enhanced(conn, peer, note)
+
+    def _handle_enhanced_typing(self, conn, data: dict) -> None:
+        room_id = str(data.get("room_id") or "")
+        if not room_id:
+            return
+        now = time.monotonic()
+        recent = getattr(self, "_enhanced_typing_at", None)
+        if recent is None:
+            recent = {}
+            self._enhanced_typing_at = recent
+        if now - recent.get(room_id, 0.0) < 0.8:
+            return
+        try:
+            peer = get_enhanced_secure_hub().peer_for(self._username, room_id)
+        except ValueError:
+            return
+        recent[room_id] = now
+        self._emit_enhanced(conn, peer, {
+            "type": "enhanced_typing",
+            "room_id": room_id,
+            "from": self._username,
         })
 
     def _handle_enhanced_close(self, conn, data: dict) -> None:

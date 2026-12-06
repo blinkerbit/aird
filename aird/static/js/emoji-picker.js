@@ -46,57 +46,23 @@ function lookup() {
   return lookupMap;
 }
 
-const SIZE = 28;
-let probe = null;
-let blankSig = '';
-const supportCache = new Map();
-
-function signature(text) {
-  probe.clearRect(0, 0, SIZE * 2, SIZE);
-  probe.fillText(text, 0, SIZE * 0.82);
-  const data = probe.getImageData(0, 0, SIZE * 2, SIZE).data;
-  let sig = '';
-  for (let i = 0; i < data.length; i += 16) sig += data[i + 3] ? '1' : '0';
-  return sig;
-}
-
-/** True when this device draws the emoji as a real glyph (not a blank or tofu box). */
-function canRender(emoji) {
-  if (supportCache.has(emoji)) return supportCache.get(emoji);
-  let ok = true;
-  try {
-    if (!probe) {
-      const canvas = document.createElement('canvas');
-      canvas.width = SIZE * 2;
-      canvas.height = SIZE;
-      probe = canvas.getContext('2d', { willReadFrequently: true });
-      probe.font = `${SIZE - 6}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      probe.textBaseline = 'alphabetic';
-      blankSig = signature('\u{10FFFE}');
-    }
-    const sig = signature(emoji);
-    const width = probe.measureText(emoji).width;
-    const single = probe.measureText('\u{1F600}').width || SIZE;
-    ok = sig !== blankSig && sig.includes('1') && width < single * 1.6;
-  } catch {
-    ok = true;
-  }
-  supportCache.set(emoji, ok);
-  return ok;
-}
-
 export function mountEmojiPicker(root, onPick) {
   if (!root || root.dataset.mounted === '1') return;
   root.dataset.mounted = '1';
   root.innerHTML = `
     <input type="search" class="chat-emoji-search" placeholder="Search emoji" aria-label="Search emoji" autocomplete="off">
+    <div class="chat-emoji-quick"></div>
     <div class="chat-emoji-tones" hidden></div>
     <div class="chat-emoji-grid"></div>
     <div class="chat-emoji-tabs" role="tablist"></div>`;
   const search = root.querySelector('.chat-emoji-search');
+  const quick = root.querySelector('.chat-emoji-quick');
   const tones = root.querySelector('.chat-emoji-tones');
   const grid = root.querySelector('.chat-emoji-grid');
   const tabs = root.querySelector('.chat-emoji-tabs');
+  const COLS = 8;
+  const ROW = 40;
+  const QUICK = ['😀', '😂', '❤️', '👍', '🎉', '🔥', '🙏', '✨'];
   let shown = [];
   let toneList = [];
   let active = 'Recent';
@@ -120,7 +86,7 @@ export function mountEmojiPicker(root, onPick) {
     if (groupCache.has(name)) return groupCache.get(name);
     const group = EMOJI_GROUPS.find((g) => g[0] === name);
     const items = group
-      ? group[1].filter((row) => canRender(row[0])).map((row) => ({ e: row[0], n: row[1], t: row[2] || [] }))
+      ? group[1].map((row) => ({ e: row[0], n: row[1], t: row[2] || [] }))
       : [];
     groupCache.set(name, items);
     return items;
@@ -138,11 +104,42 @@ export function mountEmojiPicker(root, onPick) {
     });
   }
 
+  function paintQuick() {
+    const recent = loadRecent();
+    const list = (recent.length ? recent : QUICK).slice(0, 8);
+    quick.innerHTML = list.map((emoji) => (
+      `<button type="button" class="chat-emoji-quick-item" data-quick="${attr(emoji)}">${emoji}</button>`
+    )).join('');
+  }
+
+  let windowFrame = 0;
+
+  function renderWindow() {
+    const spacer = grid.querySelector('.chat-emoji-spacer');
+    const win = grid.querySelector('.chat-emoji-window');
+    if (!spacer || !win || !shown.length) return;
+    const view = grid.clientHeight || 280;
+    const start = Math.max(0, Math.floor(grid.scrollTop / ROW) - 1);
+    const count = Math.ceil(view / ROW) + 3;
+    const from = start * COLS;
+    const to = Math.min(shown.length, (start + count) * COLS);
+    win.style.transform = `translateY(${start * ROW}px)`;
+    win.innerHTML = shown.slice(from, to).map((item, i) => (
+      `<button type="button" class="chat-emoji-item" data-i="${from + i}" title="${attr(item.n)}">${item.e}</button>`
+    )).join('');
+  }
+
   function paint(list) {
     shown = list;
-    grid.innerHTML = list.length
-      ? list.map((item, i) => `<button type="button" class="chat-emoji-item" data-i="${i}" title="${attr(item.n)}">${item.e}</button>`).join('')
-      : '<p class="chat-emoji-empty">No matches</p>';
+    if (windowFrame) cancelAnimationFrame(windowFrame);
+    if (!list.length) {
+      grid.innerHTML = '<p class="chat-emoji-empty">No matches</p>';
+      return;
+    }
+    const rows = Math.ceil(list.length / COLS);
+    grid.innerHTML = `<div class="chat-emoji-spacer" style="height:${rows * ROW}px"><div class="chat-emoji-window"></div></div>`;
+    grid.scrollTop = 0;
+    renderWindow();
   }
 
   function showGroup(name) {
@@ -156,8 +153,27 @@ export function mountEmojiPicker(root, onPick) {
   function choose(emoji) {
     if (!emoji) return;
     remember(emoji);
+    paintQuick();
     onPick(emoji);
   }
+
+  quick.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-quick]');
+    if (!btn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    choose(btn.dataset.quick);
+  });
+
+  grid.addEventListener('scroll', () => {
+    clearTimeout(holdTimer);
+    press = null;
+    if (windowFrame) return;
+    windowFrame = requestAnimationFrame(() => {
+      windowFrame = 0;
+      renderWindow();
+    });
+  }, { passive: true });
 
   search.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') event.preventDefault();
@@ -175,7 +191,7 @@ export function mountEmojiPicker(root, onPick) {
     const hits = [];
     EMOJI_GROUPS.forEach((group) => {
       group[1].forEach((row) => {
-        if ((row[1].includes(q) || row[0] === search.value.trim()) && canRender(row[0])) {
+        if (row[1].includes(q) || row[0] === search.value.trim()) {
           hits.push({ e: row[0], n: row[1], t: row[2] || [] });
         }
       });
@@ -206,7 +222,7 @@ export function mountEmojiPicker(root, onPick) {
     if (!item?.t?.length) return;
     holdTimer = setTimeout(() => {
       suppressClick = true;
-      toneList = item.t.filter(canRender);
+      toneList = item.t;
       if (!toneList.length) return;
       tones.hidden = false;
       tones.innerHTML = toneList.map((emoji, i) => `<button type="button" class="chat-emoji-item" data-tone-i="${i}">${emoji}</button>`).join('');
@@ -248,6 +264,7 @@ export function mountEmojiPicker(root, onPick) {
     choose(toneList[Number(btn.dataset.toneI)]);
   });
 
+  paintQuick();
   showGroup(loadRecent().length ? 'Recent' : 'Smileys & Emotion');
 
   return {

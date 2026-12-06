@@ -223,12 +223,20 @@ async def share_details_by_id(request: Request) -> Response:
 
 async def share_ui(request: Request) -> Response:
     try:
-        require_user(request)
+        user = require_user(request)
     except PermissionError:
         return PlainTextResponse("Authentication required", status_code=401)
     if not is_feature_enabled("file_share", True):
         return PlainTextResponse(FS_DISABLED_MSG, status_code=403)
-    return render_html(request, "share.html", shares={})
+    from aird.mail.actions import group_received, library_for
+
+    name = username_from_user(user) or ""
+    try:
+        received = group_received(library_for(db_conn(request), name, name, False))
+    except Exception:
+        logger.debug("received items unavailable", exc_info=True)
+        received = {"owner": name, "chat": [], "mail": [], "share": [], "truncated": False, "counts": {"chat": 0, "mail": 0, "share": 0}}
+    return render_html(request, "share.html", shares={}, received=received, chat_enabled=False)
 
 
 async def share_list(request: Request) -> Response:

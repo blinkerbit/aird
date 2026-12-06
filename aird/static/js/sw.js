@@ -3,7 +3,7 @@
  */
 'use strict';
 
-const STATIC_CACHE = 'aird-static-v4';
+const STATIC_CACHE = 'aird-static-v6';
 const viewingChatByClient = new Map();
 const shownNotifyIds = new Set();
 const endedCallIds = new Set();
@@ -37,6 +37,9 @@ function bypassCache(request, url) {
   if (request.headers.has('range')) return true;
   const path = url.pathname;
   if (path.startsWith('/api/') || path.startsWith('/ws')) return true;
+  if (path.startsWith('/webmail')) return true;
+  if (path.startsWith('/application/') || path.startsWith('/if/') || path.startsWith('/flows/')) return true;
+  if (path.startsWith('/outpost.goauthentik.io')) return true;
   if (path === '/sw.js' || path === '/sw-transfer.js' || path === '/health') return true;
   if (path === '/login' || path === '/logout' || path === '/admin/login') return true;
   return url.searchParams.get('download') === '1';
@@ -50,6 +53,10 @@ function isHashedStatic(url) {
   if (!url.pathname.startsWith('/static/')) return false;
   if (!url.searchParams.get('v')) return false;
   return /\.(js|mjs|css|png|svg|webp|gif|jpg|jpeg|ico|woff2?)$/.test(url.pathname);
+}
+
+function isAppCode(url) {
+  return url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/');
 }
 
 function isFont(url) {
@@ -234,6 +241,11 @@ globalThis.addEventListener('fetch', (event) => {
   }
   if (bypassCache(event.request, url)) return;
   if (url.pathname === SHELL || url.pathname === '/manifest.webmanifest') {
+    event.respondWith(networkFirstAsset(event.request, STATIC_CACHE));
+    return;
+  }
+  if (isHashedStatic(url) && isAppCode(url)) {
+    /* Always revalidate scripts and styles. A stale ?v= must not keep old chat code. */
     event.respondWith(networkFirstAsset(event.request, STATIC_CACHE));
     return;
   }

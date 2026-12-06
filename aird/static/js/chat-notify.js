@@ -284,6 +284,9 @@ import { setAppIconBadge } from './core/app-badge.js';
   function onEnhancedRequest(data) {
     const roomId = String(data?.room_id || '');
     if (!roomId) return;
+    const target = String(data?.to_session || '');
+    const mine = globalThis.AirdEnhancedSecure?.sessionId?.();
+    if (target && mine && target !== mine) return;
     const me = globalThis.__AIRD_CHAT_USER__ || '';
     if (data.from && me && String(data.from) === String(me)) return;
     if (pageIsLive()) markShown(data);

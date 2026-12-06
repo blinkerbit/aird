@@ -20,7 +20,7 @@ def create_participant_token(
     room: str,
     identity: str,
     name: str,
-    ttl_seconds: int = 300,
+    ttl_seconds: int = 6 * 60 * 60,
 ) -> str:
     now = int(time.time())
     header = {"alg": "HS256", "typ": "JWT"}
@@ -28,13 +28,20 @@ def create_participant_token(
         "iss": api_key,
         "sub": identity,
         "nbf": now,
-        "exp": now + max(60, min(3600, int(ttl_seconds))),
+        "exp": now + max(60, min(6 * 60 * 60, int(ttl_seconds))),
         "name": name or identity,
         "video": {
             "room": room,
             "roomJoin": True,
             "canPublish": True,
             "canSubscribe": True,
+            "canPublishData": True,
+            "canPublishSources": [
+                "camera",
+                "microphone",
+                "screen_share",
+                "screen_share_audio",
+            ],
         },
     }
     segments = [

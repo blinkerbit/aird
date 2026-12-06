@@ -55,9 +55,14 @@ The chat UI loads `livekit-client` from a vendored bundle:
 cd /home/vis/aird
 npm install
 npm run vendor:livekit
+npm run vendor:krisp
+npm run vendor:processors
+npm run vendor:mediapipe
+curl -fsSL -o aird/static/js/vendor/mediapipe/selfie_segmenter.tflite \
+  https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite
 ```
 
-Commit `aird/static/js/vendor/livekit-client.bundle.js` after building, or run the script on deploy.
+Commit the files under `aird/static/js/vendor/` after building, or run the scripts on deploy. The selfie model is not inside the MediaPipe npm package.
 
 ## API
 
@@ -74,12 +79,42 @@ Commit `aird/static/js/vendor/livekit-client.bundle.js` after building, or run t
 | `call_accept` | Client → hub → others |
 | `call_decline` | Client → hub |
 | `call_end` | Client → hub |
+| `call_mode` | Client → hub → others (`audio` or `video`) |
+
+In-call reactions and raise-hand go over the LiveKit data channel (`topic: aird.call`), not this socket.
+
+## What the web call includes
+
+- Microphone and camera, including mute, and switching a live call between voice and video.
+- Screen share on its own tile, with system audio when the browser allows it.
+- Microphone, speaker, and camera selection. A device unplug refreshes the lists.
+- Browser echo cancellation, noise suppression, and auto gain. Opus RED and DTX are requested.
+- Krisp noise cancellation, on by default. The device menu can switch it back to browser noise suppression. The Krisp model is downloaded from `integrations.livekit.io` (allowed in CSP when calls are on). A phone uses the low model. If the browser cannot run Krisp, the call stays on browser noise suppression and the menu says so.
+- Simulcast for VP8 and H.264. VP9 and AV1 use SVC (`L3T3_KEY`) instead. A backup codec is offered. `adaptiveStream` and `dynacast` pick the layer.
+- Picture presets: Auto, Saver, Clear, Sharp. Those cap the camera. They do not rewrite sender encodings underneath LiveKit.
+- Background blur and virtual backgrounds on the camera only (not the screen share). Choices are None, Blur, Slate, Sand, Forest, or your own image. MediaPipe and the segmentation model are served from this site. The browser needs WebGL2, `OffscreenCanvas`, and `VideoFrame`. If it does not, the camera stays unchanged and the menu says so.
+- A grid for more than one person. Click a remote tile to pin it. A shared screen takes the main cell.
+- 16:9 self-view, mirrored. Remote video can fit or fill the tile.
+- Each person has their own name. A dot shows connection quality. "Video paused" shows when the server pauses a stream. "Reconnecting…" shows during ICE or signal recovery.
+- A Sound button when the browser blocks audio or video playback.
+- Raise hand, and reactions (👍 👏 😂 ❤️ 🎉).
+- Local camera preview while a video call is ringing. The same tracks are published into the room, so the camera is not opened twice.
+- A REC label if LiveKit reports the room as recording.
+- Meet uses this same client.
+
+Tokens last 6 hours so a reconnect still works. They grant publish, subscribe, data, and the sources camera, microphone, screen share, and screen-share audio.
+
+## What is not included
+
+- **Call media end-to-end encryption.** Chat message text stays end-to-end encrypted in the browser. A call is only encrypted in transit to this LiveKit server (DTLS-SRTP). The server can forward the audio and video. Call media is not tied to the chat keys.
+- **Server recording.** Not offered. Nothing records a call. The REC label only listens for `room.isRecording`.
+- **RTMP ingress, SIP, agents, and live transcription.** Not running. `deploy/livekit/livekit.yaml` is signaling and WebRTC only. Ingress and SIP would be extra processes on this server. An agent or transcription worker would also run here, and would send audio to a third party only if that worker were pointed at an outside model. None of that is deployed, so call media is not sent out for it.
+- **Moderation.** Tokens do not grant `roomAdmin`, so a participant cannot kick or mute another person.
+- **LiveKit chat and RPC.** Aird chat is the message channel. In-call reactions use the data channel instead.
 
 ## Security notes
 
-- Tokens expire in ~5 minutes.
-- Room names are `aird-{conversationId}` (sanitized).
-- CSP `connect-src` includes the LiveKit origin when calls are enabled.
+- Tokens expire in 6 hours (reconnect needs a token that is still valid).
+- Room names are `aird-call-{callId}` (sanitized).
+- CSP, when calls are enabled: `connect-src` includes the LiveKit origin and `https://integrations.livekit.io`. `worker-src` and `script-src` include `blob:` for the Krisp worker and audio worklet. `script-src` includes `'wasm-unsafe-eval'` so the background model can compile.
 - Chat page sets `Permissions-Policy: camera=(self), microphone=(self)` when calls are on.
-
-End-to-end encryption of **message text** remains in chat E2E; **media E2E** (insertable streams) is not in the first slice.

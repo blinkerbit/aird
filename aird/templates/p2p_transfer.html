@@ -23,17 +23,17 @@
 
       /* Drop zone drag-over effect */
       .drop-zone.drag-over {
-        border-color: oklch(var(--p));
-        background-color: oklch(var(--p) / 0.08);
+        border-color: var(--color-primary);
+        background-color: color-mix(in oklch, var(--color-primary) 8%, transparent);
         transform: scale(1.01);
         transition: all 0.15s ease;
       }
 
       /* Mode button selected state */
       .mode-btn.selected {
-        border-color: oklch(var(--p));
-        background-color: oklch(var(--p) / 0.08);
-        box-shadow: 0 0 0 2px oklch(var(--p) / 0.4);
+        border-color: var(--color-primary);
+        background-color: color-mix(in oklch, var(--color-primary) 8%, transparent);
+        box-shadow: 0 0 0 2px color-mix(in oklch, var(--color-primary) 40%, transparent);
       }
 
       /* File icon SVG sizing */
@@ -49,7 +49,7 @@
       /* Custom thin scrollbar for file lists */
       #send-files-list, #received-files-list, #available-files-list, #log-container {
         scrollbar-width: thin;
-        scrollbar-color: oklch(var(--p) / 0.4) transparent;
+        scrollbar-color: color-mix(in oklch, var(--color-primary) 40%, transparent) transparent;
       }
 
       /* Mobile: stack share-code buttons vertically */

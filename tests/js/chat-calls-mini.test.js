@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clampMiniCallPosition,
   defaultMiniCallPosition,
+  stageLayoutFlags,
 } from '/static/js/chat-calls.js';
 
 describe('minimized call position helpers', () => {
@@ -24,5 +25,25 @@ describe('minimized call position helpers', () => {
     });
     expect(shifted.left).toBeLessThan(plain.left);
     expect(shifted.top).toBe(76);
+  });
+});
+
+describe('call stage layout', () => {
+  it('fills one tile and splits many', () => {
+    expect(stageLayoutFlags(['camera'], false)).toEqual({
+      multi: false,
+      screenshare: false,
+      pinned: false,
+    });
+    expect(stageLayoutFlags(['camera', 'camera'], false).multi).toBe(true);
+  });
+
+  it('gives a shared screen the main cell ahead of a pin', () => {
+    expect(stageLayoutFlags(['screen_share', 'camera'], true)).toEqual({
+      multi: true,
+      screenshare: true,
+      pinned: false,
+    });
+    expect(stageLayoutFlags(['camera', 'camera'], true).pinned).toBe(true);
   });
 });

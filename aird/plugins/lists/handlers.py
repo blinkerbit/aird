@@ -14,6 +14,91 @@ from aird.plugins.collab.reminders import is_reminders_enabled
 from aird.plugins.lists import is_lists_enabled
 
 
+def _canonical_users(conn, raw, *, skip: str = "") -> list[str]:
+    """Keep real, active accounts. Usernames match ignoring case."""
+    if not isinstance(raw, list):
+        raise ValueError("Participants must be a list")
+    found: list[str] = []
+    seen: set[str] = set()
+    skipped = (skip or "").strip().lower()
+    for item in raw:
+        name = str(item or "").strip()
+        if not name or name.lower() == skipped or name.lower() in seen:
+            continue
+        row = conn.execute(
+            "SELECT username, active FROM users WHERE username = ? COLLATE NOCASE",
+            (name,),
+        ).fetchone()
+        if not row or not row[1]:
+            raise ValueError(f"No user named {name}")
+        seen.add(str(row[0]).lower())
+        found.append(str(row[0]))
+    return found
+
+
+def _canonical_participants(conn, organizer: str, raw) -> list[str]:
+    return _canonical_users(conn, raw, skip=organizer)
+
+
+def _person_rows(handler: BaseHandler, names: list[str]) -> list[dict]:
+    labels: dict[str, str] = {}
+    if handler.db_conn is not None and names:
+        from aird.db.users import display_names_for_usernames
+
+        labels = display_names_for_usernames(handler.db_conn, names)
+    return [
+        {"username": name, "display_name": labels.get(name) or name}
+        for name in names
+    ]
+
+
+def _decorate_cards(handler: BaseHandler, data: dict) -> dict:
+    data["people"] = _person_rows(handler, data.get("people") or [])
+    labels = {row["username"].lower(): row for row in data["people"]}
+    extra: list[str] = []
+    for card in data.get("cards") or []:
+        for person in card.get("people") or []:
+            key = str(person if isinstance(person, str) else person.get("username") or "")
+            if key and key.lower() not in labels and key not in extra:
+                extra.append(key)
+    if extra:
+        for row in _person_rows(handler, extra):
+            labels[row["username"].lower()] = row
+    for card in data.get("cards") or []:
+        named = []
+        for person in card.get("people") or []:
+            key = str(person if isinstance(person, str) else person.get("username") or "")
+            named.append(labels.get(key.lower()) or {"username": key, "display_name": key})
+        card["people"] = named
+    return data
+
+
+def _group_payload(handler: BaseHandler, conn, group_id: str, name: str) -> dict | None:
+    data = lists_db.group_calendar(conn, group_id, name)
+    if not data:
+        return None
+    from aird.db import user_tags as user_tags_db
+    from aird.db.user_tag_collab import tag_ids_for_resource, tags_for_resource_display
+
+    owner = str(data.get("owner") or "")
+    data["tags"] = tags_for_resource_display(
+        handler.db_conn, owner, user_tags_db.KIND_LIST_GROUP, group_id, name
+    )
+    data["tag_ids"] = tag_ids_for_resource(
+        handler.db_conn, owner, user_tags_db.KIND_LIST_GROUP, group_id
+    )
+    data["participants"] = _person_rows(handler, data.get("participants") or [])
+    return _decorate_cards(handler, data)
+
+
+def _attach_shared(handler: BaseHandler, conn, detail: dict | None) -> dict | None:
+    if not detail or not detail.get("id"):
+        return detail
+    names = lists_db.shared_with_usernames(conn, str(detail["id"]))
+    detail["shared_with"] = _person_rows(handler, names)
+    return detail
+
+
 def _require(handler: BaseHandler) -> bool:
     if not is_lists_enabled():
         handler.set_status(404)
@@ -34,6 +119,54 @@ class ListPageHandler(BaseHandler):
         if not _require(self):
             return
         self.render("lists/index.html")
+
+
+class ListPreviewHandler(BaseHandler):
+    """Live list for a signed-in viewer. Everyone else gets a sign-in link and no items."""
+
+    @require_db
+    def get(self, list_id: str):
+        if not is_lists_enabled():
+            self.set_status(404)
+            self.write("Not found")
+            return
+        self.set_header("Cache-Control", "no-store")
+        self.set_header("X-Robots-Tag", "noindex")
+        item_id = self.get_argument("item", "")
+        user = self.current_user if isinstance(self.current_user, dict) else None
+        name = str((user or {}).get("username") or "")
+        path = lists_db.preview_path(list_id, item_id)
+        if not name:
+            from urllib.parse import quote
+
+            self.render(
+                "lists/preview.html",
+                signed_in=False,
+                login="/login?next=" + quote(path, safe=""),
+                preview=None,
+            )
+            return
+        if not user_may_use_plugin(PLUGIN_LISTS, name, self.db_conn):
+            self.set_status(403)
+            self.render("lists/preview.html", signed_in=True, login="", preview=None)
+            return
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write("Lists are unavailable")
+            return
+        try:
+            preview = lists_db.list_preview(conn, list_id, name, item_id)
+        finally:
+            conn.close()
+        if not preview:
+            self.set_status(403)
+        self.render(
+            "lists/preview.html",
+            signed_in=True,
+            login="",
+            preview=preview,
+        )
 
 
 class ListListHandler(BaseHandler, XSRFTokenMixin):
@@ -101,6 +234,7 @@ class ListListHandler(BaseHandler, XSRFTokenMixin):
             lst = augment_detail_tag_ids(
                 main, lst, viewer=name, kind=user_tags_db.KIND_LIST
             ) or lst
+            _attach_shared(self, conn, lst)
             self.write(lst)
         except ValueError as err:
             self.set_status(400)
@@ -142,6 +276,7 @@ class ListDetailHandler(BaseHandler, XSRFTokenMixin):
                 list_id,
                 name,
             )
+            _attach_shared(self, conn, detail)
             self.write(detail)
         finally:
             conn.close()
@@ -154,6 +289,14 @@ class ListDetailHandler(BaseHandler, XSRFTokenMixin):
         self.check_xsrf_cookie()
         name = require_username(self)
         body = parse_json(self)
+        participants = None
+        if "participants" in body:
+            try:
+                participants = _canonical_participants(self.db_conn, name, body.get("participants"))
+            except ValueError as err:
+                self.set_status(400)
+                self.write({"error": str(err)})
+                return
         conn = collab_conn()
         if conn is None:
             self.set_status(503)
@@ -167,7 +310,7 @@ class ListDetailHandler(BaseHandler, XSRFTokenMixin):
                 title=body.get("title") if "title" in body else None,
                 kind=body.get("kind") if "kind" in body else None,
                 visibility=body.get("visibility") if "visibility" in body else None,
-                participants=body.get("participants") if "participants" in body else None,
+                participants=participants,
                 slug=body.get("slug") if "slug" in body else None,
                 notes=body.get("notes") if "notes" in body else None,
                 allow_forward=bool(body.get("allow_forward")) if "allow_forward" in body else None,
@@ -192,6 +335,7 @@ class ListDetailHandler(BaseHandler, XSRFTokenMixin):
             detail = augment_detail_tag_ids(
                 main, detail, viewer=name, kind=user_tags_db.KIND_LIST
             )
+            _attach_shared(self, conn, detail)
             notify_changed(conn, "list", list_id)
             notify_event(conn, kind="list", artifact_id=list_id, actor=name, preview="Updated the list")
             self.write(detail)
@@ -346,6 +490,180 @@ class ListItemHandler(BaseHandler, XSRFTokenMixin):
             conn.close()
 
 
+class ListItemMembersHandler(BaseHandler, XSRFTokenMixin):
+    @tornado.web.authenticated
+    @require_db
+    def patch(self, list_id: str, item_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        body = parse_json(self)
+        try:
+            members = _canonical_participants(self.db_conn, name, body.get("participants"))
+        except ValueError as err:
+            self.set_status(400)
+            self.write({"error": str(err)})
+            return
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            detail = lists_db.set_item_members(conn, list_id, item_id, name, members)
+            if not detail:
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            _attach_shared(self, conn, detail)
+            notify_changed(conn, "list", list_id)
+            self.write(detail)
+        finally:
+            conn.close()
+
+
+class ListCalendarHandler(BaseHandler):
+    @tornado.web.authenticated
+    @require_db
+    def get(self, list_id: str):
+        if not _require(self):
+            return
+        name = require_username(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            data = lists_db.list_calendar(conn, list_id, name)
+            if not data:
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            self.write(_decorate_cards(self, data))
+        finally:
+            conn.close()
+
+
+class ListEventsHandler(BaseHandler, XSRFTokenMixin):
+    @tornado.web.authenticated
+    @require_db
+    def post(self, list_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        body = parse_json(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            event = lists_db.schedule_event(
+                conn,
+                list_id,
+                name,
+                title=str(body.get("title") or ""),
+                starts_at=str(body.get("starts_at") or ""),
+                ends_at=str(body.get("ends_at") or ""),
+                item_id=str(body.get("item_id") or "") or None,
+                meet=bool(body.get("meet")),
+                repeat=body.get("repeat") if isinstance(body.get("repeat"), dict) else None,
+            )
+            if not event:
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            event["invite"] = lists_db.send_event_invites(conn, list_id, str(event.get("id") or ""), name) or {}
+            notify_changed(conn, "list", list_id)
+            self.write(event)
+        except ValueError as err:
+            self.set_status(400)
+            self.write({"error": str(err)})
+        finally:
+            conn.close()
+
+
+class ListEventInviteHandler(BaseHandler, XSRFTokenMixin):
+    @tornado.web.authenticated
+    @require_db
+    def post(self, list_id: str, event_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            result = lists_db.send_event_invites(conn, list_id, event_id, name)
+            if result is None:
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            self.write(result)
+        finally:
+            conn.close()
+
+
+class ListEventHandler(BaseHandler, XSRFTokenMixin):
+    @tornado.web.authenticated
+    @require_db
+    def delete(self, list_id: str, event_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            if not lists_db.cancel_event(conn, list_id, event_id, name):
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            notify_changed(conn, "list", list_id)
+            self.write({"ok": True})
+        finally:
+            conn.close()
+
+    @tornado.web.authenticated
+    @require_db
+    def patch(self, list_id: str, event_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        body = parse_json(self)
+        try:
+            participants = _canonical_users(self.db_conn, body.get("participants"))
+        except ValueError as err:
+            self.set_status(400)
+            self.write({"error": str(err)})
+            return
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            event = lists_db.set_event_attendees(conn, list_id, event_id, name, participants)
+            if not event:
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            notify_changed(conn, "list", list_id)
+            self.write(event)
+        finally:
+            conn.close()
+
+
 class ListSyncHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db
@@ -462,6 +780,27 @@ class ListGroupListHandler(BaseHandler, XSRFTokenMixin):
 class ListGroupHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db
+    def get(self, group_id: str):
+        if not _require(self):
+            return
+        name = require_username(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            data = _group_payload(self, conn, group_id, name)
+            if not data:
+                self.set_status(404)
+                self.write({"error": "Not found"})
+                return
+            self.write(data)
+        finally:
+            conn.close()
+
+    @tornado.web.authenticated
+    @require_db
     def patch(self, group_id: str):
         if not _require(self):
             return
@@ -474,18 +813,46 @@ class ListGroupHandler(BaseHandler, XSRFTokenMixin):
             self.write({"error": "Database unavailable"})
             return
         try:
-            group = lists_db.update_group(
-                conn,
-                name,
-                group_id,
-                name=body.get("name") if "name" in body else None,
-                sort_order=body.get("sort_order") if "sort_order" in body else None,
-            )
-            if not group:
+            if "name" in body or "sort_order" in body:
+                group = lists_db.update_group(
+                    conn,
+                    name,
+                    group_id,
+                    name=body.get("name") if "name" in body else None,
+                    sort_order=body.get("sort_order") if "sort_order" in body else None,
+                )
+                if not group:
+                    self.set_status(404)
+                    self.write({"error": "Not found"})
+                    return
+            if "participants" in body:
+                try:
+                    guests = _canonical_users(self.db_conn, body.get("participants"), skip=name)
+                except ValueError as err:
+                    self.set_status(400)
+                    self.write({"error": str(err)})
+                    return
+                if lists_db.set_group_participants(conn, group_id, name, guests) is None:
+                    self.set_status(404)
+                    self.write({"error": "Not found"})
+                    return
+            if "tag_ids" in body and self.db_conn is not None:
+                from aird.db import user_tags as user_tags_db
+                from aird.db.user_tag_collab import replace_artifact_tag_links
+
+                replace_artifact_tag_links(
+                    self.db_conn,
+                    owner_username=name,
+                    kind=user_tags_db.KIND_LIST_GROUP,
+                    resource_key=group_id,
+                    tag_ids=body.get("tag_ids"),
+                )
+            data = _group_payload(self, conn, group_id, name)
+            if not data:
                 self.set_status(404)
                 self.write({"error": "Not found"})
                 return
-            self.write(group)
+            self.write(data)
         finally:
             conn.close()
 
@@ -507,6 +874,120 @@ class ListGroupHandler(BaseHandler, XSRFTokenMixin):
                 self.write({"error": "Not found"})
                 return
             self.write({"ok": True})
+        finally:
+            conn.close()
+
+
+class ListGroupEventsHandler(BaseHandler, XSRFTokenMixin):
+    @tornado.web.authenticated
+    @require_db
+    def post(self, group_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        body = parse_json(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            event = lists_db.schedule_group_event(
+                conn,
+                group_id,
+                name,
+                title=str(body.get("title") or ""),
+                starts_at=str(body.get("starts_at") or ""),
+                ends_at=str(body.get("ends_at") or ""),
+                meet=bool(body.get("meet")),
+                repeat=body.get("repeat") if isinstance(body.get("repeat"), dict) else None,
+            )
+            if not event:
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            event["invite"] = lists_db.send_event_invites(conn, "", str(event.get("id") or ""), name) or {}
+            self.write(event)
+        except ValueError as err:
+            self.set_status(400)
+            self.write({"error": str(err)})
+        finally:
+            conn.close()
+
+
+class ListGroupEventHandler(BaseHandler, XSRFTokenMixin):
+    @tornado.web.authenticated
+    @require_db
+    def delete(self, group_id: str, event_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            if not lists_db.cancel_event(conn, "", event_id, name):
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            self.write({"ok": True})
+        finally:
+            conn.close()
+
+    @tornado.web.authenticated
+    @require_db
+    def patch(self, group_id: str, event_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        body = parse_json(self)
+        try:
+            participants = _canonical_users(self.db_conn, body.get("participants"))
+        except ValueError as err:
+            self.set_status(400)
+            self.write({"error": str(err)})
+            return
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            event = lists_db.set_event_attendees(conn, "", event_id, name, participants)
+            if not event:
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            self.write(event)
+        finally:
+            conn.close()
+
+
+class ListGroupEventInviteHandler(BaseHandler, XSRFTokenMixin):
+    @tornado.web.authenticated
+    @require_db
+    def post(self, group_id: str, event_id: str):
+        if not _require(self):
+            return
+        self.check_xsrf_cookie()
+        name = require_username(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            result = lists_db.send_event_invites(conn, "", event_id, name)
+            if result is None:
+                self.set_status(403)
+                self.write({"error": "Forbidden"})
+                return
+            self.write(result)
         finally:
             conn.close()
 

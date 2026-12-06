@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+from urllib.parse import quote
 
 from aird.db.config import load_json_server_config, save_json_server_config
 
@@ -18,10 +19,14 @@ logger = logging.getLogger(__name__)
 CONFIG_KEY = "authentik_sso"
 DEFAULT_USERNAME_HEADER = "X-authentik-username"
 DEFAULT_NAME_HEADER = "X-authentik-name"
-# End the Authentik user session, then the proxy cookie, so Aird cannot sign
-# the browser straight back in.
+# End the Authentik user session, then the proxy cookie, then land on Aird login.
+# Nested query values must be encoded or sign_out drops the final redirect.
+_LOGOUT_LANDING = "/login?logged_out=1"
+_OUTPOST_SIGN_OUT = "/outpost.goauthentik.io/sign_out?rd=" + quote(
+    _LOGOUT_LANDING, safe=""
+)
 DEFAULT_LOGOUT_URL = (
-    "/flows/-/default/invalidation/?next=/outpost.goauthentik.io/sign_out"
+    "/flows/-/default/invalidation/?next=" + quote(_OUTPOST_SIGN_OUT, safe="")
 )
 DEFAULT_PASSWORD_URL = "/if/flow/default-password-change/"
 SECRET_HEADER = "X-Aird-Authentik-Secret"

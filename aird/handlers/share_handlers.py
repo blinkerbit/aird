@@ -723,7 +723,20 @@ class ShareFilesHandler(BaseHandler):
         body="Feature disabled: File sharing is currently disabled by administrator",
     )
     def get(self):
-        self.render("share.html", shares={}, chat_enabled=is_chat_enabled() and user_may_use_plugin(PLUGIN_CHAT, get_username_string_for_db(self), self.db_conn))
+        from aird.mail.actions import group_received, library_for
+
+        name = get_username_string_for_db(self)
+        try:
+            received = group_received(library_for(self.db_conn, name, name, False))
+        except Exception:
+            logging.debug("received items unavailable", exc_info=True)
+            received = {"owner": name, "chat": [], "mail": [], "share": [], "truncated": False, "counts": {"chat": 0, "mail": 0, "share": 0}}
+        self.render(
+            "share.html",
+            shares={},
+            received=received,
+            chat_enabled=is_chat_enabled() and user_may_use_plugin(PLUGIN_CHAT, name, self.db_conn),
+        )
 
 
 class ShareCreateHandler(XSRFTokenMixin, BaseHandler):

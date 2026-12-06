@@ -8,7 +8,8 @@ import { escapeHtml } from './core/dom-safe.js';
 const DESKTOP_MQ = '(min-width: 1024px)';
 const MAX_WINDOWS = 3;
 const STATE_KEY = 'aird.chat.dock';
-const STYLE_VER = '1';
+const STYLE_VER = '2';
+const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif', 'svg']);
 
 /** @typedef {{ id: string, title: string, collapsed: boolean }} DockWin */
 
@@ -140,6 +141,12 @@ function ensureStyles() {
     .chat-dock-msg--theirs{align-self:flex-start;background:var(--color-base-100,#fff);border:1px solid color-mix(in oklch,var(--color-base-300,#d4d4d8) 80%,transparent);border-bottom-left-radius:.25rem}
     .chat-dock-msg--meta{align-self:center;font-size:.72rem;opacity:.6;background:transparent;border:0;padding:.15rem}
     .chat-dock-msg a{color:inherit;text-decoration:underline}
+    .chat-dock-att-stack{display:flex;flex-direction:column;gap:6px;margin-top:4px;max-width:100%}
+    .chat-dock-att-img{display:block;line-height:0;border-radius:8px;overflow:hidden;max-width:min(100%,200px)}
+    .chat-dock-att-img img{display:block;width:auto;height:auto;max-width:100%;max-height:120px;object-fit:contain;background:color-mix(in oklch,var(--color-base-content,#111) 6%,transparent)}
+    .chat-dock-msg--mine .chat-dock-att-img img{background:rgba(255,255,255,.14)}
+    .chat-dock-att-file{display:block;font-size:.78rem;opacity:.92;text-decoration:underline;word-break:break-all}
+    .chat-dock-att-audio{max-width:100%;height:2rem}
     .chat-dock-composer{display:flex;gap:.4rem;align-items:flex-end;padding:.5rem .55rem;border-top:1px solid color-mix(in oklch,var(--color-base-300,#d4d4d8) 75%,transparent);background:var(--color-base-100,#fff);flex-shrink:0}
     .chat-dock-composer textarea{flex:1;min-height:2.35rem;max-height:6.5rem;resize:none;border:1px solid color-mix(in oklch,var(--color-base-300,#d4d4d8) 85%,transparent);border-radius:.75rem;padding:.45rem .6rem;font:inherit;font-size:.88rem;background:var(--color-base-100,#fff);color:inherit}
     .chat-dock-send{appearance:none;border:0;cursor:pointer;width:2.35rem;height:2.35rem;border-radius:999px;background:var(--color-primary,#3b82f6);color:var(--color-primary-content,#fff);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -203,6 +210,60 @@ async function decryptMsg(convId, msg) {
   }
 }
 
+function msgAttachments(msg) {
+  const meta = msg.metadata || {};
+  if (Array.isArray(meta.attachments) && meta.attachments.length) return meta.attachments;
+  if (meta.owner_rel) return [meta];
+  return [];
+}
+
+function dockFileUrl(msg, index = 0) {
+  const base = msg.file_url || `/api/chat/conversations/${msg.conversation_id}/messages/${msg.id}/file`;
+  return index ? `${base}?i=${index}` : base;
+}
+
+function isDockVoiceAtt(att) {
+  if (!att) return false;
+  if (att.media_kind === 'voice') return true;
+  const name = String(att.original_name || att.name || '').toLowerCase();
+  const stem = name.replace(/\.[^.]+$/, '');
+  const ext = name.split('.').pop();
+  const audioExt = new Set(['m4a', 'mp4', 'aac', 'mp3', 'ogg', 'opus', 'webm', 'wav', 'flac']);
+  return stem.startsWith('voice_') && audioExt.has(ext);
+}
+
+function isDockImageAtt(att, msg) {
+  if (isDockVoiceAtt(att)) return false;
+  if (att?.media_kind === 'folder') return false;
+  const kind = att?.media_kind || (msg?.msg_type === 'gif' ? 'gif' : '');
+  if (kind === 'image' || kind === 'gif') return true;
+  const name = String(att?.original_name || '').toLowerCase();
+  const ext = name.split('.').pop();
+  return IMAGE_EXTS.has(ext);
+}
+
+function dockAttachmentHtml(msg) {
+  const atts = msgAttachments(msg);
+  const typesWithFile = msg.msg_type === 'file' || msg.msg_type === 'gif' || msg.msg_type === 'image';
+  if (!atts.length && typesWithFile) {
+    const url = dockFileUrl(msg, 0);
+    return `<div class="chat-dock-att-stack"><a class="chat-dock-att-file" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Attachment</a></div>`;
+  }
+  if (!atts.length) return '';
+  const parts = atts.map((att, i) => {
+    const url = dockFileUrl(msg, i);
+    const name = escapeHtml(att.original_name || 'file');
+    if (isDockImageAtt(att, msg)) {
+      return `<a class="chat-dock-att-img" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${name}"><img src="${escapeHtml(url)}" alt="${name}" loading="lazy" decoding="async"></a>`;
+    }
+    if (isDockVoiceAtt(att)) {
+      return `<audio class="chat-dock-att-audio" controls preload="none" src="${escapeHtml(url)}"></audio>`;
+    }
+    return `<a class="chat-dock-att-file" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${name}</a>`;
+  });
+  return `<div class="chat-dock-att-stack">${parts.join('')}</div>`;
+}
+
 function paintMessages(convId) {
   const body = root?.querySelector(`.chat-dock-window[data-conv="${CSS.escape(convId)}"] .chat-dock-body`);
   if (!body) return;
@@ -215,10 +276,12 @@ function paintMessages(convId) {
   body.innerHTML = msgs.map((m) => {
     const mine = String(m.sender_username || '') === me;
     const cls = mine ? 'chat-dock-msg--mine' : 'chat-dock-msg--theirs';
-    const att = Array.isArray(m.metadata?.attachments) && m.metadata.attachments.length
-      ? `<div><em>${m.metadata.attachments.length} attachment(s)</em></div>`
-      : '';
-    return `<div class="chat-dock-msg ${cls}">${m._body || ''}${att}</div>`;
+    const att = dockAttachmentHtml(m);
+    const textBody = (m._body || '').trim();
+    const showText = textBody || !att;
+    const bodyHtml = showText ? (textBody || '<em>Encrypted message</em>') : '';
+    const sep = bodyHtml && att ? '<br>' : '';
+    return `<div class="chat-dock-msg ${cls}">${bodyHtml}${sep}${att}</div>`;
   }).join('');
   body.scrollTop = body.scrollHeight;
 }
@@ -568,6 +631,18 @@ function onWs(data) {
       const win = windows.find((w) => w.id === cid);
       if (win && !win.collapsed) markRead(cid, prepared);
     })();
+  } else if (data.type === 'chat_group' && data.conversation_id) {
+    const cached = convCache.get(data.conversation_id);
+    if (cached) {
+      if (typeof data.title === 'string' && data.title) cached.title = data.title;
+      if (typeof data.avatar_url === 'string') cached.avatar_url = data.avatar_url;
+    }
+    const win = windows.find((w) => w.id === data.conversation_id);
+    if (win && data.title) {
+      win.title = data.title;
+      writeState();
+    }
+    render();
   } else if (data.type === 'chat_message_deleted' && data.conversation_id && isOpen(data.conversation_id)) {
     void loadThread(data.conversation_id);
   } else if ((data.type === 'chat_wake' || data.type === 'chat_ws_open') && windows.length) {

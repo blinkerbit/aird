@@ -68,6 +68,19 @@ from aird.handlers.abac_handlers import (
     PolicyDecisionsAPIHandler,
     PolicyDecisionsWebSocket,
 )
+from aird.handlers.invite_signup_handlers import (
+    AdminAirdInviteHandler,
+    AvatarHandler,
+    InviteCompleteHandler,
+    InviteOtpSendHandler,
+    InviteOtpVerifyHandler,
+    InviteSignupHandler,
+    ProfileAvatarHandler,
+)
+from aird.handlers.invite_handlers import (
+    AdminInvitesHandler,
+    AuthentikEnrollWebhook,
+)
 from aird.handlers.admin_handlers import (
     AdminAuditHandler,
     AdminAuthentikSsoAPIHandler,
@@ -109,6 +122,13 @@ from aird.handlers.api_handlers import (
     SuperSearchHandler,
     SuperSearchWebSocketHandler,
     UserSearchAPIHandler,
+)
+from aird.handlers.mail_handlers import (
+    CalendarFeedHandler,
+    HelpHandler,
+    LibraryHandler,
+    ProfileMailHandler,
+    ResetPasswordHandler,
 )
 from aird.handlers.auth_handlers import (
     AdminLoginHandler,
@@ -277,6 +297,11 @@ def make_app(
         (r"/logout", LogoutHandler),
         (r"/auth/mandatory-password", MandatoryPasswordHandler),
         (r"/profile", ProfileHandler),
+        (r"/profile/mail", ProfileMailHandler),
+        (r"/help", HelpHandler),
+        (r"/reset-password", ResetPasswordHandler),
+        (r"/library", LibraryHandler),
+        (r"/calendar/feed/([A-Za-z0-9_-]+)\.ics", CalendarFeedHandler),
         (r"/api/sessions", SessionListAPIHandler),
         (r"/api/sessions/([^/]+)/revoke", SessionRevokeAPIHandler),
         (r"/.well-known/assetlinks.json", AndroidAssetLinksHandler),
@@ -294,6 +319,15 @@ def make_app(
         (r"/admin/api/feature-flags", AdminFeatureFlagAPIHandler),
         (r"/admin/api/authentik-sso", AdminAuthentikSsoAPIHandler),
         (r"/admin/users", AdminUsersHandler),
+        (r"/admin/users/invite", AdminAirdInviteHandler),
+        (r"/invite/([A-Za-z0-9_-]+)", InviteSignupHandler),
+        (r"/api/invite/otp/send", InviteOtpSendHandler),
+        (r"/api/invite/otp/verify", InviteOtpVerifyHandler),
+        (r"/api/invite/complete", InviteCompleteHandler),
+        (r"/api/avatar/([^/]+)", AvatarHandler),
+        (r"/api/profile/avatar", ProfileAvatarHandler),
+        (r"/admin/invites", AdminInvitesHandler),
+        (r"/api/authentik/enrolled", AuthentikEnrollWebhook),
         (r"/admin/plugins", AdminPluginsHandler),
         (r"/admin/api/onedrive/device-start", AdminOneDriveDeviceStartHandler),
         (r"/admin/api/onedrive/device-poll", AdminOneDriveDevicePollHandler),
@@ -905,6 +939,9 @@ def main():
     constants.ADMIN_TOKEN = config.ADMIN_TOKEN
     constants.ROOT_DIR = os.path.abspath(config.ROOT_DIR)
     constants.MULTI_USER = config.MULTI_USER
+    from aird.mail.settings import load_mail_env
+
+    load_mail_env()
 
     if constants.MULTI_USER:
         logger.info(

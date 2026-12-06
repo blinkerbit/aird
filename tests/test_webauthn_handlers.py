@@ -66,6 +66,22 @@ class TestWebAuthnStatusHandler:
         assert payload["enabled"] is True
         assert payload["rpId"] == "localhost"
 
+    def test_each_public_host_keeps_its_own_rp_id(self, monkeypatch):
+        from aird.core.webauthn_config import resolve_webauthn_config
+
+        monkeypatch.setenv(
+            "AIRD_WEBAUTHN_ORIGIN",
+            "https://host-1.provider.test,https://example.net",
+        )
+        monkeypatch.setenv("AIRD_WEBAUTHN_RP_ID", "host-1.provider.test")
+        self.mock_request.host = "example.net"
+        self.mock_request.protocol = "https"
+        handler = prepare_handler(WebAuthnStatusHandler(self.mock_app, self.mock_request))
+        rp_id, _, origins = resolve_webauthn_config(handler)
+        assert rp_id == "example.net"
+        assert "https://host-1.provider.test" in origins
+        assert "https://example.net" in origins
+
 
 class TestWebAuthnAuthOptionsHandler:
     def setup_method(self):

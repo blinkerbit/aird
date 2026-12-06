@@ -27,8 +27,52 @@
       <p class="aird-page-lead">Create links, manage access, and open files others have shared with you.</p>
     </header>
 
+    <!-- Create share -->
+    <div class="share-create-toolbar flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h2 class="aird-section-title">Create a share</h2>
+        <p class="text-sm text-base-content/60 mt-1">Pick files or folders from your library, then configure access.</p>
+      </div>
+      <button type="button" class="btn btn-primary" id="startCreateShareBtn" aria-expanded="false" aria-controls="shareFilePickerSection">
+        Create Share
+      </button>
+    </div>
+
+    <!-- File picker (hidden until Create Share) -->
+    <section id="shareFilePickerSection" class="share-file-picker-section share-file-picker-hidden mt-4" aria-hidden="true">
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+        <h3 class="text-lg font-semibold m-0 tracking-tight">Select files</h3>
+        <div class="flex gap-2">
+          <button type="button" class="btn btn-sm btn-ghost" id="cancelCreateShareBtn">Close</button>
+          <button type="button" class="btn btn-sm" id="selectAllVisible">Select All</button>
+          <button type="button" class="btn btn-sm btn-outline" id="openCloudBrowser">Cloud Drives</button>
+        </div>
+      </div>
+      <div class="aird-pathbar text-sm mb-4" aria-label="Current directory">
+        <span id="currentPath" class="inline-flex flex-wrap items-center gap-x-1 gap-y-1">Browse &amp; select files</span>
+      </div>
+      <div class="overflow-x-auto aird-table-wrap mb-6">
+      <table class="table table-zebra w-full" id="fileTable">
+        <thead>
+          <tr>
+            <th class="select-col px-4 py-3">✓</th>
+            <th class="name-col px-4 py-3">Name</th>
+            <th class="size-col px-4 py-3">Size</th>
+            <th class="modified-col px-4 py-3">Modified</th>
+            <th class="actions-col px-4 py-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="fileTableBody">
+          <tr>
+            <td colspan="5" class="p-6 text-center text-base-content/50 text-sm">Open this section to browse files.</td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+    </section>
+
     <!-- My Shares -->
-    <div class="mt-2">
+    <div class="mt-8">
       <div class="flex items-center justify-between mb-4">
         <h2 class="aird-section-title">My Shares (<span id="activeSharesCount" class="count">0</span>)</h2>
         <button id="refreshSharesBtn" class="btn btn-sm btn-ghost gap-1" title="Refresh shares list">
@@ -85,56 +129,50 @@
       </div>
     </div>
 
-    <!-- From chat (hidden when empty or chat disabled) -->
-    <div class="mt-8 hidden" id="fromChatSection"{% if not chat_enabled %} data-chat-disabled{% end %}>
-      <h2 class="aird-section-title mb-4">From chat (<span id="fromChatCount" class="count">0</span> files)</h2>
-      <p class="text-sm text-base-content/60 mb-3">Files copied into your workspace at <code>.aird-shares/&lt;sender&gt;/</code>. Grouped by who sent them.</p>
-      <div id="fromChatGroups" class="space-y-2"></div>
-    </div>
-
-    <!-- Create share -->
-    <div class="share-create-toolbar mt-8 flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h2 class="aird-section-title">Create a share</h2>
-        <p class="text-sm text-base-content/60 mt-1">Pick files or folders from your library, then configure access.</p>
-      </div>
-      <button type="button" class="btn btn-primary" id="startCreateShareBtn" aria-expanded="false" aria-controls="shareFilePickerSection">
-        Create Share
-      </button>
-    </div>
-
-    <!-- File picker (hidden until Create Share) -->
-    <section id="shareFilePickerSection" class="share-file-picker-section share-file-picker-hidden mt-4" aria-hidden="true">
-      <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
-        <h3 class="text-lg font-semibold m-0 tracking-tight">Select files</h3>
-        <div class="flex gap-2">
-          <button type="button" class="btn btn-sm btn-ghost" id="cancelCreateShareBtn">Close</button>
-          <button type="button" class="btn btn-sm" id="selectAllVisible">Select All</button>
-          <button type="button" class="btn btn-sm btn-outline" id="openCloudBrowser">Cloud Drives</button>
+    <section class="received mt-8" id="fromChatSection" data-static="1" data-owner="{{ escape(received['owner']) }}">
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+        <div>
+          <h2 class="aird-section-title">Received</h2>
+          <p class="text-sm text-base-content/60 mt-1">Files from chat, email, and shares, grouped by person.</p>
+        </div>
+        <div class="join received-switch" role="tablist" aria-label="Received from">
+          <button type="button" class="btn btn-sm join-item is-on" data-received="chat" role="tab" aria-selected="true">From chat <span class="badge badge-ghost badge-xs">{{ received['counts']['chat'] }}</span></button>
+          <button type="button" class="btn btn-sm join-item btn-ghost" data-received="mail" role="tab" aria-selected="false">Emails <span class="badge badge-ghost badge-xs">{{ received['counts']['mail'] }}</span></button>
+          <button type="button" class="btn btn-sm join-item btn-ghost" data-received="share" role="tab" aria-selected="false">Files <span class="badge badge-ghost badge-xs">{{ received['counts']['share'] }}</span></button>
         </div>
       </div>
-      <div class="aird-pathbar text-sm mb-4" aria-label="Current directory">
-        <span id="currentPath" class="inline-flex flex-wrap items-center gap-x-1 gap-y-1">Browse &amp; select files</span>
+      <div class="flex flex-wrap gap-2 mb-4">
+        <input id="receivedUser" class="input input-bordered input-sm w-40" type="search" placeholder="User" aria-label="Search by user" />
+        <input id="receivedFile" class="input input-bordered input-sm w-48" type="search" placeholder="Filename" aria-label="Search by filename" />
       </div>
-      <div class="overflow-x-auto aird-table-wrap mb-6">
-      <table class="table table-zebra w-full" id="fileTable">
-        <thead>
-          <tr>
-            <th class="select-col px-4 py-3">✓</th>
-            <th class="name-col px-4 py-3">Name</th>
-            <th class="size-col px-4 py-3">Size</th>
-            <th class="modified-col px-4 py-3">Modified</th>
-            <th class="actions-col px-4 py-3 text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody id="fileTableBody">
-          <tr>
-            <td colspan="5" class="p-6 text-center text-base-content/50 text-sm">Open this section to browse files.</td>
-          </tr>
-        </tbody>
-      </table>
+      <p id="receivedMsg" class="text-sm mb-3 hidden"></p>
+      {% if received['truncated'] %}
+      <p class="text-sm text-base-content/60 mb-3">Showing the 400 most recent files.</p>
+      {% end %}
+      {% set library = received %}
+      {% for source in ('chat', 'mail', 'share') %}
+      <div class="received-source space-y-2" data-source="{{ source }}"{% if source != 'chat' %} hidden{% end %}>
+        {% if not received[source] %}
+        <p class="text-sm text-base-content/60">Nothing here yet.</p>
+        {% end %}
+        {% for person in received[source] %}
+        <div class="received-person collapse collapse-arrow bg-base-100 border border-base-300 rounded-box" data-person="{{ escape(person['name'].lower()) }}">
+          <input type="checkbox" aria-label="Show files from {{ escape(person['name']) }}" />
+          <div class="collapse-title font-medium flex flex-wrap items-center gap-2 min-w-0 pr-10">
+            <span class="font-semibold truncate">{{ escape(person['name']) }}</span>
+            <span class="badge badge-ghost badge-sm">{{ len(person['files']) }}</span>
+          </div>
+          <div class="collapse-content">
+            {% for item in person['files'] %}
+            {% include '_library_file.html' %}
+            {% end %}
+          </div>
+        </div>
+        {% end %}
       </div>
+      {% end %}
     </section>
+
     </div>
 
   <!-- Sticky selection bar (appears when files are selected); uses .selection-bar.visible from app.css (same as browse) -->
@@ -402,6 +440,47 @@
   </dialog>
 
   <!-- aird-core.js loads once via _app_nav_header.html above -->
+  <script nonce="{{ csp_nonce }}">
+  (function () {
+    var root = document.getElementById('fromChatSection');
+    if (!root) return;
+    var userBox = document.getElementById('receivedUser');
+    var fileBox = document.getElementById('receivedFile');
+    function apply() {
+      var who = (userBox && userBox.value || '').trim().toLowerCase();
+      var name = (fileBox && fileBox.value || '').trim().toLowerCase();
+      root.querySelectorAll('.received-person').forEach(function (group) {
+        var person = group.getAttribute('data-person') || '';
+        var personOk = !who || person.indexOf(who) !== -1;
+        var any = false;
+        group.querySelectorAll('.library-file').forEach(function (row) {
+          var fileOk = !name || (row.getAttribute('data-name') || '').indexOf(name) !== -1;
+          var showRow = personOk && fileOk;
+          row.classList.toggle('hidden', !showRow);
+          if (showRow) any = true;
+        });
+        group.classList.toggle('hidden', !any);
+      });
+    }
+    if (userBox) userBox.addEventListener('input', apply);
+    if (fileBox) fileBox.addEventListener('input', apply);
+    root.querySelectorAll('[data-received]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var source = button.getAttribute('data-received');
+        root.querySelectorAll('[data-received]').forEach(function (item) {
+          var on = item === button;
+          item.classList.toggle('is-on', on);
+          item.classList.toggle('btn-ghost', !on);
+          item.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        root.querySelectorAll('.received-source').forEach(function (panel) {
+          panel.hidden = panel.getAttribute('data-source') !== source;
+        });
+      });
+    });
+  })();
+  </script>
+  <script nonce="{{ csp_nonce }}" type="module" src="{{ static_url('js/tags/share-tags.js') }}"></script>
   <script src="{{ static_url('js/share/app.js') }}"></script>
   <script src="{{ static_url('js/theme.js') }}" defer></script>
 </body>

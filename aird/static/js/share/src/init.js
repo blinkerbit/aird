@@ -267,6 +267,25 @@ export function initSharePage() {
       }
     });
 
+    const shareRowActions = {
+      copyToClipboard: 'Copy',
+      openShare: 'Open',
+      manageShare: 'Manage',
+      revokeShare: 'Revoke',
+      deleteChatShare: 'Remove from workspace',
+    };
+    globalThis.AirdContextMenu?.add((target) => {
+      const row = target?.closest?.('tr');
+      if (!row) return null;
+      const buttons = [...row.querySelectorAll('[data-action]')].filter((el) => shareRowActions[el.dataset.action]);
+      if (!buttons.length) return null;
+      return buttons.map((el) => ({
+        label: el.getAttribute('title') || shareRowActions[el.dataset.action],
+        danger: el.dataset.action === 'revokeShare' || el.dataset.action === 'deleteChatShare',
+        action: () => el.click(),
+      }));
+    });
+
     document.addEventListener('change', function (e) {
       const el = e.target.closest('[data-action]');
       if (!el) return;

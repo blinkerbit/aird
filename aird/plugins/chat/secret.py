@@ -109,8 +109,36 @@ class EnhancedSecureHub:
         self._rooms: dict[str, EnhancedSecureRoom] = {}
         self._pair: dict[tuple[str, str], str] = {}
         self._offline: dict[str, int] = {}
+        # room_id → {username: session_id} — tab-scoped; never durable across devices.
+        self._sessions: dict[str, dict[str, str]] = {}
         self._db_path: str | None = None
         self._conn: sqlite3.Connection | None = None
+
+    def bind_session(
+        self,
+        room_id: str,
+        username: str,
+        session_id: str | None,
+        *,
+        replace: bool = False,
+    ) -> None:
+        sid = str(session_id or "").strip()[:80]
+        if not room_id or not username or not sid:
+            return
+        with self._lock:
+            bag = self._sessions.setdefault(room_id, {})
+            current = bag.get(username)
+            if current and current != sid and not replace:
+                raise ValueError("Enhanced Secure Chat is already open in another tab")
+            bag[username] = sid
+
+    def session_for(self, room_id: str, username: str) -> str | None:
+        with self._lock:
+            return (self._sessions.get(room_id) or {}).get(username)
+
+    def clear_room_sessions(self, room_id: str) -> None:
+        with self._lock:
+            self._sessions.pop(room_id, None)
 
     def use_shared(self, path: str) -> None:
         self._db_path = path
@@ -211,6 +239,24 @@ class EnhancedSecureHub:
             self._pair[key] = room.room_id
             return _view(room)
 
+    def has_epk(self, username: str, room_id: str) -> bool:
+        """True if this member already published a room key (rejoin safe)."""
+        if not username or not room_id:
+            return False
+        if self._db_path:
+            with self._lock:
+                row = self._db().execute(
+                    "SELECT host, peer, host_epk, peer_epk FROM rooms WHERE room_id=?",
+                    (room_id,),
+                ).fetchone()
+            if row is None or username not in (row["host"], row["peer"]):
+                return False
+            raw = row["host_epk"] if username == row["host"] else row["peer_epk"]
+            return bool(raw)
+        with self._lock:
+            room = self._rooms.get(room_id)
+            return bool(room and room.has(username) and username in room.pubs)
+
     def join(self, username: str, room_id: str, epk, sig: str | None = None) -> dict:
         pub = validate_public_jwk(epk)
         signature = _require_sig(sig)
@@ -266,31 +312,8 @@ class EnhancedSecureHub:
             return ended
 
     def pending_for(self, username: str) -> list[dict]:
-        if self._db_path:
-            return self._pending_shared(username)
-        with self._lock:
-            self._sweep_waiting()
-            notes = []
-            for room in self._rooms.values():
-                if not room.has(username):
-                    continue
-                if room.peer == username and username not in room.pubs:
-                    notes.append({
-                        "type": "enhanced_request",
-                        "room_id": room.room_id,
-                        "from": room.host,
-                        "epk": room.pubs.get(room.host),
-                        "sig": room.sigs.get(room.host),
-                    })
-                elif room.ready():
-                    notes.append({
-                        "type": "enhanced_open",
-                        "room_id": room.room_id,
-                        "peer": room.other(username),
-                        "epk": room.pubs.get(room.other(username)),
-                        "sig": room.sigs.get(room.other(username)),
-                    })
-            return notes
+        # Tab-scoped Secure Chat must not resurrect onto other devices/tabs.
+        return []
 
     def mark_offline(self, username: str) -> int:
         with self._lock:
@@ -315,6 +338,7 @@ class EnhancedSecureHub:
     def _forget(self, room: EnhancedSecureRoom) -> None:
         self._rooms.pop(room.room_id, None)
         self._pair.pop(tuple(sorted((room.host, room.peer))), None)
+        self._sessions.pop(room.room_id, None)
 
     def _invite_shared(self, host: str, peer: str) -> dict:
         key = "\0".join(sorted((host, peer)))
@@ -369,6 +393,7 @@ class EnhancedSecureHub:
             view = self._row_view(row)
             db.execute("DELETE FROM rooms WHERE room_id=?", (room_id,))
             db.commit()
+            self._sessions.pop(room_id, None)
             return view
 
     def _drop_shared(self, username: str) -> list[tuple[str, str]]:
@@ -381,40 +406,11 @@ class EnhancedSecureHub:
             for row in rows:
                 other = row["peer"] if username == row["host"] else row["host"]
                 ended.append((str(row["room_id"]), str(other)))
+                self._sessions.pop(str(row["room_id"]), None)
             if rows:
                 db.execute("DELETE FROM rooms WHERE host=? OR peer=?", (username, username))
                 db.commit()
             return ended
-
-    def _pending_shared(self, username: str) -> list[dict]:
-        with self._lock:
-            db = self._db()
-            self._sweep_shared(db, time.time())
-            db.commit()
-            rows = db.execute(
-                "SELECT * FROM rooms WHERE host=? OR peer=?", (username, username)
-            ).fetchall()
-        notes = []
-        for row in rows:
-            view = self._row_view(row)
-            if view["peer"] == username and username not in view["pubs"]:
-                notes.append({
-                    "type": "enhanced_request",
-                    "room_id": view["room_id"],
-                    "from": view["host"],
-                    "epk": view["pubs"].get(view["host"]),
-                    "sig": (view.get("sigs") or {}).get(view["host"]),
-                })
-            elif view["ready"]:
-                other = view["peer"] if username == view["host"] else view["host"]
-                notes.append({
-                    "type": "enhanced_open",
-                    "room_id": view["room_id"],
-                    "peer": other,
-                    "epk": view["pubs"].get(other),
-                    "sig": (view.get("sigs") or {}).get(other),
-                })
-        return notes
 
     def _sweep_shared(self, db: sqlite3.Connection, now: float) -> None:
         cutoff = now - _WAIT_SEC

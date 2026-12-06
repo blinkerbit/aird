@@ -32,6 +32,8 @@ def dispatch_message(msg: dict, *, sender_id: int, sender_username: str) -> None
     for m in members:
         if sender_id is not None and m["user_id"] == sender_id:
             continue
+        if int(m.get("accepted", 1)):
+            dispatch_delivery(sender_username, conv_id, msg["id"], m["username"])
         if chat_db.is_muted(m["username"], conv_id) and m["username"] not in mentions:
             continue
         try:
@@ -112,6 +114,27 @@ def dispatch_reaction(username: str, conversation_id: str, message_id: str, reac
     )
 
 
+def dispatch_delivery(
+    sender_username: str,
+    conversation_id: str,
+    message_id: str,
+    recipient_username: str,
+) -> None:
+    members = chat_db.members_of(sender_username, conversation_id)
+    sender = next((m for m in members if m["username"] == sender_username), None)
+    if sender is None or sender.get("user_id") is None:
+        return
+    get_chat_hub().broadcast_user_ids(
+        [int(sender["user_id"])],
+        {
+            "type": "chat_delivered",
+            "conversation_id": conversation_id,
+            "message_id": message_id,
+            "username": recipient_username,
+        },
+    )
+
+
 def dispatch_receipt(
     username: str,
     conversation_id: str,
@@ -119,6 +142,7 @@ def dispatch_receipt(
     actor_id: int,
     *,
     decrypted: bool = False,
+    read_at: str = "",
 ) -> None:
     get_chat_hub().broadcast_user_ids(
         chat_db.member_user_ids(username, conversation_id),
@@ -127,6 +151,7 @@ def dispatch_receipt(
             "conversation_id": conversation_id,
             "username": username,
             "last_read_id": message_id,
+            "last_read_at": read_at,
             "decrypted": decrypted,
         },
         exclude_user_id=actor_id,
@@ -239,34 +264,24 @@ def announce_chat_request(
 def announce_enhanced_invite(
     actor: str, peer: str, peer_id: int, room_id: str, epk
 ) -> None:
-    """Socket plus web push. The invite has to show up off the chat page too."""
+    """Live chat sockets only — no push / no other-device wake.
+
+    Enhanced Secure Chat is one browser tab ↔ one browser tab. Closing the tab
+    drops the session; other devices must not learn that it existed.
+    """
     if not peer or peer == actor or not room_id or peer_id is None:
         return
     preview = f"{actor} wants to start an Enhanced Secure Chat."
     try:
-        deliver(
-            username=peer,
-            user_id=int(peer_id),
-            kind="enhanced_request",
-            socket_payload={
+        get_chat_hub().send_to_user(
+            int(peer_id),
+            {
                 "type": "enhanced_request",
                 "room_id": room_id,
                 "from": actor,
                 "epk": epk,
                 "preview": preview,
             },
-            push_payload={
-                "title": actor or "Aird",
-                "body": preview,
-                "sender": actor,
-                "preview": preview,
-                "room_id": room_id,
-                "url": "/chat",
-                "tag": f"aird-enhanced-{room_id}",
-                "kind": "enhanced_request",
-            },
-            expire_s=15 * 60,
-            push_ttl=15 * 60,
         )
     except Exception:
         logger.debug("enhanced invite notify failed", exc_info=True)
@@ -276,4 +291,16 @@ def dispatch_e2e_key_ready(username: str, conversation_id: str) -> None:
     get_chat_hub().broadcast_user_ids(
         chat_db.member_user_ids(username, conversation_id),
         {"type": "chat_e2e_key_ready", "conversation_id": conversation_id},
+    )
+
+
+def dispatch_group_profile(username: str, conversation_id: str, conv: dict) -> None:
+    get_chat_hub().broadcast_user_ids(
+        chat_db.member_user_ids(username, conversation_id),
+        {
+            "type": "chat_group",
+            "conversation_id": conversation_id,
+            "title": conv.get("title") or "",
+            "avatar_url": conv.get("avatar_url") or "",
+        },
     )

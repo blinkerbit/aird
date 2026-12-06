@@ -26,10 +26,37 @@ def connect_src() -> str:
             origin = livekit_ws_origin()
             if origin:
                 livekit = f" {origin}"
+            # Krisp model files. Blur and virtual backgrounds stay on this origin.
+            livekit += " https://integrations.livekit.io"
     except Exception:
         pass
     if wide:
         return f"'self' https: http://127.0.0.1:* http://localhost:*{livekit}"
     if livekit:
         return f"'self'{livekit}"
+    return "'self'"
+
+
+def script_src(nonce: str) -> str:
+    """Same-origin scripts, plus call effects that compile WebAssembly and a blob worklet."""
+    extra = ""
+    try:
+        from aird.plugins.calls import is_calls_enabled
+
+        if is_calls_enabled():
+            extra = " blob: 'wasm-unsafe-eval'"
+    except Exception:
+        pass
+    return f"'self' 'nonce-{nonce}'{extra}"
+
+
+def worker_src() -> str:
+    """Krisp starts its noise-filter worker from a blob URL."""
+    try:
+        from aird.plugins.calls import is_calls_enabled
+
+        if is_calls_enabled():
+            return "'self' blob:"
+    except Exception:
+        pass
     return "'self'"

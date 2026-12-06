@@ -34,6 +34,7 @@ import { apiFetch } from './core/http.js';
 
   async function ensureServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
+    if (globalThis.location.pathname.startsWith('/webmail')) return null;
     if (swReg) return swReg;
     try {
       swReg = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });

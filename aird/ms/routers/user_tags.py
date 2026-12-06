@@ -53,6 +53,9 @@ async def user_tags_api(request: Request) -> Response:
         return JSONResponse({"error": "Database unavailable"}, status_code=500)
     name = _username(request)
     if request.method == "GET":
+        from aird.mail.actions import promote_library_tags
+
+        promote_library_tags(conn, name)
         tags = user_tags_db.list_tags_for_owner(conn, name)
         for tag in tags:
             tag["display_name"] = user_tags_db.format_tag_display(

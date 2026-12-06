@@ -48,12 +48,15 @@
     </output>
 
     <div class="text-sm text-base-content/60 flex items-center gap-2 mb-2">
-        <a href="/files/">🏠 Home</a>
+        <a href="/files/" class="inline-flex items-center gap-1 hover:text-primary transition-colors"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11l9-8 9 8"/><path d="M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/></svg>Home</a>
     </div>
-    <h2 class="aird-page-title aird-page-title--sm mb-4">{{ filename }}</h2>
+    <h2 class="aird-page-title aird-page-title--sm mb-4 flex flex-wrap items-center gap-3 min-w-0">
+        <span class="min-w-0 break-words">{{ filename }}</span>
+        <span class="aird-page-title__meta shrink-0 whitespace-nowrap">{{ file_size_label }}</span>
+    </h2>
     <div class="flex flex-col gap-3 my-4 py-2">
         <div class="flex flex-wrap items-center gap-2">
-            <a href="/files/{{ path }}?download=1" class="btn btn-sm btn-outline" data-feature="file_download">⬇️ Download</a>
+            <a href="/files/{{ path }}?download=1" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" data-feature="file_download"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>Download</a>
             <label for="encoding-select" class="sr-only">File encoding</label>
             <select id="encoding-select" title="File Encoding" aria-label="File encoding"
                 class="select select-sm select-bordered font-mono text-xs">
@@ -67,10 +70,10 @@
                 <option value="gb18030">GB18030</option>
                 <option value="big5">Big5</option>
             </select>
-            <button class="btn btn-sm btn-outline" id="copy-btn">📋 Copy Content</button>
-            <button class="btn btn-sm btn-outline" id="toggle-lines-btn">🔢 Hide Line Numbers</button>
-            <button class="btn btn-sm btn-outline" id="edit-btn" data-feature="file_edit">📝 Edit</button>
-            <button type="button" class="btn btn-sm btn-outline hidden" id="save-btn">💾 Save</button>
+            <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" id="copy-btn"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="3" width="11" height="14" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h10"/></svg><span data-btn-label>Copy Content</span></button>
+            <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" id="toggle-lines-btn"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg><span data-btn-label>Hide Line Numbers</span></button>
+            <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" id="edit-btn" data-feature="file_edit"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M15.5 6.5a1.8 1.8 0 0 1 2.5 2.5L10 17l-3 1 1-3 7.5-8.5z"/></svg>Edit</button>
+            <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300 hidden" id="save-btn"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save</button>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <label for="stream-filter" class="sr-only">Stream line filter expression</label>
@@ -78,22 +81,22 @@
                 title="Complex filters: 'term1 AND term2', 'term1 OR term2', 'quoted phrases', (grouping)" aria-describedby="filter-help">
             <label for="last-n" class="sr-only">Last N lines to stream</label>
             <input type="text" id="last-n" class="input input-sm input-bordered w-24 shrink-0" inputmode="numeric" pattern="[0-9]*" placeholder="Last N (100)" aria-label="Last N lines">
-            <button class="btn btn-sm btn-outline shrink-0" id="stream-btn">▶️ Stream</button>
-            <button type="button" class="btn btn-sm btn-outline hidden shrink-0" id="stop-stream-btn">⏹ Stop</button>
+            <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300 shrink-0" id="stream-btn"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polygon points="6 4 20 12 6 20 6 4"/></svg>Stream</button>
+            <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300 hidden shrink-0" id="stop-stream-btn"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Stop</button>
         </div>
     </div>
 
     <!-- Filter Help Section -->
     <div id="filter-help"
         class="my-4 p-3 border border-base-300 bg-base-200 rounded-lg text-xs hidden">
-        <strong>🔍 Filter Syntax Examples:</strong><br>
+        <strong>Filter syntax</strong><br>
         <code>error</code> - Simple text match<br>
         <code>error OR warning</code> - Lines containing either term<br>
         <code>user123 AND login</code> - Lines containing both terms<br>
         <code>"exact phrase"</code> - Exact phrase matching (use quotes for literal OR/AND)<br>
         <code>(error OR warning) AND critical</code> - Grouped conditions<br>
         <code>failed AND (login OR auth)</code> - Complex combinations<br>
-        <strong>⚠️ Literal OR/AND:</strong><br>
+        <strong>Literal OR/AND:</strong><br>
         <code>"ANDROID device"</code> - Use quotes to search for literal "AND"<br>
         <code>\ANDROID</code> - Use backslash to escape logical operators
     </div>
@@ -106,8 +109,8 @@
             <label for="end" class="text-sm shrink-0">End:</label>
             <input type="text" id="end" value="" placeholder="End line"
                 class="input input-sm input-bordered w-24" title="Press Enter to submit">
-            <button class="btn btn-sm btn-outline" id="submit-btn">Submit</button>
-            <button class="btn btn-sm btn-outline" id="show-all-btn">Fetch All Lines</button>
+            <button type="button" class="btn btn-ghost btn-sm shadow-sm border border-base-300" id="submit-btn">Submit</button>
+            <button type="button" class="btn btn-ghost btn-sm shadow-sm border border-base-300" id="show-all-btn">Fetch All Lines</button>
         </div>
         <span id="file-range-status" class="text-primary text-sm font-medium sm:ml-auto w-full sm:w-auto" aria-live="polite"></span>
     </div>
@@ -468,7 +471,8 @@
         toggleLinesBtn.onclick = function () {
             lineNumbersVisible = !lineNumbersVisible;
             syncFileLineNumLayout();
-            toggleLinesBtn.textContent = lineNumbersVisible ? '🔢 Hide Line Numbers' : '🔢 Show Line Numbers';
+            const toggleLinesLabel = toggleLinesBtn.querySelector('[data-btn-label]');
+            if (toggleLinesLabel) toggleLinesLabel.textContent = lineNumbersVisible ? 'Hide Line Numbers' : 'Show Line Numbers';
         };
 
         copyBtn.onclick = function () {

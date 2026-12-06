@@ -47,7 +47,7 @@ function _renderSenderGroup(group, idx) {
 
 async function loadChatShares() {
   const section = elements.fromChatSection;
-  if (!section || section.dataset.chatDisabled) return;
+  if (!section || section.dataset.chatDisabled || section.dataset.static === '1') return;
   try {
     const res = await apiFetch('/api/chat/shared-with-me', { headers: { Accept: 'application/json' } });
     if (res.status === 403 || res.status === 404) {

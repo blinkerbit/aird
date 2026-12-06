@@ -6,15 +6,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
   <link rel="stylesheet" href="{{ static_url('css/collab.css') }}" />
+  {% include '../_favicon.html' %}
+  {% include '../_pwa_head.html' %}
   <title>Polls · Aird</title>
 </head>
 <body>
   <div class="aird-shell aird-shell--wide">
 {% include '../_app_nav_header.html' %}
-    <main class="collab-hub" data-hub="polls" data-me="{{ escape(current_user.get('username') if current_user else '') }}">
-      <header class="collab-hub-head">
-        <h1 class="text-2xl font-bold">Polls</h1>
-        <button type="button" class="btn btn-primary btn-sm" id="pollsNewBtn">New poll</button>
+    <main class="collab-hub aird-workspace" data-hub="polls" data-me="{{ escape(current_user.get('username') if current_user else '') }}">
+      <header class="aird-page-header">
+        <div>
+          <h1 class="aird-page-title">Polls</h1>
+        </div>
+        <div class="aird-page-header__actions">
+          <button type="button" class="btn btn-primary btn-sm" id="pollsNewBtn">New poll</button>
+        </div>
       </header>
       <div class="collab-layout">
         <aside class="collab-index" id="pollsIndex" aria-label="Your polls"></aside>

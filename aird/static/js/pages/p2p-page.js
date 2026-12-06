@@ -1182,5 +1182,24 @@ let isAnonymous = document.body.dataset.isAnonymous === 'true';
                     removeFile(fileId);
                 }
             });
+
+            globalThis.AirdContextMenu?.add(function (target) {
+                const sendRow = target?.closest?.('#send-files-list > div');
+                if (sendRow) {
+                    const id = sendRow.querySelector('[data-send-id]')?.dataset.sendId;
+                    if (!id) return null;
+                    return [{ label: 'Remove', danger: true, action: function () { removeSelectedFile(id); } }];
+                }
+                const got = target?.closest?.('#received-files-list [data-file-id]')?.closest('#received-files-list > div');
+                if (got) {
+                    const id = got.dataset.fileId || got.querySelector('[data-file-id]')?.dataset.fileId;
+                    if (!id) return null;
+                    return [
+                        { label: 'Download', action: function () { downloadFile(id); } },
+                        { label: 'Remove', danger: true, action: function () { removeFile(id); } },
+                    ];
+                }
+                return null;
+            });
         });
 

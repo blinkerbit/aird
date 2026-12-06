@@ -314,7 +314,7 @@
         empty.style.gridTemplateColumns = '1fr';
         empty.style.textAlign = 'center';
         empty.style.padding = '32px';
-        empty.style.color = 'oklch(var(--bc) / 0.5)';
+        empty.style.color = 'color-mix(in oklch, var(--color-base-content) 50%, transparent)';
         empty.textContent = 'No files available';
         container.appendChild(empty);
         updateSelectionUI();
@@ -342,7 +342,7 @@
           const err = document.createElement('div');
           err.className = 'file-row';
           err.style.border = 'none';
-          err.style.color = 'oklch(var(--er))';
+          err.style.color = 'var(--color-error)';
           err.style.padding = '20px';
           err.style.textAlign = 'center';
           err.style.gridTemplateColumns = '1fr';

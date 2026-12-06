@@ -8,12 +8,20 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from aird.constants import (
+    SESSION_ANDROID_EXPIRES_AT,
+    SESSION_CLIENT_ANDROID,
+    SESSION_CLIENT_WEB,
     SESSION_IDLE_TIMEOUT_SECONDS,
     SESSION_MAX_AGE_SECONDS,
     SESSION_TOUCH_INTERVAL_SECONDS,
 )
 
 SESSION_COOKIE_NAME = "aird_session"
+
+_SESSION_SELECT = (
+    "id, username, user_role, is_admin, created_at, last_active_at, "
+    "expires_at, ip_address, user_agent, client"
+)
 
 
 def _now() -> datetime:
@@ -39,6 +47,13 @@ def _parse_iso(value: str | None) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def normalize_session_client(value: str | None) -> str:
+    raw = (value or "").strip().lower()
+    if raw == SESSION_CLIENT_ANDROID:
+        return SESSION_CLIENT_ANDROID
+    return SESSION_CLIENT_WEB
+
+
 def create_session(
     conn: sqlite3.Connection,
     *,
@@ -47,16 +62,22 @@ def create_session(
     is_admin: bool = False,
     ip_address: str | None = None,
     user_agent: str | None = None,
+    client: str | None = None,
 ) -> str:
     """Create a persisted session row and return its opaque id."""
     session_id = secrets.token_urlsafe(32)
     now = _now()
+    kind = normalize_session_client(client)
+    if kind == SESSION_CLIENT_ANDROID:
+        expires_at = SESSION_ANDROID_EXPIRES_AT
+    else:
+        expires_at = _iso(now + timedelta(seconds=SESSION_MAX_AGE_SECONDS))
     conn.execute(
         """
         INSERT INTO user_sessions
             (id, username, user_role, is_admin, created_at, last_active_at,
-             expires_at, ip_address, user_agent)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             expires_at, ip_address, user_agent, client)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             session_id,
@@ -65,9 +86,10 @@ def create_session(
             1 if is_admin else 0,
             _iso(now),
             _iso(now),
-            _iso(now + timedelta(seconds=SESSION_MAX_AGE_SECONDS)),
+            expires_at,
             (ip_address or "")[:64] or None,
             (user_agent or "")[:512] or None,
+            kind,
         ),
     )
     conn.commit()
@@ -75,6 +97,7 @@ def create_session(
 
 
 def _row_to_dict(row: tuple) -> dict[str, Any]:
+    client = row[9] if len(row) > 9 else SESSION_CLIENT_WEB
     return {
         "id": row[0],
         "username": row[1],
@@ -85,10 +108,13 @@ def _row_to_dict(row: tuple) -> dict[str, Any]:
         "expires_at": row[6],
         "ip_address": row[7],
         "user_agent": row[8],
+        "client": normalize_session_client(client),
     }
 
 
 def _is_expired(session: dict[str, Any], now: datetime | None = None) -> bool:
+    if normalize_session_client(session.get("client")) == SESSION_CLIENT_ANDROID:
+        return False
     current = now or _now()
     expires_at = _parse_iso(session.get("expires_at"))
     if expires_at is not None and current > expires_at:
@@ -105,9 +131,8 @@ def get_session(conn: sqlite3.Connection, session_id: str) -> dict[str, Any] | N
     if not session_id:
         return None
     row = conn.execute(
-        """
-        SELECT id, username, user_role, is_admin, created_at, last_active_at,
-               expires_at, ip_address, user_agent
+        f"""
+        SELECT {_SESSION_SELECT}
         FROM user_sessions
         WHERE id = ?
         """,
@@ -178,13 +203,32 @@ def revoke_other_sessions(
     return cursor.rowcount
 
 
+def revoke_other_client_sessions(
+    conn: sqlite3.Connection,
+    username: str,
+    *,
+    client: str,
+    keep_session_id: str,
+) -> int:
+    """Drop same-client sessions for a user except ``keep_session_id``."""
+    kind = normalize_session_client(client)
+    cursor = conn.execute(
+        """
+        DELETE FROM user_sessions
+        WHERE username = ? AND client = ? AND id != ?
+        """,
+        (username, kind, keep_session_id),
+    )
+    conn.commit()
+    return cursor.rowcount
+
+
 def list_sessions_for_user(
     conn: sqlite3.Connection, username: str
 ) -> list[dict[str, Any]]:
     rows = conn.execute(
-        """
-        SELECT id, username, user_role, is_admin, created_at, last_active_at,
-               expires_at, ip_address, user_agent
+        f"""
+        SELECT {_SESSION_SELECT}
         FROM user_sessions
         WHERE username = ?
         ORDER BY last_active_at DESC
@@ -204,20 +248,15 @@ def list_sessions_for_user(
 def cleanup_expired_sessions(conn: sqlite3.Connection) -> int:
     """Remove sessions past absolute expiry or idle timeout."""
     rows = conn.execute(
-        """
-        SELECT id, created_at, last_active_at, expires_at
+        f"""
+        SELECT {_SESSION_SELECT}
         FROM user_sessions
         """
     ).fetchall()
     removed = 0
     now = _now()
     for row in rows:
-        session = {
-            "id": row[0],
-            "created_at": row[1],
-            "last_active_at": row[2],
-            "expires_at": row[3],
-        }
-        if _is_expired(session, now) and revoke_session_by_id(conn, row[0]):
+        session = _row_to_dict(row)
+        if _is_expired(session, now) and revoke_session_by_id(conn, session["id"]):
             removed += 1
     return removed

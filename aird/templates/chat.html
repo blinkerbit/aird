@@ -54,7 +54,7 @@
       </form>
     </dialog>
 
-    <div class="chat-layout chat-layout--list" id="chatLayout">
+    <div class="chat-layout chat-layout--list aird-workspace" id="chatLayout">
       <aside class="chat-sidebar">
         <div class="chat-sidebar-head">
           <h2>Messages</h2>
@@ -94,6 +94,7 @@
       </aside>
 
       <section class="chat-thread-panel">
+        <input id="chatGroupPhoto" type="file" accept="image/jpeg,image/png,image/webp" hidden>
         <div id="chatThreadHeader" class="chat-thread-head">
           <div class="chat-empty chat-empty--head">
             <p>Select a conversation</p>
@@ -134,8 +135,8 @@
           <div id="chatCollabShelf" class="chat-focus-bubbles" hidden aria-label="Active polls, lists, and meetings"></div>
           <form id="chatComposer" class="chat-composer hidden">
             <div class="chat-toolbar">
-              <button type="button" class="chat-toolbar-btn" data-cmd="bold" title="Bold" aria-label="Bold"><strong>B</strong></button>
-              <button type="button" class="chat-toolbar-btn" data-cmd="italic" title="Italic" aria-label="Italic"><em>I</em></button>
+              <button type="button" class="chat-toolbar-btn" data-cmd="bold" title="Bold (Ctrl+B). Or wrap with ** **" aria-label="Bold"><strong>B</strong></button>
+              <button type="button" class="chat-toolbar-btn" data-cmd="italic" title="Italic (Ctrl+I). Or wrap with * *" aria-label="Italic"><em>I</em></button>
               <button type="button" class="chat-toolbar-btn" id="chatEmojiBtn" title="Emoji" aria-label="Emoji">😊</button>
               <button type="button" class="chat-toolbar-btn" data-cmd="link" title="Insert link" aria-label="Insert link">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l1.83-1.83a5 5 0 0 0-7.07-7.07L10.5 6.5"/><path d="M14 11a5 5 0 0 0-7.54-.54L4.63 12.3a5 5 0 0 0 7.07 7.07L13.5 17.5"/></svg>
@@ -162,6 +163,7 @@
             <div id="chatVoiceBar" class="chat-voice-bar" hidden>
               <button type="button" id="chatVoiceCancel" class="chat-voice-bar-btn" title="Cancel" aria-label="Cancel recording">Cancel</button>
               <span class="chat-voice-bar-dot" aria-hidden="true"></span>
+              <span class="chat-voice-live" id="chatVoiceLive" aria-hidden="true"></span>
               <span id="chatVoiceTimer" class="chat-voice-bar-timer">0:00</span>
               <button type="button" id="chatVoiceStop" class="chat-voice-bar-btn chat-voice-bar-btn--stop" title="Stop" aria-label="Stop recording">Stop</button>
             </div>
@@ -174,7 +176,7 @@
               <input id="chatVoiceSeek" class="chat-voice-seek" type="range" min="0" max="0" value="0" step="0.1" aria-label="Voice position">
               <span id="chatVoicePreviewLabel" class="chat-voice-preview-label">0:00</span>
               <button type="button" id="chatVoiceSend" class="chat-voice-bar-btn chat-voice-bar-btn--send" title="Send" aria-label="Send voice message">Send</button>
-              <audio id="chatVoiceAudio" hidden></audio>
+              <audio id="chatVoiceAudio" preload="auto" controls controlslist="nodownload" tabindex="-1" aria-hidden="true"></audio>
             </div>
             <div class="chat-editor-wrap">
               <div id="chatEmojiPicker" class="chat-emoji-picker hidden" hidden></div>

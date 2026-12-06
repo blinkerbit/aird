@@ -24,6 +24,7 @@ from aird.utils.util import (
     get_current_feature_flags,
     sanitize_cloud_filename,
     augment_with_shared_status,
+    format_size,
     get_file_size_safe,
     browser_media_kind,
 )
@@ -295,6 +296,7 @@ def _serve_file_view(handler, abspath, filename, rel_path):
         open_editor=handler.get_argument("open_editor", "False"),
         full_file_content="",
         file_size=file_size,
+        file_size_label=format_size(file_size),
     )
 
 
@@ -312,6 +314,7 @@ def _serve_media_view(handler, abspath, filename, rel_path, media_kind: str):
         media_src=media_src,
         download_href=download_href,
         file_size=file_size,
+        file_size_label=format_size(file_size),
     )
 
 

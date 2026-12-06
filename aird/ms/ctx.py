@@ -137,17 +137,19 @@ def csp_nonce() -> str:
 
 
 def security_headers(nonce: str, https: bool = False) -> dict[str, str]:
-    from aird.core.csp import connect_src
+    from aird.core.csp import connect_src, script_src, worker_src
 
     connect = connect_src()
+    workers = worker_src()
+    scripts = script_src(nonce)
     csp = (
         f"default-src 'self'; "
-        f"script-src 'self' 'nonce-{nonce}'; "
+        f"script-src {scripts}; "
         f"style-src 'self' 'unsafe-inline'; "
         f"font-src 'self' data:; "
         f"img-src 'self' data: blob: https:; "
         f"connect-src {connect}; "
-        f"worker-src 'self'; "
+        f"worker-src {workers}; "
         f"frame-src 'self' blob:; "
         f"object-src 'self' blob:; "
         f"frame-ancestors 'none'; "

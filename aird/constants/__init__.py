@@ -40,10 +40,11 @@ FEATURE_FLAGS = {
     "folder_delete": True,
     "allow_simple_passwords": False,
     "favorites": True,
-    "storage_quotas": False,
+    "storage_quotas": True,
     "abac_engine": False,
     "abac_audit_decisions": True,
     "email_notifications": False,
+    "aird_mail": True,
     "webauthn": False,
     "smb_server": False,
     "webdav_server": False,
@@ -361,6 +362,10 @@ LOGIN_RATE_LIMIT_WINDOW = 300  # 5 minutes
 SESSION_IDLE_TIMEOUT_SECONDS = 3 * 60 * 60  # 3 hours
 SESSION_MAX_AGE_SECONDS = 24 * 60 * 60  # 1 day absolute cap
 SESSION_TOUCH_INTERVAL_SECONDS = 60
+SESSION_CLIENT_WEB = "web"
+SESSION_CLIENT_ANDROID = "android"
+# Android sessions do not idle/age out; logout (or a newer Android login) ends them.
+SESSION_ANDROID_EXPIRES_AT = "9999-12-31T23:59:59Z"
 
 # ABAC environment: comma-separated CIDR blocks treated as "corporate" IPs.
 # Admins can override this via the AIRD_CORPORATE_IP_CIDRS env var at startup.

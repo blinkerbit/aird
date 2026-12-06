@@ -36,6 +36,9 @@ class UserTagsAPIHandler(XSRFTokenMixin, BaseHandler):
     @require_db
     def get(self) -> None:
         name = get_username_string_for_db(self) or ""
+        from aird.mail.actions import promote_library_tags
+
+        promote_library_tags(self.db_conn, name)
         tags = user_tags_db.list_tags_for_owner(self.db_conn, name)
         for tag in tags:
             tag["display_name"] = user_tags_db.format_tag_display(

@@ -45,6 +45,17 @@ def audience_names(conn: sqlite3.Connection, kind: str, artifact_id: str) -> set
                 names.add(name)
     except sqlite3.Error:
         pass
+    if str(kind or "").strip().lower() == "list":
+        try:
+            for person in conn.execute(
+                "SELECT username FROM list_item_members WHERE list_id = ?",
+                (artifact_id,),
+            ).fetchall():
+                name = str(person[0] or "").strip()
+                if name:
+                    names.add(name)
+        except sqlite3.Error:
+            pass
     try:
         refs = conn.execute(
             "SELECT conversation_id, created_by FROM collab_conv_refs WHERE kind = ? AND artifact_id = ?",

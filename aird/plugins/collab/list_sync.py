@@ -238,6 +238,39 @@ def _delete_block(conn, list_id: str, block_id: str) -> None:
             (depth - 1, row["id"], list_id),
         )
     conn.execute("DELETE FROM list_items WHERE id = ? AND list_id = ?", (block_id, list_id))
+    refs = []
+    try:
+        refs = conn.execute(
+            "SELECT id, meet_id FROM list_events WHERE item_id = ? AND list_id = ?",
+            (block_id, list_id),
+        ).fetchall()
+        conn.execute(
+            "DELETE FROM list_item_members WHERE item_id = ? AND list_id = ?",
+            (block_id, list_id),
+        )
+        conn.execute(
+            "DELETE FROM list_events WHERE item_id = ? AND list_id = ?",
+            (block_id, list_id),
+        )
+    except sqlite3.OperationalError:
+        refs = []
+    for ref in refs:
+        try:
+            conn.execute(
+                "DELETE FROM calendar_events WHERE source = 'list-event' AND source_id = ?",
+                (ref["id"],),
+            )
+            if ref["meet_id"]:
+                conn.execute(
+                    "UPDATE meets SET ended_at = COALESCE(NULLIF(ended_at, ''), ?) WHERE id = ?",
+                    (time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), ref["meet_id"]),
+                )
+                conn.execute(
+                    "DELETE FROM calendar_events WHERE source = 'meet' AND source_id = ?",
+                    (ref["meet_id"],),
+                )
+        except sqlite3.Error:
+            pass
 
 
 def _apply_insert(conn, list_id, block_id, payload, actor, now) -> None:

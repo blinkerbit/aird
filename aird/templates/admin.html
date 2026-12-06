@@ -103,6 +103,10 @@
               <span class="label-text">Email notifications</span>
             </label>
             <label class="label cursor-pointer justify-start gap-3 border border-base-300 rounded-lg px-3 py-2 aird-row-interactive">
+              <input type="checkbox" name="aird_mail" class="toggle toggle-primary toggle-sm" {% if features.get('aird_mail', True) %}checked{% end %}>
+              <span class="label-text">Aird mail</span>
+            </label>
+            <label class="label cursor-pointer justify-start gap-3 border border-base-300 rounded-lg px-3 py-2 aird-row-interactive">
               <input type="checkbox" name="transfer_sendfile" class="toggle toggle-primary toggle-sm" {% if features.get('transfer_sendfile') %}checked{% end %}>
               <span class="label-text">Sendfile transfers</span>
             </label>
