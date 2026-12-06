@@ -21,6 +21,7 @@ from aird.handlers.base_handler import (
     get_username_string_for_db,
     resolve_handler_rel,
 )
+from aird.core.content_disposition import attachment_content_disposition
 from aird.core.fast_upload import FastUploadWriter
 from aird.core.transfer_native import try_start_native_socket_upload
 from aird.core.browse_paths import mounts_for_username, write_blocked_reason
@@ -1210,9 +1211,7 @@ class DownloadZipHandler(XSRFTokenMixin, BaseHandler):
             if not filename.lower().endswith(".zip"):
                 filename += ".zip"
             self.set_header("Content-Type", "application/zip")
-            self.set_header(
-                "Content-Disposition", f'attachment; filename="{filename}"'
-            )
+            self.set_header("Content-Disposition", attachment_content_disposition(filename))
             async for chunk in MMapFileHandler.serve_file_chunk(self._zip_temp_path):
                 self.write(chunk)
                 await self.flush()
