@@ -1,0 +1,41 @@
+# Webmail for Authentik users. Served at /webmail on myaird.com.
+# The image is built with NEXT_PUBLIC_BASE_PATH=/webmail.
+# Branding: https://bulwarkmail.org/docs/guides/customization
+
+services:
+  bulwark:
+    image: bulwark-webmail:local
+    container_name: bulwark
+    restart: unless-stopped
+    env_file:
+      - secrets.env
+    environment:
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      OAUTH_ENABLED: "true"
+      OAUTH_ONLY: "true"
+      OAUTH_SCOPES: "openid profile email urn:stalwart:oauth:scope:full"
+      OAUTH_POST_LOGOUT_REDIRECT_URI: "https://myaird.com/webmail/en/login"
+      APP_NAME: "Aird Mail"
+      APP_SHORT_NAME: "Aird Mail"
+      APP_DESCRIPTION: "Aird mail, calendar, and contacts"
+      FAVICON_URL: /webmail/branding/aird/favicon.png
+      PWA_ICON_URL: /webmail/branding/aird/pwa-512.png
+      PWA_THEME_COLOR: "#585bea"
+      PWA_BACKGROUND_COLOR: "#ffffff"
+      APP_LOGO_LIGHT_URL: /webmail/branding/aird/logo-icon.png
+      APP_LOGO_DARK_URL: /webmail/branding/aird/logo-icon.png
+      LOGIN_LOGO_LIGHT_URL: /webmail/branding/aird/logo-icon.png
+      LOGIN_LOGO_DARK_URL: /webmail/branding/aird/logo-icon.png
+      LOGIN_COMPANY_NAME: ""
+      DOMAIN_BRANDING: '[{"host":"myaird.com","appName":"Aird Mail","appShortName":"Aird Mail","loginCompanyName":"","faviconUrl":"/webmail/branding/aird/favicon.png","pwaIconUrl":"/webmail/branding/aird/pwa-512.png","pwaThemeColor":"#585bea","appLogoLightUrl":"/webmail/branding/aird/logo-icon.png","appLogoDarkUrl":"/webmail/branding/aird/logo-icon.png","loginLogoLightUrl":"/webmail/branding/aird/logo-icon.png","loginLogoDarkUrl":"/webmail/branding/aird/logo-icon.png"},{"host":"dx6si.aiccloud.online","appName":"Aird Mail","appShortName":"Aird Mail","loginCompanyName":"","faviconUrl":"/webmail/branding/aird/favicon.png","pwaIconUrl":"/webmail/branding/aird/pwa-512.png","pwaThemeColor":"#585bea","appLogoLightUrl":"/webmail/branding/aird/logo-icon.png","appLogoDarkUrl":"/webmail/branding/aird/logo-icon.png","loginLogoLightUrl":"/webmail/branding/aird/logo-icon.png","loginLogoDarkUrl":"/webmail/branding/aird/logo-icon.png"}]'
+    extra_hosts:
+      - "mail.myaird.com:host-gateway"
+    ports:
+      - "127.0.0.1:13080:3000"
+    volumes:
+      - bulwark-data:/app/data
+      - ./branding:/app/public/branding/aird:ro
+
+volumes:
+  bulwark-data:

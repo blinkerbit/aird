@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% include '../_theme_early.html' %}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
+  <link rel="stylesheet" href="{{ static_url('css/collab.css') }}" />
+  {% include '../_favicon.html' %}
+  <title>{% if preview %}{{ escape(preview['title']) }} · Aird{% else %}List · Aird{% end %}</title>
+</head>
+<body>
+  <main class="lists-preview">
+    {% if not signed_in %}
+    <h1>List</h1>
+    <p>Sign in to view this list.</p>
+    <a class="btn btn-primary" href="{{ escape(login) }}">Sign in</a>
+    {% elif not preview %}
+    <h1>List</h1>
+    <p>You don't have access to this list.</p>
+    {% else %}
+    <h1>{{ escape(preview['title']) }}</h1>
+    {% if preview['items'] %}
+    <ul class="lists-cal-preview">
+      {% for item in preview['items'] %}
+      <li style="--d:{{ item['depth'] }}">
+        {% if item['kind'] == 'checkbox' %}<span class="lists-cal-box{% if item['done'] %} is-on{% end %}" aria-hidden="true"></span>{% end %}
+        <span>{{ escape(item['text']) }}</span>
+      </li>
+      {% end %}
+    </ul>
+    {% end %}
+    {% if preview['more'] %}<p class="collab-hint">Open the list to see the rest.</p>{% end %}
+    <p><a href="{{ escape(preview['open_path']) }}">Open list</a></p>
+    {% end %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,30 @@
+# Single-node Stalwart. Mail ports are on the VPS dedicated IPv4.
+# aiccloud's slug URL is HTTP only and cannot carry SMTP, IMAP, or POP.
+# EHLO / rDNS / MX host: mail.pothukuchi.com. mail.myaird.com is the same IP, for the admin page.
+
+services:
+  stalwart:
+    image: stalwartlabs/stalwart:v1
+    container_name: stalwart
+    hostname: stalwart
+    init: true
+    restart: unless-stopped
+    environment:
+      STALWART_HOSTNAME: stalwart
+    ports:
+      - "25:25"
+      # 465 and 993 are published on localhost. The Outlook proxy on the host
+      # presents them publicly and hides OAuth, which Outlook cannot complete.
+      - "127.0.0.1:1465:465"
+      - "127.0.0.1:1993:993"
+      - "443:443"
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - stalwart-etc:/etc/stalwart
+      - stalwart-data:/var/lib/stalwart
+
+volumes:
+  stalwart-etc:
+    name: stalwart_stalwart-etc
+  stalwart-data:
+    name: stalwart_stalwart-data

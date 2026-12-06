@@ -1,0 +1,20 @@
+# Gitea on loopback; public URL is https://dx6si.aiccloud.online/gitea/ via Caddy → nginx → here.
+services:
+  gitea:
+    image: docker.io/gitea/gitea:1.22.6
+    restart: unless-stopped
+    environment:
+      USER_UID: "${GITEA_UID}"
+      USER_GID: "${GITEA_GID}"
+      GITEA__server__DOMAIN: dx6si.aiccloud.online
+      GITEA__server__SSH_DOMAIN: dx6si.aiccloud.online
+      GITEA__server__ROOT_URL: https://dx6si.aiccloud.online/gitea/
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__LFS_START_SERVER: "true"
+    volumes:
+      - /var/lib/gitea/data:/data
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      - "127.0.0.1:13200:3000"
+      - "127.0.0.1:13222:22"
