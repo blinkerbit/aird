@@ -666,6 +666,38 @@ class TestSharedFileHandler:
             mock_main_handler.serve_file.assert_awaited_with(handler, "/root/test.txt")
 
     @pytest.mark.asyncio
+    async def test_head_shared_file_uses_get(self):
+        handler = prepare_handler(SharedFileHandler(self.mock_app, self.mock_request))
+        share_data = {
+            "paths": ["test.txt"],
+            "share_type": "static",
+            "secret_token": None,
+        }
+        with patch_db_conn(
+            MagicMock(), modules=["aird.handlers.share_handlers"]
+        ), patch(
+            "aird.services.share_service.get_share_by_id", return_value=share_data
+        ), patch(
+            "aird.services.share_service.is_share_expired", return_value=False
+        ), patch(
+            "aird.handlers.share_handlers.filter_files_by_patterns",
+            return_value=["test.txt"],
+        ), patch(
+            "os.path.abspath", return_value="/root/test.txt"
+        ), patch(
+            "aird.handlers.share_handlers.share_covers_relative_path", return_value=True
+        ), patch(
+            "aird.handlers.share_handlers.is_within_root", return_value=True
+        ), patch(
+            "os.path.isfile", return_value=True
+        ), patch(
+            "aird.handlers.share_handlers.MainHandler"
+        ) as mock_main_handler:
+            mock_main_handler.serve_file = AsyncMock()
+            await handler.head("share1", "test.txt")
+            mock_main_handler.serve_file.assert_awaited_with(handler, "/root/test.txt")
+
+    @pytest.mark.asyncio
     async def test_shared_file_requires_token(self):
         handler = prepare_handler(SharedFileHandler(self.mock_app, self.mock_request))
         handler.set_status = MagicMock()

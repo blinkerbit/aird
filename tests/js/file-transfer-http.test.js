@@ -91,7 +91,46 @@ describe('AirdFileTransferHttp', () => {
     expect(sync).toHaveBeenCalled();
     expect(open).toHaveBeenCalledWith('POST', '/upload');
     expect(send).toHaveBeenCalled();
+    expect(setRequestHeader).toHaveBeenCalledWith('X-Upload-Filename', 'hello.txt');
     expect(result.message).toMatch(/successful/i);
+  });
+
+  it('percent-encodes non-ASCII upload names so the header can carry them', async () => {
+    const setRequestHeader = vi.fn();
+
+    class FakeXHR {
+      constructor() {
+        this.upload = { addEventListener: vi.fn() };
+        this._listeners = {};
+      }
+      addEventListener(type, fn) {
+        (this._listeners[type] ||= []).push(fn);
+      }
+      open() {}
+      setRequestHeader(...args) { setRequestHeader(...args); }
+      send() {
+        queueMicrotask(() => {
+          this.status = 200;
+          this.responseText = 'Upload successful';
+          for (const fn of this._listeners.load || []) fn();
+        });
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', FakeXHR);
+
+    await globalThis.AirdFileTransferHttp.uploadFile(
+      new File(['pdf'], '城市地理学.pdf'),
+      { uploadDir: '文档', filename: '城市地理学.pdf' }
+    );
+
+    expect(setRequestHeader).toHaveBeenCalledWith(
+      'X-Upload-Dir',
+      encodeURIComponent('文档')
+    );
+    expect(setRequestHeader).toHaveBeenCalledWith(
+      'X-Upload-Filename',
+      encodeURIComponent('城市地理学.pdf')
+    );
   });
 
   it('WireGuard small files still use one direct POST', async () => {

@@ -1130,3 +1130,12 @@ class SharedFileHandler(BaseHandler):
             except Exception:
                 logging.debug("share_download audit log failed", exc_info=True)
         await MainHandler.serve_file(self, abspath)
+
+    @require_db
+    async def head(self, sid, path):
+        """HEAD so clients can probe a shared file before downloading.
+
+        Mobile Safari and other downloaders send HEAD first. Without this,
+        Tornado answers 405. serve_file already omits the body on HEAD.
+        """
+        await self.get(sid, path)

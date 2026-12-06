@@ -47,6 +47,7 @@ from aird.constants import CHUNK_SIZE
 from aird.cloud import CloudManager
 from aird.constants.file_ops import PROVIDER_NOT_CONFIGURED
 from aird.core.file_operations import get_tags_for_path
+from aird.core.content_disposition import attachment_content_disposition
 from aird.core.http_range import parse_range_header
 from aird.core.compression import negotiate_encoding, should_compress, compress_file
 from aird.core.file_send import sendfile_available, sendfile_to_socket
@@ -193,7 +194,7 @@ async def _serve_download_full(handler, abspath, file_size, user_key):
 
 
 async def _serve_download_body(handler, abspath, filename, user_key):
-    handler.set_header("Content-Disposition", f'attachment; filename="{filename}"')
+    handler.set_header("Content-Disposition", attachment_content_disposition(filename))
     mime_type, _ = mimetypes.guess_type(abspath)
     mime_type = mime_type or APPLICATION_OCTET_STREAM
     handler.set_header("Content-Type", mime_type)
@@ -662,10 +663,7 @@ class CloudDownloadHandler(BaseHandler, CloudProviderMixin):
         self.set_header(
             "Content-Type", download.content_type or APPLICATION_OCTET_STREAM
         )
-        disposition_name = filename.replace('"', "_")
-        self.set_header(
-            "Content-Disposition", f'attachment; filename="{disposition_name}"'
-        )
+        self.set_header("Content-Disposition", attachment_content_disposition(filename))
         if download.content_length:
             self.set_header("Content-Length", str(download.content_length))
 
