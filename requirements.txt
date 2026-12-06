@@ -16,7 +16,7 @@ http-ece==1.2.1
 idna==3.20
 ldap3==2.9.1
 multidict==7.1.0
-packaging==26.3
+packaging==26.4
 pip==26.3
 propcache==0.5.4
 py-vapid==1.9.6
