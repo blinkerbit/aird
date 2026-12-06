@@ -16,6 +16,8 @@ Short, **page-specific** notes: routes, templates, handlers, and contracts to pr
 | [shared-access.md](shared-access.md) | `/shared/…`, verify, file download |
 | [tagged-files.md](tagged-files.md) | `GET /tagged/{tag}` |
 | [p2p.md](p2p.md) | `GET /p2p`, `POST /p2p/signal` |
+| [chat.md](chat.md) | Chat UI — known layout/scroll/hover-menu issues |
+| [calls.md](calls.md) | LiveKit calls (JWT, ring via `/ws/chat`) |
 | [admin-settings.md](admin-settings.md) | `GET|POST /admin` |
 | [admin-users.md](admin-users.md) | `/admin/users`, create, edit, delete |
 | [admin-ldap.md](admin-ldap.md) | `/admin/ldap`… |

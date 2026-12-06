@@ -1,6 +1,22 @@
 /* Share page + shared share-details UI (browse + share routes) */
 
 @layer components {
+  .received,
+  .received-person {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .received .library-file {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .received-switch .is-on {
+    background: color-mix(in oklch, var(--color-primary) 14%, transparent);
+    color: var(--color-primary);
+  }
+
   .share-create-toolbar {
     padding: 1.35rem 1.5rem;
     border: 1px dashed color-mix(in oklch, var(--color-base-content) 16%, transparent);

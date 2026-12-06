@@ -3,7 +3,7 @@ import { listReducer, opsFromTransition } from './list-reducer.js';
 import { parseMarkdown, toMarkdown } from './markdown-io.js';
 import { saveBlocks } from './local-db.js';
 import { enqueueAndSync, makeActorId, pushPull } from './sync-client.js';
-import { fromApiList } from './types.js';
+import { blockType, fromApiList } from './types.js';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => (
@@ -102,7 +102,25 @@ export function mountBlockCanvas(root, list, hooks = {}) {
     if (kind === 'journal') return 'paragraph';
     return 'checkbox';
   };
+  const ADD_TYPES = [
+    ['checkbox', 'Todo'],
+    ['bullet', 'Note'],
+    ['paragraph', 'Journal'],
+  ];
+  const typeStore = `aird-add-type:${list.id}`;
+  const rememberType = (type) => {
+    nextType = blockType(type);
+    try { localStorage.setItem(typeStore, nextType); } catch { /* private browsing */ }
+  };
+  let nextType = (() => {
+    try {
+      const saved = localStorage.getItem(typeStore);
+      if (saved) return blockType(saved);
+    } catch { /* private browsing */ }
+    return blockType(state.items[state.items.length - 1]?.type || freshType());
+  })();
   const filterRoot = hooks.filterRoot || null;
+  const toolsRoot = hooks.toolsRoot || null;
   const filterQuery = (sel) => (filterRoot || root).querySelector(sel);
   const filterQueryAll = (sel) => (filterRoot || root).querySelectorAll(sel);
 
@@ -112,12 +130,22 @@ export function mountBlockCanvas(root, list, hooks = {}) {
     saveBlocks(list.id, state.items).catch(() => {});
     enqueueAndSync(list.id, ops, { actorId, clock, items: state.items }).then((result) => {
       if (result?.list) adoptServer(result.list);
-      else if (result?.items) hooks.onChange?.({ ...list, items: result.items.map(apiItem) });
+      else if (result?.items) {
+        const prior = new Map(state.items.map((row) => [row.id, row.eventCount || 0]));
+        hooks.onChange?.({
+          ...list,
+          items: result.items.map((item) => apiItem(item, prior.get(item.id) || 0)),
+        });
+      }
     }).catch((err) => hooks.onError?.(err.message || 'Sync failed'));
   };
 
   const adoptServer = (nextList) => {
-    const next = fromApiList(nextList);
+    const prior = new Map(state.items.map((row) => [row.id, row.eventCount || 0]));
+    const sent = new Map((nextList.items || []).map((item) => [item.id, item.event_count ?? item.eventCount]));
+    const next = fromApiList(nextList).map((item) => (
+      sent.get(item.id) == null ? { ...item, eventCount: prior.get(item.id) || 0 } : item
+    ));
     const focused = document.activeElement?.closest?.('.block-row')?.dataset.id;
     if (focused) {
       const local = state.items.find((item) => item.id === focused);
@@ -167,6 +195,7 @@ export function mountBlockCanvas(root, list, hooks = {}) {
   };
 
   const paint = () => {
+    document.querySelector('.block-float[data-add-menu]')?.remove();
     const visible = visibleItems();
     const stats = tagStats();
     const pins = pinned();
@@ -189,8 +218,19 @@ export function mountBlockCanvas(root, list, hooks = {}) {
     const findCaret = findWasFocused ? document.activeElement.selectionStart : null;
     if (filterRoot) filterRoot.innerHTML = filterHtml;
     const empty = findQuery ? 'No matching items.' : 'No items yet.';
+    const shareCount = Array.isArray(list.shared_with)
+      ? list.shared_with.filter((row) => (row.username || row) && (row.username || row) !== list.organizer).length
+      : (list.participants || []).filter((name) => name && name !== list.organizer).length;
+    const listEvents = Number(list.event_count) || 0;
+    const listTags = Array.isArray(list.tag_ids) ? list.tag_ids.length : (list.tags || []).length;
+    const toolsHtml = `
+          <button type="button" class="block-tool ${shareCount ? 'is-on' : ''}" data-list-share aria-label="Share this list">@${shareCount ? shareCount : ''}</button>
+          <button type="button" class="block-tool ${listEvents ? 'is-on' : ''}" data-list-cal aria-label="Events on this list">${calIcon()}${listEvents ? `<span>${listEvents}</span>` : ''}</button>
+          <button type="button" class="block-tool ${listTags ? 'is-on' : ''}" data-list-tags aria-label="Tags on this list">#${listTags ? listTags : ''}</button>`;
+    if (toolsRoot) toolsRoot.innerHTML = toolsHtml;
     root.innerHTML = `
       <div class="block-canvas" data-list="${esc(list.id)}">
+        ${toolsRoot ? '' : `<div class="block-list-tools">${toolsHtml}</div>`}
         ${filterRoot ? '' : filterHtml}
         <label class="block-find">
           <span>Find</span>
@@ -200,7 +240,13 @@ export function mountBlockCanvas(root, list, hooks = {}) {
         <div class="block-rows" data-rows>
           ${visible.map((item, index) => rowHtml(item, visible[index - 1])).join('') || `<p class="collab-empty">${empty}</p>`}
         </div>
-        <button type="button" class="block-add" data-add><span aria-hidden="true">+</span> Add item</button>
+        <div class="block-add">
+          <button type="button" data-add><span aria-hidden="true">+</span> Add item</button>
+          <button type="button" class="block-add-type" data-add-type aria-haspopup="menu" aria-expanded="false" aria-label="Type for the next item">
+            <span class="block-add-mark" data-add-type-mark aria-hidden="true">${typeMark(nextType)}</span>
+            <span data-add-type-label>${esc(addTypeLabel(nextType))}</span>
+          </button>
+        </div>
         <div class="block-keys" data-keys>
           <button type="button" data-morph="checkbox">Check</button>
           <button type="button" data-morph="bullet">Bullet</button>
@@ -239,33 +285,53 @@ export function mountBlockCanvas(root, list, hooks = {}) {
       #${esc(tag)}${on ? '<span data-chip-x aria-hidden="true">✕</span>' : ''}
     </button>`;
 
+  const rowLocked = (item) => list.can_edit === false && item.canEdit === false;
+
   const rowHtml = (item, prev) => {
     const index = state.items.findIndex((row) => row.id === item.id);
     const kids = childCount(state.items, index);
     const gap = Boolean(prev) && (prev.type !== item.type || prev.type === 'paragraph' || item.type === 'paragraph');
     const picked = selected.has(item.id);
+    const locked = rowLocked(item);
+    const invited = (item.members || []).length;
+    const events = Number(item.eventCount) || 0;
+    const tags = (item.labels || item.tags || []).length;
     return `
-      <div class="block-row ${item.isChecked ? 'is-done' : ''} ${state.activeItemId === item.id ? 'is-active' : ''} ${picked ? 'is-selected' : ''} ${gap ? 'is-gap' : ''}"
+      <div class="block-row ${item.isChecked ? 'is-done' : ''} ${state.activeItemId === item.id ? 'is-active' : ''} ${picked ? 'is-selected' : ''} ${gap ? 'is-gap' : ''} ${locked ? 'is-readonly' : ''}"
            data-id="${esc(item.id)}" data-type="${esc(item.type)}" style="--depth:${item.depth}">
         ${kids ? `<button type="button" class="block-fold ${item.isCollapsed ? 'is-shut' : ''}" data-fold aria-label="${item.isCollapsed ? 'Expand' : 'Collapse'}"></button>` : '<span class="block-fold"></span>'}
         <button type="button" class="block-grip" data-grip draggable="true" aria-label="Drag">⋮⋮</button>
         <button type="button" class="block-glyph" data-glyph aria-label="${item.type === 'checkbox' ? 'Toggle task' : 'Change type'}">${glyphHtml(item)}</button>
         <div class="block-main">
-          <textarea class="block-input" data-input rows="1">${esc(item.content)}</textarea>
+          <textarea class="block-input" data-input rows="1" ${locked ? 'readonly' : ''}>${esc(item.content)}</textarea>
           ${item.isCollapsed && kids ? `<span class="block-nested">${kids} nested item${kids === 1 ? '' : 's'}</span>` : ''}
         </div>
         <div class="block-actions">
           ${selectMode ? `<button type="button" class="block-pick ${picked ? 'is-on' : ''}" data-pick aria-label="Select"></button>` : ''}
-          <button type="button" class="block-tag" data-tag aria-label="Tags">#</button>
-          <button type="button" class="block-del" data-del aria-label="Delete">✕</button>
+          <button type="button" class="block-people ${invited ? 'is-on' : ''}" data-people aria-label="People on this item">${invited ? `@${invited}` : '@'}</button>
+          <button type="button" class="block-cal ${events ? 'is-on' : ''}" data-cal aria-label="Events on this item">${calIcon()}${events ? `<span>${events}</span>` : ''}</button>
+          <button type="button" class="block-tag ${tags ? 'is-on' : ''}" data-tag aria-label="Tags on this item">${tags ? `#${tags}` : '#'}</button>
+          ${locked ? '' : '<button type="button" class="block-del" data-del aria-label="Delete">✕</button>'}
         </div>
       </div>`;
   };
+
+  function calIcon() {
+    return '<svg class="block-cal-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.2" width="12" height="10.6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6.6h12M5.2 2v2.4M10.8 2v2.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  }
 
   const glyphHtml = (item) => {
     if (item.type === 'checkbox') return `<span class="block-box ${item.isChecked ? 'is-on' : ''}"></span>`;
     if (item.type === 'bullet') return '<span class="block-dot"></span>';
     return '<span class="block-para">¶</span>';
+  };
+
+  const addTypeLabel = (type) => ADD_TYPES.find(([value]) => value === type)?.[1] || 'Todo';
+
+  const typeMark = (type) => {
+    if (type === 'bullet') return '<span class="block-dot"></span>';
+    if (type === 'paragraph') return '<span class="block-para">¶</span>';
+    return '<span class="block-box"></span>';
   };
 
   const cabHtml = () => `
@@ -292,6 +358,8 @@ export function mountBlockCanvas(root, list, hooks = {}) {
         state = { ...state, activeItemId: id, cursorPosition: field.selectionStart || 0 };
         root.querySelector('.block-canvas')?.classList.add('is-editing');
         root.querySelectorAll('.block-row').forEach((el) => el.classList.toggle('is-active', el.dataset.id === id));
+        const item = state.items.find((row) => row.id === id);
+        if (item) hooks.onSelect?.(item);
       });
       field.addEventListener('blur', () => {
         setTimeout(() => {
@@ -299,6 +367,7 @@ export function mountBlockCanvas(root, list, hooks = {}) {
         }, 120);
       });
       field.addEventListener('input', () => {
+        if (field.readOnly) return;
         resize();
         state = { ...state, cursorPosition: field.selectionStart || 0 };
         dispatch({ type: 'UPDATE_CONTENT', payload: { itemId: id, content: field.value } });
@@ -314,6 +383,7 @@ export function mountBlockCanvas(root, list, hooks = {}) {
       button.addEventListener('click', (event) => {
         const id = button.closest('.block-row').dataset.id;
         const item = state.items.find((row) => row.id === id);
+        if (item && rowLocked(item)) return;
         if (item?.type === 'checkbox' && !event.shiftKey && !event.altKey) {
           dispatch({ type: 'TOGGLE_CHECKBOX', payload: { itemId: id } });
           return;
@@ -334,11 +404,48 @@ export function mountBlockCanvas(root, list, hooks = {}) {
     root.querySelectorAll('[data-del]').forEach((button) => {
       button.addEventListener('click', () => removeItem(button.closest('.block-row').dataset.id));
     });
+    const pickItem = (button) => state.items.find((row) => row.id === button.closest('.block-row').dataset.id);
+    root.querySelectorAll('[data-people]').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const item = pickItem(button);
+        if (item) hooks.onPeople?.(item);
+      });
+    });
+    root.querySelectorAll('[data-cal]').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const item = pickItem(button);
+        if (item) (hooks.onCalendar || hooks.onPeople)?.(item);
+      });
+    });
     root.querySelectorAll('[data-tag]').forEach((button) => {
       button.addEventListener('click', (event) => {
         event.stopPropagation();
-        openTagEditor(button, button.closest('.block-row').dataset.id);
+        const item = pickItem(button);
+        if (item) hooks.onItemTags?.(item);
       });
+    });
+    root.querySelectorAll('.block-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const item = state.items.find((entry) => entry.id === row.dataset.id);
+        if (!item) return;
+        root.querySelectorAll('.block-row').forEach((el) => el.classList.toggle('is-active', el === row));
+        hooks.onSelect?.(item);
+      });
+    });
+    const toolHost = toolsRoot || root;
+    toolHost.querySelector('[data-list-share]')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      hooks.onListShare?.();
+    });
+    toolHost.querySelector('[data-list-cal]')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      hooks.onListCalendar?.();
+    });
+    toolHost.querySelector('[data-list-tags]')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      hooks.onListTags?.(event.currentTarget);
     });
     root.querySelectorAll('[data-pick]').forEach((button) => {
       button.addEventListener('click', () => toggleSelect(button.closest('.block-row').dataset.id));
@@ -356,9 +463,20 @@ export function mountBlockCanvas(root, list, hooks = {}) {
       filterMode = filterMode === 'and' ? 'or' : 'and';
       paint();
     });
+    root.querySelector('[data-add-type]')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const open = document.querySelector('.block-float[data-add-menu]');
+      if (open) {
+        open.remove();
+        event.currentTarget.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      openAddTypeMenu(event.currentTarget);
+    });
     root.querySelector('[data-add]')?.addEventListener('click', () => {
+      document.querySelector('.block-float[data-add-menu]')?.remove();
       const afterId = state.items[state.items.length - 1]?.id || null;
-      dispatch({ type: 'INSERT_EMPTY', payload: { afterId, type: freshType(), depth: 0 } });
+      dispatch({ type: 'INSERT_EMPTY', payload: { afterId, type: nextType, depth: 0 } });
     });
     root.querySelector('[data-morph]')?.parentElement?.querySelectorAll('[data-morph]').forEach((button) => {
       button.addEventListener('click', () => morph(button.dataset.morph));
@@ -421,8 +539,9 @@ export function mountBlockCanvas(root, list, hooks = {}) {
   };
 
   const closeFloats = (event) => {
-    if (event.target.closest?.('.block-float, .block-suggest, [data-tag-search], [data-tag], [data-glyph]')) return;
+    if (event.target.closest?.('.block-float, .block-suggest, [data-tag-search], [data-tag], [data-glyph], [data-add-type]')) return;
     document.querySelector('.block-float')?.remove();
+    root.querySelector('[data-add-type]')?.setAttribute('aria-expanded', 'false');
     if (suggestOpen) {
       suggestOpen = false;
       filterQuery('[data-suggest]')?.setAttribute('hidden', '');
@@ -651,6 +770,7 @@ export function mountBlockCanvas(root, list, hooks = {}) {
   };
 
   const onKey = (event, id, field) => {
+    if (field.readOnly) return;
     const item = state.items.find((row) => row.id === id);
     if (!item) return;
     const start = field.selectionStart || 0;
@@ -704,8 +824,7 @@ export function mountBlockCanvas(root, list, hooks = {}) {
     }
     if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'h') {
       event.preventDefault();
-      hideDone = !hideDone;
-      paint();
+      root._blocks?.setHideDone(!hideDone);
       return;
     }
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -724,6 +843,46 @@ export function mountBlockCanvas(root, list, hooks = {}) {
       return;
     }
     preferredX = null;
+  };
+
+  const openAddTypeMenu = (anchor) => {
+    document.querySelector('.block-float')?.remove();
+    const node = document.createElement('div');
+    node.className = 'block-float';
+    node.dataset.addMenu = '1';
+    node.setAttribute('role', 'menu');
+    node.innerHTML = ADD_TYPES.map(([type, label]) => (
+      `<button type="button" role="menuitemradio" data-type="${type}" aria-checked="${type === nextType ? 'true' : 'false'}" class="${type === nextType ? 'is-on' : ''}"><span class="block-add-mark" aria-hidden="true">${typeMark(type)}</span>${esc(label)}</button>`
+    )).join('');
+    document.body.appendChild(node);
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.max(rect.width, 148);
+    const height = node.offsetHeight;
+    const below = window.innerHeight - rect.bottom;
+    node.style.width = `${width}px`;
+    node.style.left = `${Math.max(8, rect.right - width)}px`;
+    node.style.top = `${below < height + 12 && rect.top > height + 12 ? rect.top - height - 6 : rect.bottom + 6}px`;
+    anchor.setAttribute('aria-expanded', 'true');
+    const shut = () => {
+      node.remove();
+      anchor.setAttribute('aria-expanded', 'false');
+    };
+    node.addEventListener('click', (event) => {
+      const type = event.target.closest('[data-type]')?.dataset.type;
+      if (!type) return;
+      rememberType(type);
+      const label = anchor.querySelector('[data-add-type-label]');
+      const mark = anchor.querySelector('[data-add-type-mark]');
+      if (label) label.textContent = addTypeLabel(nextType);
+      if (mark) mark.innerHTML = typeMark(nextType);
+      shut();
+    });
+    node.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      shut();
+      anchor.focus();
+    });
   };
 
   const openTypeMenu = (anchor, id) => {
@@ -798,6 +957,7 @@ export function mountBlockCanvas(root, list, hooks = {}) {
     setHideDone(next) {
       hideDone = Boolean(next);
       paint();
+      hooks.onHideDone?.(hideDone);
     },
     hideDone: () => hideDone,
     activeItem: () => state.items.find((row) => row.id === state.activeItemId) || null,
@@ -832,7 +992,7 @@ function rekey(items) {
   }));
 }
 
-function apiItem(item) {
+function apiItem(item, eventCount = 0) {
   return {
     id: item.id,
     text: item.content,
@@ -845,5 +1005,8 @@ function apiItem(item) {
     labels: item.tags,
     tags: item.tags,
     collapsed: item.isCollapsed,
+    members: item.members || [],
+    event_count: item.event_count ?? item.eventCount ?? eventCount ?? 0,
+    can_edit: item.canEdit !== false,
   };
 }

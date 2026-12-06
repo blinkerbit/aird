@@ -28,9 +28,9 @@
     align-items: center;
     justify-content: center;
     min-height: 60vh;
-    border: 1px solid var(--ds-border-muted, oklch(var(--b3)));
+    border: 1px solid var(--ds-border-muted, var(--color-base-300));
     border-radius: 0.5rem;
-    background: var(--ds-bg-muted, oklch(var(--b2)));
+    background: var(--ds-bg-muted, var(--color-base-200));
     overflow: auto;
     padding: 1rem;
   }
@@ -52,12 +52,8 @@
     border-radius: 0.25rem;
     background: #fff;
   }
-  .media-viewer__meta {
-    font-size: 0.875rem;
-    color: oklch(var(--bc) / 0.65);
-  }
   .media-viewer__error {
-    color: oklch(var(--er));
+    color: var(--color-error);
     text-align: center;
     padding: 2rem;
   }
@@ -73,19 +69,21 @@
 
     <main class="pb-10">
       <div class="text-sm text-base-content/60 flex items-center gap-2 mb-2">
-        <a href="/files/">🏠 Home</a>
+        <a href="/files/" class="inline-flex items-center gap-1 hover:text-primary transition-colors"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11l9-8 9 8"/><path d="M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/></svg>Home</a>
       </div>
-      <h2 class="aird-page-title aird-page-title--sm mb-2">{{ filename }}</h2>
-      <p class="media-viewer__meta mb-4">{{ file_size }} bytes</p>
+      <h2 class="aird-page-title aird-page-title--sm mb-4 flex flex-wrap items-center gap-3 min-w-0">
+        <span class="min-w-0 break-words">{{ filename }}</span>
+        <span class="aird-page-title__meta shrink-0 whitespace-nowrap">{{ file_size_label }}</span>
+      </h2>
 
       <div class="media-viewer">
         <div class="media-viewer__toolbar">
-          <a href="{{ download_href }}" class="btn btn-sm btn-outline" data-feature="file_download">⬇️ Download</a>
+          <a href="{{ download_href }}" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" data-feature="file_download"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>Download</a>
           {% if media_kind == 'image' %}
-          <button type="button" class="btn btn-sm btn-outline" id="media-fit-btn" title="Fit to width">↔️ Fit</button>
-          <button type="button" class="btn btn-sm btn-outline" id="media-zoom-in-btn" title="Zoom in">🔍+</button>
-          <button type="button" class="btn btn-sm btn-outline" id="media-zoom-out-btn" title="Zoom out">🔍−</button>
-          <button type="button" class="btn btn-sm btn-outline" id="media-reset-btn" title="Reset zoom">↺ Reset</button>
+          <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" id="media-fit-btn" title="Fit to width"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M20 9V5a1 1 0 0 0-1-1h-4"/><path d="M4 15v4a1 1 0 0 0 1 1h4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/></svg>Fit</button>
+          <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" id="media-zoom-in-btn" title="Zoom in"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>Zoom in</button>
+          <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" id="media-zoom-out-btn" title="Zoom out"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>Zoom out</button>
+          <button type="button" class="btn btn-ghost btn-sm gap-1 shadow-sm border border-base-300" id="media-reset-btn" title="Reset zoom"><svg class="ico w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>Reset</button>
           {% end %}
         </div>
 

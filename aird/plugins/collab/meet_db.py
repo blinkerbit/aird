@@ -152,6 +152,7 @@ def create_meet(
                 (meet_id, p),
             )
     conn.commit()
+    _sync_meet_calendar(conn, meet_id)
     return get_meet(conn, meet_id) or {}
 
 
@@ -194,6 +195,7 @@ def update_meet(
     if slug is not None:
         assign_slug(conn, "meets", meet_id, new_title, slug)
     conn.commit()
+    _sync_meet_calendar(conn, meet_id)
     return meet_detail(conn, meet_id, username)
 
 
@@ -206,7 +208,17 @@ def end_meet(conn: sqlite3.Connection, meet_id: str, username: str) -> bool:
         (_iso(_now()), meet_id),
     )
     conn.commit()
+    _sync_meet_calendar(conn, meet_id)
     return True
+
+
+def _sync_meet_calendar(conn, meet_id: str) -> None:
+    try:
+        from aird.mail.bridge import on_meet
+
+        on_meet(conn, meet_id)
+    except Exception:
+        return
 
 
 def claim_session_start(conn: sqlite3.Connection, meet_id: str, username: str) -> bool:

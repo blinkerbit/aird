@@ -1,17 +1,18 @@
 "use strict";
 
-import { showDialog, getChatEnabled } from './util.js';
+import { showDialog, getChatEnabled, getCanTag } from './util.js';
 import { copyToClipboard } from '../core/clipboard.js';
 import { initUploadUi } from './upload.js';
 import { initBrowseSelectionUi } from './selection-ui.js';
-import { wireBrowseBulkActions } from './bulk-actions.js';
-import { bulkAddTags, initTagsUi } from './tags.js';
-import { initRowMoreMenus, registerRowMoreAction } from './row-more-menu.js';
-import { renameItem } from './bulk-actions.js';
-import { encodeBrowsePath } from './rows.js';
+import { wireBrowseBulkActions, renameItem, deleteItem, downloadFileViaHttp, bulkMove, bulkCopy } from './bulk-actions.js';
+import { bulkAddTags, initTagsUi, openRowTagPopover } from './tags.js';
+import { initRowMoreMenus, registerRowMoreAction, rowMoreActionList } from './row-more-menu.js';
+import { encodeBrowsePath, rowIsDir } from './rows.js';
 import { queueBrowseAttach } from '../chat-attach.js';
+import { SelectionStore } from './selection-store.js';
 import {
   openShareByTag,
+  showShareDetails,
   wireSharePopupClose,
   wireShareActionDelegation,
 } from './shares.js';
@@ -64,28 +65,90 @@ function runInitStep(name, fn) {
   }
 }
 
-function gridLayout() {
-  return document.getElementById('browseListingPanel')?.classList.contains('browse-listing--grid');
-}
-
 function browseFeatures() {
   return globalThis.__BROWSE_CONFIG?.features || {};
 }
 
-function registerGridRowActions() {
+function registerRowContextActions() {
+  registerRowMoreAction({
+    id: 'open',
+    label: 'Open',
+    when: (ctx) => !!ctx?.path,
+    run: (ctx) => {
+      const href = ctx.row?.querySelector('a.file-link')?.getAttribute('href');
+      if (href) globalThis.location.assign(href);
+    },
+  });
+  registerRowMoreAction({
+    id: 'download',
+    label: 'Download',
+    when: (ctx) => !!ctx?.path && !ctx.isDir && !!browseFeatures().download,
+    run: (ctx) => downloadFileViaHttp(ctx.path),
+  });
+  registerRowMoreAction({
+    id: 'share',
+    label: 'Share',
+    when: (ctx) => !!ctx?.row?.querySelector('[data-share-path]'),
+    run: (ctx) => showShareDetails(ctx.path),
+  });
+  registerRowMoreAction({
+    id: 'tags',
+    label: 'Tags',
+    when: (ctx) => !!ctx?.path && getCanTag(),
+    run: (ctx) => openRowTagPopover(ctx.path, ctx.row),
+  });
   registerRowMoreAction({
     id: 'rename',
     label: 'Rename',
-    when: (ctx) => gridLayout() && !!ctx?.path && !!browseFeatures().rename,
+    when: (ctx) => !!ctx?.path && !!browseFeatures().rename,
     run: (ctx) => renameItem(ctx.path),
   });
   registerRowMoreAction({
     id: 'edit',
     label: 'Edit',
-    when: (ctx) => gridLayout() && !!ctx?.path && !ctx.isDir && !!browseFeatures().edit,
+    when: (ctx) => !!ctx?.path && !ctx.isDir && !!browseFeatures().edit,
     run: (ctx) => {
       globalThis.location.href = '/edit/' + encodeBrowsePath(ctx.path);
     },
+  });
+  registerRowMoreAction({
+    id: 'delete',
+    label: 'Delete',
+    danger: true,
+    when: (ctx) => !!ctx?.path && !!browseFeatures().delete,
+    run: (ctx) => deleteItem(ctx.path, !!ctx.isDir),
+  });
+}
+
+function fileRowContext(row) {
+  return {
+    path: row.dataset.path || '',
+    isDir: row.dataset.isDir === '1' || rowIsDir(row),
+    name: row.querySelector('.file-name')?.textContent?.trim() || '',
+    row,
+  };
+}
+
+function registerBrowseContextMenu() {
+  globalThis.AirdContextMenu?.add((target) => {
+    const row = target?.closest?.('tr.file-row');
+    if (!row?.dataset.path) return null;
+    const ctx = fileRowContext(row);
+    const selected = SelectionStore.getAll();
+    if (selected.length > 1 && selected.includes(ctx.path)) {
+      return [
+        { labelOnly: true, label: `${selected.length} selected` },
+        { label: 'Move', action: () => bulkMove() },
+        { label: 'Copy', action: () => bulkCopy() },
+      ];
+    }
+    return rowMoreActionList().filter((action) => {
+      try { return action.when(ctx); } catch { return false; }
+    }).map((action) => ({
+      label: action.label,
+      danger: action.danger,
+      action: () => action.run(ctx),
+    }));
   });
 }
 
@@ -121,9 +184,10 @@ export function initBrowsePage() {
   runInitStep('shareActions', wireShareActionDelegation);
   runInitStep('keyboard', initBrowseKeyboardShortcuts);
   runInitStep('columnResize', initBrowseColumnResize);
+  runInitStep('rowContextActions', registerRowContextActions);
   runInitStep('onedriveFeActions', registerOneDriveFeBrowseActions);
-  runInitStep('gridRowActions', registerGridRowActions);
   runInitStep('chatSend', registerSendToChatAction);
+  runInitStep('contextMenu', registerBrowseContextMenu);
   runInitStep('rowMoreMenu', initRowMoreMenus);
   runInitStep('onedriveFe', initOneDriveFeUi);
   runInitStep('gitlabPanel', initBrowseGitlabPanel);

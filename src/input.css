@@ -50,6 +50,111 @@
   --noise: 0;
 }
 
+/* Neon — purple, cyan, and blue on a deep violet field. */
+@plugin "daisyui/theme" {
+  name: "neon";
+  default: false;
+  prefersdark: false;
+  color-scheme: dark;
+
+  --color-base-100: oklch(16% 0.045 295);
+  --color-base-200: oklch(21% 0.055 292);
+  --color-base-300: oklch(28% 0.07 290);
+  --color-base-content: oklch(96% 0.02 285);
+
+  --color-primary: oklch(72% 0.27 305);
+  --color-primary-content: oklch(16% 0.05 305);
+
+  --color-secondary: oklch(82% 0.15 195);
+  --color-secondary-content: oklch(16% 0.04 195);
+
+  --color-accent: oklch(70% 0.19 255);
+  --color-accent-content: oklch(16% 0.04 255);
+
+  --color-neutral: oklch(24% 0.05 290);
+  --color-neutral-content: oklch(96% 0.02 285);
+
+  --color-info: oklch(74% 0.16 250);
+  --color-info-content: oklch(16% 0.04 250);
+  --color-success: oklch(78% 0.16 165);
+  --color-success-content: oklch(16% 0.04 165);
+  --color-warning: oklch(84% 0.14 85);
+  --color-warning-content: oklch(22% 0.04 85);
+  --color-error: oklch(70% 0.2 15);
+  --color-error-content: oklch(98% 0.01 15);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Neon Light — same purple, cyan, and blue on a pale violet field. */
+@plugin "daisyui/theme" {
+  name: "neonlight";
+  default: false;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: oklch(98% 0.012 300);
+  --color-base-200: oklch(95% 0.028 300);
+  --color-base-300: oklch(90% 0.045 298);
+  --color-base-content: oklch(28% 0.08 300);
+
+  --color-primary: oklch(52% 0.26 305);
+  --color-primary-content: oklch(98% 0.01 305);
+
+  --color-secondary: oklch(56% 0.14 195);
+  --color-secondary-content: oklch(98% 0.01 195);
+
+  --color-accent: oklch(50% 0.19 255);
+  --color-accent-content: oklch(98% 0.01 255);
+
+  --color-neutral: oklch(32% 0.06 300);
+  --color-neutral-content: oklch(98% 0.012 300);
+
+  --color-info: oklch(55% 0.16 250);
+  --color-info-content: oklch(98% 0.01 250);
+  --color-success: oklch(52% 0.14 165);
+  --color-success-content: oklch(98% 0.01 165);
+  --color-warning: oklch(70% 0.14 85);
+  --color-warning-content: oklch(22% 0.04 85);
+  --color-error: oklch(55% 0.2 15);
+  --color-error-content: oklch(98% 0.01 15);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Default surfaces use the same purple, cyan, and blue trio. */
+[data-theme="light"] {
+  --color-primary: oklch(52% 0.24 303);
+  --color-primary-content: oklch(98% 0.01 303);
+  --color-secondary: oklch(58% 0.14 200);
+  --color-secondary-content: oklch(98% 0.01 200);
+  --color-accent: oklch(52% 0.18 255);
+  --color-accent-content: oklch(98% 0.01 255);
+}
+[data-theme="dark"],
+[data-theme="midnight"] {
+  --color-primary: oklch(74% 0.21 305);
+  --color-primary-content: oklch(16% 0.05 305);
+  --color-secondary: oklch(80% 0.14 195);
+  --color-secondary-content: oklch(16% 0.04 195);
+  --color-accent: oklch(72% 0.16 255);
+  --color-accent-content: oklch(16% 0.04 255);
+}
+
 /* Self-hosted mono — CSP font-src 'self'. UI uses system sans (Segoe / SF Pro). */
 @font-face {
   font-family: "IBM Plex Mono";
@@ -185,6 +290,48 @@ code, kbd, pre, samp {
   flex-shrink: 0;
 }
 
+.aird-nav-avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+}
+
+button.aird-nav-avatar,
+.aird-avatar-zoom {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: zoom-in;
+}
+
+.aird-nav-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--color-base-300);
+}
+
+.aird-avatar-view {
+  width: auto;
+  padding: 0.75rem;
+}
+
+.aird-avatar-view img {
+  display: block;
+  width: min(70vw, 18rem);
+  height: min(70vw, 18rem);
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--color-base-300);
+}
+
 /* Unread count pinned to the chat icon (not the whole nav link). */
 .chat-nav-ico {
   position: relative;
@@ -214,10 +361,12 @@ code, kbd, pre, samp {
 [data-theme="dark"] .theme-icon-sun,
 [data-theme="dracula"] .theme-icon-sun,
 [data-theme="midnight"] .theme-icon-sun,
+[data-theme="neon"] .theme-icon-sun,
 [data-theme="cyberpunk"] .theme-icon-sun { display: inline-block; }
 [data-theme="dark"] .theme-icon-moon,
 [data-theme="dracula"] .theme-icon-moon,
 [data-theme="midnight"] .theme-icon-moon,
+[data-theme="neon"] .theme-icon-moon,
 [data-theme="cyberpunk"] .theme-icon-moon { display: none; }
 
 /* ================================================================
@@ -399,8 +548,8 @@ code, kbd, pre, samp {
   font-size: var(--ds-fs-sm);
   margin-bottom: var(--ds-space-4);
 }
-.ds-alert--danger { background: oklch(var(--er) / 0.1); color: var(--ds-danger); border: 1px solid oklch(var(--er) / 0.2); }
-.ds-alert--info { background: oklch(var(--in) / 0.1); color: var(--ds-info); border: 1px solid oklch(var(--in) / 0.2); }
+.ds-alert--danger { background: var(--ds-danger-soft); color: var(--ds-danger); border: 1px solid color-mix(in oklch, var(--color-error) 28%, transparent); }
+.ds-alert--info { background: color-mix(in oklch, var(--color-info) 12%, transparent); color: var(--ds-info); border: 1px solid color-mix(in oklch, var(--color-info) 28%, transparent); }
 .ds-alert__icon { flex-shrink: 0; }
 
 .ds-badge {
@@ -414,9 +563,9 @@ code, kbd, pre, samp {
   background: var(--ds-bg-muted);
   color: var(--ds-text-muted);
 }
-.ds-badge--primary { background: oklch(var(--p) / 0.1); color: var(--ds-primary); border-color: oklch(var(--p) / 0.2); }
-.ds-badge--success { background: oklch(var(--su) / 0.1); color: var(--ds-success); border-color: oklch(var(--su) / 0.2); }
-.ds-badge--warn { background: oklch(var(--wa) / 0.1); color: oklch(var(--wa)); border-color: oklch(var(--wa) / 0.2); }
+.ds-badge--primary { background: var(--ds-primary-soft); color: var(--ds-primary); border-color: color-mix(in oklch, var(--color-primary) 28%, transparent); }
+.ds-badge--success { background: var(--ds-success-soft); color: var(--ds-success); border-color: color-mix(in oklch, var(--color-success) 28%, transparent); }
+.ds-badge--warn { background: var(--ds-warning-soft); color: var(--color-warning); border-color: color-mix(in oklch, var(--color-warning) 28%, transparent); }
 
 .ds-muted { color: var(--ds-text-muted); }
 
@@ -1081,6 +1230,179 @@ html.aird-android dialog.modal .modal-backdrop {
 
 .tt-sidebar-sub {
   line-height: 1.3;
+}
+
+/* One horizontal box for every page that has the nav. A fixed shell
+   (chat) must use this width too: max-width on a stretched fixed box
+   stays left-aligned and the bar drifts. */
+.aird-shell:has(> .aird-nav) {
+  width: min(100%, var(--aird-chrome-max, 90rem));
+  max-width: none;
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+
+/* Zebra hover sits after Daisy so the darker band still shifts. */
+.table-zebra tbody tr:nth-child(odd):hover,
+.table-zebra tbody tr:nth-child(odd):hover > td {
+  background-color: color-mix(in oklch, var(--color-base-content) 8%, var(--color-base-100));
+}
+
+.table-zebra tbody tr:nth-child(even):hover,
+.table-zebra tbody tr:nth-child(even):hover > td {
+  background-color: color-mix(in oklch, var(--color-base-content) 14%, var(--color-base-200));
+}
+
+.aird-tag-control {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+  position: relative;
+}
+
+.aird-tag-chips {
+  display: contents;
+}
+
+.aird-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.3;
+  background: var(--color-base-200);
+}
+
+.aird-tag-chip button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  line-height: 1;
+}
+
+.aird-tag-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.aird-tag-name {
+  width: 7.5rem;
+}
+
+.aird-tag-color {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.aird-tag-suggest {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.2rem);
+  left: 0;
+  min-width: 12rem;
+  max-height: 12rem;
+  overflow: auto;
+  padding: 0.2rem;
+  border: 1px solid var(--color-base-300);
+  border-radius: 0.5rem;
+  background: var(--color-base-100);
+}
+
+.aird-tag-suggest[hidden] {
+  display: none;
+}
+
+.aird-tag-suggest button {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 0.35rem;
+  padding: 0.35rem 0.5rem;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.aird-tag-suggest button i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.aird-tag-suggest button.is-active,
+.aird-tag-suggest button:hover {
+  background: var(--color-base-200);
+}
+
+.aird-tag-status {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--color-error, #dc2626);
+}
+
+.aird-tag-status[hidden] {
+  display: none;
+}
+
+.avatar-crop-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  touch-action: none;
+  background: var(--color-base-300);
+}
+
+.avatar-crop-frame img {
+  display: block;
+  max-width: min(100%, 26rem);
+  max-height: 60vh;
+  width: auto;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.avatar-crop-box {
+  position: absolute;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.55);
+  cursor: move;
+  touch-action: none;
+}
+
+.avatar-crop-box span {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid #111;
+  cursor: nwse-resize;
 }
 
 /* Reduced motion: disable transitions */

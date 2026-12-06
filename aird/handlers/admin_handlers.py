@@ -114,6 +114,7 @@ _ADMIN_FEATURE_FLAG_NAMES = (
     "favorites",
     "storage_quotas",
     "email_notifications",
+    "aird_mail",
     "transfer_sendfile",
     "folder_create",
     "folder_delete",
@@ -756,9 +757,18 @@ class AdminUsersHandler(BaseHandler):
             else:
                 users = self.get_service("user_service").list_users(db_conn)
 
+        from aird.db.invites_aird import list_aird_invites
+
+        invites = list_aird_invites(db_conn) if db_conn is not None else []
+        invite_error = self.get_argument("invite_error", "").strip() or None
+        invite_notice = self.get_argument("invite_notice", "").strip() or None
+
         self.render(
             "admin_users.html",
             users=users,
+            aird_invites=invites,
+            invite_error=invite_error,
+            invite_notice=invite_notice,
             reset_password_plain=None,
             reset_for_username=None,
         )
@@ -770,7 +780,7 @@ class UserCreateHandler(BaseHandler):
     def get(self):
         """Show create user form"""
 
-        self.render(TEMPLATE_USER_CREATE, error=None)
+        self._render_create(None)
 
     @tornado.web.authenticated
     @require_admin(deny_status=HTTP_FORBIDDEN, deny_body=ACCESS_DENIED)
@@ -780,7 +790,13 @@ class UserCreateHandler(BaseHandler):
         db_conn = self.db_conn
         user_service = _get_user_service(self)
         if db_conn is None:
-            self.render(TEMPLATE_USER_CREATE, error=DATABASE_NOT_AVAILABLE)
+            self._render_create(DATABASE_NOT_AVAILABLE)
+            return
+
+        from aird.core.authentik_directory import directory_enabled
+
+        if directory_enabled(db_conn):
+            self._create_directory_user()
             return
 
         username = self.get_argument("username", "").strip()
@@ -789,27 +805,26 @@ class UserCreateHandler(BaseHandler):
 
         # Input validation
         if not username or not password:
-            self.render(TEMPLATE_USER_CREATE, error=USERNAME_PASSWORD_REQUIRED)
+            self._render_create(USERNAME_PASSWORD_REQUIRED)
             return
 
         if len(username) < 3 or len(username) > 50:
-            self.render(TEMPLATE_USER_CREATE, error=USERNAME_LENGTH)
+            self._render_create(USERNAME_LENGTH)
             return
 
         is_valid, error = validate_password(password)
         if not is_valid:
-            self.render(TEMPLATE_USER_CREATE, error=error)
+            self._render_create(error)
             return
 
         if role not in ["user", "admin"]:
-            self.render(TEMPLATE_USER_CREATE, error=INVALID_ROLE)
+            self._render_create(INVALID_ROLE)
             return
 
         # Check for valid username format (alphanumeric + underscore/hyphen)
         if not re.match(r"^[a-zA-Z0-9_-]+$", username):
-            self.render(
-                TEMPLATE_USER_CREATE,
-                error="Username can only contain letters, numbers, underscores, and hyphens",
+            self._render_create(
+                "Username can only contain letters, numbers, underscores, and hyphens"
             )
             return
 
@@ -822,9 +837,74 @@ class UserCreateHandler(BaseHandler):
                 )
             self.redirect(URL_ADMIN_USERS)
         except ValueError as e:
-            self.render(TEMPLATE_USER_CREATE, error=str(e))
+            self._render_create(str(e))
         except Exception:
-            self.render(TEMPLATE_USER_CREATE, error=FAILED_CREATE_USER)
+            self._render_create(FAILED_CREATE_USER)
+
+    def _render_create(self, error, service_token: str = ""):
+        from aird.handlers.invite_handlers import linked_create_context
+
+        ctx = linked_create_context(self.db_conn) if self.db_conn is not None else {}
+        if service_token:
+            self.set_header("Cache-Control", "no-store")
+        self.render(
+            TEMPLATE_USER_CREATE,
+            error=error or ctx.get("authentik_error"),
+            authentik=ctx.get("authentik") or {},
+            groups=ctx.get("groups") or [],
+            roles=ctx.get("roles") or [],
+            email_note=ctx.get("email_note") or "",
+            service_token=service_token,
+        )
+
+    def _create_directory_user(self):
+        from aird.core.authentik_directory import AuthentikError, client_from_conn
+        from aird.handlers.invite_handlers import create_user_in_directory, linked_create_context
+
+        ctx = linked_create_context(self.db_conn)
+        if ctx.get("authentik_error"):
+            self._render_create(ctx["authentik_error"])
+            return
+        form = {
+            "username": self.get_argument("username", "").strip(),
+            "password": self.get_argument("password", ""),
+            "role": self.get_argument("role", "user").strip(),
+            "ak_name": self.get_argument("ak_name", "").strip(),
+            "ak_email": self.get_argument("ak_email", "").strip(),
+            "ak_active": self.get_argument("ak_active", "off"),
+            "ak_path": self.get_argument("ak_path", "users").strip(),
+            "ak_type": self.get_argument("ak_type", "internal").strip(),
+            "groups": self.get_arguments("groups"),
+            "roles": self.get_arguments("roles"),
+            "ak_attributes": self.get_argument("ak_attributes", "{}"),
+            "confirm_superuser": self.get_argument("confirm_superuser", "off"),
+            "actor": (self.current_user or {}).get("username", "")
+            if isinstance(self.current_user, dict)
+            else "",
+        }
+        if form["role"] not in {"user", "admin"}:
+            self._render_create(INVALID_ROLE)
+            return
+        is_valid, error = validate_password(form["password"])
+        if not is_valid:
+            self._render_create(error)
+            return
+        try:
+            client = client_from_conn(self.db_conn)
+            _user, token = create_user_in_directory(
+                self.db_conn, client, form, ctx["groups"], ctx["roles"]
+            )
+        except (AuthentikError, ValueError) as exc:
+            self._render_create(str(exc))
+            return
+        except Exception:
+            logging.exception("Directory user create failed")
+            self._render_create(FAILED_CREATE_USER)
+            return
+        if token:
+            self._render_create(None, service_token=token)
+            return
+        self.redirect(URL_ADMIN_USERS)
 
 
 def _validate_user_edit(
@@ -974,6 +1054,30 @@ class UserEditHandler(BaseHandler):
                 try:
                     rename_user(self.db_conn, user_id, username)
                 except RenameError as exc:
+                    self.render(
+                        TEMPLATE_USER_EDIT,
+                        user=user,
+                        error=str(exc),
+                        settings=self.settings,
+                    )
+                    return
+
+            posted_email = self.get_argument("email", "").strip()
+            current_email = str(user.get("email") or "").strip()
+            if posted_email and posted_email.lower() != current_email.lower():
+                from aird.core.authentik_directory import (
+                    AuthentikError,
+                    client_from_conn,
+                    directory_enabled,
+                )
+                from aird.core.directory_users import change_account_email
+
+                try:
+                    client = None
+                    if directory_enabled(self.db_conn) and user.get("authentik_username"):
+                        client = client_from_conn(self.db_conn)
+                    change_account_email(self.db_conn, client, user, posted_email)
+                except (ValueError, AuthentikError) as exc:
                     self.render(
                         TEMPLATE_USER_EDIT,
                         user=user,

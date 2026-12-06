@@ -6,6 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
   <link rel="stylesheet" href="{{ static_url('css/collab.css') }}" />
+  {% include '../_favicon.html' %}
+  {% include '../_pwa_head.html' %}
   <title>{{ escape(meet.get('title', 'Meet')) }} · Aird</title>
 </head>
 <body class="meet-join-page">

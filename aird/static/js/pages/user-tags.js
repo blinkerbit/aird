@@ -7,12 +7,9 @@ import {
   fetchMyUserTags,
   updateUserTag,
 } from '../user-tag-api.js';
+import { mountTagControl } from '../tags/tag-control.js';
 
-const ACCESS = [
-  { id: 'none', title: 'Only you', detail: 'A private label. Nobody else can use it.' },
-  { id: 'read', title: 'Can view', detail: 'People you add can open what is tagged.' },
-  { id: 'write', title: 'Can edit', detail: 'People you add can change what is tagged.' },
-];
+const ACCESS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>';
 
 const openTagIds = new Set();
 const tagStatus = new Map();
@@ -28,21 +25,8 @@ function escapeHtml(s) {
 
 function accessSummary(tag) {
   const members = tag.members || [];
-  if (tag.access === 'read') {
-    return members.length ? `Can view · ${members.join(', ')}` : 'Can view · no one added yet';
-  }
-  if (tag.access === 'write') {
-    return members.length ? `Can edit · ${members.join(', ')}` : 'Can edit · no one added yet';
-  }
-  return 'Only you';
-}
-
-function choiceHtml(tag) {
-  return ACCESS.map(function (opt) {
-    const on = (tag.access || 'none') === opt.id;
-    return '<button type="button" class="tag-access-choice' + (on ? ' is-on' : '') + '" data-access="' + opt.id + '" aria-pressed="' + (on ? 'true' : 'false') + '">'
-      + '<strong>' + opt.title + '</strong><span>' + opt.detail + '</span></button>';
-  }).join('');
+  if (!members.length) return 'Only you';
+  return 'Access list · ' + members.join(', ');
 }
 
 function peopleHtml(tag) {
@@ -51,8 +35,9 @@ function peopleHtml(tag) {
     return '<span class="tag-person">' + escapeHtml(name)
       + '<button type="button" data-remove-member="' + escapeHtml(name) + '" aria-label="Remove ' + escapeHtml(name) + '">×</button></span>';
   }).join('');
-  return '<div class="tag-people"' + (tag.access === 'read' || tag.access === 'write' ? '' : ' hidden') + '>'
-    + '<p class="tag-people-label">People with this access</p>'
+  return '<div class="tag-people">'
+    + '<p class="tag-access-lead">People on this list can view and edit anything with this tag.</p>'
+    + '<p class="tag-people-label">Access list</p>'
     + (chips ? '<div class="tag-people-chips">' + chips + '</div>' : '')
     + '<div class="tag-person-box">'
     + '<input type="text" class="input input-bordered input-sm w-full tag-person-input" placeholder="Add a person" autocomplete="off">'
@@ -74,14 +59,17 @@ function renderTags(tags) {
     const statusHtml = status
       ? '<p class="tag-access-status' + (status.kind === 'error' ? ' is-error' : '') + '">' + escapeHtml(status.text) + '</p>'
       : '<p class="tag-access-status"></p>';
+    const members = tag.members || [];
     return '<article class="tag-card card bg-base-200/40 border border-base-content/10" data-tag-id="' + tag.id + '">'
       + '<header class="tag-card-head">'
       + '<a class="tag-card-name" style="color:' + escapeHtml(tag.color) + '" href="' + href + '">' + escapeHtml(tag.name) + '</a>'
       + '<span class="tag-card-summary">' + escapeHtml(accessSummary(tag)) + '</span>'
-      + '<button type="button" class="btn btn-xs btn-outline tag-access-toggle" aria-expanded="' + (open ? 'true' : 'false') + '">Access</button>'
+      + '<button type="button" class="tag-access-toggle' + (members.length ? ' has-people' : '') + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="Access list" title="Access list">'
+      + ACCESS_ICON
+      + (members.length ? '<span class="tag-access-count">' + members.length + '</span>' : '')
+      + '</button>'
       + '</header>'
       + '<div class="tag-access-panel"' + (open ? '' : ' hidden') + '>'
-      + '<div class="tag-access-choices" role="group" aria-label="Access for ' + escapeHtml(tag.name) + '">' + choiceHtml(tag) + '</div>'
       + peopleHtml(tag)
       + statusHtml
       + '<div class="tag-card-foot"><button type="button" class="btn btn-xs btn-ghost tag-delete">Delete tag</button></div>'
@@ -168,16 +156,16 @@ async function reload() {
   renderGrants(grants);
 }
 
-document.getElementById('userTagCreate')?.addEventListener('submit', async function (e) {
-  e.preventDefault();
-  const fd = new FormData(e.target);
-  const name = String(fd.get('name') || '').trim();
-  if (!name) return;
-  const { ok } = await createUserTag(name, { access: 'none' });
-  if (ok) {
-    e.target.reset();
+mountTagControl(document.getElementById('userTagCreate'), {
+  maxLength: 64,
+  keep: false,
+  placeholder: 'Tag name',
+  onAdd: async function ({ name, color }) {
+    const { ok, data } = await createUserTag(name, { access: 'none', color: color });
+    if (!ok) throw new Error((data && data.error) || 'Could not create the tag');
     await reload();
-  }
+    return data;
+  },
 });
 
 let searchTimer = 0;
@@ -199,15 +187,13 @@ document.getElementById('userTagsList')?.addEventListener('click', async functio
   const tag = lastTags.find(function (item) { return Number(item.id) === id; });
   if (!tag) return;
   if (e.target.closest('.tag-access-toggle')) {
-    if (openTagIds.has(id)) openTagIds.delete(id);
-    else openTagIds.add(id);
+    const opening = !openTagIds.has(id);
+    if (opening) openTagIds.add(id);
+    else openTagIds.delete(id);
     renderTags(lastTags);
-    return;
-  }
-  const choice = e.target.closest('[data-access]');
-  if (choice) {
-    if (choice.dataset.access === (tag.access || 'none')) return;
-    await saveTag(id, { access: choice.dataset.access });
+    if (opening) {
+      document.querySelector('[data-tag-id="' + id + '"] .tag-person-input')?.focus();
+    }
     return;
   }
   const add = e.target.closest('[data-add-member]');
@@ -238,6 +224,33 @@ document.addEventListener('click', function (e) {
   document.querySelectorAll('.tag-person-suggest').forEach(function (box) {
     box.hidden = true;
   });
+});
+
+globalThis.AirdContextMenu?.add(function (target) {
+  const card = target?.closest?.('article.tag-card[data-tag-id]');
+  if (!card) return null;
+  const id = Number(card.dataset.tagId);
+  const tag = lastTags.find(function (item) { return Number(item.id) === id; });
+  if (!tag) return null;
+  const member = target.closest('[data-remove-member]');
+  const items = [];
+  if (member?.dataset.removeMember) {
+    items.push({
+      label: 'Remove ' + member.dataset.removeMember,
+      danger: true,
+      action: function () { member.click(); },
+    });
+  }
+  items.push({
+    label: 'Add person',
+    action: function () { card.querySelector('.tag-access-toggle')?.click(); },
+  });
+  items.push({
+    label: 'Delete tag',
+    danger: true,
+    action: function () { card.querySelector('.tag-delete')?.click(); },
+  });
+  return items;
 });
 
 reload();

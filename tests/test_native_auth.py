@@ -25,12 +25,12 @@ def test_bearer_session_authenticates_as_the_user():
     handler = _handler()
     handler.request.headers = {"Authorization": "Bearer sess-1"}
     handler.application.settings["db_conn"] = MagicMock()
-    user_row = {"username": "alice", "role": "user"}
+    user_row = {"username": "alice", "role": "user", "active": True}
     with patch.object(handler, "get_secure_cookie", return_value=None), patch(
         "aird.handlers.base_handler.config_module.ACCESS_TOKEN", "other-token"
     ), patch(
         "aird.db.sessions.get_session",
-        return_value={"id": "sess-1", "username": "alice"},
+        return_value={"id": "sess-1", "username": "alice", "client": "android"},
     ), patch("aird.db.sessions.touch_session"), patch(
         "aird.handlers.base_handler.get_user_by_username", return_value=user_row
     ):
@@ -72,9 +72,22 @@ def test_api_login_returns_a_session_token():
         return_value={"username": "alice", "role": "user", "must_change_password": False},
     ), patch(
         "aird.handlers.auth_handlers.establish_server_session", return_value="sess-9"
-    ), patch("aird.handlers.auth_handlers._publish_user_authenticated"):
+    ) as establish, patch(
+        "aird.db.sessions.revoke_other_client_sessions"
+    ) as revoke_android, patch(
+        "aird.handlers.auth_handlers._publish_user_authenticated"
+    ):
         handler.post()
+    establish.assert_called_once()
+    assert establish.call_args.kwargs.get("client") == "android"
+    revoke_android.assert_called_once_with(
+        handler.db_conn,
+        "alice",
+        client="android",
+        keep_session_id="sess-9",
+    )
     body = handler.write.call_args[0][0]
     assert body["token"] == "sess-9"
     assert body["username"] == "alice"
     assert body["must_change_password"] is False
+    assert body["client"] == "android"

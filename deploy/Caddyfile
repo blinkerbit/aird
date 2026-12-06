@@ -92,6 +92,16 @@ http://localhost:8080, http://127.0.0.1:8080 {
 			header_up X-Aird-Mesh {$AIRD_MESH_SECRET}
 		}
 	}
+	@mail_public path /help /reset-password /calendar/feed/*
+	handle @mail_public {
+		request_header -X-Aird-User
+		request_header -X-Aird-Role
+		request_header -X-Aird-Mesh
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Aird-Mesh {$AIRD_MESH_SECRET}
+		}
+	}
+
 	handle /p2p* {
 		request_header -X-Aird-User
 		request_header -X-Aird-Role
@@ -133,7 +143,7 @@ http://localhost:8080, http://127.0.0.1:8080 {
 				}
 			}
 
-			@auth_routes path /logout /profile /auth/* /api/sessions* /api/webauthn/*
+			@auth_routes path /logout /profile /profile/mail /auth/* /api/sessions* /api/webauthn/*
 			reverse_proxy @auth_routes 127.0.0.1:8000 {
 				header_up X-Aird-Mesh {$AIRD_MESH_SECRET}
 			}

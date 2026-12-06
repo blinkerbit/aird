@@ -15,10 +15,22 @@ from aird.plugins.collab.lists_db import (
     create_list,
     delete_list,
     get_list,
+    cancel_event,
+    involved_usernames,
+    send_event_invites,
+    set_event_attendees,
+    list_calendar,
     list_detail,
+    list_preview,
     list_index,
     patch_item,
+    schedule_event,
+    group_calendar,
+    schedule_group_event,
+    set_group_participants,
+    set_item_members,
     set_list_group,
+    shared_with_usernames,
     update_list,
     user_may_share,
 )
@@ -457,6 +469,34 @@ def test_journal_starts_with_a_markdown_page(collab_db):
     assert renamed["kind"] == "bullet"
 
 
+def test_list_share_names_can_be_added_and_removed(collab_db):
+    lst = create_list(
+        collab_db,
+        organizer="alice",
+        title="Open list",
+        kind="todo",
+        visibility="public",
+        items=[{"text": "Peas"}],
+    )
+    added = update_list(collab_db, lst["id"], "alice", participants=["bob"])
+    assert "bob" in added["participants"]
+    assert shared_with_usernames(collab_db, lst["id"]) == ["bob"]
+    kept = update_list(collab_db, lst["id"], "alice", visibility="public")
+    assert "bob" in kept["participants"]
+    removed = update_list(collab_db, lst["id"], "alice", participants=[])
+    assert "bob" not in removed["participants"]
+    assert shared_with_usernames(collab_db, lst["id"]) == []
+    collab_db.execute(
+        "INSERT INTO list_participants (list_id, username) VALUES (?, ?)",
+        (lst["id"], "bob"),
+    )
+    collab_db.commit()
+    assert shared_with_usernames(collab_db, lst["id"]) == []
+    restored = update_list(collab_db, lst["id"], "alice", participants=["bob"])
+    assert shared_with_usernames(collab_db, lst["id"]) == ["bob"]
+    assert restored["participants"]
+
+
 def test_shared_todo_is_writable_until_author_locks(collab_db):
     lst = create_list(
         collab_db,
@@ -476,3 +516,354 @@ def test_shared_todo_is_writable_until_author_locks(collab_db):
     detail = list_detail(collab_db, lst["id"], "bob")
     assert detail["can_edit"] is False
     assert add_item(collab_db, lst["id"], "alice", "Still mine")
+
+
+def test_item_invite_and_shared_calendars(collab_db):
+    from aird.mail.store import events_for_user
+
+    lst = create_list(
+        collab_db,
+        organizer="alice",
+        title="Plan",
+        kind="todo",
+        visibility="private",
+        items=[{"text": "Draft"}, {"text": "Ship"}],
+    )
+    opened = list_detail(collab_db, lst["id"], "alice")
+    draft = next(item for item in opened["items"] if item["text"] == "Draft")
+    ship = next(item for item in opened["items"] if item["text"] == "Ship")
+    shared = set_item_members(collab_db, lst["id"], draft["id"], "alice", ["bob"])
+    invited = next(item for item in shared["items"] if item["id"] == draft["id"])
+    assert invited["members"] == ["bob"]
+    assert list_detail(collab_db, lst["id"], "eve") is None
+    bob = list_detail(collab_db, lst["id"], "bob")
+    assert bob["can_edit"] is False
+    assert next(item for item in bob["items"] if item["id"] == draft["id"])["can_edit"] is True
+    assert next(item for item in bob["items"] if item["id"] == ship["id"])["can_edit"] is False
+    assert patch_item(collab_db, lst["id"], draft["id"], "bob", text="Draft v2")
+    assert patch_item(collab_db, lst["id"], ship["id"], "bob", text="Nope") is None
+    assert add_item(collab_db, lst["id"], "bob", "Extra") is None
+    assert set_item_members(collab_db, lst["id"], draft["id"], "bob", ["carol"]) is None
+
+    update_list(collab_db, lst["id"], "alice", participants=["carol"])
+    start = "2026-06-01T15:00:00+00:00"
+    end = "2026-06-01T16:00:00+00:00"
+    event = schedule_event(
+        collab_db,
+        lst["id"],
+        "bob",
+        title="Review",
+        starts_at=start,
+        ends_at=end,
+        item_id=draft["id"],
+    )
+    assert event["item_id"] == draft["id"]
+    assert involved_usernames(collab_db, lst["id"]) == ["alice", "bob", "carol"]
+    for person in ("alice", "bob", "carol"):
+        assert "Review" in [row["title"] for row in events_for_user(collab_db, person)]
+    from aird.mail.store import upsert_event
+
+    upsert_event(
+        collab_db,
+        username="alice",
+        source="meet",
+        source_id="other-meet",
+        title="asdf",
+        starts_at=start,
+        ends_at=end,
+        location="https://myaird.com/meet/asdf",
+    )
+    cal = list_calendar(collab_db, lst["id"], "carol")
+    assert cal["people"] == ["alice", "bob", "carol"]
+    assert any(row["title"] == "Review" and row["username"] == "alice" for row in cal["events"])
+    assert "asdf" not in [card["title"] for card in cal["cards"]]
+    assert "asdf" not in [row["title"] for row in cal["events"]]
+    review_cards = [card for card in cal["cards"] if card["title"] == "Review"]
+    assert len(review_cards) == 1
+    assert review_cards[0]["people"] == ["bob", "alice", "carol"]
+    assert list_calendar(collab_db, lst["id"], "eve") is None
+    assert set_event_attendees(collab_db, lst["id"], event["id"], "carol", ["dave"]) is None
+    changed = set_event_attendees(collab_db, lst["id"], event["id"], "alice", ["dave"])
+    assert changed["id"] == event["id"]
+    assert "Review" not in [row["title"] for row in events_for_user(collab_db, "alice")]
+    assert "Review" not in [row["title"] for row in events_for_user(collab_db, "carol")]
+    assert "Review" in [row["title"] for row in events_for_user(collab_db, "bob")]
+    assert "Review" in [row["title"] for row in events_for_user(collab_db, "dave")]
+    narrowed = [card for card in list_calendar(collab_db, lst["id"], "alice")["cards"] if card["title"] == "Review"]
+    assert len(narrowed) == 1
+    assert narrowed[0]["people"] == ["bob", "dave"]
+
+    meet = schedule_event(
+        collab_db,
+        lst["id"],
+        "alice",
+        title="Standup",
+        starts_at=start,
+        ends_at=end,
+        meet=True,
+    )
+    assert meet["join_path"].startswith("/meet/")
+    standup_cards = [card for card in list_calendar(collab_db, lst["id"], "bob")["cards"] if card["title"] == "Standup"]
+    assert len(standup_cards) == 1
+    assert standup_cards[0]["people"] == ["alice", "bob", "carol"]
+    assert standup_cards[0]["join"].startswith("/meet/")
+    assert set_event_attendees(collab_db, lst["id"], meet["id"], "alice", ["bob"])["id"] == meet["id"]
+    assert "Standup" not in [row["title"] for row in events_for_user(collab_db, "carol")]
+    left = [card for card in list_calendar(collab_db, lst["id"], "bob")["cards"] if card["title"] == "Standup"]
+    assert left[0]["people"] == ["alice", "bob"]
+    standup = [row for row in events_for_user(collab_db, "bob") if row["title"] == "Standup"]
+    assert standup
+    assert standup[0]["starts_at"].startswith("2026-06-01T15:00:00")
+    assert cancel_event(collab_db, lst["id"], event["id"], "carol") is False
+    assert cancel_event(collab_db, lst["id"], event["id"], "alice") is True
+    assert "Review" not in [row["title"] for row in events_for_user(collab_db, "bob")]
+
+
+def test_calendar_invite_references_the_list(collab_db, monkeypatch):
+    from aird.mail.calendar import _list_link, render_event
+    from aird.mail.store import events_for_user
+    from aird.plugins.collab.lists_db import preview_url
+
+    monkeypatch.setattr("aird.services.email_service.public_base_url", lambda: "https://myaird.com")
+    lst = create_list(
+        collab_db,
+        organizer="alice",
+        title="Plan",
+        kind="todo",
+        visibility="private",
+        items=[{"text": "One"}, {"text": "Two"}, {"text": "Three"}, {"text": "Four"}],
+        participants=["bob"],
+    )
+    opened = list_detail(collab_db, lst["id"], "alice")
+    first, second = opened["items"][0], opened["items"][1]
+    patch_item(collab_db, lst["id"], first["id"], "alice", done=True)
+    patch_item(collab_db, lst["id"], second["id"], "alice", text="Two revised")
+    view = list_preview(collab_db, lst["id"], "bob")
+    assert [row["text"] for row in view["items"]] == ["One", "Two revised", "Three", "Four"]
+    assert [row["done"] for row in view["items"]] == [True, False, False, False]
+    assert list_preview(collab_db, lst["id"], "eve") is None
+    event = schedule_event(
+        collab_db,
+        lst["id"],
+        "alice",
+        title="Review",
+        starts_at="2026-12-07T15:00:00+00:00",
+        ends_at="2026-12-07T16:00:00+00:00",
+        item_id=first["id"],
+    )
+    link = preview_url(lst["id"], first["id"])
+    stored = next(row for row in events_for_user(collab_db, "bob") if row["title"] == "Review")
+    assert stored["description"].startswith("Item:\nOne")
+    assert f"List: {link}" in stored["description"]
+    assert "Two revised" not in stored["description"]
+    assert _list_link(stored) == link
+    assert "URL:" in render_event(stored)
+    scoped = list_preview(collab_db, lst["id"], "alice", event["item_id"])
+    assert [row["text"] for row in scoped["items"]] == ["One"]
+
+
+def test_resend_invite_emails_guests(collab_db, monkeypatch):
+    from aird.mail.calendar import render_request
+
+    ics = render_request(
+        {
+            "source": "list-event",
+            "source_id": "evt",
+            "title": "Review",
+            "starts_at": "2026-12-07T15:00:00+00:00",
+            "ends_at": "2026-12-07T16:00:00+00:00",
+            "rrule": "FREQ=WEEKLY;BYDAY=MO",
+            "location": "https://example/meet/abc",
+            "username": "alice",
+        },
+        "alice",
+        ["alice", "bob"],
+    )
+    assert "METHOD:REQUEST" in ics
+    assert "ORGANIZER" in ics and "mailto:alice@" in ics
+    assert "mailto:bob@" in ics
+    assert "RRULE:FREQ=WEEKLY;BYDAY=MO" in ics
+
+    lst = create_list(
+        collab_db,
+        organizer="alice",
+        title="Plan",
+        kind="todo",
+        visibility="private",
+        items=[{"text": "Draft"}],
+        participants=["bob"],
+    )
+    event = schedule_event(
+        collab_db,
+        lst["id"],
+        "alice",
+        title="Review",
+        starts_at="2026-12-07T15:00:00+00:00",
+        ends_at="2026-12-07T16:00:00+00:00",
+    )
+    assert send_event_invites(collab_db, lst["id"], event["id"], "bob") is None
+    sent = []
+
+    def fake_send(conn, username, recipient, subject, body, **kwargs):
+        sent.append((username, recipient, subject, kwargs.get("calendar_ics") or "", body))
+        return True
+
+    monkeypatch.setattr("aird.mail.send.send_from_mailbox", fake_send)
+    result = send_event_invites(collab_db, lst["id"], event["id"], "alice")
+    assert result["emailed"] == ["bob"]
+    assert sent[0][0] == "alice"
+    assert sent[0][1].startswith("bob@")
+    assert sent[0][2] == "Invite: Review"
+    assert "METHOD:REQUEST" in sent[0][3]
+    assert "ORGANIZER" in sent[0][3] and "mailto:alice@" in sent[0][3]
+    assert "Items:" in sent[0][4] and "Draft" in sent[0][4]
+
+
+def test_group_share_opens_its_lists_and_invite_names_them(collab_db, monkeypatch):
+    from aird.mail.store import events_for_user
+
+    monkeypatch.setattr("aird.services.email_service.public_base_url", lambda: "https://myaird.com")
+    alpha = create_list(
+        collab_db,
+        organizer="alice",
+        title="Alpha",
+        kind="todo",
+        visibility="private",
+        items=[{"text": "Secret"}],
+    )
+    beta = create_list(
+        collab_db,
+        organizer="alice",
+        title="Beta",
+        kind="todo",
+        visibility="private",
+        items=[{"text": "Other"}],
+    )
+    group = create_group(collab_db, "alice", "Crew")
+    assert set_list_group(collab_db, alpha["id"], "alice", group["id"])
+    assert set_list_group(collab_db, beta["id"], "alice", group["id"])
+    assert set_group_participants(collab_db, group["id"], "alice", ["bob"]) == ["bob"]
+    assert list_detail(collab_db, alpha["id"], "bob")["title"] == "Alpha"
+    assert list_detail(collab_db, alpha["id"], "bob")["group_id"] == group["id"]
+    assert list_detail(collab_db, alpha["id"], "eve") is None
+    assert list_calendar(collab_db, alpha["id"], "bob") is not None
+    assert list_calendar(collab_db, alpha["id"], "eve") is None
+    indexed = list_index(collab_db, "bob")
+    assert any(row["id"] == group["id"] and row["can_edit"] is False for row in indexed["groups"])
+    assert next(row for row in indexed["lists"] if row["id"] == alpha["id"])["group_id"] == group["id"]
+    listed = schedule_event(
+        collab_db,
+        alpha["id"],
+        "alice",
+        title="All items",
+        starts_at="2026-12-08T15:00:00+00:00",
+        ends_at="2026-12-08T16:00:00+00:00",
+    )
+    assert listed
+    own = next(row for row in events_for_user(collab_db, "alice") if row["title"] == "All items")
+    assert own["description"].startswith("Items:\nSecret")
+    event = schedule_group_event(
+        collab_db,
+        group["id"],
+        "alice",
+        title="Standup",
+        starts_at="2026-12-09T15:00:00+00:00",
+        ends_at="2026-12-09T16:00:00+00:00",
+    )
+    assert event and event["group_id"] == group["id"]
+    assert not event.get("list_id")
+    stored = next(row for row in events_for_user(collab_db, "bob") if row["title"] == "Standup")
+    assert "Lists:" in stored["description"]
+    assert "Alpha" in stored["description"] and "Beta" in stored["description"]
+    assert "Secret" not in stored["description"]
+    viewed = group_calendar(collab_db, group["id"], "bob")
+    assert viewed is not None
+    card = next(row for row in viewed["cards"] if row["title"] == "Standup")
+    assert card["item_id"] == ""
+    assert "Secret" not in card.values()
+    assert group_calendar(collab_db, group["id"], "eve") is None
+
+
+def test_repeat_rules_match_outlook_patterns():
+    from datetime import datetime, timedelta, timezone
+
+    from aird.plugins.collab.recurrence import build_rrule, describe_rrule, expand_between
+
+    weekday = build_rrule({"freq": "daily", "daily_mode": "weekday"})
+    assert weekday == "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
+    assert describe_rrule(weekday) == "Every weekday"
+    weekend = build_rrule({"freq": "weekly", "interval": 1, "by_day": ["SA", "SU"], "end": "never"})
+    assert weekend == "FREQ=WEEKLY;INTERVAL=1;BYDAY=SU,SA"
+    assert describe_rrule(weekend) == "Every weekend"
+    monthly = build_rrule({
+        "freq": "monthly",
+        "monthly_mode": "nth",
+        "nth": -1,
+        "nth_day": "FR",
+        "interval": 1,
+        "end": "count",
+        "count": 6,
+    })
+    assert monthly == "FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR;COUNT=6"
+    yearly = build_rrule({
+        "freq": "yearly",
+        "yearly_mode": "day",
+        "year_month": 12,
+        "month_day": 25,
+        "interval": 1,
+    })
+    assert "BYMONTH=12" in yearly and "BYMONTHDAY=25" in yearly
+    start = datetime(2026, 12, 7, 15, 0, tzinfo=timezone.utc)
+    days = expand_between(
+        start,
+        start + timedelta(hours=1),
+        weekday,
+        window_start=start,
+        window_end=start + timedelta(days=6),
+        limit=10,
+    )
+    assert [item[0].date().isoformat() for item in days] == [
+        "2026-12-07",
+        "2026-12-08",
+        "2026-12-09",
+        "2026-12-10",
+        "2026-12-11",
+    ]
+
+
+def test_recurring_meeting_is_copied_to_every_calendar(collab_db):
+    from aird.mail.calendar import render_ics
+    from aird.mail.store import events_for_user
+
+    lst = create_list(
+        collab_db,
+        organizer="alice",
+        title="Plan",
+        kind="todo",
+        visibility="private",
+        items=[{"text": "Draft"}],
+        participants=["bob"],
+    )
+    event = schedule_event(
+        collab_db,
+        lst["id"],
+        "alice",
+        title="Review",
+        starts_at="2026-12-07T15:00:00+00:00",
+        ends_at="2026-12-07T16:00:00+00:00",
+        meet=True,
+        repeat={"freq": "weekly", "interval": 1, "by_day": ["MO", "WE"], "end": "count", "count": 4},
+    )
+    assert event["rrule"] == "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE;COUNT=4"
+    assert "Monday" in event["repeat_label"]
+    for person in ("alice", "bob"):
+        stored = [row for row in events_for_user(collab_db, person) if row["title"] == "Review"]
+        assert len(stored) == 1
+        assert stored[0]["rrule"].endswith("COUNT=4")
+        assert "RRULE:FREQ=WEEKLY" in render_ics(stored, person)
+    shown = [
+        row["starts_at"][:10]
+        for row in list_calendar(collab_db, lst["id"], "bob")["events"]
+        if row["title"] == "Review" and row["username"] == "alice"
+    ]
+    assert shown == ["2026-12-07", "2026-12-09", "2026-12-14", "2026-12-16"]

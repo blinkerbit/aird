@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS receipts (
     last_read_id TEXT NOT NULL,
     last_read_at TEXT NOT NULL,
     decrypted INTEGER NOT NULL DEFAULT 0,
+    last_delivered_id TEXT,
+    last_delivered_at TEXT,
     PRIMARY KEY (conversation_id, username)
 );
 CREATE TABLE IF NOT EXISTS reactions (
@@ -134,6 +136,10 @@ def init_schema(conn: sqlite3.Connection) -> bool:
         conn.execute(
             "ALTER TABLE receipts ADD COLUMN decrypted INTEGER NOT NULL DEFAULT 0"
         )
+    if "last_delivered_id" not in receipt_columns:
+        conn.execute("ALTER TABLE receipts ADD COLUMN last_delivered_id TEXT")
+    if "last_delivered_at" not in receipt_columns:
+        conn.execute("ALTER TABLE receipts ADD COLUMN last_delivered_at TEXT")
     member_columns = {
         str(row[1]) for row in conn.execute("PRAGMA table_info(members)").fetchall()
     }

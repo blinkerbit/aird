@@ -49,6 +49,7 @@ from aird.plugins.chat.notify import (
     announce_chat_request,
     dispatch_chat_request,
     dispatch_e2e_key_ready,
+    dispatch_group_profile,
 )
 from aird.plugins.chat.e2e import (
     adopt_conv_key,
@@ -869,6 +870,104 @@ class ChatConversationHandler(BaseHandler, XSRFTokenMixin):
             logger.debug("chat delete dispatch failed", exc_info=True)
         self.write({"ok": True, "deleted": conversation_id})
 
+    @tornado.web.authenticated
+    @require_db
+    def patch(self, conversation_id: str):
+        if not _require_chat(self):
+            return
+        self.check_xsrf_cookie()
+        name = _username(self)
+        try:
+            body = self.parse_json_body()
+        except tornado.web.HTTPError:
+            return
+        try:
+            conv = chat_db.rename_group(
+                actor=name,
+                conversation_id=conversation_id,
+                title=str(body.get("title") or ""),
+            )
+        except ValueError as exc:
+            self.set_status(404 if str(exc) == "Conversation not found" else 400)
+            self.write({"error": str(exc)})
+            return
+        try:
+            dispatch_group_profile(name, conversation_id, conv)
+        except Exception:
+            logger.debug("chat group rename dispatch failed", exc_info=True)
+        self.write({"conversation": conv})
+
+
+class ChatGroupAvatarHandler(BaseHandler, XSRFTokenMixin):
+    @tornado.web.authenticated
+    @require_db
+    def get(self, conversation_id: str):
+        if not _require_chat(self):
+            return
+        name = _username(self)
+        if not chat_db.user_in_conversation(name, conversation_id):
+            self.set_status(404)
+            self.finish()
+            return
+        from aird.constants import ROOT_DIR
+        from aird.core.avatar import etag_matches, file_etag, group_avatar_file
+
+        path = group_avatar_file(ROOT_DIR, conversation_id)
+        if path is None:
+            self.set_status(404)
+            self.finish()
+            return
+        etag = file_etag(path)
+        self.set_header("ETag", etag)
+        self.set_header("X-Content-Type-Options", "nosniff")
+        self.set_header("Cache-Control", "private, max-age=0, must-revalidate")
+        if etag_matches(self.request.headers.get("If-None-Match", ""), etag):
+            self.set_status(304)
+            self.finish()
+            return
+        self.set_header("Content-Type", "image/jpeg")
+        self.write(path.read_bytes())
+
+    @tornado.web.authenticated
+    @require_db
+    def post(self, conversation_id: str):
+        if not _require_chat(self):
+            return
+        self.check_xsrf_cookie()
+        name = _username(self)
+        try:
+            chat_db.require_group_editor(name, conversation_id)
+        except ValueError as exc:
+            self.set_status(404 if str(exc) == "Conversation not found" else 400)
+            self.write({"error": str(exc)})
+            return
+        uploads = self.request.files.get("avatar")
+        if not uploads:
+            self.set_status(400)
+            self.write({"error": "No file uploaded"})
+            return
+        body = uploads[0].get("body") or b""
+        from aird.constants import ROOT_DIR
+        from aird.core.avatar import group_avatar_path, save_jpeg
+
+        try:
+            dest = group_avatar_path(ROOT_DIR, conversation_id)
+        except ValueError as exc:
+            self.set_status(400)
+            self.write({"error": str(exc)})
+            return
+        err = save_jpeg(dest, body)
+        if err:
+            self.set_status(400)
+            self.write({"error": err})
+            return
+        conv = chat_db.get_conversation(name, conversation_id) or {}
+        try:
+            dispatch_group_profile(name, conversation_id, conv)
+        except Exception:
+            logger.debug("chat group photo dispatch failed", exc_info=True)
+        self.write({"ok": True, "conversation": conv})
+
 
 class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
@@ -1224,7 +1323,23 @@ async def _serve_chat_folder_zip(handler: BaseHandler, owner: str, rel: str) -> 
 
 
 _SAFE_INLINE_MIME = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
+_INLINE_IMAGE_EXT = {
+    ".gif": "image/gif",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".jpe": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
 _FILE_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'"
+
+
+def _inline_image_mime(filename: str, abs_path: str, media_kind: str = "") -> str | None:
+    kind = (media_kind or "").strip().lower()
+    if kind == "gif":
+        return "image/gif"
+    ext = os.path.splitext(filename or "")[1].lower() or os.path.splitext(abs_path)[1].lower()
+    return _INLINE_IMAGE_EXT.get(ext)
 
 
 def _lock_down_file_response(handler) -> None:
@@ -1319,6 +1434,14 @@ async def _serve_chat_file_attachment(
 ) -> None:
     filename = att.get("original_name") or os.path.basename(abs_path)
     _lock_down_file_response(handler)
+    mime = _inline_image_mime(str(filename), abs_path, str(att.get("media_kind") or ""))
+    if mime in _SAFE_INLINE_MIME:
+        handler.set_header("Content-Type", mime)
+        handler.set_header("Cache-Control", _CACHE_PRIVATE_60)
+        handler.set_header("Content-Length", str(os.path.getsize(abs_path)))
+        handler.set_header("Content-Disposition", _content_disposition(str(filename), inline=True))
+        await _stream_file_chunks(handler, abs_path)
+        return
     preview = inline_preview_payload(abs_path)
     if preview:
         data, mime = preview
@@ -1594,13 +1717,17 @@ class ChatReadHandler(BaseHandler, XSRFTokenMixin):
             self.write({"error": "message_id required"})
             return
         decrypted = body.get("decrypted") is True
-        chat_db.mark_read(
+        cursor = chat_db.mark_read(
             actor=name,
             conversation_id=conversation_id,
             message_id=message_id,
             decrypted=decrypted,
         )
-        dispatch_receipt(name, conversation_id, message_id, uid, decrypted=decrypted)
+        if cursor:
+            read_id, read_at = cursor
+            dispatch_receipt(
+                name, conversation_id, read_id, uid, decrypted=decrypted, read_at=read_at,
+            )
         self.write({"ok": True})
 
 

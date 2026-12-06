@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import threading
+import time
 from typing import TYPE_CHECKING
 
 import tornado.ioloop
@@ -232,13 +233,47 @@ class ChatHub:
         except RuntimeError:
             _write()
 
+    def claim_session(self, user_id: int, session_id: str, keep) -> None:
+        """Mobile data opens a new socket before the old one dies. Keep the new one."""
+        if not session_id:
+            return
+        stale = []
+        with self._lock:
+            for handler in self._by_user.get(int(user_id), ()):
+                if handler is keep:
+                    continue
+                if getattr(handler, "_session_id", None) == session_id:
+                    stale.append(handler)
+        for handler in stale:
+            try:
+                handler.close(code=1000, reason="replaced")
+            except Exception:
+                logger.debug("stale chat socket close failed", exc_info=True)
+
     def _deliver_local(self, user_ids: list[int], payload: dict) -> None:
+        to_session = str(payload.get("to_session") or "")
         raw = json.dumps(payload)
         targets: list[ChatWebSocketHandler] = []
         with self._lock:
             for uid in user_ids:
                 targets.extend(self._by_user.get(uid, ()))
-        for handler in targets:
+        if not to_session:
+            deliver_to = targets
+        else:
+            now = time.monotonic()
+            matched = [
+                handler for handler in targets
+                if getattr(handler, "_session_id", None) == to_session
+            ]
+            # A phone that just reconnected has no session id for a moment.
+            # Do not also send to a different device that already has its own id.
+            fresh = [
+                handler for handler in targets
+                if not getattr(handler, "_session_id", None)
+                and now - float(getattr(handler, "_opened_at", 0) or 0) < 30
+            ]
+            deliver_to = matched + [handler for handler in fresh if handler not in matched]
+        for handler in deliver_to:
             self._schedule_send(handler, raw)
 
     def _publish_deliver(self, user_ids: list[int], payload: dict) -> None:

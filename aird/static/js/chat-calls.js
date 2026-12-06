@@ -9,6 +9,9 @@ let incoming = null;
 let ringTimer = null;
 let ringAudioCtx = null;
 let busyTimer = null;
+let endHoldTimer = 0;
+let endNoteRank = 0;
+let endedCall = null;
 let waitingForAnswer = false;
 let activeCallConvId = '';
 let callId = '';
@@ -36,11 +39,11 @@ function meName() {
 
 function ensureCallStyles() {
   const existing = document.getElementById('chatCallStyles');
-  if (existing?.dataset.version === '16') return;
+  if (existing?.dataset.version === '23') return;
   existing?.remove();
   const style = document.createElement('style');
   style.id = 'chatCallStyles';
-  style.dataset.version = '16';
+  style.dataset.version = '23';
   style.textContent = `
     .chat-call-btn.btn{min-height:2rem;height:2rem;width:2rem;padding:0}
     .chat-call-btn svg{width:16px;height:16px}
@@ -48,13 +51,24 @@ function ensureCallStyles() {
     .chat-call-pagebar{position:fixed;top:0;left:0;right:0;z-index:2147483001;display:flex !important;align-items:center;justify-content:space-between;gap:.75rem;padding:calc(.65rem + env(safe-area-inset-top,0)) calc(.8rem + env(safe-area-inset-right,0)) .65rem calc(.8rem + env(safe-area-inset-left,0));background:#111827;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.28)}
     .chat-call-pagebar p{margin:0;font-weight:700;font-size:.95rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .chat-call-pagebar div{display:flex;gap:.45rem;flex-shrink:0;align-items:flex-end}
-    .chat-call-overlay.hidden,.chat-call-incoming.hidden,.chat-call-pagebar.hidden,.chat-call-minimized.hidden,.chat-call-device-menu.hidden,.chat-call-inchat.hidden{display:none !important}
+    .chat-call-overlay.hidden,.chat-call-incoming.hidden,.chat-call-pagebar.hidden,.chat-call-minimized.hidden,.chat-call-device-menu.hidden,.chat-call-inchat.hidden,.chat-call-react.hidden,.chat-call-reconnect.hidden{display:none !important}
     .chat-call-inchat{display:flex !important;align-items:center;justify-content:space-between;gap:.75rem;margin:.65rem .75rem 0;padding:.9rem 1rem;border-radius:.9rem;background:#111827;color:#fff;position:relative;z-index:6}
     .chat-call-inchat p{margin:0;font-weight:700}
     .chat-call-inchat div{display:flex;gap:.45rem;flex-shrink:0;align-items:flex-end}
     .chat-call-modal-card{width:min(22rem,92vw);padding:1.15rem;border-radius:1.1rem;background:var(--color-base-100,#fff);text-align:center;box-shadow:0 18px 48px rgba(0,0,0,.32)}
     .chat-call-modal-actions{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-end;gap:1rem;margin-top:.95rem}
     .chat-call-overlay{position:fixed;inset:0;z-index:95;display:flex !important;flex-direction:column !important;align-items:stretch !important;justify-content:flex-start !important;width:100% !important;height:100% !important;background:#0c0c10 !important;color:#fff}
+    .chat-call-overlay.is-ending{align-items:center !important;justify-content:center !important}
+    .chat-call-overlay.is-ending .chat-call-stage,
+    .chat-call-overlay.is-ending .chat-call-controls,
+    .chat-call-overlay.is-ending .chat-call-top-actions,
+    .chat-call-overlay.is-ending .chat-call-mini-lead,
+    .chat-call-overlay.is-ending #chatCallDeviceMenu,
+    .chat-call-overlay.is-ending #chatCallReconnect,
+    .chat-call-overlay.is-ending #chatCallFloats,
+    .chat-call-overlay.is-ending #chatCallReactBar{display:none !important}
+    .chat-call-overlay.is-ending .chat-call-top{width:100%;justify-content:center;padding:1.5rem}
+    .chat-call-overlay.is-ending .chat-call-status{opacity:1;font-size:1.45rem;font-weight:750;text-align:center;letter-spacing:-.02em}
     .chat-call-top{display:flex;align-items:center;justify-content:space-between;gap:.75rem;width:100%;padding:.7rem .8rem;padding-top:calc(.7rem + env(safe-area-inset-top,0));position:relative;z-index:4}
     .chat-call-mini-lead{display:none;align-items:center;gap:.4rem;flex-shrink:0}
     .chat-call-mini-grip{display:inline-flex;align-items:center;opacity:.62;flex-shrink:0}
@@ -65,12 +79,19 @@ function ensureCallStyles() {
     .chat-call-iconbtn svg{width:1.05rem;height:1.05rem}
     .chat-call-device-menu{position:absolute;top:calc(3.2rem + env(safe-area-inset-top,0));right:.7rem;z-index:5;box-sizing:border-box;width:min(18rem,calc(100vw - 1.4rem));max-height:calc(100% - 3.2rem - env(safe-area-inset-top,0) - 6.5rem - env(safe-area-inset-bottom,0));overflow:auto;padding:.75rem;border-radius:.85rem;background:#1b1b22;box-shadow:0 16px 40px rgba(0,0,0,.45);display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:.55rem}
     .chat-call-device-menu label{display:grid;gap:.25rem;font-size:.75rem;font-weight:650;text-align:left}
-    .chat-call-device-menu select{width:100%;padding:.4rem .45rem;border-radius:.45rem;border:1px solid rgba(255,255,255,.16);background:#111;color:#fff;font:inherit}
+    .chat-call-device-menu select,.chat-call-device-menu input[type="file"]{width:100%;padding:.4rem .45rem;border-radius:.45rem;border:1px solid rgba(255,255,255,.16);background:#111;color:#fff;font:inherit;font-size:.75rem}
     .chat-call-picture-hint{font-weight:500;opacity:.72}
+    #chatCallBgFileLabel.hidden{display:none !important}
     .chat-call-stage{position:relative;flex:1;width:100%;min-height:0}
     .chat-call-tile{position:absolute;overflow:hidden;background:#17171d}
     .chat-call-tile--remote{inset:0}
-    .chat-call-tile--local{right:.75rem;bottom:.75rem;width:min(34vw,13.5rem);aspect-ratio:3/4;border-radius:.85rem;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:2;border:1px solid rgba(255,255,255,.12);touch-action:none;cursor:grab;user-select:none}
+    .chat-call-tile--local{right:.75rem;bottom:.75rem;width:min(46vw,18rem);aspect-ratio:16/9;border-radius:.85rem;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:2;border:1px solid rgba(255,255,255,.12);touch-action:none;cursor:grab;user-select:none}
+    @media (orientation: portrait) and (max-width: 1023px){
+      .chat-call-tile--local{width:min(34vw,9.75rem);aspect-ratio:9/16}
+    }
+    @media (orientation: landscape) and (max-width: 1023px){
+      .chat-call-tile--local{width:min(30vh,12rem);aspect-ratio:16/9}
+    }
     .chat-call-pipmin{position:absolute;top:.4rem;right:.4rem;z-index:4;width:1.75rem;height:1.75rem;padding:0;border:0;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
     .chat-call-pipmin svg{width:1rem;height:1rem}
     .chat-call-pipmin .icon-show{display:none}
@@ -80,13 +101,14 @@ function ensureCallStyles() {
     .chat-call-tile--local.is-pip-collapsed .chat-call-pipmin .icon-hide{display:none}
     .chat-call-tile--local.is-pip-collapsed .chat-call-pipmin .icon-show{display:block}
     .chat-call-tile video,.chat-call-video{position:absolute;inset:0;z-index:0;width:100% !important;height:100% !important;max-height:none !important;border-radius:0 !important;object-fit:cover;background:#000;display:block}
-    .chat-call-stage.is-fit .chat-call-tile--remote video{object-fit:contain !important;width:var(--call-vw,auto) !important;height:var(--call-vh,auto) !important;max-width:100% !important;max-height:100% !important;inset:auto !important;left:50% !important;top:50% !important;transform:translate(-50%,-50%) !important}
+    .chat-call-stage.is-fit .chat-call-tile--remote video{object-fit:contain !important;width:var(--call-vw,100%) !important;height:var(--call-vh,100%) !important;max-width:100% !important;max-height:100% !important;inset:auto !important;left:50% !important;top:50% !important;transform:translate(-50%,-50%) !important}
     /* Self-view like a mirror; remote stays true-sided so text/gestures match the other person. */
     .chat-call-tile--local video,.chat-call-video--mirror{-webkit-transform:scaleX(-1) !important;transform:scaleX(-1) !important}
     .chat-call-face{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.55rem;padding:.6rem;text-align:center}
     .chat-call-face-name{font-weight:650;font-size:1.55rem;letter-spacing:-.02em}
     .chat-call-tile--local .chat-call-face-name{font-size:.95rem}
     .chat-call-tile.has-video .chat-call-face{display:none}
+    .chat-call-tile:not(.has-video) > video{visibility:hidden}
     .chat-call-caption{display:none;position:absolute;left:.55rem;bottom:.5rem;z-index:1;align-items:center;gap:.4rem;max-width:calc(100% - 1.1rem);padding:.2rem .45rem;border-radius:999px;background:rgba(0,0,0,.38);font-size:.78rem;font-weight:600}
     .chat-call-tile.has-video .chat-call-caption{display:flex}
     .chat-call-caption span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -130,7 +152,9 @@ function ensureCallStyles() {
     .chat-call-overlay.is-minimized #chatCallRouteBtn,
     .chat-call-overlay.is-minimized #chatCallFitBtn,
     .chat-call-overlay.is-minimized #chatCallModeBtn,
-    .chat-call-overlay.is-minimized #chatCallHearBtn,
+    .chat-call-overlay.is-minimized #chatCallHandBtn,
+    .chat-call-overlay.is-minimized #chatCallReactBtn,
+    .chat-call-overlay.is-minimized #chatCallReactBar,
     .chat-call-overlay.is-minimized .chat-call-ctrl-label,
     .chat-call-overlay.is-minimized .chat-call-pipmin,
     .chat-call-overlay.is-minimized .chat-call-caption{display:none !important}
@@ -152,12 +176,43 @@ function ensureCallStyles() {
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-top{position:absolute;top:0;left:0;right:0;padding:.4rem .55rem;gap:.4rem;justify-content:flex-start;background:linear-gradient(to bottom,rgba(0,0,0,.72),transparent);pointer-events:none}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-status{opacity:1;font-size:.78rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-top-actions{display:none}
-    .chat-call-overlay.is-minimized.is-video-mini .chat-call-stage{flex:1;width:100%;height:100%}
+    .chat-call-overlay.is-minimized.is-video-mini .chat-call-stage{position:relative;flex:1;width:100%;height:100%;min-height:0;overflow:hidden}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-face-name{font-size:1rem}
-    .chat-call-overlay.is-minimized.is-video-mini .chat-call-tile--local{right:.45rem !important;bottom:2.85rem !important;left:auto !important;top:auto !important;width:3.5rem !important;border-radius:.5rem;pointer-events:none}
+    .chat-call-overlay.is-minimized.is-video-mini .chat-call-remote-grid{display:block}
+    .chat-call-overlay.is-minimized.is-video-mini .chat-call-remote-grid .chat-call-tile--remote{position:absolute !important;inset:0 !important;width:auto !important;height:auto !important;display:none !important}
+    .chat-call-overlay.is-minimized.is-video-mini .chat-call-remote-grid .chat-call-tile--remote.is-mini-primary{display:block !important}
+    .chat-call-overlay.is-minimized.is-video-mini .chat-call-tile--local{position:absolute !important;overflow:hidden !important;right:.45rem !important;bottom:2.85rem !important;left:auto !important;top:auto !important;width:2.35rem !important;height:3.15rem !important;max-width:28% !important;max-height:42% !important;aspect-ratio:9/16 !important;border-radius:.5rem;pointer-events:none}
+    @media (orientation: landscape){
+      .chat-call-overlay.is-minimized.is-video-mini .chat-call-tile--local{width:3.5rem !important;height:2rem !important;max-width:38% !important;max-height:34% !important;aspect-ratio:16/9 !important}
+    }
+    .chat-call-overlay.is-minimized.is-video-mini.is-self-only .chat-call-remote-grid{visibility:hidden}
+    .chat-call-overlay.is-minimized.is-video-mini.is-self-only .chat-call-tile--local{inset:0 !important;left:0 !important;top:0 !important;right:0 !important;bottom:0 !important;width:auto !important;height:auto !important;max-width:none !important;max-height:none !important;border-radius:0}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-tile--local .chat-call-face-name{font-size:.65rem}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-controls{position:absolute;left:0;right:0;bottom:0;padding:.4rem .5rem;gap:.3rem;justify-content:center;align-items:center;background:linear-gradient(to top,rgba(0,0,0,.78),transparent)}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-controls-scroll{gap:.3rem;overflow:visible;align-items:center}
+    .chat-call-rec{display:none;align-items:center;gap:.3rem;flex-shrink:0;font-size:.68rem;font-weight:800;letter-spacing:.04em}
+    .chat-call-rec.is-on{display:inline-flex}
+    .chat-call-rec i{width:.45rem;height:.45rem;border-radius:50%;background:#f87171}
+    .chat-call-reconnect{margin:0;padding:.4rem .7rem;background:#7f1d1d;color:#fff;font-size:.8rem;font-weight:700;text-align:center}
+    .chat-call-remote-grid{position:absolute;inset:0;display:grid;gap:.4rem;padding:.4rem;min-width:0;min-height:0}
+    .chat-call-remote-grid .chat-call-tile--remote{position:absolute;inset:.4rem;border-radius:.85rem}
+    .chat-call-remote-grid.is-multi{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));grid-auto-rows:minmax(0,1fr)}
+    .chat-call-remote-grid.is-multi .chat-call-tile--remote{position:relative;inset:auto;min-width:0;min-height:0;border-radius:.75rem}
+    .chat-call-remote-grid.is-screenshare.is-multi,.chat-call-remote-grid.is-pinned.is-multi{grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));grid-template-rows:minmax(0,1fr) 6.5rem;grid-auto-rows:6.5rem}
+    .chat-call-remote-grid.is-screenshare.is-multi .chat-call-tile--screen,.chat-call-remote-grid.is-pinned.is-multi .chat-call-tile.is-pinned{grid-column:1 / -1;grid-row:1;height:auto}
+    .chat-call-quality{width:.5rem;height:.5rem;border-radius:50%;background:rgba(255,255,255,.35);flex-shrink:0}
+    .chat-call-tile[data-quality="excellent"] .chat-call-quality,.chat-call-tile[data-quality="good"] .chat-call-quality{background:#4ade80}
+    .chat-call-tile[data-quality="poor"] .chat-call-quality{background:#fbbf24}
+    .chat-call-tile[data-quality="lost"] .chat-call-quality{background:#f87171}
+    .chat-call-paused,.chat-call-hand{display:none;position:absolute;z-index:2;padding:.2rem .45rem;border-radius:999px;background:rgba(0,0,0,.62);font-size:.72rem;font-weight:700}
+    .chat-call-paused{left:50%;top:50%;transform:translate(-50%,-50%)}
+    .chat-call-hand{top:.45rem;left:.45rem}
+    .chat-call-tile.is-paused .chat-call-paused,.chat-call-tile.is-hand .chat-call-hand{display:inline-flex}
+    .chat-call-react{position:absolute;left:50%;bottom:4.8rem;transform:translateX(-50%);z-index:7;display:flex;gap:.2rem;padding:.3rem;border-radius:999px;background:#1b1b22}
+    .chat-call-react button{width:2.1rem;height:2.1rem;border:0;border-radius:999px;background:transparent;color:#fff;font-size:1.15rem;cursor:pointer}
+    .chat-call-floats{position:absolute;left:0;right:0;bottom:6rem;z-index:8;pointer-events:none}
+    .chat-call-float{position:absolute;left:50%;font-size:1.7rem;animation:chat-call-pop 1.3s ease forwards}
+    @keyframes chat-call-pop{to{transform:translate(-50%,-2.4rem);opacity:0}}
   `;
   document.head.appendChild(style);
 }
@@ -179,6 +234,10 @@ const HANGUP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const CAM_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>';
 const CAM_OFF_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
 const OPEN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+const SCREEN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+const HAND_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="m18 8 1.5 1.5A8 8 0 0 1 12 22h-1c-3 0-4.6-1.2-5.8-2.7L3 16"/></svg>';
+const REACT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>';
+const REACTIONS = ['👍', '👏', '😂', '❤️', '🎉'];
 
 function callCtrlButton(id, label, icon, className, attrs) {
   const idAttr = id ? ` id="${id}"` : '';
@@ -200,29 +259,47 @@ function answerCtrlButtons() {
   return `${callCtrlButton('', 'Decline', HANGUP_ICON, 'chat-call-ctrl--danger', 'data-call-reject aria-label="Decline"')}${callCtrlButton('', 'Answer', PHONE_ICON, 'chat-call-ctrl--answer', 'data-call-accept aria-label="Answer"')}`;
 }
 
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+}
+
 function tileMarkup(which, name) {
-  const face = which === 'local' ? 'chatCallLocalFace' : 'chatCallRemoteFace';
-  const label = which === 'local' ? 'chatCallLocalName' : 'chatCallRemoteName';
+  const safe = escapeHtml(name);
   const mute = muteIcon();
   const pip = which === 'local'
     ? `<button type="button" class="chat-call-pipmin" aria-label="Minimize your video">${CALL_MINIMIZE_ICON}</button>`
     : '';
   return `
     <div class="chat-call-face">
-      <span class="chat-call-face-name" id="${face}">${name}</span>
+      <span class="chat-call-face-name">${safe}</span>
       ${mute}
       <span class="chat-call-wave" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
     <div class="chat-call-caption">
-      <span id="${label}">${name}</span>
+      <span class="chat-call-caption-name">${safe}</span>
       ${mute}
       <span class="chat-call-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="chat-call-quality" aria-hidden="true"></span>
     </div>
+    <span class="chat-call-paused">Video paused</span>
+    <span class="chat-call-hand">Hand raised</span>
     ${pip}`;
 }
 
 const GRIP_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="3.5" r="1.2"/><circle cx="11" cy="3.5" r="1.2"/><circle cx="5" cy="8" r="1.2"/><circle cx="11" cy="8" r="1.2"/><circle cx="5" cy="12.5" r="1.2"/><circle cx="11" cy="12.5" r="1.2"/></svg>';
 const MINI_POS_KEY = 'aird.call.miniPos';
+
+export function stageLayoutFlags(sources, pinned) {
+  const list = Array.isArray(sources) ? sources.filter(Boolean) : [];
+  const screenshare = list.includes('screen_share');
+  return {
+    multi: list.length > 1,
+    screenshare,
+    pinned: Boolean(pinned) && !screenshare,
+  };
+}
 
 export function clampMiniCallPosition(pos, boxWidth, boxHeight, viewWidth, viewHeight, margin = 10) {
   const w = Math.max(0, Number(boxWidth) || 0);
@@ -292,8 +369,10 @@ function placeMinimizedOverlay(overlay) {
   const pos = saved
     ? clampMiniCallPosition(saved, w, h, vw, vh, 10)
     : defaultMiniCallPosition(w, h, vw, vh, dockRect);
-  overlay.style.left = `${pos.left}px`;
-  overlay.style.top = `${pos.top}px`;
+  const left = `${pos.left}px`;
+  const top = `${pos.top}px`;
+  if (overlay.style.left !== left) overlay.style.left = left;
+  if (overlay.style.top !== top) overlay.style.top = top;
 }
 
 function bindMiniResizeWatch() {
@@ -412,9 +491,19 @@ function wireSelfPreview(overlay) {
   tile.addEventListener('pointercancel', endDrag);
 }
 
+function liveOverlay() {
+  const nodes = [...document.querySelectorAll('[id="chatCallOverlay"]')];
+  if (!nodes.length) return null;
+  const keep = nodes.find((node) => node.querySelector('video'))
+    || nodes.find((node) => !node.classList.contains('hidden'))
+    || nodes[0];
+  nodes.forEach((node) => { if (node !== keep) node.remove(); });
+  return keep;
+}
+
 function ensureOverlay() {
-  const existing = document.getElementById('chatCallOverlay');
-  if (existing && existing.dataset.version === '14') return existing;
+  const existing = liveOverlay();
+  if (existing && existing.dataset.version === '16') return existing;
   existing?.remove();
   const el = document.createElement('div');
   el.id = 'chatCallOverlay';
@@ -426,6 +515,7 @@ function ensureOverlay() {
         <span class="chat-call-minimized-pulse"></span>
       </span>
       <p id="chatCallStatus" class="chat-call-status">Connecting…</p>
+      <span id="chatCallRec" class="chat-call-rec"><i></i>REC</span>
       <div class="chat-call-top-actions">
         <button type="button" id="chatCallDevicesBtn" class="chat-call-iconbtn" aria-label="Microphone, speaker, and camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
@@ -452,7 +542,28 @@ function ensureOverlay() {
         </select>
         <span id="chatCallPictureHint" class="chat-call-picture-hint"></span>
       </label>
+      <label>Noise
+        <select id="chatCallNoise" aria-label="Noise cancellation">
+          <option value="krisp">Krisp</option>
+          <option value="browser">Browser</option>
+        </select>
+      </label>
+      <label>Background
+        <select id="chatCallBackground" aria-label="Background">
+          <option value="none">None</option>
+          <option value="blur">Blur</option>
+          <option value="slate">Slate</option>
+          <option value="sand">Sand</option>
+          <option value="forest">Forest</option>
+          <option value="custom">Your image</option>
+        </select>
+      </label>
+      <label id="chatCallBgFileLabel" class="hidden">Image
+        <input id="chatCallBgFile" type="file" accept="image/*" aria-label="Background image">
+      </label>
+      <span id="chatCallFxHint" class="chat-call-picture-hint"></span>
     </div>
+    <p id="chatCallReconnect" class="chat-call-reconnect hidden" role="status"></p>
     <div class="chat-call-stage">
       <div class="chat-call-remote-grid" id="chatCallRemoteGrid">
         <div class="chat-call-tile chat-call-tile--remote" id="chatCallRemoteTile">${tileMarkup('remote', 'Other')}</div>
@@ -460,6 +571,10 @@ function ensureOverlay() {
       <div class="chat-call-tile chat-call-tile--local" id="chatCallLocalTile">${tileMarkup('local', 'You')}</div>
     </div>
     <div id="chatCallRouteToast" class="chat-call-route-toast" role="status"></div>
+    <div id="chatCallFloats" class="chat-call-floats"></div>
+    <div id="chatCallReactBar" class="chat-call-react hidden">
+      ${REACTIONS.map((emoji) => `<button type="button" data-react="${emoji}" aria-label="${emoji}">${emoji}</button>`).join('')}
+    </div>
     <div class="chat-call-controls">
       <div class="chat-call-controls-scroll">
         ${callCtrlButton('chatCallMuteBtn', 'Mute', MIC_ICON, '', 'aria-label="Mute"')}
@@ -467,17 +582,26 @@ function ensureOverlay() {
         ${callCtrlButton('chatCallFitBtn', 'Fit', FIT_ICON, '', 'aria-pressed="true" aria-label="Fit"')}
         ${callCtrlButton('chatCallModeBtn', 'Video', VIDEO_MODE_ICON, '', 'aria-label="Video"')}
         ${callCtrlButton('chatCallCamBtn', 'Camera', CAM_ICON, 'hidden', 'aria-label="Camera"')}
+        ${callCtrlButton('chatCallShareBtn', 'Share', SCREEN_ICON, '', 'aria-pressed="false" aria-label="Share screen"')}
+        ${callCtrlButton('chatCallHandBtn', 'Hand', HAND_ICON, '', 'aria-pressed="false" aria-label="Raise hand"')}
+        ${callCtrlButton('chatCallReactBtn', 'React', REACT_ICON, '', 'aria-label="Reactions"')}
         ${callCtrlButton('chatCallHearBtn', 'Sound', SPEAKER_ICON, 'hidden', 'aria-label="Speaker"')}
         ${callCtrlButton('chatCallExpandBtn', 'Open', OPEN_ICON, '', 'title="Expand call" aria-label="Expand call"')}
       </div>
       ${callCtrlButton('chatCallHangupBtn', 'End', HANGUP_ICON, 'chat-call-ctrl--danger', 'aria-label="End call"')}
     </div>`;
-  el.dataset.version = '14';
+  el.dataset.version = '16';
   document.body.appendChild(el);
   el.querySelector('#chatCallHangupBtn')?.addEventListener('click', () => { void hangUp(); });
   wireSelfPreview(el);
   wireMinimizedOverlayDrag(el);
   bindMiniResizeWatch();
+  el.addEventListener('enterpictureinpicture', (event) => {
+    event.stopPropagation();
+    const node = event.target;
+    if (node && node.disablePictureInPicture !== true) node.disablePictureInPicture = true;
+    closeNativePictureInPicture();
+  }, true);
   el.querySelector('#chatCallMinimizeBtn')?.addEventListener('click', () => {
     closeDeviceMenu();
     if (window.AndroidHost && typeof window.AndroidHost.enterPipMode === 'function') {
@@ -503,11 +627,11 @@ function ensureOverlay() {
   });
   el.querySelector('#chatCallDeviceMenu')?.addEventListener('click', (event) => { event.stopPropagation(); });
   el.addEventListener('pointerdown', () => {
-    if (!isPhone()) return;
     void enableCallSound();
   });
   el.addEventListener('click', (event) => {
-    if (event.target.closest('#chatCallDevicesBtn, #chatCallDeviceMenu')) return;
+    if (event.target.closest('#chatCallDevicesBtn, #chatCallDeviceMenu, #chatCallReactBtn, #chatCallReactBar')) return;
+    document.getElementById('chatCallReactBar')?.classList.add('hidden');
     closeDeviceMenu();
   });
   el.querySelector('#chatCallRouteBtn')?.addEventListener('click', () => {
@@ -518,6 +642,28 @@ function ensureOverlay() {
     void setCallMode(activeMode === 'video' ? 'audio' : 'video');
   });
   el.querySelector('#chatCallCamBtn')?.addEventListener('click', () => { void toggleCamera(); });
+  el.querySelector('#chatCallShareBtn')?.addEventListener('click', () => { void toggleScreenShare(); });
+  el.querySelector('#chatCallHandBtn')?.addEventListener('click', () => { void toggleHand(); });
+  el.querySelector('#chatCallReactBtn')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    document.getElementById('chatCallReactBar')?.classList.toggle('hidden');
+  });
+  el.querySelector('#chatCallReactBar')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-react]');
+    if (!btn) return;
+    event.stopPropagation();
+    void sendReaction(btn.dataset.react || '');
+    document.getElementById('chatCallReactBar')?.classList.add('hidden');
+  });
+  el.querySelector('#chatCallRemoteGrid')?.addEventListener('click', (event) => {
+    if (event.target.closest('button') || callMinimized) return;
+    const tile = event.target.closest('.chat-call-tile--remote');
+    if (!tile?.dataset.identity) return;
+    const next = !tile.classList.contains('is-pinned');
+    el.querySelectorAll('.chat-call-tile.is-pinned').forEach((node) => node.classList.remove('is-pinned'));
+    tile.classList.toggle('is-pinned', next);
+    layoutStage();
+  });
   el.querySelector('#chatCallMuteBtn')?.addEventListener('click', () => { void toggleMute(); });
   el.querySelector('#chatCallFitBtn')?.addEventListener('click', () => {
     applyVideoFit(videoFit === 'fit' ? 'fill' : 'fit');
@@ -533,6 +679,33 @@ function ensureOverlay() {
     picture.addEventListener('change', () => { void applyPictureChoice(picture.value); });
   }
   paintPictureHint();
+  const noise = el.querySelector('#chatCallNoise');
+  if (noise) {
+    noise.value = noiseChoice();
+    noise.addEventListener('change', () => {
+      rememberNoise(noise.value);
+      void applyCallEffects();
+    });
+  }
+  const background = el.querySelector('#chatCallBackground');
+  if (background) {
+    background.value = backgroundChoice();
+    background.addEventListener('change', () => {
+      rememberBackground(background.value);
+      paintFxControls();
+      void applyCallEffects();
+    });
+  }
+  el.querySelector('#chatCallBgFile')?.addEventListener('change', (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (customBgUrl) URL.revokeObjectURL(customBgUrl);
+    customBgUrl = URL.createObjectURL(file);
+    rememberBackground('custom');
+    paintFxControls();
+    void applyCallEffects();
+  });
+  paintFxControls();
   return el;
 }
 
@@ -565,20 +738,64 @@ function renderCallStatus() {
   else el.textContent = `${rawCallStatus || 'On a call'} · ${peer}`;
 }
 
+function closeNativePictureInPicture() {
+  const open = document.pictureInPictureElement;
+  if (open && typeof document.exitPictureInPicture === 'function') {
+    document.exitPictureInPicture().catch(() => {});
+  }
+  try { globalThis.documentPictureInPicture?.window?.close(); } catch { /* already closed */ }
+}
+
+function lockCallVideo(node) {
+  if (!node) return;
+  node.disablePictureInPicture = true;
+  node.setAttribute('disablepictureinpicture', '');
+  node.setAttribute('playsinline', '');
+  node.controls = false;
+}
+
+function clearFittedVideoSizes(overlay) {
+  overlay?.querySelectorAll('video').forEach((node) => {
+    node.style.removeProperty('--call-vw');
+    node.style.removeProperty('--call-vh');
+  });
+}
+
+function syncMiniTiles(overlay) {
+  if (!overlay) return;
+  const grid = overlay.querySelector('#chatCallRemoteGrid');
+  const tiles = grid ? [...grid.querySelectorAll(':scope > .chat-call-tile--remote')] : [];
+  const withVideo = (tile) => tile.classList.contains('has-video');
+  const primary = tiles.find((tile) => tile.dataset.source === 'screen_share' && withVideo(tile))
+    || tiles.find((tile) => tile.classList.contains('is-pinned') && withVideo(tile))
+    || tiles.find((tile) => withVideo(tile))
+    || null;
+  const localVideo = overlay.querySelector('#chatCallLocalTile')?.classList.contains('has-video');
+  const selfOnly = !primary && Boolean(localVideo);
+  tiles.forEach((tile) => {
+    const show = !selfOnly && (primary ? tile === primary : tile === tiles[0]);
+    tile.classList.toggle('is-mini-primary', show);
+  });
+  overlay.classList.toggle('is-self-only', selfOnly);
+}
+
 function updateMinimizedState() {
   const overlay = document.getElementById('chatCallOverlay');
   if (!overlay) return;
   if (!callMinimized) {
-    overlay.classList.remove('is-minimized', 'is-video-mini', 'is-audio-mini', 'is-live', 'is-dragging');
+    overlay.classList.remove('is-minimized', 'is-video-mini', 'is-audio-mini', 'is-live', 'is-dragging', 'is-self-only');
+    overlay.querySelectorAll('.is-mini-primary').forEach((tile) => tile.classList.remove('is-mini-primary'));
     overlay.style.removeProperty('left');
     overlay.style.removeProperty('top');
     renderCallStatus();
     return;
   }
-  const video = activeMode === 'video';
+  const video = hasVisual();
   overlay.classList.add('is-minimized');
   overlay.classList.toggle('is-video-mini', video);
   overlay.classList.toggle('is-audio-mini', !video);
+  if (video) syncMiniTiles(overlay);
+  else overlay.classList.remove('is-self-only');
   const live = Boolean(
     document.getElementById('chatCallLocalTile')?.classList.contains('is-speaking')
     || document.querySelector('#chatCallRemoteGrid .chat-call-tile.is-speaking'),
@@ -599,10 +816,13 @@ function setCallMinimized(minimized) {
   overlay.classList.remove('hidden');
   updateMinimizedState();
   if (callMinimized) {
+    closeNativePictureInPicture();
+    overlay.querySelectorAll('video').forEach(lockCallVideo);
+    clearFittedVideoSizes(overlay);
     placeMinimizedOverlay(overlay);
     requestAnimationFrame(() => {
+      if (!callMinimized) return;
       placeMinimizedOverlay(overlay);
-      overlay.querySelectorAll('video').forEach(layoutFittedVideo);
     });
   } else {
     requestAnimationFrame(() => {
@@ -777,10 +997,12 @@ function showRouteToast(text) {
 
 function pushHardwareRoute(speaker) {
   try {
-    if (navigator.audioSession) navigator.audioSession.type = speaker ? 'playback' : 'play-and-record';
+    if (!navigator.audioSession) return;
+    // Desktop outputs are named "Speakers". Playback mode drops the microphone.
+    navigator.audioSession.type = isPhone() && speaker ? 'playback' : 'play-and-record';
   } catch { /* unsupported */ }
   try {
-    globalThis.AndroidHost?.setSpeakerphone?.(speaker);
+    if (isPhone()) globalThis.AndroidHost?.setSpeakerphone?.(speaker);
   } catch { /* host missing */ }
 }
 
@@ -820,25 +1042,37 @@ function unlockCallAudio() {
   } catch { /* autoplay */ }
 }
 
-async function enableCallSound() {
-  unlockCallAudio();
-  const sink = document.getElementById('chatCallSpeakerSink');
-  if (sink) {
-    sink.muted = false;
-    sink.volume = 1;
-    void sink.play().catch(() => {});
-  }
+async function resumeRemoteAudio() {
   try {
     await room?.startAudio();
-  } catch { /* needs another tap */ }
+  } catch { /* needs a tap */ }
+  document.querySelectorAll('audio.chat-call-remote-audio').forEach((el) => {
+    el.muted = false;
+    el.volume = 1;
+    void el.play?.().catch(() => {});
+  });
+  document.querySelectorAll('#chatCallOverlay video').forEach((node) => {
+    void node.play?.().catch(() => {});
+  });
   syncHearButton();
+}
+
+async function enableCallSound() {
+  unlockCallAudio();
+  await resumeRemoteAudio();
 }
 
 function syncHearButton() {
   const btn = document.getElementById('chatCallHearBtn');
   if (!btn) return;
-  const blocked = isPhone() && (!room || room.canPlaybackAudio === false);
+  const blocked = Boolean(room) && (room.canPlaybackAudio === false || room.canPlaybackVideo === false);
   btn.classList.toggle('hidden', !blocked);
+}
+
+function hasVisual() {
+  if (activeMode === 'video') return true;
+  if (room?.localParticipant?.isScreenShareEnabled) return true;
+  return Boolean(document.querySelector('#chatCallRemoteGrid video, #chatCallLocalTile video'));
 }
 
 function playBeep(freq, when, duration, volume) {
@@ -939,8 +1173,7 @@ function signalCall(type, convId, id, extra) {
   try { globalThis.AndroidHost?.signalCall?.(type, convId, ending); } catch { /* ignore */ }
 }
 
-function syncCallModeUi() {
-  const video = activeMode === 'video';
+function paintModeButtons(video) {
   document.getElementById('chatCallCamBtn')?.classList.toggle('hidden', !video);
   const modeBtn = document.getElementById('chatCallModeBtn');
   if (modeBtn) {
@@ -949,12 +1182,18 @@ function syncCallModeUi() {
     modeBtn.setAttribute('aria-label', label);
   }
   const camBtn = document.getElementById('chatCallCamBtn');
-  if (camBtn && video) {
-    const on = Boolean(room?.localParticipant?.isCameraEnabled);
-    paintCallCtrl(camBtn, 'Camera', on ? CAM_ICON : CAM_OFF_ICON);
-    camBtn.setAttribute('aria-label', on ? 'Camera off' : 'Camera on');
-  }
-  if (!waitingForAnswer) setStatus(video ? 'Video call' : 'Voice call');
+  if (!camBtn || !video) return;
+  const on = Boolean(room?.localParticipant?.isCameraEnabled);
+  paintCallCtrl(camBtn, 'Camera', on ? CAM_ICON : CAM_OFF_ICON);
+  camBtn.setAttribute('aria-label', on ? 'Camera off' : 'Camera on');
+}
+
+function syncCallModeUi() {
+  const video = activeMode === 'video';
+  paintModeButtons(video);
+  if (!waitingForAnswer && !reconnecting) setStatus(video ? 'Video call' : 'Voice call');
+  syncShareButton();
+  syncHandButton();
   if (callMinimized) {
     updateMinimizedState();
     const overlay = document.getElementById('chatCallOverlay');
@@ -982,6 +1221,17 @@ function videoLinkIsTight() {
 }
 
 const PICTURE_KEY = 'aird.call.picture';
+const NOISE_KEY = 'aird.call.noise';
+const BACKGROUND_KEY = 'aird.call.background';
+const BACKGROUND_IMAGES = {
+  slate: '/static/img/call-bg/slate.png',
+  sand: '/static/img/call-bg/sand.png',
+  forest: '/static/img/call-bg/forest.png',
+};
+const MEDIAPIPE_ASSETS = {
+  tasksVisionFileSet: '/static/js/vendor/mediapipe/wasm',
+  modelAssetPath: '/static/js/vendor/mediapipe/selfie_segmenter.tflite',
+};
 
 function pictureChoice() {
   try {
@@ -994,11 +1244,11 @@ function pictureChoice() {
 function preferredVideoCodec() {
   const caps = globalThis.RTCRtpSender?.getCapabilities?.('video')?.codecs || [];
   const has = (name) => caps.some((item) => String(item.mimeType || '').toLowerCase() === `video/${name}`);
-  const phone = globalThis.matchMedia('(max-width: 1023px)').matches;
-  if (!phone && has('av1')) return 'av1';
-  if (has('vp9')) return 'vp9';
+  // AV1/VP9 SVC can leave a black tile on the other browser when layers stall.
+  if (has('h264')) return 'h264';
   if (has('vp8')) return 'vp8';
-  return 'h264';
+  if (has('vp9')) return 'vp9';
+  return 'av1';
 }
 
 const RUNGS = [
@@ -1009,13 +1259,17 @@ const RUNGS = [
   { height: 180, fps: 8, bitrate: 90000 },
 ];
 
-let adaptTimer = 0;
-let adaptRung = 0;
-let appliedRung = -1;
-let badStreak = 0;
-let goodStreak = 0;
-let linkQuality = 'unknown';
-let linkWatchBound = false;
+let previewTracks = [];
+let raisedHands = new Set();
+let reconnecting = false;
+let customBgUrl = '';
+let noiseFilter = null;
+let backgroundFx = null;
+let krispPackage = null;
+let trackFxPackage = null;
+let fxChain = Promise.resolve();
+let fxGeneration = 0;
+let fxTimer = 0;
 
 function captureCeiling() {
   const phone = globalThis.matchMedia('(max-width: 1023px)').matches;
@@ -1077,14 +1331,14 @@ function activeVideoProfile() {
 function shownProfile() {
   const profile = videoCallProfile();
   if (pictureChoice() !== 'auto') return profile;
-  const rung = RUNGS[Math.max(0, Math.min(adaptRung || startRungIndex(), RUNGS.length - 1))];
+  const rung = RUNGS[startRungIndex()];
   return { ...profile, showHeight: rung.height, maxBitrate: rung.bitrate, maxFramerate: rung.fps };
 }
 
 function pictureHint(profile) {
   const kbps = Math.round(profile.maxBitrate / 1000);
-  const body = `${profile.showHeight || profile.height}p · ${profile.maxFramerate} fps · ${String(profile.codec).toUpperCase()} · ${kbps} kbps`;
-  return pictureChoice() === 'auto' && adaptTimer ? `Adapting · ${body}` : body;
+  const layers = profile.codec === 'vp9' || profile.codec === 'av1' ? 'SVC' : 'Simulcast';
+  return `${profile.showHeight || profile.height}p · ${profile.maxFramerate} fps · ${String(profile.codec).toUpperCase()} · ${layers} · ${kbps} kbps`;
 }
 
 function paintPictureHint() {
@@ -1092,11 +1346,45 @@ function paintPictureHint() {
   if (hint) hint.textContent = pictureHint(shownProfile());
 }
 
+function captureIsPortrait() {
+  try {
+    return globalThis.matchMedia('(orientation: portrait)').matches;
+  } catch {
+    return globalThis.innerHeight > globalThis.innerWidth;
+  }
+}
+
 function videoCaptureOptions(profile, cameraId) {
+  let width = profile.width;
+  let height = profile.height;
+  // Phone PWAs in portrait still request landscape unless we swap.
+  if ((isPhone() || globalThis.matchMedia('(max-width: 1023px)').matches) && captureIsPortrait() && width > height) {
+    width = profile.height;
+    height = profile.width;
+  }
   return {
-    resolution: { width: profile.width, height: profile.height, frameRate: profile.maxFramerate },
+    resolution: { width, height, frameRate: profile.maxFramerate },
     ...(cameraId ? { deviceId: cameraId } : {}),
+    ...(!cameraId && isPhone() ? { facingMode: 'user' } : {}),
   };
+}
+
+function syncLocalSelfAspect(node) {
+  const tile = document.getElementById('chatCallLocalTile');
+  if (!tile || tile.classList.contains('is-pip-collapsed')) return;
+  const vw = node?.videoWidth || 0;
+  const vh = node?.videoHeight || 0;
+  if (vw > 0 && vh > 0) {
+    const next = `${vw} / ${vh}`;
+    if (tile.style.aspectRatio !== next) tile.style.aspectRatio = next;
+    const portrait = vh > vw;
+    tile.style.width = portrait ? 'min(34vw, 9.75rem)' : '';
+    return;
+  }
+  if (captureIsPortrait() && (isPhone() || globalThis.matchMedia('(max-width: 1023px)').matches)) {
+    tile.style.aspectRatio = '9 / 16';
+    tile.style.width = 'min(34vw, 9.75rem)';
+  }
 }
 
 function videoPublishOptions(profile) {
@@ -1104,14 +1392,13 @@ function videoPublishOptions(profile) {
     maxBitrate: profile.maxBitrate,
     maxFramerate: profile.maxFramerate,
   };
-  if (profile.scale > 1.05) encoding.scaleResolutionDownBy = profile.scale;
-  const codec = profile.codec || 'vp9';
-  const layered = codec === 'vp9' || codec === 'av1';
+  const codec = profile.codec || 'vp8';
+  const svc = codec === 'vp9' || codec === 'av1';
   return {
-    simulcast: false,
+    simulcast: !svc,
     videoCodec: codec,
-    ...(layered ? { scalabilityMode: 'L1T3' } : {}),
-    backupCodec: { codec: codec === 'vp8' ? 'h264' : 'vp8', simulcast: false, encoding },
+    ...(svc ? { scalabilityMode: 'L3T3_KEY' } : {}),
+    backupCodec: { codec: codec === 'h264' ? 'vp8' : 'h264' },
     degradationPreference: profile.degradation || 'balanced',
     videoEncoding: encoding,
   };
@@ -1128,16 +1415,33 @@ async function publishCamera(live, profile) {
   const cameraId = document.getElementById('chatCallCamSelect')?.value || preferredDeviceId('videoinput');
   const capture = videoCaptureOptions(profile, cameraId);
   const publish = videoPublishOptions(profile);
+  const fallback = videoPublishOptions({ ...profile, codec: 'vp8' });
   try {
     await live.localParticipant.setCameraEnabled(true, capture, publish);
-  } catch {
-    await live.localParticipant.setCameraEnabled(true, videoCaptureOptions(profile), publish);
+  } catch (err) {
+    if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') throw err;
+    try {
+      await live.localParticipant.setCameraEnabled(true, capture, fallback);
+    } catch (err2) {
+      if (!cameraId) throw err2;
+      await live.localParticipant.setCameraEnabled(true, videoCaptureOptions(profile), fallback);
+    }
   }
   markCameraMotion(live);
   live.localParticipant.videoTrackPublications.forEach((pub) => {
+    if (pub.source === 'screen_share') return;
     if (pub.track) attachVideoTrack(pub.track, live.localParticipant);
   });
-  startAdapt(live);
+}
+
+async function unpublishCamera(live) {
+  const tracks = [];
+  live?.localParticipant?.videoTrackPublications?.forEach((pub) => {
+    if (pub.source === 'camera' && pub.track) tracks.push(pub.track);
+  });
+  for (const track of tracks) {
+    await live.localParticipant.unpublishTrack(track);
+  }
 }
 
 async function applyPictureChoice(choice) {
@@ -1148,154 +1452,13 @@ async function applyPictureChoice(choice) {
   const live = room;
   if (!live?.localParticipant?.isCameraEnabled) return;
   try {
-    await live.localParticipant.setCameraEnabled(false);
+    await unpublishCamera(live);
+    clearLocalVideo();
     await publishCamera(live, profile);
+    scheduleCallEffects();
   } catch (err) {
-    setStatus(String(err?.message || 'Could not change picture'));
+    setStatus(deviceErrorText(err));
   }
-}
-
-function cameraSender(live) {
-  let sender = null;
-  live?.localParticipant?.videoTrackPublications?.forEach((pub) => {
-    const next = pub.track?.sender;
-    if (!next) return;
-    if (pub.source === 'camera') sender = next;
-    else if (!sender) sender = next;
-  });
-  return sender;
-}
-
-async function readLink(sender) {
-  const report = await sender.getStats();
-  let loss = 0;
-  let rtt = 0;
-  let available = 0;
-  let limited = '';
-  report.forEach((stat) => {
-    const video = stat.kind === 'video' || stat.mediaType === 'video';
-    if (stat.type === 'remote-inbound-rtp' && video) {
-      if (typeof stat.fractionLost === 'number') loss = Math.max(loss, stat.fractionLost);
-      if (typeof stat.roundTripTime === 'number') rtt = Math.max(rtt, stat.roundTripTime);
-    }
-    if (stat.type === 'outbound-rtp' && video && stat.qualityLimitationReason) {
-      limited = stat.qualityLimitationReason;
-    }
-    if (stat.type === 'candidate-pair' && stat.state === 'succeeded' && (stat.nominated || stat.selected)) {
-      if (typeof stat.availableOutgoingBitrate === 'number') {
-        available = Math.max(available, stat.availableOutgoingBitrate);
-      }
-    }
-  });
-  return { loss, rtt, available, limited };
-}
-
-function linkIsWorse(sample) {
-  if (linkQuality === 'poor' || linkQuality === 'lost') return true;
-  if (sample.loss > 0.06 || sample.rtt > 0.4) return true;
-  if (sample.limited === 'bandwidth') return true;
-  const rung = RUNGS[adaptRung];
-  if (sample.available > 0 && rung && sample.available < rung.bitrate * 0.85) return true;
-  return videoLinkIsTight() && adaptRung < rungForHeight(360);
-}
-
-function linkIsBetter(sample) {
-  if (linkQuality === 'poor' || linkQuality === 'lost' || videoLinkIsTight()) return false;
-  if (sample.loss > 0.02 || sample.rtt > 0.25 || sample.limited === 'bandwidth') return false;
-  const higher = RUNGS[adaptRung - 1];
-  if (!higher) return false;
-  if (higher.height > captureCeiling().height) return false;
-  if (sample.available > 0 && sample.available < higher.bitrate * 1.35) return false;
-  return true;
-}
-
-async function applyRung(live, index) {
-  const ceiling = captureCeiling().height;
-  let next = Math.max(0, Math.min(RUNGS.length - 1, index));
-  while (RUNGS[next].height > ceiling && next < RUNGS.length - 1) next += 1;
-  if (next === appliedRung) return;
-  const sender = cameraSender(live);
-  if (!sender?.getParameters) return;
-  const rung = RUNGS[next];
-  const params = sender.getParameters();
-  if (!params.encodings?.[0]) return;
-  params.encodings[0].maxBitrate = rung.bitrate;
-  params.encodings[0].maxFramerate = rung.fps;
-  params.encodings[0].scaleResolutionDownBy = Math.max(1, ceiling / rung.height);
-  params.degradationPreference = rung.height <= 360 ? 'maintain-framerate' : 'balanced';
-  await sender.setParameters(params);
-  appliedRung = next;
-  adaptRung = next;
-  paintPictureHint();
-}
-
-async function adaptTick(live) {
-  if (room !== live || pictureChoice() !== 'auto') {
-    stopAdapt();
-    return;
-  }
-  if (!live.localParticipant?.isCameraEnabled) return;
-  const sender = cameraSender(live);
-  if (!sender?.getStats) return;
-  let sample;
-  try {
-    sample = await readLink(sender);
-  } catch {
-    return;
-  }
-  if (linkIsWorse(sample)) {
-    badStreak += 1;
-    goodStreak = 0;
-    if (badStreak >= 1 && adaptRung < RUNGS.length - 1) {
-      badStreak = 0;
-      await applyRung(live, adaptRung + 1).catch(() => {});
-    }
-  } else if (linkIsBetter(sample)) {
-    goodStreak += 1;
-    badStreak = 0;
-    if (goodStreak >= 4 && adaptRung > 0) {
-      goodStreak = 0;
-      await applyRung(live, adaptRung - 1).catch(() => {});
-    }
-  } else {
-    badStreak = 0;
-    goodStreak = 0;
-  }
-}
-
-function watchLinkChanges() {
-  const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-  if (!conn || linkWatchBound) return;
-  linkWatchBound = true;
-  conn.addEventListener('change', () => {
-    if (!room || pictureChoice() !== 'auto') return;
-    if (videoLinkIsTight()) badStreak = 2;
-    else goodStreak = 4;
-    void adaptTick(room);
-  });
-}
-
-function stopAdapt() {
-  if (adaptTimer) clearInterval(adaptTimer);
-  adaptTimer = 0;
-  badStreak = 0;
-  goodStreak = 0;
-}
-
-function startAdapt(live) {
-  const keep = Boolean(adaptTimer) && pictureChoice() === 'auto';
-  stopAdapt();
-  if (pictureChoice() !== 'auto' || !live?.localParticipant?.isCameraEnabled) {
-    paintPictureHint();
-    return;
-  }
-  if (!keep) {
-    adaptRung = startRungIndex();
-    appliedRung = -1;
-  }
-  watchLinkChanges();
-  adaptTimer = setInterval(() => { void adaptTick(live); }, 2000);
-  paintPictureHint();
 }
 
 async function setCallMode(mode) {
@@ -1307,16 +1470,15 @@ async function setCallMode(mode) {
   modeSwitching = true;
   try {
     if (next === 'video') {
-      await ensureMediaPermission('video');
       await publishCamera(live, activeVideoProfile());
+      scheduleCallEffects();
       if (audioRoute !== 'speaker') applyAudioRoute('speaker', { toast: true });
     } else {
-      stopAdapt();
       await live.localParticipant.setCameraEnabled(false);
       clearLocalVideo();
     }
   } catch (err) {
-    setStatus(String(err?.message || 'Camera unavailable'));
+    setStatus(deviceErrorText(err));
     return;
   } finally {
     modeSwitching = false;
@@ -1334,17 +1496,15 @@ function applyRemoteCallMode(mode) {
   }
   activeMode = next;
   if (next === 'audio') {
-    stopAdapt();
     const live = room;
     if (live?.localParticipant?.isCameraEnabled) {
       void live.localParticipant.setCameraEnabled(false);
     }
     clearLocalVideo();
-    const remote = document.getElementById('chatCallRemoteTile');
-    remote?.querySelectorAll('video').forEach((node) => node.remove());
-    remote?.classList.remove('has-video');
-  } else if (audioRoute !== 'speaker') {
-    applyAudioRoute('speaker', { toast: true });
+    clearRemotePictures();
+  } else {
+    bindRemoteVideo(room);
+    if (audioRoute !== 'speaker') applyAudioRoute('speaker', { toast: true });
   }
   syncCallModeUi();
 }
@@ -1359,7 +1519,12 @@ function sameCall(data) {
 
 function endsThisCall(data) {
   if (data?.call_id && callId && data.call_id !== callId) return false;
-  return sameCall(data) || endsActiveCall(data);
+  if (sameCall(data) || endsActiveCall(data)) return true;
+  if (!endedCall || Date.now() > endedCall.until) return false;
+  const conv = String(data?.conversation_id || '');
+  if (endedCall.conv && conv && conv !== endedCall.conv) return false;
+  if (data?.call_id && endedCall.id && data.call_id !== endedCall.id) return false;
+  return true;
 }
 
 async function dropAsBusy() {
@@ -1403,16 +1568,24 @@ function otherLabel() {
   return titledOk || 'Other';
 }
 
+function setTileName(tile, name) {
+  if (!tile) return;
+  tile.querySelectorAll('.chat-call-face-name, .chat-call-caption-name').forEach((el) => {
+    el.textContent = name;
+  });
+}
+
 function paintPeopleNames() {
-  const peer = otherLabel();
-  const localFace = document.getElementById('chatCallLocalFace');
-  const localName = document.getElementById('chatCallLocalName');
-  const remoteFace = document.getElementById('chatCallRemoteFace');
-  const remoteName = document.getElementById('chatCallRemoteName');
-  if (localFace) localFace.textContent = 'You';
-  if (localName) localName.textContent = 'You';
-  if (remoteFace) remoteFace.textContent = peer;
-  if (remoteName) remoteName.textContent = peer;
+  setTileName(document.getElementById('chatCallLocalTile'), 'You');
+  const remotes = room ? [...room.remoteParticipants.values()] : [];
+  if (!remotes.length) setTileName(document.getElementById('chatCallRemoteTile'), otherLabel());
+  remotes.forEach((participant) => {
+    const name = participant.name || identityBase(participant.identity) || 'Guest';
+    document.querySelectorAll('#chatCallRemoteGrid .chat-call-tile').forEach((tile) => {
+      if (tile.dataset.identity !== participant.identity) return;
+      setTileName(tile, tile.dataset.source === 'screen_share' ? `${name} · screen` : name);
+    });
+  });
   if (callMinimized) renderCallStatus();
 }
 
@@ -1436,10 +1609,11 @@ function paintSpeaking() {
   document.getElementById('chatCallLocalTile')?.classList.toggle('is-muted', participantMuted(local));
   const remotes = live ? [...live.remoteParticipants.values()] : [];
   remotes.forEach((participant) => {
-    const tile = remoteTileFor(participant);
+    const tile = ensureStageTile(participant, 'camera');
     tile?.classList.toggle('is-speaking', speaking(participant));
     tile?.classList.toggle('is-muted', participantMuted(participant));
   });
+  paintHands();
 }
 
 function paintLevel() {}
@@ -1460,29 +1634,6 @@ function paintMeters() {
   paintSpeaking();
   if (callMinimized) updateMinimizedState();
   meterRaf = requestAnimationFrame(paintMeters);
-}
-
-function watchAudio(track, which) {
-  if (!track || track.kind !== 'audio') return;
-  try {
-    if (!meterCtx) meterCtx = new AudioContext();
-    const stream = new MediaStream([track.mediaStreamTrack]);
-    const source = meterCtx.createMediaStreamSource(stream);
-    const analyser = meterCtx.createAnalyser();
-    analyser.fftSize = 64;
-    source.connect(analyser);
-    meters[which] = analyser;
-    if (!meterRaf) meterRaf = requestAnimationFrame(paintMeters);
-    if (meterCtx.state === 'suspended') void meterCtx.resume();
-  } catch { /* meter is optional */ }
-}
-
-function watchLocalMic() {
-  const live = room;
-  if (!live?.localParticipant) return;
-  live.localParticipant.audioTrackPublications.forEach((pub) => {
-    if (pub.track) watchAudio(pub.track, 'local');
-  });
 }
 
 function deviceStorageKey(kind) {
@@ -1514,17 +1665,26 @@ async function applySpeakerToAttachedAudio(deviceId) {
   });
 }
 
-function attachRemoteAudio(track) {
+function attachRemoteAudio(track, participant) {
   if (!track || track.kind !== 'audio') return;
   preferLoudspeaker();
-  const el = ensureSpeakerElement();
-  el.removeAttribute('src');
-  el.src = '';
+  const sid = String(track.sid || track.mediaStreamTrack?.id || 'audio').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const who = String(participant?.sid || participant?.identity || 'remote').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const id = `chatCallAudio-${who}-${sid}`;
+  let el = document.getElementById(id);
+  if (!el) {
+    el = document.createElement('audio');
+    el.id = id;
+    el.className = 'chat-call-remote-audio';
+    el.autoplay = true;
+    document.body.appendChild(el);
+  }
   track.attach(el);
-  el.volume = 1;
   el.muted = false;
+  el.volume = 1;
+  el.playsInline = true;
   void el.play().catch(() => { syncHearButton(); });
-  void room?.startAudio().then(() => syncHearButton()).catch(() => { syncHearButton(); });
+  void resumeRemoteAudio();
 }
 
 function clearRemoteAudio() {
@@ -1591,6 +1751,7 @@ async function applySelectedMic() {
   if (!id || !room) return;
   savePreferredDevice('audioinput', id);
   await room.switchActiveDevice('audioinput', id);
+  void applyCallEffects();
 }
 
 async function applySelectedSpeaker() {
@@ -1612,6 +1773,7 @@ async function applySelectedCamera() {
   if (!id || !room) return;
   savePreferredDevice('videoinput', id);
   await room.switchActiveDevice('videoinput', id).catch(() => {});
+  void applyCallEffects();
 }
 
 async function applySavedAudioDevices() {
@@ -1625,15 +1787,7 @@ async function applySavedAudioDevices() {
     savePreferredDevice('audioinput', micSel.value);
     await live.switchActiveDevice('audioinput', micSel.value).catch(() => {});
   }
-  if (spkSel?.value && !isPhone()) {
-    const label = spkSel.selectedOptions?.[0]?.textContent || '';
-    const guessed = routeFromLabel(label);
-    if (guessed) audioRoute = guessed;
-    savePreferredDevice('audiooutput', spkSel.value);
-    await live.switchActiveDevice('audiooutput', spkSel.value).catch(() => {});
-    await applySpeakerToAttachedAudio(spkSel.value);
-  }
-  applyAudioRoute(audioRoute);
+  applyAudioRoute(isPhone() ? audioRoute : 'headset');
   if (activeMode === 'video' && camSel?.value) {
     savePreferredDevice('videoinput', camSel.value);
     await live.switchActiveDevice('videoinput', camSel.value).catch(() => {});
@@ -1643,7 +1797,7 @@ async function applySavedAudioDevices() {
 function attachExistingRemoteAudio(liveRoom) {
   liveRoom?.remoteParticipants?.forEach((participant) => {
     participant.audioTrackPublications.forEach((pub) => {
-      if (pub.track) attachRemoteAudio(pub.track);
+      if (pub.track) attachRemoteAudio(pub.track, participant);
     });
   });
 }
@@ -1655,15 +1809,53 @@ function reportCallError(err) {
   setStatus(msg);
 }
 
-async function ensureMediaPermission(mode) {
+function deviceErrorText(err) {
+  const name = String(err?.name || '');
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') return 'Permission blocked';
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return 'No camera or microphone found';
+  if (name === 'NotReadableError' || name === 'TrackStartError') return 'Camera or microphone is in use';
+  return String(err?.message || 'Camera unavailable');
+}
+
+function stopPreview() {
+  const tracks = previewTracks;
+  previewTracks = [];
+  tracks.forEach((track) => { try { track.stop(); } catch { /* released */ } });
+}
+
+function takePreviewTracks() {
+  const tracks = previewTracks;
+  previewTracks = [];
+  return tracks;
+}
+
+async function openPreview(mode) {
+  stopPreview();
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('This browser cannot use the microphone');
   }
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: true,
-    video: mode === 'video',
+  ensureOverlay();
+  const { createLocalTracks } = await loadLiveKit();
+  const profile = activeVideoProfile();
+  const wantVideo = mode === 'video';
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const video = wantVideo ? videoCaptureOptions(profile, preferredDeviceId('videoinput') || undefined) : false;
+  let tracks;
+  try {
+    tracks = await createLocalTracks({ audio, video });
+  } catch (err) {
+    if (!wantVideo || !video?.deviceId) throw err;
+    tracks = await createLocalTracks({ audio, video: videoCaptureOptions(profile) });
+  }
+  previewTracks = tracks;
+  tracks.filter((track) => track.kind === 'video').forEach((track) => {
+    attachVideoTrack(track, { isLocal: true });
   });
-  stream.getTracks().forEach((track) => track.stop());
+  return tracks;
+}
+
+async function ensureMediaPermission(mode) {
+  return openPreview(mode);
 }
 
 function beginMediaPermission(mode) {
@@ -1676,9 +1868,229 @@ async function loadLiveKit() {
   return livekit;
 }
 
+function noiseChoice() {
+  try {
+    const saved = localStorage.getItem(NOISE_KEY);
+    if (saved === 'browser' || saved === 'krisp') return saved;
+  } catch { /* private mode */ }
+  return 'krisp';
+}
+
+function rememberNoise(value) {
+  const next = value === 'browser' ? 'browser' : 'krisp';
+  try { localStorage.setItem(NOISE_KEY, next); } catch { /* ignore */ }
+  return next;
+}
+
+function backgroundChoice() {
+  try {
+    const saved = localStorage.getItem(BACKGROUND_KEY);
+    if (saved === 'none' || saved === 'blur' || saved === 'custom' || BACKGROUND_IMAGES[saved]) return saved;
+  } catch { /* private mode */ }
+  return 'none';
+}
+
+function rememberBackground(value) {
+  const next = value === 'blur' || value === 'custom' || BACKGROUND_IMAGES[value] ? value : 'none';
+  try { localStorage.setItem(BACKGROUND_KEY, next); } catch { /* ignore */ }
+  return next;
+}
+
+function paintFxControls() {
+  const noise = document.getElementById('chatCallNoise');
+  const background = document.getElementById('chatCallBackground');
+  if (noise) noise.value = noiseChoice();
+  if (background) background.value = backgroundChoice();
+  document.getElementById('chatCallBgFileLabel')?.classList.toggle('hidden', backgroundChoice() !== 'custom');
+}
+
+function paintFxHint(text) {
+  const hint = document.getElementById('chatCallFxHint');
+  if (hint) hint.textContent = text || '';
+}
+
+function backgroundRequest(choice) {
+  if (choice === 'blur') return { mode: 'background-blur', blurRadius: 10 };
+  if (choice === 'custom') {
+    return customBgUrl ? { mode: 'virtual-background', imagePath: customBgUrl } : null;
+  }
+  const imagePath = BACKGROUND_IMAGES[choice];
+  if (!imagePath) return null;
+  return { mode: 'virtual-background', imagePath };
+}
+
+function localEffectTrack(kind) {
+  const source = kind === 'audio' ? 'microphone' : 'camera';
+  const pubs = kind === 'audio'
+    ? room?.localParticipant?.audioTrackPublications
+    : room?.localParticipant?.videoTrackPublications;
+  let found = null;
+  pubs?.forEach((pub) => {
+    if (pub.source === source && pub.track) found = pub.track;
+  });
+  if (found) return found;
+  return previewTracks.find((track) => track.kind === kind) || null;
+}
+
+function loadKrisp() {
+  if (!krispPackage) {
+    krispPackage = import('./vendor/krisp-noise-filter.js').catch((err) => {
+      krispPackage = null;
+      throw err;
+    });
+  }
+  return krispPackage;
+}
+
+function loadTrackFx() {
+  if (!trackFxPackage) {
+    trackFxPackage = import('./vendor/track-processors.js').catch((err) => {
+      trackFxPackage = null;
+      throw err;
+    });
+  }
+  return trackFxPackage;
+}
+
+async function clearTrackProcessor(track, current) {
+  if (!track || !current || track.getProcessor?.() !== current) return;
+  await track.stopProcessor().catch(() => {});
+}
+
+async function dropSilentKrisp() {
+  const track = localEffectTrack('audio');
+  if (!track || !noiseFilter || track.getProcessor?.() !== noiseFilter) return;
+  await clearTrackProcessor(track, noiseFilter);
+  noiseFilter = null;
+  rememberNoise('browser');
+  paintFxControls();
+  paintFxHint('Microphone was silent, so noise cancellation is off');
+}
+
+async function applyNoise(track) {
+  if (!track) return '';
+  if (noiseChoice() !== 'krisp') {
+    await clearTrackProcessor(track, noiseFilter);
+    noiseFilter = null;
+    return '';
+  }
+  try {
+    const mod = await loadKrisp();
+    if (!mod.isKrispNoiseFilterSupported()) {
+      rememberNoise('browser');
+      paintFxControls();
+      return 'Krisp is not supported in this browser';
+    }
+    if (noiseFilter && track.getProcessor?.() === noiseFilter) return '';
+    const phone = globalThis.matchMedia('(max-width: 1023px)').matches;
+    noiseFilter = mod.KrispNoiseFilter({ quality: phone ? 'low' : 'medium' });
+    await track.setProcessor(noiseFilter);
+    return '';
+  } catch {
+    noiseFilter = null;
+    return 'Krisp unavailable';
+  }
+}
+
+async function applyBackground(track) {
+  if (track?.source === 'screen_share') return '';
+  if (backgroundChoice() === 'custom' && !customBgUrl) {
+    if (track) {
+      await clearTrackProcessor(track, backgroundFx);
+      backgroundFx = null;
+    }
+    return 'Choose a background image';
+  }
+  const request = backgroundRequest(backgroundChoice());
+  if (!track) return '';
+  if (!request) {
+    await clearTrackProcessor(track, backgroundFx);
+    backgroundFx = null;
+    return '';
+  }
+  try {
+    const mod = await loadTrackFx();
+    if (!mod.supportsBackgroundProcessors()) {
+      rememberBackground('none');
+      paintFxControls();
+      return 'Background effects need a newer browser';
+    }
+    if (backgroundFx && track.getProcessor?.() === backgroundFx) {
+      await backgroundFx.switchTo(request);
+      return '';
+    }
+    backgroundFx = mod.BackgroundProcessor({ ...request, assetPaths: MEDIAPIPE_ASSETS });
+    await track.setProcessor(backgroundFx);
+    return '';
+  } catch {
+    backgroundFx = null;
+    return 'Background effect unavailable';
+  }
+}
+
+function applyCallEffects() {
+  if (room && room.state !== 'connected') return Promise.resolve();
+  const generation = fxGeneration;
+  const run = fxChain.catch(() => {}).then(async () => {
+    if (generation !== fxGeneration) return;
+    if (room && room.state !== 'connected') return;
+    const noiseMsg = await applyNoise(localEffectTrack('audio'));
+    if (generation !== fxGeneration) return;
+    const bgMsg = await applyBackground(localEffectTrack('video'));
+    if (generation !== fxGeneration) return;
+    paintFxHint(noiseMsg || bgMsg || '');
+  });
+  fxChain = run.catch(() => {});
+  return run;
+}
+
+function scheduleCallEffects() {
+  clearTimeout(fxTimer);
+  fxTimer = setTimeout(() => { void applyCallEffects(); }, 2000);
+}
+
 function setStatus(text) {
   rawCallStatus = String(text || '');
   renderCallStatus();
+}
+
+function cancelCallEndHold() {
+  clearTimeout(endHoldTimer);
+  endHoldTimer = 0;
+  endNoteRank = 0;
+  endedCall = null;
+  document.getElementById('chatCallOverlay')?.classList.remove('is-ending');
+}
+
+function declineText(data) {
+  const from = String(data?.from || '').trim();
+  const me = identityBase(meName());
+  if (from && identityBase(from) !== me) return `${from} declined`;
+  const who = otherLabel();
+  if (who && who !== 'Other') return `${who} declined`;
+  return 'Call declined';
+}
+
+function presentCallEnd(message, rank = 1) {
+  if (!message) return;
+  if (endHoldTimer && rank < endNoteRank) return;
+  endNoteRank = rank;
+  clearTimeout(endHoldTimer);
+  callMinimized = false;
+  const overlay = ensureOverlay();
+  overlay.classList.remove('hidden', 'is-minimized', 'is-video-mini', 'is-audio-mini', 'is-dragging');
+  overlay.style.removeProperty('left');
+  overlay.style.removeProperty('top');
+  overlay.classList.add('is-ending');
+  closeDeviceMenu();
+  setStatus(message);
+  endHoldTimer = setTimeout(() => {
+    endHoldTimer = 0;
+    endNoteRank = 0;
+    const el = document.getElementById('chatCallOverlay');
+    el?.classList.remove('is-ending');
+    if (phase === 'idle') showOverlay(false);
+  }, 2600);
 }
 
 function showOverlay(show) {
@@ -1687,9 +2099,11 @@ function showOverlay(show) {
     callMinimized = false;
     closeDeviceMenu();
     updateMinimizedState();
+    overlay.classList.remove('is-ending');
     overlay.classList.add('hidden');
     return;
   }
+  cancelCallEndHold();
   overlay.classList.remove('hidden');
   if (callMinimized && canMinimizeCall()) {
     updateMinimizedState();
@@ -1711,7 +2125,7 @@ function readVideoFit() {
 }
 
 function layoutFittedVideo(node) {
-  if (!node) return;
+  if (!node || callMinimized) return;
   const remote = node.closest('.chat-call-tile--remote');
   if (!remote || videoFit !== 'fit') {
     node.style.removeProperty('--call-vw');
@@ -1723,8 +2137,11 @@ function layoutFittedVideo(node) {
   const vh = node.videoHeight;
   if (!tile || !vw || !vh) return;
   const scale = Math.min(tile.clientWidth / vw, tile.clientHeight / vh, 1);
-  node.style.setProperty('--call-vw', `${Math.max(1, Math.round(vw * scale))}px`);
-  node.style.setProperty('--call-vh', `${Math.max(1, Math.round(vh * scale))}px`);
+  const nextW = `${Math.max(1, Math.round(vw * scale))}px`;
+  const nextH = `${Math.max(1, Math.round(vh * scale))}px`;
+  if (node.style.getPropertyValue('--call-vw') === nextW && node.style.getPropertyValue('--call-vh') === nextH) return;
+  node.style.setProperty('--call-vw', nextW);
+  node.style.setProperty('--call-vh', nextH);
 }
 
 function applyVideoFit(mode) {
@@ -1749,35 +2166,139 @@ function watchFitLayout(root) {
   if (!stage || stage.dataset.fitWatch === '1' || !window.ResizeObserver) return;
   stage.dataset.fitWatch = '1';
   new ResizeObserver(() => {
+    if (callMinimized) return;
     stage.querySelectorAll('video').forEach(layoutFittedVideo);
   }).observe(stage);
 }
 
-function remoteTileFor(participant) {
-  if (!participant || participant.isLocal) return document.getElementById('chatCallLocalTile');
-  const identity = String(participant.identity || participant.sid || 'guest');
-  const safe = identity.replace(/[^a-zA-Z0-9_-]/g, '_');
+function layoutStage() {
+  const grid = document.getElementById('chatCallRemoteGrid');
+  if (!grid) return;
+  const tiles = [...grid.querySelectorAll('.chat-call-tile--remote')];
+  const flags = stageLayoutFlags(
+    tiles.map((tile) => tile.dataset.source || 'camera'),
+    tiles.some((tile) => tile.classList.contains('is-pinned')),
+  );
+  grid.classList.toggle('is-multi', flags.multi);
+  grid.classList.toggle('is-screenshare', flags.screenshare);
+  grid.classList.toggle('is-pinned', flags.pinned);
+  if (callMinimized) updateMinimizedState();
+}
+
+function findStageTile(participant, source) {
+  const identity = String(participant?.identity || '');
+  const wanted = source || 'camera';
+  return [...document.querySelectorAll('#chatCallRemoteGrid .chat-call-tile')].find(
+    (tile) => tile.dataset.identity === identity && (tile.dataset.source || 'camera') === wanted,
+  ) || null;
+}
+
+function restorePlaceholder() {
+  const grid = document.getElementById('chatCallRemoteGrid');
+  if (!grid || grid.querySelector('.chat-call-tile')) return;
+  const tile = document.createElement('div');
+  tile.className = 'chat-call-tile chat-call-tile--remote';
+  tile.id = 'chatCallRemoteTile';
+  tile.innerHTML = tileMarkup('remote', otherLabel());
+  grid.appendChild(tile);
+}
+
+function ensureStageTile(participant, source) {
+  const wanted = source || 'camera';
+  const screen = wanted === 'screen_share';
+  const identity = String(participant?.identity || participant?.sid || 'guest');
   const grid = document.getElementById('chatCallRemoteGrid');
   if (!grid) return document.getElementById('chatCallRemoteTile');
-  let tile = document.getElementById(`chatCallRemote-${safe}`);
-  if (!tile) {
-    tile = document.createElement('div');
-    tile.className = 'chat-call-tile chat-call-tile--remote';
-    tile.id = `chatCallRemote-${safe}`;
-    tile.dataset.identity = identity;
-    const label = participant.name || identity.split(':')[0] || 'Guest';
-    tile.innerHTML = tileMarkup('remote', label);
-    const legacy = document.getElementById('chatCallRemoteTile');
-    if (legacy && legacy.parentElement === grid && !legacy.querySelector('video')) legacy.remove();
-    grid.appendChild(tile);
-    grid.classList.toggle('is-multi', grid.querySelectorAll('.chat-call-tile--remote').length > 1);
-  }
+  const existing = findStageTile(participant, wanted);
+  if (existing) return existing;
+  const tile = document.createElement('div');
+  tile.className = `chat-call-tile chat-call-tile--remote${screen ? ' chat-call-tile--screen' : ''}`;
+  tile.dataset.identity = identity;
+  tile.dataset.source = wanted;
+  const who = participant?.isLocal ? 'You' : (participant?.name || identityBase(identity) || 'Guest');
+  tile.innerHTML = tileMarkup('remote', screen ? `${who} · screen` : who);
+  const legacy = document.getElementById('chatCallRemoteTile');
+  if (legacy && !legacy.dataset.identity) legacy.remove();
+  grid.appendChild(tile);
+  layoutStage();
   return tile;
 }
 
+function removeStageTile(participant, source) {
+  findStageTile(participant, source)?.remove();
+  restorePlaceholder();
+  layoutStage();
+}
+
+function removeParticipantTiles(participant) {
+  const identity = participant?.identity;
+  if (identity) raisedHands.delete(identity);
+  document.querySelectorAll('#chatCallRemoteGrid .chat-call-tile').forEach((tile) => {
+    if (tile.dataset.identity === identity) tile.remove();
+  });
+  restorePlaceholder();
+  paintHands();
+  layoutStage();
+}
+
+function clearRemotePictures() {
+  document.querySelectorAll('#chatCallRemoteGrid .chat-call-tile--screen').forEach((tile) => tile.remove());
+  document.querySelectorAll('#chatCallRemoteGrid video').forEach((node) => {
+    clearTimeout(node._airdFrameTimer);
+    node.dataset.frameWatch = '';
+    node.remove();
+  });
+  document.querySelectorAll('#chatCallRemoteGrid .chat-call-tile').forEach((tile) => {
+    tile.classList.remove('has-video', 'is-paused');
+  });
+  restorePlaceholder();
+  layoutStage();
+}
+
+function markTileHasVideo(tile, node) {
+  if (!tile || !node) return;
+  if (node.videoWidth > 0 && node.videoHeight > 0) {
+    tile.classList.add('has-video');
+    tile.classList.remove('is-paused');
+    return;
+  }
+  tile.classList.remove('has-video');
+}
+
+function watchVideoFrames(node, track, participant) {
+  if (!node || node.dataset.frameWatch === '1') return;
+  node.dataset.frameWatch = '1';
+  let lastTime = -1;
+  let quiet = 0;
+  const tick = () => {
+    if (!node.isConnected || node.dataset.frameWatch !== '1') return;
+    const tile = node.closest('.chat-call-tile');
+    markTileHasVideo(tile, node);
+    const time = Number(node.currentTime) || 0;
+    const moving = node.videoWidth > 0 && time !== lastTime && !node.paused;
+    lastTime = time;
+    quiet = moving ? 0 : quiet + 1;
+    if (quiet >= 5 && track && !participant?.isLocal) {
+      quiet = 0;
+      try { track.attach(node); } catch { /* keep node */ }
+      void node.play?.().catch(() => {});
+      const pubs = participant?.videoTrackPublications;
+      const pub = pubs ? [...pubs.values()].find((item) => item.track === track || item.trackSid === track.sid) : null;
+      try { pub?.setVideoQuality?.(2); } catch { /* optional */ }
+      try { if (pub && pub.isSubscribed === false) pub.setSubscribed(true); } catch { /* optional */ }
+    }
+    node._airdFrameTimer = setTimeout(tick, 1600);
+  };
+  clearTimeout(node._airdFrameTimer);
+  node._airdFrameTimer = setTimeout(tick, 1600);
+}
+
 function attachVideoTrack(track, participant) {
-  const local = Boolean(participant?.isLocal);
-  const tile = local ? document.getElementById('chatCallLocalTile') : remoteTileFor(participant);
+  const source = track?.source || 'camera';
+  const localCamera = Boolean(participant?.isLocal) && source !== 'screen_share';
+  const tile = localCamera
+    ? document.getElementById('chatCallLocalTile')
+    : ensureStageTile(participant, source);
   if (!tile || !track) return;
   let node = tile.querySelector('video');
   if (!node) {
@@ -1788,8 +2309,11 @@ function attachVideoTrack(track, participant) {
     node.muted = true;
     tile.prepend(node);
   }
-  node.classList.toggle('chat-call-video--mirror', local);
-  if (local) {
+  tile.querySelectorAll('video').forEach((extra) => { if (extra !== node) extra.remove(); });
+  if (node.parentElement !== tile) tile.prepend(node);
+  lockCallVideo(node);
+  node.classList.toggle('chat-call-video--mirror', localCamera);
+  if (localCamera) {
     node.style.setProperty('transform', 'scaleX(-1)', 'important');
     node.style.setProperty('-webkit-transform', 'scaleX(-1)', 'important');
   } else {
@@ -1797,14 +2321,23 @@ function attachVideoTrack(track, participant) {
     node.style.removeProperty('-webkit-transform');
   }
   track.attach(node);
-  const markLive = () => {
-    if (node.videoWidth > 0) tile.classList.add('has-video');
-    layoutFittedVideo(node);
+  markTileHasVideo(tile, node);
+  tile.classList.remove('is-paused');
+  if (localCamera) syncLocalSelfAspect(node);
+  node.onloadeddata = () => {
+    markTileHasVideo(tile, node);
+    if (localCamera) syncLocalSelfAspect(node);
+    if (!callMinimized) layoutFittedVideo(node);
   };
-  node.onloadeddata = markLive;
-  node.onresize = markLive;
-  markLive();
-  void node.play?.().catch(() => {});
+  node.onplaying = () => {
+    markTileHasVideo(tile, node);
+    if (localCamera) syncLocalSelfAspect(node);
+  };
+  node.onresize = null;
+  if (node.readyState >= 2 && !callMinimized) layoutFittedVideo(node);
+  if (callMinimized) syncMiniTiles(document.getElementById('chatCallOverlay') || tile.closest('#chatCallOverlay'));
+  watchVideoFrames(node, track, participant);
+  void node.play?.().catch(() => { syncHearButton(); });
 }
 
 function bindRemoteVideo(liveRoom) {
@@ -1821,21 +2354,171 @@ function bindRemoteVideo(liveRoom) {
 function clearVideos() {
   const local = document.getElementById('chatCallLocalTile');
   local?.querySelectorAll('video').forEach((node) => node.remove());
-  local?.classList.remove('has-video', 'is-speaking');
+  local?.classList.remove('has-video', 'is-speaking', 'is-paused', 'is-hand');
   const grid = document.getElementById('chatCallRemoteGrid');
   if (grid) {
-    grid.innerHTML = `<div class="chat-call-tile chat-call-tile--remote" id="chatCallRemoteTile">${tileMarkup('remote', 'Other')}</div>`;
-    grid.classList.remove('is-multi');
-  } else {
-    const legacy = document.getElementById('chatCallRemoteTile');
-    legacy?.querySelectorAll('video').forEach((node) => node.remove());
-    legacy?.classList.remove('has-video', 'is-speaking');
+    grid.innerHTML = `<div class="chat-call-tile chat-call-tile--remote" id="chatCallRemoteTile">${tileMarkup('remote', otherLabel())}</div>`;
+    grid.classList.remove('is-multi', 'is-screenshare', 'is-pinned');
   }
+}
+
+function sameSiteSignal(url) {
+  try {
+    const target = new URL(url);
+    const here = location.hostname.toLowerCase();
+    if ((here === 'myaird.com' || here === 'www.myaird.com') && target.hostname !== here) {
+      target.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      target.hostname = here;
+      target.port = '';
+      return target.toString().replace(/\/$/, '');
+    }
+  } catch { /* keep the server url */ }
+  return url;
+}
+
+function videoTile(participant, source) {
+  if (participant?.isLocal && source !== 'screen_share') return document.getElementById('chatCallLocalTile');
+  return findStageTile(participant, source);
+}
+
+function refreshVisibleVideos() {
+  if (document.visibilityState === 'hidden') return;
+  bindRemoteVideo(room);
+  document.querySelectorAll('#chatCallOverlay video').forEach((node) => {
+    void node.play?.().catch(() => {});
+  });
+}
+
+function onCallReconnected() {
+  setReconnect(false);
+  refreshVisibleVideos();
+  attachExistingRemoteAudio(room);
+  paintQuality(room?.localParticipant, room?.localParticipant?.connectionQuality);
+}
+
+function onTrackSubscribed(track, _pub, participant) {
+  if (track.kind === 'video') attachVideoTrack(track, participant);
+  if (track.kind === 'audio' && !participant?.isLocal) attachRemoteAudio(track, participant);
+  if (callMinimized) updateMinimizedState();
+}
+
+function onTrackPublished(pub, participant) {
+  if (pub.kind !== 'video' || participant?.isLocal) return;
+  if (pub.track) attachVideoTrack(pub.track, participant);
+  else pub.setSubscribed(true);
+}
+
+function onTrackUnsubscribed(track, pub, participant) {
+  track.detach().forEach((el) => {
+    clearTimeout(el._airdFrameTimer);
+    el.dataset.frameWatch = '';
+    el.remove();
+  });
+  if (track.kind !== 'video') return;
+  const source = track.source || pub?.source || 'camera';
+  if (source === 'screen_share') {
+    removeStageTile(participant, source);
+    return;
+  }
+  const tile = videoTile(participant, source);
+  if (tile && !tile.querySelector('video')) tile.classList.remove('has-video', 'is-paused');
+}
+
+function onParticipantConnected(participant) {
+  clearRemoteDropTimer();
+  if (!participant.isLocal) markAnswered();
+  paintPeopleNames();
+  bindRemoteVideo(room);
+  paintSpeaking();
+  paintQuality(participant, participant.connectionQuality);
+}
+
+function onParticipantDisconnected(participant) {
+  if (participant) removeParticipantTiles(participant);
+  if (waitingForAnswer || !room?.remoteParticipants) return;
+  if (room.remoteParticipants.size === 0) scheduleRemoteDropCheck();
+}
+
+function onLocalTrackPublished(pub, participant) {
+  if (pub.track?.kind === 'video') attachVideoTrack(pub.track, participant || room?.localParticipant);
+  if (pub.source === 'screen_share') syncShareButton();
+  if (callMinimized) updateMinimizedState();
+}
+
+function onTrackMuted(pub, participant) {
+  paintSpeaking();
+  if (pub?.kind !== 'video') return;
+  const tile = videoTile(participant, pub.source || 'camera');
+  tile?.classList.remove('has-video', 'is-paused');
+}
+
+function onTrackUnmuted(pub, participant) {
+  paintSpeaking();
+  if (pub?.kind === 'video' && pub.track) attachVideoTrack(pub.track, participant);
+}
+
+function onStreamState(pub, streamState, participant) {
+  const tile = videoTile(participant, pub?.source || 'camera');
+  if (!tile || pub?.kind === 'audio') return;
+  const paused = streamState === 'paused';
+  tile.classList.toggle('is-paused', paused);
+  if (paused) {
+    tile.classList.remove('has-video');
+    return;
+  }
+  if (pub?.track) attachVideoTrack(pub.track, participant);
+}
+
+function onLocalTrackUnpublished(pub) {
+  const video = pub.track?.kind === 'video' || pub.kind === 'video';
+  if (!video) return;
+  pub.track?.detach().forEach((el) => el.remove());
+  if (pub.source === 'screen_share') {
+    removeStageTile(room?.localParticipant, 'screen_share');
+    syncShareButton();
+    if (callMinimized) updateMinimizedState();
+    return;
+  }
+  const tile = document.getElementById('chatCallLocalTile');
+  if (tile && !tile.querySelector('video')) tile.classList.remove('has-video', 'is-paused');
+}
+
+function onCallDataEvent(payload, participant, _kind, topic) {
+  onCallData(payload, participant, topic);
+}
+
+function bindCallRoom(live, RoomEvent) {
+  live.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+    paintQuality(participant, quality);
+  });
+  live.on(RoomEvent.Reconnecting, () => { setReconnect(true); });
+  live.on(RoomEvent.SignalReconnecting, () => { setReconnect(true); });
+  live.on(RoomEvent.Reconnected, onCallReconnected);
+  live.on(RoomEvent.TrackSubscribed, onTrackSubscribed);
+  live.on(RoomEvent.TrackPublished, onTrackPublished);
+  live.on(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
+  live.on(RoomEvent.ParticipantConnected, onParticipantConnected);
+  live.on(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+  live.on(RoomEvent.LocalTrackPublished, onLocalTrackPublished);
+  live.on(RoomEvent.TrackMuted, onTrackMuted);
+  live.on(RoomEvent.TrackUnmuted, onTrackUnmuted);
+  live.on(RoomEvent.TrackStreamStateChanged, onStreamState);
+  live.on(RoomEvent.AudioPlaybackStatusChanged, syncHearButton);
+  live.on(RoomEvent.VideoPlaybackStatusChanged, syncHearButton);
+  live.on(RoomEvent.MediaDevicesError, (error) => { setStatus(deviceErrorText(error)); });
+  live.on(RoomEvent.ActiveSpeakersChanged, paintSpeaking);
+  live.on(RoomEvent.ParticipantNameChanged, paintPeopleNames);
+  live.on(RoomEvent.RecordingStatusChanged, paintRecording);
+  live.on(RoomEvent.DataReceived, onCallDataEvent);
+  live.on(RoomEvent.TrackSubscriptionFailed, () => { setStatus('Could not subscribe to a track'); });
+  live.on(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
+  live.on(RoomEvent.LocalAudioSilenceDetected, () => { void dropSilentKrisp(); });
 }
 
 async function joinSession(session, opts = {}) {
   document.documentElement.dataset.airdCall = '1';
   const { url, token, mode } = session;
+  const signal = sameSiteSignal(url);
   const keepRing = Boolean(opts.keepRing);
   const { Room, RoomEvent } = await loadLiveKit();
   activeMode = mode === 'video' ? 'video' : 'audio';
@@ -1851,7 +2534,11 @@ async function joinSession(session, opts = {}) {
   if (previous) {
     try { await previous.disconnect(); } catch { /* ignore */ }
   }
+  const staged = takePreviewTracks();
   clearVideos();
+  staged.filter((track) => track.kind === 'video').forEach((track) => {
+    attachVideoTrack(track, { isLocal: true });
+  });
   clearRemoteAudio();
   if (!keepRing) callMinimized = false;
   showOverlay(true);
@@ -1870,65 +2557,13 @@ async function joinSession(session, opts = {}) {
       autoGainControl: true,
     },
     videoCaptureDefaults: videoCaptureOptions(profile),
-    publishDefaults: videoPublishOptions(profile),
+    publishDefaults: {
+      ...videoPublishOptions(profile),
+      dtx: true,
+      red: false,
+    },
   });
-  room.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
-    if (!participant?.isLocal) return;
-    linkQuality = String(quality || 'unknown');
-    if ((linkQuality === 'poor' || linkQuality === 'lost') && pictureChoice() === 'auto') {
-      badStreak = 2;
-      void adaptTick(room);
-    }
-  });
-  room.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
-    if (track.kind === 'video') attachVideoTrack(track, participant);
-    if (track.kind === 'audio') {
-      if (!participant?.isLocal) attachRemoteAudio(track);
-      watchAudio(track, participant?.isLocal ? 'local' : 'remote');
-    }
-  });
-  room.on(RoomEvent.TrackPublished, (pub, participant) => {
-    if (pub.kind !== 'video' || participant?.isLocal) return;
-    if (pub.track) attachVideoTrack(pub.track, participant);
-    else pub.setSubscribed(true);
-  });
-  room.on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
-    track.detach().forEach((el) => el.remove());
-    if (track.kind !== 'video') return;
-    const tile = participant?.isLocal
-      ? document.getElementById('chatCallLocalTile')
-      : remoteTileFor(participant);
-    if (tile && !tile.querySelector('video')) tile.classList.remove('has-video');
-  });
-  room.on(RoomEvent.ParticipantConnected, (participant) => {
-    clearRemoteDropTimer();
-    if (!participant.isLocal) markAnswered();
-    paintPeopleNames();
-    bindRemoteVideo(room);
-    paintSpeaking();
-  });
-  room.on(RoomEvent.ParticipantDisconnected, (participant) => {
-    const tile = participant ? remoteTileFor(participant) : null;
-    tile?.remove();
-    const grid = document.getElementById('chatCallRemoteGrid');
-    grid?.classList.toggle('is-multi', (grid?.querySelectorAll('.chat-call-tile--remote').length || 0) > 1);
-    const live = room;
-    if (waitingForAnswer || !live?.remoteParticipants) return;
-    if (live.remoteParticipants.size === 0) scheduleRemoteDropCheck();
-  });
-  room.on(RoomEvent.LocalTrackPublished, (pub, participant) => {
-    if (pub.track?.kind === 'audio') watchAudio(pub.track, 'local');
-    if (pub.track?.kind === 'video') attachVideoTrack(pub.track, participant || room?.localParticipant);
-  });
-  room.on(RoomEvent.TrackMuted, () => { paintSpeaking(); });
-  room.on(RoomEvent.TrackUnmuted, () => { paintSpeaking(); });
-  room.on(RoomEvent.AudioPlaybackStatusChanged, () => { syncHearButton(); });
-  room.on(RoomEvent.LocalTrackUnpublished, (pub) => {
-    if (pub.track?.kind !== 'video') return;
-    pub.track.detach().forEach((el) => el.remove());
-    const tile = document.getElementById('chatCallLocalTile');
-    if (tile && !tile.querySelector('video')) tile.classList.remove('has-video');
-  });
+  bindCallRoom(room, RoomEvent);
   const current = room;
   current.on(RoomEvent.Disconnected, () => {
     if (room !== current) return;
@@ -1937,37 +2572,75 @@ async function joinSession(session, opts = {}) {
     void endLocal('Call ended', false);
   });
   try {
-    await current.connect(url, token);
+    await current.connect(signal, token);
   } catch (err) {
-    if (room === current) {
-      room = null;
-      document.documentElement.dataset.airdCall = '';
-    }
+    dropJoin(current, staged);
     throw err;
   }
   if (phase === 'idle' || room !== current) {
-    if (room === current || !room) document.documentElement.dataset.airdCall = '';
-    try { await current.disconnect(); } catch { /* ignore */ }
+    const stillCurrent = room === current;
+    stopHeldTracks(staged);
+    if (stillCurrent) {
+      room = null;
+      document.documentElement.dataset.airdCall = '';
+      try { await current.disconnect(); } catch { /* ignore */ }
+    }
     return;
   }
   if (!keepRing) setStatus(activeMode === 'video' ? 'Video call' : 'Voice call');
   window.removeEventListener('freeze', current.onPageLeave);
   window.removeEventListener('pagehide', current.onPageLeave);
   window.removeEventListener('beforeunload', current.onPageLeave);
+  if (room !== current) {
+    stopHeldTracks(staged);
+    return;
+  }
+  try {
+    await publishLocalMedia(current, staged, profile);
+  } catch (err) {
+    stopHeldTracks(staged);
+    throw err;
+  }
   if (room !== current) return;
-  await current.localParticipant.setMicrophoneEnabled(true);
-  if (room !== current) return;
-  watchLocalMic();
+  await finishJoinedRoom(current);
+}
+
+function stopHeldTracks(tracks) {
+  tracks.forEach((track) => { try { track.stop(); } catch { /* released */ } });
+  tracks.length = 0;
+}
+
+function dropJoin(current, tracks) {
+  stopHeldTracks(tracks);
+  if (room === current) {
+    room = null;
+    document.documentElement.dataset.airdCall = '';
+  }
+}
+
+async function publishLocalMedia(current, staged, profile) {
+  if (staged.length) {
+    for (const track of staged) {
+      const opts = track.kind === 'video' ? videoPublishOptions(profile) : { dtx: true, red: false };
+      await current.localParticipant.publishTrack(track, opts);
+    }
+    staged.length = 0;
+    return;
+  }
+  await current.localParticipant.setMicrophoneEnabled(true, undefined, { dtx: true, red: false });
+  if (activeMode === 'video') await publishCamera(current, profile);
+}
+
+async function finishJoinedRoom(current) {
   attachExistingRemoteAudio(current);
   bindRemoteVideo(current);
-  await current.startAudio().catch(() => {});
-  syncHearButton();
+  await resumeRemoteAudio();
   await applySavedAudioDevices();
   paintPeopleNames();
-  if (activeMode === 'video') {
-    await publishCamera(current, profile);
-  }
+  paintQuality(current.localParticipant, current.localParticipant.connectionQuality);
+  paintRecording();
   syncCallModeUi();
+  scheduleCallEffects();
 }
 
 async function startCall(mode, permission, targets, explicitConvId = '') {
@@ -2007,10 +2680,10 @@ async function startCall(mode, permission, targets, explicitConvId = '') {
   }
 }
 
-function cutCallNow(convId, endingId) {
+function cutCallNow(convId, endingId, keepOnScreen) {
   stopRing();
   hideIncoming();
-  showOverlay(false);
+  if (!keepOnScreen) showOverlay(false);
   globalThis.__AIRD_PENDING_CALL__ = null;
   globalThis.__AIRD_HIDE_CALL_POPUP__?.();
   try { if (convId) globalThis.AndroidHost?.onCallEnded?.(convId); } catch { /* ignore */ }
@@ -2024,28 +2697,38 @@ function cutCallNow(convId, endingId) {
   } catch { /* no worker */ }
 }
 
-async function endLocal(message, notify) {
+async function endLocal(message, notify, rank = 1) {
+  if (phase === 'idle') {
+    if (message) presentCallEnd(message, rank);
+    return;
+  }
   document.documentElement.dataset.airdCall = '';
   const convId = activeCallConvId || incoming?.conversation_id || '';
   const endingId = callId;
+  endedCall = { id: endingId || '', conv: convId || '', until: Date.now() + 4000 };
   const was = phase;
   phase = 'idle';
   callId = '';
   activeCallConvId = '';
   clearBusyTimer();
   clearRemoteDropTimer();
-  cutCallNow(convId, endingId);
+  const keepOnScreen = Boolean(message);
+  cutCallNow(convId, endingId, keepOnScreen);
   if (notify && convId && was !== 'idle') signalCall('call_end', convId, endingId);
   const current = room;
   room = null;
   videoProfile = null;
-  stopAdapt();
-  appliedRung = -1;
-  linkQuality = 'unknown';
+  raisedHands = new Set();
+  fxGeneration += 1;
+  clearTimeout(fxTimer);
+  noiseFilter = null;
+  backgroundFx = null;
+  stopPreview();
+  setReconnect(false);
   stopMeters();
   clearVideos();
   clearRemoteAudio();
-  if (message && phase === 'idle' && !room) setStatus(message);
+  if (message) presentCallEnd(message, rank);
   if (current) void current.disconnect().catch(() => {});
 }
 
@@ -2066,15 +2749,144 @@ async function toggleMute() {
   paintSpeaking();
 }
 
+function setReconnect(on) {
+  reconnecting = Boolean(on);
+  const el = document.getElementById('chatCallReconnect');
+  if (!el) return;
+  el.textContent = reconnecting ? 'Reconnecting…' : '';
+  el.classList.toggle('hidden', !reconnecting);
+}
+
+function paintRecording() {
+  document.getElementById('chatCallRec')?.classList.toggle('is-on', Boolean(room?.isRecording));
+}
+
+function paintQuality(participant, quality) {
+  const q = String(quality || 'unknown');
+  const tiles = [];
+  if (participant?.isLocal) {
+    const local = document.getElementById('chatCallLocalTile');
+    if (local) tiles.push(local);
+  }
+  document.querySelectorAll('#chatCallRemoteGrid .chat-call-tile').forEach((tile) => {
+    if (tile.dataset.identity && tile.dataset.identity === participant?.identity) tiles.push(tile);
+  });
+  tiles.forEach((tile) => {
+    tile.dataset.quality = q;
+    tile.querySelector('.chat-call-quality')?.setAttribute('aria-label', q === 'unknown' ? 'Connection' : `Connection ${q}`);
+  });
+}
+
+function paintHands() {
+  const localId = room?.localParticipant?.identity || '';
+  document.getElementById('chatCallLocalTile')?.classList.toggle('is-hand', raisedHands.has(localId));
+  document.querySelectorAll('#chatCallRemoteGrid .chat-call-tile').forEach((tile) => {
+    tile.classList.toggle('is-hand', raisedHands.has(tile.dataset.identity || ''));
+  });
+  document.getElementById('chatCallHandBtn')?.setAttribute('aria-pressed', raisedHands.has(localId) ? 'true' : 'false');
+}
+
+function syncHandButton() {
+  const btn = document.getElementById('chatCallHandBtn');
+  if (!btn) return;
+  const up = raisedHands.has(room?.localParticipant?.identity || '');
+  btn.setAttribute('aria-pressed', up ? 'true' : 'false');
+  paintCallCtrl(btn, up ? 'Lower' : 'Hand', HAND_ICON);
+}
+
+function syncShareButton() {
+  const btn = document.getElementById('chatCallShareBtn');
+  if (!btn) return;
+  const on = Boolean(room?.localParticipant?.isScreenShareEnabled);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  paintCallCtrl(btn, on ? 'Stop' : 'Share', SCREEN_ICON);
+  btn.setAttribute('aria-label', on ? 'Stop sharing' : 'Share screen');
+}
+
+function showReaction(emoji) {
+  const host = document.getElementById('chatCallFloats');
+  if (!host || !emoji) return;
+  const node = document.createElement('span');
+  node.className = 'chat-call-float';
+  node.textContent = emoji;
+  host.appendChild(node);
+  setTimeout(() => node.remove(), 1400);
+}
+
+async function sendCallData(obj) {
+  const live = room;
+  if (!live?.localParticipant?.publishData) return;
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  await live.localParticipant.publishData(bytes, { reliable: true, topic: 'aird.call' });
+}
+
+function onCallData(payload, participant, topic) {
+  if (topic && topic !== 'aird.call') return;
+  let msg;
+  try { msg = JSON.parse(new TextDecoder().decode(payload)); } catch { return; }
+  if (msg?.t === 'react' && msg.e) showReaction(String(msg.e));
+  if (msg?.t === 'hand' && participant?.identity) {
+    if (msg.up) raisedHands.add(participant.identity);
+    else raisedHands.delete(participant.identity);
+    paintHands();
+  }
+}
+
+async function sendReaction(emoji) {
+  if (!REACTIONS.includes(emoji)) return;
+  showReaction(emoji);
+  try { await sendCallData({ t: 'react', e: emoji }); } catch { /* data channel optional */ }
+}
+
+async function toggleHand() {
+  const id = room?.localParticipant?.identity;
+  if (!id) return;
+  const up = !raisedHands.has(id);
+  if (up) raisedHands.add(id);
+  else raisedHands.delete(id);
+  paintHands();
+  try { await sendCallData({ t: 'hand', up }); } catch { /* data channel optional */ }
+}
+
+async function toggleScreenShare() {
+  const live = room;
+  if (!live?.localParticipant) return;
+  const on = live.localParticipant.isScreenShareEnabled;
+  try {
+    if (on) {
+      await live.localParticipant.setScreenShareEnabled(false);
+    } else {
+      const capture = {
+        audio: true,
+        systemAudio: 'include',
+        contentHint: 'detail',
+        resolution: { width: 1920, height: 1080, frameRate: 15 },
+      };
+      const publish = { simulcast: true, videoCodec: 'vp8' };
+      try {
+        await live.localParticipant.setScreenShareEnabled(true, capture, publish);
+      } catch (err) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') throw err;
+        await live.localParticipant.setScreenShareEnabled(true, { ...capture, audio: false, systemAudio: 'exclude' }, publish);
+      }
+    }
+  } catch (err) {
+    if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') return;
+    setStatus(deviceErrorText(err));
+  }
+  syncShareButton();
+  if (callMinimized) updateMinimizedState();
+}
+
 async function toggleCamera() {
   const live = room;
   if (!live?.localParticipant) return;
   const enabled = live.localParticipant.isCameraEnabled;
   if (enabled) {
-    stopAdapt();
     await live.localParticipant.setCameraEnabled(false);
   } else {
     await publishCamera(live, activeVideoProfile());
+    scheduleCallEffects();
   }
   const btn = document.getElementById('chatCallCamBtn');
   if (btn) {
@@ -2261,9 +3073,11 @@ function onWs(data) {
   if (data.type === 'call_invite') showIncoming(data);
   if (data.type === 'call_accept' && sameCall(data) && phase === 'outgoing') markAnswered();
   if (data.type === 'call_decline' && endsThisCall(data)) {
-    if (phase === 'outgoing') void endLocal('Busy', false);
-    else if (phase === 'incoming' || phase === 'joining') void endLocal('', false);
-    else if (phase !== 'idle') void endLocal('Call ended', false);
+    const fromMe = identityBase(data.from) && identityBase(data.from) === identityBase(meName());
+    if (fromMe || phase === 'live') return;
+    if (phase === 'outgoing' || phase === 'joining') void endLocal(declineText(data), false, 2);
+    else if (phase === 'incoming') void endLocal('', false);
+    else presentCallEnd(declineText(data), 2);
     return;
   }
   if (data.type === 'call_end' && endsThisCall(data) && phase !== 'idle') {
@@ -2380,8 +3194,17 @@ export function initCalls(options) {
       if (document.visibilityState !== 'visible') return;
       const pending = globalThis.__AIRD_PENDING_CALL__;
       if (pending?.type === 'call_invite' && (phase === 'idle' || phase === 'incoming')) showIncoming(pending);
-      if (room) void room.startAudio().catch(() => {});
+      if (room) {
+        void room.startAudio().catch(() => {});
+        refreshVisibleVideos();
+      }
     });
+    const syncOrientation = () => {
+      const local = document.querySelector('#chatCallLocalTile video');
+      if (local) syncLocalSelfAspect(local);
+    };
+    globalThis.addEventListener('orientationchange', syncOrientation);
+    globalThis.matchMedia('(orientation: portrait)')?.addEventListener?.('change', syncOrientation);
     globalThis.__AIRD_SHOW_CALL__ = showIncoming;
   }
   if (!wsBound) {
@@ -2414,8 +3237,12 @@ export async function joinStandaloneCall(session, { title } = {}) {
   phase = 'live';
   activeCallConvId = '';
   waitingForAnswer = false;
+  activeMode = session?.mode === 'video' ? 'video' : 'audio';
   showOverlay(true);
   setStatus(title || 'Meeting');
+  if (activeMode === 'video') {
+    try { await openPreview('video'); } catch { /* join still requests the camera */ }
+  }
   await joinSession(session, {});
 }
 

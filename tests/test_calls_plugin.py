@@ -4,6 +4,14 @@ from aird.plugins.calls.config import livekit_configured, room_name
 from aird.plugins.calls.token import create_participant_token
 
 
+def test_livekit_client_url_follows_the_site(monkeypatch):
+    from aird.plugins.calls.config import livekit_client_url
+
+    monkeypatch.setenv("LIVEKIT_URL", "wss://dx6si.aiccloud.online/livekit")
+    assert livekit_client_url("myaird.com") == "wss://myaird.com/livekit"
+    assert livekit_client_url("dx6si.aiccloud.online") == "wss://dx6si.aiccloud.online/livekit"
+
+
 def test_livekit_token_shape():
     token = create_participant_token(
         api_key="testkey",
@@ -14,6 +22,29 @@ def test_livekit_token_shape():
         ttl_seconds=120,
     )
     assert len(token.split(".")) == 3
+
+
+def test_livekit_token_grants_media_and_survives_reconnect():
+    import base64
+    import json
+
+    token = create_participant_token(
+        api_key="testkey",
+        api_secret="secret",
+        room="aird-conv1",
+        identity="alice",
+        name="Alice",
+    )
+    payload = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+    assert payload["exp"] - payload["nbf"] >= 6 * 60 * 60
+    video = payload["video"]
+    assert video["canPublishData"] is True
+    assert video["canPublishSources"] == [
+        "camera",
+        "microphone",
+        "screen_share",
+        "screen_share_audio",
+    ]
 
 
 def test_room_name_sanitized():

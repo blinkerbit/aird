@@ -747,7 +747,9 @@ def test_logout_ends_authentik_session_and_proxy_cookie():
     url = post_logout_redirect_url(conn)
     assert url == DEFAULT_LOGOUT_URL
     assert url.startswith("/flows/-/default/invalidation/")
-    assert "next=/outpost.goauthentik.io/sign_out" in url
+    assert "outpost.goauthentik.io" in url
+    assert "sign_out" in url
+    assert "logged_out" in url
 
 
 def test_password_change_url_only_when_enabled():

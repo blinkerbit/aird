@@ -5,17 +5,17 @@
   grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
   gap: 0;
   min-height: 28rem;
-  border: 1px solid oklch(var(--b3));
+  border: 1px solid var(--color-base-300);
   border-radius: 0.75rem;
   overflow: hidden;
-  background: oklch(var(--b1));
+  background: var(--color-base-100);
 }
 
 .admin-plugins-nav {
   display: flex;
   flex-direction: column;
-  border-right: 1px solid oklch(var(--b3));
-  background: oklch(var(--b2) / 0.35);
+  border-right: 1px solid var(--color-base-300);
+  background: color-mix(in oklch, var(--color-base-200) 35%, transparent);
   padding: 0.35rem;
   gap: 0.15rem;
 }
@@ -38,12 +38,12 @@
 }
 
 .admin-plugins-nav-item:hover {
-  background: oklch(var(--b3) / 0.55);
+  background: color-mix(in oklch, var(--color-base-300) 55%, transparent);
 }
 
 .admin-plugins-nav-item.is-active {
-  background: oklch(var(--b1));
-  box-shadow: 0 1px 2px oklch(var(--bc) / 0.08);
+  background: var(--color-base-100);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--color-base-content) 8%, transparent);
   font-weight: 600;
 }
 
@@ -79,7 +79,7 @@
 .admin-plugins-section {
   margin-top: 1.5rem;
   padding-top: 1.25rem;
-  border-top: 1px solid oklch(var(--b3));
+  border-top: 1px solid var(--color-base-300);
 }
 
 .admin-plugins-section h3 {
@@ -92,10 +92,10 @@
   display: grid;
   gap: 0.5rem;
   padding: 0.75rem;
-  border: 1px solid oklch(var(--b3));
+  border: 1px solid var(--color-base-300);
   border-radius: 0.5rem;
   margin-bottom: 0.5rem;
-  background: oklch(var(--b2) / 0.2);
+  background: color-mix(in oklch, var(--color-base-200) 20%, transparent);
 }
 
 .board-row-grid {
@@ -114,7 +114,7 @@
     flex-direction: row;
     overflow-x: auto;
     border-right: none;
-    border-bottom: 1px solid oklch(var(--b3));
+    border-bottom: 1px solid var(--color-base-300);
   }
 
   .admin-plugins-nav-item {

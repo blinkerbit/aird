@@ -57,7 +57,9 @@ def test_notify_share_created(mock_send, _mock_flag):
     with patch(
         "aird.services.email_service.resolve_user_email",
         side_effect=lambda _c, u: f"{u}@example.com",
-    ), patch("aird.services.email_service.public_base_url", return_value="https://aird.test"):
+    ), patch("aird.services.email_service.public_base_url", return_value="https://aird.test"), patch(
+        "aird.email.budget.charge", return_value=True
+    ):
         sent = svc.notify_share_created(
             conn,
             share_id="abc123",
@@ -67,6 +69,16 @@ def test_notify_share_created(mock_send, _mock_flag):
         )
     assert sent == 1
     mock_send.assert_called_once()
+
+
+@patch("aird.config.PUBLIC_BASE_URL", "https://dx6si.aiccloud.online")
+def test_public_base_url_uses_the_site_name():
+    assert public_base_url() == "https://myaird.com"
+
+
+@patch("aird.config.PUBLIC_BASE_URL", "http://localhost:8000")
+def test_public_base_url_skips_localhost():
+    assert public_base_url() == "https://myaird.com"
 
 
 @patch("aird.config.SSL_CERT", "/cert.pem")

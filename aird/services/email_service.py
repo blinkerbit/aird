@@ -18,13 +18,29 @@ logger = logging.getLogger(__name__)
 def public_base_url() -> str:
     override = getattr(app_config, "PUBLIC_BASE_URL", None)
     if override:
-        return str(override).rstrip("/")
-    scheme = "https" if getattr(app_config, "SSL_CERT", None) else "http"
-    host = getattr(app_config, "HOSTNAME", None) or "localhost"
-    port = int(getattr(app_config, "PORT", 8000) or 8000)
-    if (scheme == "https" and port == 443) or (scheme == "http" and port == 80):
-        return f"{scheme}://{host}"
-    return f"{scheme}://{host}:{port}"
+        base = str(override).rstrip("/")
+    else:
+        scheme = "https" if getattr(app_config, "SSL_CERT", None) else "http"
+        host = getattr(app_config, "HOSTNAME", None) or "localhost"
+        port = int(getattr(app_config, "PORT", 8000) or 8000)
+        if (scheme == "https" and port == 443) or (scheme == "http" and port == 80):
+            base = f"{scheme}://{host}"
+        else:
+            base = f"{scheme}://{host}:{port}"
+    return _site_host(base)
+
+
+def _site_host(base: str) -> str:
+    """People open myaird.com. The aiccloud name is only the platform address."""
+    from urllib.parse import urlparse
+
+    host = (urlparse(base).hostname or "").lower()
+    loopback = host in {"localhost", "127.0.0.1", "::1"}
+    if host.endswith(".aiccloud.online") or loopback:
+        from aird.mail.settings import mail_domain
+
+        return f"https://{mail_domain()}"
+    return base
 
 
 class EmailService:
@@ -85,6 +101,16 @@ class EmailService:
                 "<p><small>If prompted for an access token, contact the person who "
                 "shared this with you.</small></p>"
             )
+            from aird.email.budget import LIMIT_MESSAGE, BudgetError, charge, release
+
+            try:
+                allowed = charge(conn, email, 1)
+            except BudgetError:
+                logger.warning("Share email skipped; the daily cap could not be checked")
+                continue
+            if not allowed:
+                logger.info("Share email skipped for %s: %s", uname, LIMIT_MESSAGE)
+                continue
             if self._client.send(
                 email,
                 subject,
@@ -94,4 +120,9 @@ class EmailService:
             ):
                 sent += 1
                 logger.info("Share notification email sent to %s (%s)", uname, email)
+            else:
+                try:
+                    release(conn, email, 1)
+                except BudgetError:
+                    logger.warning("Share email slot was not released")
         return sent

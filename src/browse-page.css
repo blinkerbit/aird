@@ -486,7 +486,7 @@
     .file-table tbody tr:last-child td { border-bottom: 0; }
 
     .file-table tbody tr:hover td {
-      background: var(--ds-bg-muted);
+      background: transparent;
     }
 
     .file-table th,
@@ -2341,9 +2341,9 @@
   margin-top: 4px;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid var(--ds-border, oklch(var(--b3)));
-  background: var(--ds-surface, oklch(var(--b1)));
-  box-shadow: 0 8px 24px oklch(var(--bc) / 0.12);
+  border: 1px solid var(--ds-border, var(--color-base-300));
+  background: var(--ds-surface, var(--color-base-100));
+  box-shadow: 0 8px 24px color-mix(in oklch, var(--color-base-content) 12%, transparent);
 }
 
 .row-more-item {
@@ -2361,7 +2361,7 @@
 }
 
 .row-more-item:hover {
-  background: var(--ds-bg-muted, oklch(var(--b2)));
+  background: var(--ds-bg-muted, var(--color-base-200));
 }
 
 /* OneDrive FE folder/file picker */
@@ -2382,10 +2382,10 @@
   display: flex;
   flex-direction: column;
   border-radius: 12px;
-  background: oklch(var(--b1));
+  background: var(--color-base-100);
   color: inherit;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
-  border: 1px solid oklch(var(--b3));
+  border: 1px solid var(--color-base-300);
 }
 
 .od-fe-picker-head {
@@ -2394,7 +2394,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 12px 16px;
-  border-bottom: 1px solid oklch(var(--b3));
+  border-bottom: 1px solid var(--color-base-300);
 }
 
 .od-fe-pick-list {
@@ -2409,7 +2409,7 @@
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 16px;
-  border-top: 1px solid oklch(var(--b3));
+  border-top: 1px solid var(--color-base-300);
 }
 
 /* OneDrive FE sign-in dialog */
@@ -2428,8 +2428,8 @@
   width: min(26rem, 92vw);
   padding: 20px;
   border-radius: 12px;
-  background: oklch(var(--b1));
-  border: 1px solid oklch(var(--b3));
+  background: var(--color-base-100);
+  border: 1px solid var(--color-base-300);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
 }
 
@@ -2451,14 +2451,14 @@
   gap: 10px;
   align-items: flex-start;
   padding: 10px 12px;
-  border: 1px solid oklch(var(--b3));
+  border: 1px solid var(--color-base-300);
   border-radius: 8px;
   cursor: pointer;
 }
 
 .od-fe-signin-mode:has(input:checked) {
-  border-color: oklch(var(--p));
-  background: oklch(var(--b2) / 0.5);
+  border-color: var(--color-primary);
+  background: color-mix(in oklch, var(--color-base-200) 50%, transparent);
 }
 
 .od-fe-signin-mode span {
@@ -2476,8 +2476,8 @@
   margin: 12px 0;
   padding: 12px;
   border-radius: 8px;
-  background: oklch(var(--b2) / 0.5);
-  border: 1px solid oklch(var(--b3));
+  background: color-mix(in oklch, var(--color-base-200) 50%, transparent);
+  border: 1px solid var(--color-base-300);
 }
 
 .od-fe-signin-actions {

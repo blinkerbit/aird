@@ -10,6 +10,10 @@ function actionList() {
   return globalThis.__AIRD_ROW_MORE_ACTIONS;
 }
 
+export function rowMoreActionList() {
+  return actionList();
+}
+
 export function registerRowMoreAction(spec) {
   if (!spec?.id || !spec?.label || typeof spec.run !== 'function') return;
   const list = actionList();
@@ -17,6 +21,7 @@ export function registerRowMoreAction(spec) {
   const entry = {
     id: spec.id,
     label: spec.label,
+    danger: !!spec.danger,
     when: typeof spec.when === 'function' ? spec.when : () => true,
     run: spec.run,
   };

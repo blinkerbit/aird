@@ -72,9 +72,64 @@
     <header class="aird-page-header">
       <h1 class="aird-page-title">User management</h1>
       <div class="aird-page-header__actions">
+        <a href="/admin/invites" class="btn btn-ghost btn-sm">Authentik invites</a>
         <a href="/admin/users/create" class="btn btn-primary btn-sm">+ Create user</a>
       </div>
     </header>
+
+    {% if invite_error %}
+    <div class="alert alert-error"><span>{{ escape(invite_error) }}</span></div>
+    {% end %}
+    {% if invite_notice %}
+    <div class="alert alert-success"><span>{{ escape(invite_notice) }}</span></div>
+    {% end %}
+
+    <div class="card bg-base-100 shadow-sm border border-base-300 mb-4">
+      <div class="card-body">
+        <h2 class="font-semibold">Send invite link</h2>
+        <p class="text-sm text-base-content/60">One-time link, email code, then the person sets a password.</p>
+        <form method="POST" action="/admin/users/invite" class="flex flex-wrap gap-3 items-end mt-2">
+          {% raw xsrf_form_html() %}
+          <input type="hidden" name="invite_action" value="send">
+          <input type="email" name="invite_email" class="input input-bordered flex-1 min-w-[14rem]" required maxlength="320" placeholder="name@example.com">
+          <label class="label cursor-pointer gap-2 justify-start">
+            <input type="checkbox" name="invite_estate" class="checkbox checkbox-sm" checked>
+            <span class="label-text">MyAird estate (AirD + mail)</span>
+          </label>
+          <button type="submit" class="btn btn-primary">Send invite</button>
+        </form>
+      </div>
+    </div>
+
+    {% if aird_invites %}
+    <div class="card bg-base-100 shadow-sm border border-base-300 mb-4">
+      <div class="card-body overflow-x-auto">
+        <h2 class="font-semibold mb-2">Invite progress</h2>
+        <table class="table table-sm">
+          <thead><tr><th>Email</th><th>Status</th><th>Estate</th><th>Username</th><th></th></tr></thead>
+          <tbody>
+          {% for row in aird_invites %}
+            <tr>
+              <td>{{ escape(row['email']) }}</td>
+              <td>{{ escape(row['status']) }}</td>
+              <td>{% if row.get('estate') %}yes{% else %}no{% end %}</td>
+              <td>{{ escape(row.get('authentik_username') or '—') }}</td>
+              <td>
+                {% if row['status'] in ('sent', 'opened', 'expired') %}
+                <form method="POST" action="/admin/users/invite" class="inline">{% raw xsrf_form_html() %}
+                  <input type="hidden" name="invite_action" value="resend">
+                  <input type="hidden" name="invite_id" value="{{ row['id'] }}">
+                  <button class="btn btn-ghost btn-xs" type="submit">Resend</button>
+                </form>
+                {% end %}
+              </td>
+            </tr>
+          {% end %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% end %}
 
     {% if reset_password_plain %}
     <div class="alert alert-warning shadow-sm border border-warning/30">

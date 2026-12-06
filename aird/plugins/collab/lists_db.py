@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from aird.plugins.collab.acl import can_access, normalize_visibility
 from aird.services.user_tag_access import ACCESS_READ, ACCESS_WRITE, list_tag_access
@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS list_participants (
     username TEXT NOT NULL,
     UNIQUE(list_id, username)
 );
+CREATE TABLE IF NOT EXISTS list_share_exclusions (
+    list_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    PRIMARY KEY (list_id, username)
+);
 CREATE TABLE IF NOT EXISTS list_groups (
     id TEXT PRIMARY KEY,
     owner_username TEXT NOT NULL,
@@ -66,6 +71,32 @@ CREATE TABLE IF NOT EXISTS list_group_items (
     group_id TEXT NOT NULL,
     UNIQUE(owner_username, list_id)
 );
+CREATE TABLE IF NOT EXISTS list_group_participants (
+    group_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    PRIMARY KEY (group_id, username)
+);
+CREATE TABLE IF NOT EXISTS list_item_members (
+    item_id TEXT NOT NULL,
+    list_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    PRIMARY KEY (item_id, username)
+);
+CREATE INDEX IF NOT EXISTS idx_list_item_members_list ON list_item_members(list_id);
+CREATE TABLE IF NOT EXISTS list_events (
+    id TEXT PRIMARY KEY,
+    list_id TEXT NOT NULL,
+    item_id TEXT,
+    organizer TEXT NOT NULL,
+    title TEXT NOT NULL,
+    starts_at TEXT NOT NULL,
+    ends_at TEXT NOT NULL,
+    meet_id TEXT,
+    rrule TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    group_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_list_events_list ON list_events(list_id);
 """ + OPS_SCHEMA
 
 
@@ -91,6 +122,156 @@ def parse_stamp(value) -> str | None:
 
 def _note(value) -> str:
     return str(value or "").strip()[:4000]
+
+
+def preview_path(list_id: str, item_id: str = "") -> str:
+    """Address of the live list. The path carries no item text."""
+    from urllib.parse import quote
+
+    path = f"/lists/{quote(str(list_id or ''), safe='')}/preview"
+    item = _named(item_id)
+    if item:
+        path += "?item=" + quote(item, safe="")
+    return path
+
+
+def preview_url(list_id: str, item_id: str = "") -> str:
+    try:
+        from aird.services.email_service import public_base_url
+
+        base = public_base_url().rstrip("/")
+    except Exception:
+        base = ""
+    path = preview_path(list_id, item_id)
+    return f"{base}{path}" if base else path
+
+
+def event_notice(list_id: str, item_id: str = "", join: str = "") -> str:
+    """Join link and the live list link."""
+    lines = []
+    if join:
+        lines.append(f"Join: {join}")
+    if _named(list_id):
+        lines.append(f"List: {preview_url(list_id, item_id)}")
+    return "\n".join(lines)
+
+
+def _item_lines(conn: sqlite3.Connection, list_id: str, item_id: str = "") -> list[str]:
+    rows = conn.execute(
+        "SELECT id, text, depth FROM list_items WHERE list_id = ? "
+        "ORDER BY COALESCE(order_key, printf('%020d', sort_order)), created_at",
+        (list_id,),
+    ).fetchall()
+    items = [{"id": row["id"], "text": row["text"], "depth": int(row["depth"] or 0)} for row in rows]
+    chosen = _scoped_items(items, item_id)
+    if not chosen:
+        return []
+    base = int(chosen[0].get("depth") or 0)
+    lines = []
+    for item in chosen:
+        text = str(item.get("text") or "").splitlines()[0][:200]
+        if not text:
+            continue
+        depth = max(0, int(item.get("depth") or 0) - base)
+        lines.append(("  " * depth) + text)
+    return lines
+
+
+def _group_list_titles(conn: sqlite3.Connection, group_id: str) -> list[str]:
+    row = conn.execute(
+        "SELECT owner_username FROM list_groups WHERE id = ?", (group_id,)
+    ).fetchone()
+    if not row:
+        return []
+    titles = []
+    for item in conn.execute(
+        """SELECT l.title FROM list_group_items i
+           JOIN collab_lists l ON l.id = i.list_id
+           WHERE i.owner_username = ? AND i.group_id = ?
+           ORDER BY l.title COLLATE NOCASE""",
+        (row["owner_username"], group_id),
+    ):
+        title = str(item["title"] or "").strip()
+        if title:
+            titles.append(title)
+    return titles
+
+
+def invite_text(
+    conn: sqlite3.Connection,
+    list_id: str = "",
+    item_id: str = "",
+    group_id: str = "",
+    join: str = "",
+) -> str:
+    """Text the guest receives: the contained lines, then the links."""
+    lines: list[str] = []
+    lid = _named(list_id)
+    iid = _named(item_id)
+    gid = _named(group_id)
+    if gid and not lid:
+        titles = _group_list_titles(conn, gid)
+        if titles:
+            lines.append("Lists:")
+            lines.extend(f"- {title}" for title in titles)
+    elif lid:
+        body = _item_lines(conn, lid, iid)
+        if body:
+            lines.append("Item:" if iid else "Items:")
+            lines.extend(body)
+    notice = event_notice(lid, iid, join)
+    if notice:
+        if lines:
+            lines.append("")
+        lines.append(notice)
+    return "\n".join(lines)
+
+
+def _scoped_items(items: list[dict], item_id: str) -> list[dict]:
+    target = _named(item_id)
+    if not target:
+        return list(items)
+    start = next((index for index, item in enumerate(items) if item.get("id") == target), -1)
+    if start < 0:
+        return []
+    base = int(items[start].get("depth") or 0)
+    chosen = [items[start]]
+    for item in items[start + 1 :]:
+        if int(item.get("depth") or 0) <= base:
+            break
+        chosen.append(item)
+    return chosen
+
+
+def list_preview(conn: sqlite3.Connection, list_id: str, username: str, item_id: str = "") -> dict | None:
+    """Current list, for someone who can already open it."""
+    detail = list_detail(conn, list_id, username)
+    if not detail:
+        return None
+    rows = _scoped_items(detail.get("items") or [], item_id)
+    base = int(rows[0].get("depth") or 0) if rows else 0
+    shown = []
+    for item in rows[:40]:
+        kind = _row_kind(item)
+        text = str(item.get("text") or "").splitlines()[0][:500]
+        shown.append({
+            "text": text,
+            "done": bool(item.get("done")),
+            "kind": kind,
+            "depth": max(0, int(item.get("depth") or 0) - base),
+        })
+    target = _named(item_id)
+    open_path = f"/lists?id={list_id}"
+    if target:
+        from urllib.parse import quote
+
+        open_path += "&note=" + quote(target, safe="")
+    return {
+        "title": str(detail.get("title") or "List"),
+        "open_path": open_path,
+        "items": shown,
+        "more": max(0, len(rows) - len(shown)),
+    }
 
 
 def item_kind(value, fallback: str = "checkbox") -> str:
@@ -143,6 +324,259 @@ def _participants(conn: sqlite3.Connection, list_id: str) -> set[str]:
     return {str(r[0]) for r in rows}
 
 
+def shared_with_usernames(conn: sqlite3.Connection, list_id: str) -> list[str]:
+    """People invited on the list, plus people in chats the list was sent to."""
+    row = conn.execute(
+        "SELECT organizer FROM collab_lists WHERE id = ?", (list_id,)
+    ).fetchone()
+    if not row:
+        return []
+    organizer = str(row["organizer"] or "")
+    names = set(_participants(conn, list_id))
+    try:
+        refs = conn.execute(
+            "SELECT conversation_id, created_by FROM collab_conv_refs WHERE kind = 'list' AND artifact_id = ?",
+            (list_id,),
+        ).fetchall()
+    except sqlite3.Error:
+        refs = []
+    try:
+        from aird.plugins.chat import db as chat_db
+    except Exception:
+        chat_db = None
+    if chat_db is not None:
+        for ref in refs:
+            cid = str(ref["conversation_id"] or "")
+            actor = str(ref["created_by"] or "") or organizer
+            if not cid or not actor:
+                continue
+            try:
+                members = chat_db.members_of(actor, cid)
+            except Exception:
+                continue
+            for member in members:
+                name = str(member.get("username") or "").strip()
+                if name:
+                    names.add(name)
+    names.discard(organizer)
+    names.discard("")
+    try:
+        hidden = conn.execute(
+            "SELECT username FROM list_share_exclusions WHERE list_id = ?",
+            (list_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        hidden = []
+    excluded = {str(row[0]).lower() for row in hidden}
+    names = {name for name in names if name.lower() not in excluded}
+    return sorted(names, key=str.lower)
+
+
+def _replace_participants(conn: sqlite3.Connection, list_id: str, organizer: str, participants: list[str]) -> list[str]:
+    """Store the explicit share list. The organizer row stays so private lists still open."""
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw in participants or []:
+        name = str(raw or "").strip()
+        key = name.lower()
+        if not name or key == organizer.lower() or key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+    conn.execute("DELETE FROM list_participants WHERE list_id = ?", (list_id,))
+    conn.execute(
+        "INSERT OR IGNORE INTO list_participants (list_id, username) VALUES (?,?)",
+        (list_id, organizer),
+    )
+    for name in names:
+        conn.execute(
+            "INSERT OR IGNORE INTO list_participants (list_id, username) VALUES (?,?)",
+            (list_id, name),
+        )
+    return names
+
+
+def _sync_share_exclusions(
+    conn: sqlite3.Connection,
+    list_id: str,
+    organizer: str,
+    previously_visible: set[str],
+    kept: list[str],
+) -> None:
+    """Hide people who were listed and then removed, including names that arrived through chat."""
+    kept_keys = {name.lower() for name in kept}
+    for name in previously_visible:
+        if not name or name.lower() == organizer.lower():
+            continue
+        if name.lower() in kept_keys:
+            conn.execute(
+                "DELETE FROM list_share_exclusions WHERE list_id = ? AND username = ?",
+                (list_id, name),
+            )
+        else:
+            conn.execute(
+                "INSERT OR IGNORE INTO list_share_exclusions (list_id, username) VALUES (?,?)",
+                (list_id, name),
+            )
+    for name in kept:
+        conn.execute(
+            "DELETE FROM list_share_exclusions WHERE list_id = ? AND lower(username) = lower(?)",
+            (list_id, name),
+        )
+
+
+def _named(username: str) -> str:
+    return str(username or "").strip()
+
+
+def _same_name(left: str, right: str) -> bool:
+    return _named(left).casefold() == _named(right).casefold()
+
+
+def _has_name(username: str, names) -> bool:
+    return any(_same_name(username, name) for name in names)
+
+
+def _is_item_member_of_list(conn: sqlite3.Connection, list_id: str, username: str) -> bool:
+    name = _named(username)
+    if not name:
+        return False
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM list_item_members WHERE list_id = ? AND username = ? COLLATE NOCASE LIMIT 1",
+            (list_id, name),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return row is not None
+
+
+def _is_item_member(conn: sqlite3.Connection, item_id: str, username: str) -> bool:
+    name = _named(username)
+    if not name:
+        return False
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM list_item_members WHERE item_id = ? AND username = ? COLLATE NOCASE LIMIT 1",
+            (item_id, name),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return row is not None
+
+
+def _members_by_item(conn: sqlite3.Connection, list_id: str) -> dict[str, list[str]]:
+    try:
+        rows = conn.execute(
+            "SELECT item_id, username FROM list_item_members WHERE list_id = ? ORDER BY username COLLATE NOCASE",
+            (list_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    grouped: dict[str, list[str]] = {}
+    for row in rows:
+        grouped.setdefault(str(row["item_id"]), []).append(str(row["username"]))
+    return grouped
+
+
+def involved_usernames(conn: sqlite3.Connection, list_id: str) -> list[str]:
+    """Organizer, people invited to the list, and people invited to any item."""
+    row = conn.execute(
+        "SELECT organizer FROM collab_lists WHERE id = ?", (list_id,)
+    ).fetchone()
+    if not row:
+        return []
+    names = {_named(row["organizer"])}
+    names.update(shared_with_usernames(conn, list_id))
+    for people in _members_by_item(conn, list_id).values():
+        names.update(people)
+    names.discard("")
+    return sorted(names, key=str.lower)
+
+
+def _group_grants_list(conn: sqlite3.Connection, list_id: str, username: str) -> bool:
+    if not list_id or not username:
+        return False
+    try:
+        row = conn.execute(
+            """
+            SELECT 1
+            FROM list_group_items i
+            JOIN list_groups g ON g.id = i.group_id AND g.owner_username = i.owner_username
+            JOIN list_group_participants p ON p.group_id = g.id
+            WHERE i.list_id = ? AND lower(p.username) = lower(?)
+            LIMIT 1
+            """,
+            (list_id, username),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return row is not None
+
+
+def _filed_group_id(conn: sqlite3.Connection, list_id: str, username: str) -> str:
+    """The viewer's own filing, or the shared group that lets them open this list."""
+    filed = conn.execute(
+        "SELECT group_id FROM list_group_items WHERE owner_username = ? AND list_id = ?",
+        (username, list_id),
+    ).fetchone()
+    if filed and filed[0]:
+        return str(filed[0])
+    try:
+        shared = conn.execute(
+            """SELECT i.group_id FROM list_group_items i
+               JOIN list_groups g ON g.id = i.group_id AND g.owner_username = i.owner_username
+               JOIN list_group_participants p ON p.group_id = g.id
+               WHERE i.list_id = ? AND lower(p.username) = lower(?)
+               LIMIT 1""",
+            (list_id, username),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return ""
+    return str(shared[0]) if shared else ""
+
+
+def _groups_for_user(conn: sqlite3.Connection, username: str) -> list[dict]:
+    """Groups this person owns, then groups shared with them."""
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for group in conn.execute(
+        "SELECT * FROM list_groups WHERE owner_username = ? ORDER BY sort_order, name",
+        (username,),
+    ):
+        seen.add(str(group["id"]))
+        rows.append(
+            {
+                "id": group["id"],
+                "name": group["name"],
+                "sort_order": group["sort_order"],
+                "can_edit": True,
+            }
+        )
+    try:
+        shared = conn.execute(
+            """SELECT g.* FROM list_groups g
+               JOIN list_group_participants p ON p.group_id = g.id
+               WHERE lower(p.username) = lower(?)
+               ORDER BY g.name COLLATE NOCASE""",
+            (username,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        shared = []
+    for group in shared:
+        if str(group["id"]) in seen:
+            continue
+        rows.append(
+            {
+                "id": group["id"],
+                "name": group["name"],
+                "sort_order": group["sort_order"],
+                "can_edit": False,
+            }
+        )
+    return rows
+
+
 def _user_may_view(conn: sqlite3.Connection, row: sqlite3.Row, username: str) -> bool:
     if can_access(
         visibility=row["visibility"],
@@ -150,6 +584,10 @@ def _user_may_view(conn: sqlite3.Connection, row: sqlite3.Row, username: str) ->
         username=username,
         participants=_participants(conn, row["id"]),
     ):
+        return True
+    if _is_item_member_of_list(conn, row["id"], username):
+        return True
+    if _group_grants_list(conn, row["id"], username):
         return True
     level = list_tag_access(conn, username, row["organizer"], row["id"])
     return level in (ACCESS_READ, ACCESS_WRITE)
@@ -189,6 +627,15 @@ def _user_may_edit_items(conn: sqlite3.Connection, row: sqlite3.Row, username: s
     return list_tag_access(conn, username, row["organizer"], row["id"]) == ACCESS_WRITE
 
 
+def _user_may_edit_item(conn: sqlite3.Connection, row: sqlite3.Row, item_id: str, username: str) -> bool:
+    """Full list editors can edit every item. An item invite can edit that item."""
+    if _user_may_edit_items(conn, row, username):
+        return True
+    if _is_read_only(row):
+        return False
+    return _is_item_member(conn, item_id, username)
+
+
 def list_lists_for_user(conn: sqlite3.Connection, username: str) -> list[dict]:
     rows = conn.execute(
         "SELECT * FROM collab_lists ORDER BY updated_at DESC LIMIT 200"
@@ -217,15 +664,33 @@ def list_detail(conn: sqlite3.Connection, list_id: str, username: str) -> dict |
         "ORDER BY COALESCE(order_key, printf('%020d', sort_order)), created_at",
         (list_id,),
     ).fetchall()
-    data["items"] = [_item_row(i) for i in items]
+    member_map = _members_by_item(conn, list_id)
+    event_counts: dict[str, int] = {}
+    list_events = 0
+    for item_id, count in conn.execute(
+        "SELECT COALESCE(item_id, ''), COUNT(*) FROM list_events WHERE list_id = ? GROUP BY COALESCE(item_id, '')",
+        (list_id,),
+    ):
+        if item_id:
+            event_counts[str(item_id)] = int(count)
+        else:
+            list_events += int(count)
+    full_edit = _user_may_edit_items(conn, row, username)
+    data["items"] = []
+    for item in items:
+        packed = _item_row(item)
+        packed["members"] = member_map.get(item["id"], [])
+        packed["event_count"] = event_counts.get(item["id"], 0)
+        packed["can_edit"] = full_edit or (
+            not _is_read_only(row) and _has_name(username, packed["members"])
+        )
+        data["items"].append(packed)
+    data["event_count"] = list_events
     data["participants"] = sorted(_participants(conn, list_id))
+    data["involved"] = involved_usernames(conn, list_id)
     data["progress"] = _progress_from_items(data["items"])
     data["active"] = is_active("list", data)
-    filed = conn.execute(
-        "SELECT group_id FROM list_group_items WHERE owner_username = ? AND list_id = ?",
-        (username, list_id),
-    ).fetchone()
-    data["group_id"] = str(filed[0]) if filed else ""
+    data["group_id"] = _filed_group_id(conn, list_id, username)
     data["may_share"] = user_may_share(conn, list_id, username)
     data["can_edit"] = _user_may_edit_items(conn, row, username)
     return data
@@ -252,6 +717,7 @@ def create_list(
         "VALUES (?,?,?,?,?,?,?,?)",
         (list_id, organizer, title.strip(), k, vis, now, now, _note(notes)),
     )
+    prev_key = None
     for i, raw in enumerate(items):
         text = str((raw or {}).get("text") or "").strip()
         if not text:
@@ -268,7 +734,8 @@ def create_list(
             continue
         due = parse_stamp((raw or {}).get("due_at")) if row_kind == "checkbox" and (raw or {}).get("due_at") else None
         remind = parse_stamp((raw or {}).get("remind_at")) if row_kind == "checkbox" and (raw or {}).get("remind_at") else None
-        order_key = mid_order(None if i == 0 else f"{i - 1:.8f}", None, organizer)
+        order_key = (raw or {}).get("order_key") or mid_order(prev_key, None, organizer)
+        prev_key = order_key
         conn.execute(
             "INSERT INTO list_items (id, list_id, text, done, sort_order, labels_json, notes, due_at, remind_at, created_at, updated_at, kind, depth, order_key, collapsed, version) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -286,7 +753,7 @@ def create_list(
                 now,
                 row_kind,
                 max(0, min(5, int((raw or {}).get("depth") or 0))),
-                (raw or {}).get("order_key") or order_key,
+                order_key,
                 1 if (raw or {}).get("collapsed") else 0,
                 1,
             ),
@@ -303,6 +770,8 @@ def create_list(
             )
     assign_slug(conn, "collab_lists", list_id, title.strip(), slug)
     conn.commit()
+    for row in conn.execute("SELECT id FROM list_items WHERE list_id = ?", (list_id,)).fetchall():
+        _sync_list_calendar(conn, organizer, row[0])
     return get_list(conn, list_id) or {}
 
 
@@ -342,21 +811,10 @@ def update_list(
         "UPDATE collab_lists SET title = ?, kind = ?, visibility = ?, notes = ?, allow_forward = ?, read_only = ?, updated_at = ? WHERE id = ?",
         (new_title, k, vis, list_notes, forwarded, locked, now, list_id),
     )
-    if visibility is not None or participants is not None:
-        if vis == "private":
-            names = {username}
-            source = participants if participants is not None else _participants(conn, list_id)
-            for p in source:
-                if p and str(p).strip() and str(p).strip() != username:
-                    names.add(str(p).strip())
-            conn.execute("DELETE FROM list_participants WHERE list_id = ?", (list_id,))
-            for p in names:
-                conn.execute(
-                    "INSERT OR IGNORE INTO list_participants (list_id, username) VALUES (?,?)",
-                    (list_id, p),
-                )
-        else:
-            conn.execute("DELETE FROM list_participants WHERE list_id = ?", (list_id,))
+    if participants is not None:
+        before = set(shared_with_usernames(conn, list_id))
+        kept = _replace_participants(conn, list_id, username, participants)
+        _sync_share_exclusions(conn, list_id, username, before, kept)
     if slug is not None:
         assign_slug(conn, "collab_lists", list_id, new_title, slug)
     conn.commit()
@@ -394,13 +852,15 @@ def add_item(
     order_key = mid_order(last["order_key"] if last else None, None, username)
     due = parse_stamp(due_at) if row_kind == "checkbox" and due_at else None
     remind = parse_stamp(remind_at) if row_kind == "checkbox" and remind_at else due
+    item_id = _new_id()
     conn.execute(
         "INSERT INTO list_items (id, list_id, text, done, sort_order, labels_json, notes, due_at, remind_at, created_at, updated_at, kind, depth, order_key, collapsed, version) "
         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (_new_id(), list_id, body, 0, order, json.dumps(labels or []), _note(notes), due, remind, now, now, row_kind, 0, order_key, 0, 1),
+        (item_id, list_id, body, 0, order, json.dumps(labels or []), _note(notes), due, remind, now, now, row_kind, 0, order_key, 0, 1),
     )
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (now, list_id))
     conn.commit()
+    _sync_list_calendar(conn, username, item_id)
     return list_detail(conn, list_id, username)
 
 
@@ -411,11 +871,19 @@ def delete_item(
     username: str,
 ) -> dict | None:
     row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
-    if not row or not _user_may_edit_items(conn, row, username):
+    if not row or not _user_may_view(conn, row, username):
         return None
+    item = conn.execute(
+        "SELECT id FROM list_items WHERE id = ? AND list_id = ?", (item_id, list_id)
+    ).fetchone()
+    if not item or not _user_may_edit_item(conn, row, item_id, username):
+        return None
+    refs = _drop_collab_rows(conn, item_id=item_id)
     conn.execute("DELETE FROM list_items WHERE id = ? AND list_id = ?", (item_id, list_id))
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
     conn.commit()
+    _purge_collab_calendars(conn, refs)
+    _drop_list_calendar(conn, item_id)
     return list_detail(conn, list_id, username)
 
 
@@ -437,12 +905,12 @@ def patch_item(
     kind: str | None = None,
 ) -> dict | None:
     row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
-    if not row or not _user_may_edit_items(conn, row, username):
+    if not row or not _user_may_view(conn, row, username):
         return None
     item = conn.execute(
         "SELECT * FROM list_items WHERE id = ? AND list_id = ?", (item_id, list_id)
     ).fetchone()
-    if not item:
+    if not item or not _user_may_edit_item(conn, row, item_id, username):
         return None
     now = _now()
     current_kind = item_kind(item["kind"]) if "kind" in item.keys() else "checkbox"
@@ -502,7 +970,26 @@ def patch_item(
         conn.execute("UPDATE list_items SET reminded_at = NULL WHERE id = ?", (item_id,))
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (now, list_id))
     conn.commit()
+    _sync_list_calendar(conn, username, item_id)
     return list_detail(conn, list_id, username)
+
+
+def _sync_list_calendar(conn, actor: str, item_id: str) -> None:
+    try:
+        from aird.mail.bridge import on_list_item
+
+        on_list_item(conn, actor, item_id)
+    except Exception:
+        return
+
+
+def _drop_list_calendar(conn, item_id: str) -> None:
+    try:
+        from aird.mail.bridge import on_list_item_removed
+
+        on_list_item_removed(conn, item_id)
+    except Exception:
+        return
 
 
 def _list_row(row: sqlite3.Row) -> dict:
@@ -555,6 +1042,26 @@ def list_index(conn: sqlite3.Connection, username: str, query: str = "") -> dict
     from aird.db.user_tags import KIND_LIST
 
     needle = query.strip().casefold()
+    item_shares: dict[str, int] = {}
+    list_shares: dict[str, int] = {}
+    try:
+        for list_id, count in conn.execute(
+            "SELECT list_id, COUNT(DISTINCT item_id) FROM list_item_members GROUP BY list_id"
+        ):
+            item_shares[str(list_id)] = int(count)
+    except sqlite3.OperationalError:
+        item_shares = {}
+    try:
+        for list_id, count in conn.execute(
+            """SELECT p.list_id, COUNT(*)
+               FROM list_participants p
+               JOIN collab_lists l ON l.id = p.list_id
+               WHERE lower(p.username) != lower(l.organizer)
+               GROUP BY p.list_id"""
+        ):
+            list_shares[str(list_id)] = int(count)
+    except sqlite3.OperationalError:
+        list_shares = {}
     lists = []
     reminders = []
     tag_catalog: dict[str, dict] = {}
@@ -577,13 +1084,11 @@ def list_index(conn: sqlite3.Connection, username: str, query: str = "") -> dict
             if _row_kind(item) == "checkbox" and not item["done"] and item["due_at"]
         ]
         data["next_due"] = min(open_due) if open_due else ""
-        filed = conn.execute(
-            "SELECT group_id FROM list_group_items WHERE owner_username = ? AND list_id = ?",
-            (username, row["id"]),
-        ).fetchone()
-        data["group_id"] = str(filed[0]) if filed else ""
+        data["group_id"] = _filed_group_id(conn, row["id"], username)
         data["may_share"] = data["organizer"] == username or bool(data.get("allow_forward"))
         data["can_edit"] = _user_may_edit_items(conn, row, username)
+        data["share_count"] = list_shares.get(str(row["id"]), 0)
+        data["item_share_count"] = item_shares.get(str(row["id"]), 0)
         data["tags"] = tags_for_resource_display(
             conn, data["organizer"], KIND_LIST, data["id"], username
         )
@@ -613,17 +1118,7 @@ def list_index(conn: sqlite3.Connection, username: str, query: str = "") -> dict
                     "remind_at": when,
                 }
             )
-    groups = [
-        {
-            "id": group["id"],
-            "name": group["name"],
-            "sort_order": group["sort_order"],
-        }
-        for group in conn.execute(
-            "SELECT * FROM list_groups WHERE owner_username = ? ORDER BY sort_order, name",
-            (username,),
-        ).fetchall()
-    ]
+    groups = _groups_for_user(conn, username)
     catalog = sorted(tag_catalog.values(), key=lambda t: str(t.get("name") or "").casefold())
     return {"lists": lists, "groups": groups, "reminders": reminders, "tag_catalog": catalog}
 
@@ -676,8 +1171,17 @@ def delete_list(conn: sqlite3.Connection, list_id: str, username: str) -> bool:
     row = conn.execute("SELECT organizer FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
     if not row or row["organizer"] != username:
         return False
+    item_ids = [
+        str(item["id"])
+        for item in conn.execute("SELECT id FROM list_items WHERE list_id = ?", (list_id,)).fetchall()
+    ]
+    refs = _drop_collab_rows(conn, list_id=list_id)
     conn.execute("DELETE FROM list_items WHERE list_id = ?", (list_id,))
     conn.execute("DELETE FROM list_participants WHERE list_id = ?", (list_id,))
+    try:
+        conn.execute("DELETE FROM list_share_exclusions WHERE list_id = ?", (list_id,))
+    except sqlite3.Error:
+        pass
     conn.execute("DELETE FROM list_group_items WHERE list_id = ?", (list_id,))
     conn.execute(
         "DELETE FROM collab_conv_refs WHERE kind = 'list' AND artifact_id = ?",
@@ -692,6 +1196,9 @@ def delete_list(conn: sqlite3.Connection, list_id: str, username: str) -> bool:
         pass
     conn.execute("DELETE FROM collab_lists WHERE id = ?", (list_id,))
     conn.commit()
+    _purge_collab_calendars(conn, refs)
+    for item_id in item_ids:
+        _drop_list_calendar(conn, item_id)
     return True
 
 
@@ -702,13 +1209,97 @@ def delete_group(conn: sqlite3.Connection, owner: str, group_id: str) -> bool:
     ).fetchone()
     if not row:
         return False
+    try:
+        refs = [
+            (str(item["id"]), str(item["meet_id"] or ""))
+            for item in conn.execute(
+                "SELECT id, meet_id FROM list_events WHERE group_id = ?", (group_id,)
+            ).fetchall()
+        ]
+        conn.execute("DELETE FROM list_events WHERE group_id = ?", (group_id,))
+    except sqlite3.OperationalError:
+        refs = []
+    try:
+        conn.execute("DELETE FROM list_group_participants WHERE group_id = ?", (group_id,))
+    except sqlite3.OperationalError:
+        pass
     conn.execute(
         "DELETE FROM list_group_items WHERE owner_username = ? AND group_id = ?",
         (owner, group_id),
     )
     conn.execute("DELETE FROM list_groups WHERE id = ? AND owner_username = ?", (group_id, owner))
     conn.commit()
+    _purge_collab_calendars(conn, refs)
     return True
+
+
+def _group_row(conn: sqlite3.Connection, group_id: str):
+    return conn.execute("SELECT * FROM list_groups WHERE id = ?", (group_id,)).fetchone()
+
+
+def _group_participants(conn: sqlite3.Connection, group_id: str) -> list[str]:
+    try:
+        rows = conn.execute(
+            "SELECT username FROM list_group_participants WHERE group_id = ? ORDER BY username COLLATE NOCASE",
+            (group_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [_named(row["username"]) for row in rows if _named(row["username"])]
+
+
+def user_may_view_group(conn: sqlite3.Connection, group_id: str, username: str) -> bool:
+    row = _group_row(conn, group_id)
+    if not row or not username:
+        return False
+    if _same_name(row["owner_username"], username):
+        return True
+    return _has_name(username, _group_participants(conn, group_id))
+
+
+def set_group_participants(
+    conn: sqlite3.Connection, group_id: str, owner: str, names: list[str]
+) -> list[str] | None:
+    row = _group_row(conn, group_id)
+    if not row or not _same_name(row["owner_username"], owner):
+        return None
+    clean: list[str] = []
+    seen: set[str] = set()
+    for raw in names or []:
+        person = _named(raw)
+        key = person.casefold()
+        if not person or _same_name(person, owner) or key in seen:
+            continue
+        seen.add(key)
+        clean.append(person)
+    conn.execute("DELETE FROM list_group_participants WHERE group_id = ?", (group_id,))
+    for person in clean:
+        conn.execute(
+            "INSERT INTO list_group_participants (group_id, username) VALUES (?,?)",
+            (group_id, person),
+        )
+    conn.commit()
+    return clean
+
+
+def lists_in_group(conn: sqlite3.Connection, group_id: str) -> list[dict]:
+    row = _group_row(conn, group_id)
+    if not row:
+        return []
+    out = []
+    for item in conn.execute(
+        """SELECT l.id, l.title FROM list_group_items i
+           JOIN collab_lists l ON l.id = i.list_id
+           WHERE i.owner_username = ? AND i.group_id = ?
+           ORDER BY l.title COLLATE NOCASE""",
+        (row["owner_username"], group_id),
+    ):
+        out.append({
+            "id": str(item["id"]),
+            "title": str(item["title"] or "List"),
+            "shared_with": shared_with_usernames(conn, str(item["id"])),
+        })
+    return out
 
 
 def set_list_group(conn: sqlite3.Connection, list_id: str, username: str, group_id: str) -> bool:
@@ -793,6 +1384,809 @@ def claim_due_reminders(conn: sqlite3.Connection) -> list[dict]:
     except Exception:
         conn.rollback()
         raise
+
+
+def _collab_refs(conn: sqlite3.Connection, *, list_id: str = "", item_id: str = "") -> list[tuple[str, str]]:
+    try:
+        if item_id:
+            rows = conn.execute(
+                "SELECT id, meet_id FROM list_events WHERE item_id = ?", (item_id,)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, meet_id FROM list_events WHERE list_id = ?", (list_id,)
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [(str(row["id"]), str(row["meet_id"] or "")) for row in rows]
+
+
+def _drop_collab_rows(conn: sqlite3.Connection, *, list_id: str = "", item_id: str = "") -> list[tuple[str, str]]:
+    refs = _collab_refs(conn, list_id=list_id, item_id=item_id)
+    try:
+        if item_id:
+            conn.execute("DELETE FROM list_item_members WHERE item_id = ?", (item_id,))
+            conn.execute("DELETE FROM list_events WHERE item_id = ?", (item_id,))
+        elif list_id:
+            conn.execute("DELETE FROM list_item_members WHERE list_id = ?", (list_id,))
+            conn.execute("DELETE FROM list_events WHERE list_id = ?", (list_id,))
+    except sqlite3.OperationalError:
+        pass
+    return refs
+
+
+def _purge_collab_calendars(conn: sqlite3.Connection, refs: list[tuple[str, str]]) -> None:
+    if not refs:
+        return
+    try:
+        from aird.mail.calendar import remove_source
+    except Exception:
+        return
+    for event_id, meet_id in refs:
+        if meet_id:
+            try:
+                conn.execute(
+                    "UPDATE meets SET ended_at = ? WHERE id = ? AND (ended_at IS NULL OR ended_at = '')",
+                    (_now(), meet_id),
+                )
+                conn.commit()
+            except sqlite3.Error:
+                pass
+            remove_source(conn, "meet", meet_id)
+        remove_source(conn, "list-event", event_id)
+
+
+def set_item_members(
+    conn: sqlite3.Connection,
+    list_id: str,
+    item_id: str,
+    username: str,
+    members: list[str],
+) -> dict | None:
+    """Replace who is invited to one item. The organizer is always involved without a row."""
+    row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
+    if not row or not _user_may_edit_items(conn, row, username):
+        return None
+    item = conn.execute(
+        "SELECT id FROM list_items WHERE id = ? AND list_id = ?", (item_id, list_id)
+    ).fetchone()
+    if not item:
+        return None
+    organizer = str(row["organizer"] or "")
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw in members or []:
+        name = _named(raw)
+        key = name.casefold()
+        if not name or _same_name(name, organizer) or key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+    conn.execute("DELETE FROM list_item_members WHERE item_id = ?", (item_id,))
+    for name in names:
+        conn.execute(
+            "INSERT INTO list_item_members (item_id, list_id, username) VALUES (?,?,?)",
+            (item_id, list_id, name),
+        )
+    conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
+    conn.commit()
+    return list_detail(conn, list_id, username)
+
+
+def _copy_event_to_calendars(conn: sqlite3.Connection, event_id: str, people: list[str]) -> None:
+    row = conn.execute("SELECT * FROM list_events WHERE id = ?", (event_id,)).fetchone()
+    if not row:
+        return
+    try:
+        from aird.mail.calendar import remove_source, save_event
+    except Exception:
+        return
+    group_id = str(row["group_id"] or "") if "group_id" in row.keys() else ""
+    description = invite_text(
+        conn, str(row["list_id"] or ""), str(row["item_id"] or ""), group_id
+    )
+    remove_source(conn, "list-event", event_id)
+    for name in people:
+        if not _named(name):
+            continue
+        save_event(
+            conn,
+            username=name,
+            source="list-event",
+            source_id=event_id,
+            title=str(row["title"] or "Event"),
+            starts_at=str(row["starts_at"]),
+            ends_at=str(row["ends_at"]),
+            description=description,
+            location="",
+            rrule=str(row["rrule"] or "") if "rrule" in row.keys() else "",
+        )
+
+
+def _place_meet_on_calendars(
+    conn,
+    meet: dict,
+    people: list[str],
+    title: str,
+    start: str,
+    end: str,
+    rule: str = "",
+    list_id: str = "",
+    item_id: str = "",
+    group_id: str = "",
+) -> None:
+    """Meet rows are copied at creation time. Rewrite them onto the scheduled window."""
+    meet_id = str(meet.get("id") or "")
+    if not meet_id:
+        return
+    try:
+        from aird.mail.calendar import save_event
+    except Exception:
+        return
+    slug = str(meet.get("slug") or "")
+    try:
+        from aird.services.email_service import public_base_url
+
+        base = public_base_url().rstrip("/")
+    except Exception:
+        base = ""
+    link = f"{base}/meet/{slug}" if slug else ""
+    if not list_id and not group_id:
+        parent = conn.execute(
+            "SELECT list_id, item_id, group_id FROM list_events WHERE meet_id = ?", (meet_id,)
+        ).fetchone()
+        if parent:
+            list_id = str(parent["list_id"] or "")
+            item_id = str(parent["item_id"] or "")
+            group_id = str(parent["group_id"] or "") if "group_id" in parent.keys() else ""
+    description = invite_text(conn, list_id, item_id, group_id, link) if (list_id or group_id) else (f"Join: {link}" if link else title)
+    for name in people:
+        if not _named(name):
+            continue
+        save_event(
+            conn,
+            username=name,
+            source="meet",
+            source_id=meet_id,
+            title=title,
+            starts_at=start,
+            ends_at=end,
+            description=description,
+            location=link,
+            rrule=rule,
+        )
+
+
+def _hold_meet_open(conn, meet_id: str, start: str, end: str, rule: str) -> None:
+    """Keep the room open through the last occurrence, not only the next 48 hours."""
+    if not meet_id:
+        return
+    try:
+        begin = datetime.fromisoformat(start)
+        finish = datetime.fromisoformat(end)
+    except ValueError:
+        return
+    from aird.plugins.collab.recurrence import series_deadline
+
+    deadline = series_deadline(begin, finish, rule)
+    floor = datetime.now(timezone.utc) + timedelta(hours=48)
+    if deadline < floor:
+        deadline = floor
+    try:
+        conn.execute("UPDATE meets SET expires_at = ? WHERE id = ?", (deadline.isoformat(), meet_id))
+        conn.commit()
+    except sqlite3.Error:
+        return
+
+
+def schedule_event(
+    conn: sqlite3.Connection,
+    list_id: str,
+    username: str,
+    *,
+    title: str,
+    starts_at: str,
+    ends_at: str,
+    item_id: str | None = None,
+    meet: bool = False,
+    repeat: dict | None = None,
+) -> dict | None:
+    """Put one event on the calendar of everyone involved in the list."""
+    row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
+    if not row or not _user_may_view(conn, row, username):
+        return None
+    target = _named(item_id)
+    if target:
+        item = conn.execute(
+            "SELECT id FROM list_items WHERE id = ? AND list_id = ?", (target, list_id)
+        ).fetchone()
+        if not item:
+            raise ValueError("Item not found")
+        if not _user_may_edit_item(conn, row, target, username):
+            return None
+    elif not _user_may_edit_items(conn, row, username):
+        return None
+    label = str(title or "").strip()[:200]
+    if not label:
+        raise ValueError("Title required")
+    start = parse_stamp(starts_at)
+    end = parse_stamp(ends_at)
+    if not start or not end:
+        raise ValueError("Start and end required")
+    if end <= start:
+        raise ValueError("End must be after the start")
+    from aird.plugins.collab.recurrence import build_rrule
+
+    rule = build_rrule(repeat)
+    people = involved_usernames(conn, list_id)
+    if not _has_name(username, people):
+        people.append(username)
+    meet_id = ""
+    if meet:
+        from aird.plugins.collab.meet_db import create_meet
+
+        created = create_meet(
+            conn,
+            organizer=username,
+            title=label,
+            visibility="private",
+            participants=[name for name in people if not _same_name(name, username)],
+        )
+        meet_id = str(created.get("id") or "")
+        _hold_meet_open(conn, meet_id, start, end, rule)
+        _place_meet_on_calendars(conn, created, people, label, start, end, rule, list_id, target or "")
+    event_id = _new_id()
+    conn.execute(
+        "INSERT INTO list_events (id, list_id, item_id, organizer, title, starts_at, ends_at, meet_id, rrule, created_at, group_id) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (event_id, list_id, target or None, username, label, start, end, meet_id or None, rule, _now(), ""),
+    )
+    conn.commit()
+    if not meet:
+        _copy_event_to_calendars(conn, event_id, people)
+    return _event_public(conn, event_id)
+
+
+def schedule_group_event(
+    conn: sqlite3.Connection,
+    group_id: str,
+    username: str,
+    *,
+    title: str,
+    starts_at: str,
+    ends_at: str,
+    meet: bool = False,
+    repeat: dict | None = None,
+) -> dict | None:
+    """Put one event on the group. Guests are the owner and the people the group is shared with."""
+    row = _group_row(conn, group_id)
+    if not row or not _same_name(row["owner_username"], username):
+        return None
+    label = str(title or "").strip()[:200]
+    if not label:
+        raise ValueError("Title required")
+    start = parse_stamp(starts_at)
+    end = parse_stamp(ends_at)
+    if not start or not end:
+        raise ValueError("Start and end required")
+    if end <= start:
+        raise ValueError("End must be after the start")
+    from aird.plugins.collab.recurrence import build_rrule
+
+    rule = build_rrule(repeat)
+    people = [_named(row["owner_username"])]
+    for person in _group_participants(conn, group_id):
+        if not _has_name(person, people):
+            people.append(person)
+    meet_id = ""
+    if meet:
+        from aird.plugins.collab.meet_db import create_meet
+
+        created = create_meet(
+            conn,
+            organizer=username,
+            title=label,
+            visibility="private",
+            participants=[name for name in people if not _same_name(name, username)],
+        )
+        meet_id = str(created.get("id") or "")
+        _hold_meet_open(conn, meet_id, start, end, rule)
+        _place_meet_on_calendars(
+            conn, created, people, label, start, end, rule, "", "", group_id
+        )
+    event_id = _new_id()
+    conn.execute(
+        "INSERT INTO list_events (id, list_id, item_id, organizer, title, starts_at, ends_at, meet_id, rrule, created_at, group_id) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (event_id, "", None, username, label, start, end, meet_id or None, rule, _now(), group_id),
+    )
+    conn.commit()
+    if not meet:
+        _copy_event_to_calendars(conn, event_id, people)
+    return _event_public(conn, event_id)
+
+
+def _event_for_actor(conn: sqlite3.Connection, list_id: str, event_id: str, username: str):
+    """The event row when this person may manage it, else None."""
+    if list_id:
+        row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
+        event = conn.execute(
+            "SELECT * FROM list_events WHERE id = ? AND list_id = ?", (event_id, list_id)
+        ).fetchone()
+        if not row or not event or not _user_may_view(conn, row, username):
+            return None
+        if not _same_name(event["organizer"], username) and not _same_name(row["organizer"], username):
+            return None
+        return event
+    event = conn.execute("SELECT * FROM list_events WHERE id = ?", (event_id,)).fetchone()
+    if not event or _named(event["list_id"]):
+        return None
+    group_id = str(event["group_id"] or "") if "group_id" in event.keys() else ""
+    group = _group_row(conn, group_id)
+    if not group:
+        return None
+    if not _same_name(event["organizer"], username) and not _same_name(group["owner_username"], username):
+        return None
+    return event
+
+
+def set_event_attendees(
+    conn: sqlite3.Connection,
+    list_id: str,
+    event_id: str,
+    username: str,
+    names: list[str],
+) -> dict | None:
+    """Replace who has this event on their calendar. The organizer always stays."""
+    event = _event_for_actor(conn, list_id, event_id, username)
+    if not event:
+        return None
+    organizer = _named(event["organizer"])
+    clean: list[str] = []
+    seen: set[str] = set()
+    for raw in names or []:
+        person = _named(raw)
+        key = person.casefold()
+        if not person or key in seen:
+            continue
+        seen.add(key)
+        clean.append(person)
+    if organizer and organizer.casefold() not in seen:
+        clean.insert(0, organizer)
+    meet_id = str(event["meet_id"] or "")
+    if meet_id:
+        conn.execute("DELETE FROM meet_participants WHERE meet_id = ?", (meet_id,))
+        for person in clean:
+            conn.execute(
+                "INSERT OR IGNORE INTO meet_participants (meet_id, username) VALUES (?,?)",
+                (meet_id, person),
+            )
+        conn.commit()
+        meet = conn.execute("SELECT id, slug FROM meets WHERE id = ?", (meet_id,)).fetchone()
+        try:
+            from aird.mail.calendar import remove_source
+
+            remove_source(conn, "meet", meet_id)
+        except Exception:
+            pass
+        if meet:
+            rule = str(event["rrule"] or "") if "rrule" in event.keys() else ""
+            _place_meet_on_calendars(
+                conn,
+                {"id": meet["id"], "slug": meet["slug"]},
+                clean,
+                str(event["title"] or "Event"),
+                str(event["starts_at"]),
+                str(event["ends_at"]),
+                rule,
+            )
+    else:
+        _copy_event_to_calendars(conn, event_id, clean)
+    return _event_public(conn, event_id)
+
+
+def send_event_invites(
+    conn: sqlite3.Connection,
+    list_id: str,
+    event_id: str,
+    username: str,
+) -> dict | None:
+    """Email a calendar invite to everyone on the event except the organizer, and republish calendars."""
+    event = _event_for_actor(conn, list_id, event_id, username)
+    if not event:
+        return None
+    organizer = _named(event["organizer"])
+    meet_id = str(event["meet_id"] or "")
+    source, source_id = ("meet", meet_id) if meet_id else ("list-event", event_id)
+    people = _event_copy_names(conn, source, source_id)
+    if not _has_name(organizer, people):
+        people.insert(0, organizer)
+        if meet_id:
+            meet = conn.execute("SELECT id, slug FROM meets WHERE id = ?", (meet_id,)).fetchone()
+            if meet:
+                _place_meet_on_calendars(
+                    conn,
+                    {"id": meet["id"], "slug": meet["slug"]},
+                    people,
+                    str(event["title"] or "Event"),
+                    str(event["starts_at"]),
+                    str(event["ends_at"]),
+                    str(event["rrule"] or "") if "rrule" in event.keys() else "",
+                )
+        else:
+            _copy_event_to_calendars(conn, event_id, people)
+    sample = {
+        "username": organizer,
+        "source": source,
+        "source_id": source_id,
+        "title": str(event["title"] or "Event"),
+        "starts_at": str(event["starts_at"] or ""),
+        "ends_at": str(event["ends_at"] or ""),
+        "description": "",
+        "location": "",
+        "rrule": str(event["rrule"] or "") if "rrule" in event.keys() else "",
+    }
+    try:
+        from aird.mail.calendar import publish, render_request
+        from aird.mail.store import get_event
+
+        for person in people:
+            stored = get_event(conn, person, source, source_id)
+            if stored:
+                if _same_name(person, organizer):
+                    sample["description"] = stored.get("description") or ""
+                    sample["location"] = stored.get("location") or ""
+                publish(conn, stored)
+    except Exception:
+        publish = None
+        render_request = None
+    guests = [person for person in people if person and not _same_name(person, organizer)]
+    emailed: list[str] = []
+    failed: list[str] = []
+    error = ""
+    if not guests:
+        return {"emailed": [], "failed": [], "error": "No one else is on this event"}
+    try:
+        from aird.mail.address import mailbox_address
+        from aird.mail.calendar import render_request as build_request
+        from aird.mail.identity import delivery_mailbox
+        from aird.mail.send import send_from_mailbox
+    except Exception:
+        return {"emailed": [], "failed": guests, "error": "Mail is not available"}
+
+    def _addr(name: str) -> str:
+        row = delivery_mailbox(conn, name)
+        if row and row.get("address"):
+            return str(row["address"])
+        return mailbox_address(name) or ""
+
+    addresses = {person: _addr(person) for person in [organizer, *guests]}
+    sender = addresses.get(organizer) or ""
+    if not sender:
+        return {"emailed": [], "failed": guests, "error": "The organizer has no mailbox"}
+    group_id = str(event["group_id"] or "") if "group_id" in event.keys() else ""
+    notice = invite_text(
+        conn,
+        str(event["list_id"] or ""),
+        str(event["item_id"] or ""),
+        group_id,
+        str(sample.get("location") or ""),
+    )
+    sample["description"] = notice or str(sample.get("description") or "")
+    ics = build_request(sample, organizer, [organizer, *guests], addresses)
+    when = f"{sample['starts_at']} – {sample['ends_at']}".strip(" –")
+    body = f"{organizer} invited you to {sample['title']}.\n\n{when}"
+    if notice:
+        body += f"\n\n{notice}"
+    body += "\n\nThe calendar invite is attached."
+    for person in guests:
+        addr = addresses.get(person) or ""
+        if not addr:
+            failed.append(person)
+            continue
+        if send_from_mailbox(
+            conn,
+            organizer,
+            addr,
+            f"Invite: {sample['title']}",
+            body,
+            calendar_ics=ics,
+        ):
+            emailed.append(person)
+        else:
+            failed.append(person)
+    if failed and not emailed:
+        error = "Invite was not sent"
+    elif failed:
+        error = "Some invites were not sent"
+    return {"emailed": emailed, "failed": failed, "error": error}
+
+
+def cancel_event(conn: sqlite3.Connection, list_id: str, event_id: str, username: str) -> bool:
+    event = _event_for_actor(conn, list_id, event_id, username)
+    if not event:
+        return False
+    refs = [(str(event["id"]), str(event["meet_id"] or ""))]
+    conn.execute("DELETE FROM list_events WHERE id = ?", (event_id,))
+    conn.commit()
+    _purge_collab_calendars(conn, refs)
+    return True
+
+
+def _event_public(conn: sqlite3.Connection, event_id: str) -> dict | None:
+    row = conn.execute("SELECT * FROM list_events WHERE id = ?", (event_id,)).fetchone()
+    if not row:
+        return None
+    data = {
+        "id": row["id"],
+        "list_id": row["list_id"] or "",
+        "item_id": row["item_id"] or "",
+        "group_id": str(row["group_id"] or "") if "group_id" in row.keys() else "",
+        "organizer": row["organizer"],
+        "title": row["title"],
+        "starts_at": row["starts_at"],
+        "ends_at": row["ends_at"],
+        "meet_id": row["meet_id"] or "",
+        "rrule": row["rrule"] if "rrule" in row.keys() else "",
+        "created_at": row["created_at"],
+    }
+    if data["rrule"]:
+        from aird.plugins.collab.recurrence import describe_rrule
+
+        data["repeat_label"] = describe_rrule(data["rrule"])
+    if data["meet_id"]:
+        meet = conn.execute(
+            "SELECT slug, ended_at FROM meets WHERE id = ?", (data["meet_id"],)
+        ).fetchone()
+        if meet:
+            data["join_path"] = f"/meet/{meet['slug']}"
+            data["live"] = not bool(meet["ended_at"])
+    return data
+
+
+def _expand_calendar(events: list[dict]) -> list[dict]:
+    from aird.plugins.collab.recurrence import expand_between
+
+    out: list[dict] = []
+    for event in events:
+        rule = str(event.get("rrule") or "")
+        if not rule:
+            out.append(event)
+            continue
+        try:
+            start = datetime.fromisoformat(str(event.get("starts_at") or ""))
+            finish = datetime.fromisoformat(str(event.get("ends_at") or ""))
+        except ValueError:
+            out.append(event)
+            continue
+        for begin, end in expand_between(start, finish, rule):
+            copy = dict(event)
+            copy["starts_at"] = begin.isoformat()
+            copy["ends_at"] = end.isoformat()
+            out.append(copy)
+    return out
+
+
+def _event_source(public: dict) -> tuple[str, str]:
+    if public.get("meet_id"):
+        return "meet", str(public["meet_id"])
+    return "list-event", str(public["id"])
+
+
+def _event_copy_names(conn: sqlite3.Connection, source: str, source_id: str) -> list[str]:
+    if not source or not source_id:
+        return []
+    try:
+        rows = conn.execute(
+            "SELECT username FROM calendar_events WHERE source = ? AND source_id = ? "
+            "ORDER BY username COLLATE NOCASE",
+            (source, source_id),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    names: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        person = _named(row["username"])
+        key = person.casefold()
+        if not person or key in seen:
+            continue
+        seen.add(key)
+        names.append(person)
+    return names
+
+
+def _soonest(copies: list[dict]) -> dict | None:
+    if not copies:
+        return None
+    now = datetime.now(timezone.utc)
+    parsed: list[tuple[datetime, dict]] = []
+    for event in copies:
+        try:
+            start = datetime.fromisoformat(str(event.get("starts_at") or ""))
+        except ValueError:
+            continue
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        parsed.append((start, event))
+    if not parsed:
+        return copies[0]
+    upcoming = [item for item in parsed if item[0] >= now]
+    pool = upcoming or parsed
+    pool.sort(key=lambda item: item[0])
+    return pool[0][1] if upcoming else pool[-1][1]
+
+
+def _order_people(names: list[str], organizer: str) -> list[str]:
+    rest = [name for name in names if name and not _same_name(name, organizer)]
+    rest.sort(key=str.casefold)
+    lead = next((name for name in names if _same_name(name, organizer)), "")
+    return ([lead] if lead else []) + rest
+
+
+def _card_from(sched: dict | None, people: list[str], copies: list[dict], viewer: str, list_organizer: str) -> dict:
+    sample = _soonest(copies) or {}
+    location = str(sample.get("location") or "")
+    join = ""
+    if sched and sched.get("join_path"):
+        join = str(sched["join_path"])
+    elif location.startswith("http"):
+        join = location
+    organizer = str((sched or {}).get("organizer") or "")
+    return {
+        "id": str((sched or {}).get("id") or ""),
+        "title": str((sched or {}).get("title") or sample.get("title") or "Event"),
+        "starts_at": str(sample.get("starts_at") or (sched or {}).get("starts_at") or ""),
+        "ends_at": str(sample.get("ends_at") or (sched or {}).get("ends_at") or ""),
+        "repeat_label": str((sched or {}).get("repeat_label") or ""),
+        "join": join,
+        "item_id": str((sched or {}).get("item_id") or ""),
+        "list_url": preview_url(
+            str((sched or {}).get("list_id") or ""),
+            str((sched or {}).get("item_id") or ""),
+        ) if sched else "",
+        "organizer": organizer,
+        "can_manage": bool(sched) and (
+            _same_name(organizer, viewer) or _same_name(list_organizer, viewer)
+        ),
+        "people": _order_people(people, organizer),
+    }
+
+
+def _calendar_cards(events: list[dict], scheduled: list[dict], viewer: str, list_organizer: str) -> list[dict]:
+    groups: dict[tuple, dict] = {}
+    for event in events:
+        source = str(event.get("source") or "")
+        source_id = str(event.get("source_id") or "")
+        key = (source, source_id) if source_id else ("once", str(event.get("id") or ""), str(event.get("username") or ""))
+        bucket = groups.get(key)
+        if bucket is None:
+            bucket = {"events": [], "people": []}
+            groups[key] = bucket
+        bucket["events"].append(event)
+        person = _named(event.get("username") or "")
+        if person and not _has_name(person, bucket["people"]):
+            bucket["people"].append(person)
+    by_id = {str(item["id"]): item for item in scheduled}
+    by_meet = {str(item["meet_id"]): item for item in scheduled if item.get("meet_id")}
+    covered: set[str] = set()
+    cards: list[dict] = []
+    for key, bucket in groups.items():
+        source = key[0]
+        source_id = key[1] if source in ("list-event", "meet") else ""
+        sched = by_id.get(source_id) if source == "list-event" else by_meet.get(source_id) if source == "meet" else None
+        if sched:
+            covered.add(str(sched["id"]))
+        cards.append(_card_from(sched, bucket["people"], bucket["events"], viewer, list_organizer))
+    for sched in scheduled:
+        if str(sched["id"]) in covered:
+            continue
+        cards.append(_card_from(sched, [str(sched.get("organizer") or "")], [], viewer, list_organizer))
+    cards.sort(key=lambda card: str(card.get("starts_at") or ""))
+    return cards
+
+
+def list_calendar(conn: sqlite3.Connection, list_id: str, username: str) -> dict | None:
+    """Meetings scheduled on this list or one of its items. Only involved people can open it."""
+    row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
+    if not row or not _user_may_view(conn, row, username):
+        return None
+    people = involved_usernames(conn, list_id)
+    if not _has_name(username, people) and not _group_grants_list(conn, list_id, username):
+        return None
+    scheduled = []
+    try:
+        rows = conn.execute(
+            "SELECT id FROM list_events WHERE list_id = ? ORDER BY starts_at",
+            (list_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    for item in rows:
+        public = _event_public(conn, item["id"])
+        if public:
+            scheduled.append(public)
+    events: list[dict] = []
+    present: set[tuple[str, str, str]] = set()
+    try:
+        from aird.mail.store import get_event
+    except Exception:
+        get_event = None
+    if get_event is not None:
+        for public in scheduled:
+            source, source_id = _event_source(public)
+            for person in _event_copy_names(conn, source, source_id):
+                key = (source, source_id, person.casefold())
+                if key in present:
+                    continue
+                try:
+                    copied = get_event(conn, person, source, source_id)
+                except Exception:
+                    copied = None
+                if copied:
+                    events.append(copied)
+                    present.add(key)
+    events = _expand_calendar(events)
+    events.sort(key=lambda item: str(item.get("starts_at") or ""))
+    cards = _calendar_cards(events, scheduled, username, str(row["organizer"] or ""))
+    return {"people": people, "events": events, "scheduled": scheduled, "cards": cards}
+
+
+def group_calendar(conn: sqlite3.Connection, group_id: str, username: str) -> dict | None:
+    """People, lists, and events stored on this group."""
+    row = _group_row(conn, group_id)
+    if not row or not user_may_view_group(conn, group_id, username):
+        return None
+    owner = _named(row["owner_username"])
+    people = [owner] if owner else []
+    for person in _group_participants(conn, group_id):
+        if not _has_name(person, people):
+            people.append(person)
+    scheduled = []
+    try:
+        rows = conn.execute(
+            "SELECT id FROM list_events WHERE group_id = ? AND (list_id = '' OR list_id IS NULL) ORDER BY starts_at",
+            (group_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    for item in rows:
+        public = _event_public(conn, item["id"])
+        if public:
+            scheduled.append(public)
+    events: list[dict] = []
+    present: set[tuple[str, str, str]] = set()
+    try:
+        from aird.mail.store import get_event
+    except Exception:
+        get_event = None
+    if get_event is not None:
+        for public in scheduled:
+            source, source_id = _event_source(public)
+            for person in _event_copy_names(conn, source, source_id):
+                key = (source, source_id, person.casefold())
+                if key in present:
+                    continue
+                try:
+                    copied = get_event(conn, person, source, source_id)
+                except Exception:
+                    copied = None
+                if copied:
+                    events.append(copied)
+                    present.add(key)
+    events = _expand_calendar(events)
+    events.sort(key=lambda item: str(item.get("starts_at") or ""))
+    cards = _calendar_cards(events, scheduled, username, owner)
+    return {
+        "id": group_id,
+        "name": str(row["name"] or ""),
+        "owner": owner,
+        "can_edit": _same_name(owner, username),
+        "participants": [person for person in people if not _same_name(person, owner)],
+        "lists": lists_in_group(conn, group_id),
+        "people": people,
+        "cards": cards,
+    }
 
 
 def list_snapshot(conn: sqlite3.Connection, list_id: str, username: str) -> dict:

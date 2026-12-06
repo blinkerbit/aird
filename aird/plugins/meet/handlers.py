@@ -6,7 +6,7 @@ import tornado.web
 
 from aird.handlers.base_handler import BaseHandler, XSRFTokenMixin, require_db
 from aird.plugins.access import PLUGIN_MEET, user_may_use_plugin
-from aird.plugins.calls.config import livekit_api_key, livekit_api_secret, livekit_configured, livekit_url
+from aird.plugins.calls.config import livekit_api_key, livekit_api_secret, livekit_configured, livekit_client_url
 from aird.plugins.calls.token import create_participant_token
 from aird.plugins.chat import db as chat_db, is_chat_enabled
 from aird.plugins.collab import meet_db
@@ -290,7 +290,7 @@ class MeetTokenHandler(BaseHandler, XSRFTokenMixin):
             identity=f"{name}:{uuid.uuid4().hex[:8]}",
             name=name,
         )
-        self.write({"url": livekit_url(), "token": token, "room": room})
+        self.write({"url": livekit_client_url(self.request.host), "token": token, "room": room})
 
 
 class MeetShareHandler(BaseHandler, XSRFTokenMixin):

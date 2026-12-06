@@ -3,7 +3,7 @@
    customize the item set. Optional: nav_search_path (Browse→Search deep link).
    nav_active is set in the template namespace from the request path. #}
 {% set _nav = nav_active or '' %}
-<div class="navbar aird-nav bg-base-200 shadow-sm rounded-box mb-4 gap-2" data-aird-chrome="1">
+<div class="navbar aird-nav bg-base-200 shadow-sm rounded-box gap-2" data-aird-chrome="1">
   <div class="aird-nav-brand flex-1">
     <a href="/files/" class="btn btn-ghost text-xl font-extrabold tracking-wide gap-1.5 px-2 text-base-content" aria-label="Aird Home">
       <img src="{{ static_url('img/logo-icon.png') }}" alt="" aria-hidden="true" class="h-8 w-auto shrink-0">
@@ -35,10 +35,13 @@
   </button>
   <div class="aird-nav-actions flex items-center gap-1" id="airdNavActions">
     {% if current_user %}
-    <a href="/profile" class="btn btn-ghost btn-sm gap-1 max-w-[10rem] sm:max-w-[14rem]{% if _nav == 'profile' %} aird-nav-link--active{% end %}" title="User settings"{% if _nav == 'profile' %} aria-current="page"{% end %}>
-      <svg class="hdr-ico shrink-0" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
-      <span class="truncate font-medium">{{ escape(handler.get_display_username()) }}</span>
-    </a>
+    <span class="btn btn-ghost btn-sm gap-1 max-w-[10rem] sm:max-w-[14rem]{% if _nav == 'profile' %} aird-nav-link--active{% end %}">
+      <button type="button" class="aird-nav-avatar" id="airdAvatarOpen" aria-label="View profile photo" title="View profile photo">
+        <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+        <img src="/api/avatar/{{ escape(current_user.get('username') or '') }}" alt="" width="24" height="24" onerror="this.remove()">
+      </button>
+      <a href="/profile" class="truncate font-medium"{% if _nav == 'profile' %} aria-current="page"{% end %}>{{ escape(handler.get_display_username()) }}</a>
+    </span>
     {% else %}
     <span class="btn btn-ghost btn-sm gap-1 no-animation cursor-default">
       <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
@@ -54,6 +57,12 @@
       </button>
     </div>
 
+    {% if is_feature_enabled('aird_mail', True) %}
+    <a href="/webmail" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm gap-1" title="Email">
+      <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22 6 12 13 2 6"/></svg>
+      <span class="hidden sm:inline">Email</span>
+    </a>
+    {% end %}
     <a href="/files/" class="btn btn-ghost btn-sm gap-1{% if _nav == 'browse' %} aird-nav-link--active{% end %}" title="Browse files"{% if _nav == 'browse' %} aria-current="page"{% end %}>
       <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
       <span class="hidden sm:inline">Browse</span>
@@ -135,6 +144,12 @@
       <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       <span class="hidden sm:inline">⌘K</span>
     </button>
+    {% end %}
+    {% if is_feature_enabled('aird_mail', True) %}
+    <a href="/help" class="btn btn-ghost btn-sm gap-1{% if _nav == 'help' %} aird-nav-link--active{% end %}" title="Help"{% if _nav == 'help' %} aria-current="page"{% end %}>
+      <svg class="hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <span class="hidden sm:inline">Help</span>
+    </a>
     {% end %}
     {% if current_user %}
     <form method="post" action="/logout" class="inline">
@@ -260,9 +275,50 @@
 })();
 </script>
 
+{% if current_user %}
+<dialog id="aird-avatar-view" class="modal">
+  <div class="modal-box aird-avatar-view">
+    <img id="aird-avatar-view-img" alt="" />
+  </div>
+  <form method="dialog" class="modal-backdrop"><button type="submit">Close</button></form>
+</dialog>
+<script nonce="{{ csp_nonce }}">
+(function () {
+  var dialog = document.getElementById('aird-avatar-view');
+  var view = document.getElementById('aird-avatar-view-img');
+  function show(src) {
+    if (!dialog || !view || !src) return;
+    view.src = src;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  }
+  var opener = document.getElementById('airdAvatarOpen');
+  if (opener) {
+    opener.addEventListener('click', function () {
+      var photo = opener.querySelector('img');
+      show(photo ? photo.src : '');
+    });
+  }
+  function openFrom(event) {
+    var node = event.target && event.target.closest ? event.target : null;
+    var target = node && node.closest('[data-avatar-view]');
+    if (!target) return;
+    if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    event.stopPropagation();
+    var photo = target.querySelector('img');
+    show((photo && photo.src) || target.getAttribute('data-avatar-view') || '');
+  }
+  document.addEventListener('click', openFrom, true);
+  document.addEventListener('keydown', openFrom, true);
+})();
+</script>
+{% end %}
+
 <div id="airdAppThemeMenu" class="aird-app-theme-menu" role="menu" aria-label="Choose theme" hidden>
   <button type="button" data-set-theme="light" role="menuitem" class="aird-app-theme-menu-item">☀️ Light</button>
   <button type="button" data-set-theme="dark" role="menuitem" class="aird-app-theme-menu-item">🌙 Dark</button>
+  <button type="button" data-set-theme="neon" role="menuitem" class="aird-app-theme-menu-item">💜 Neon</button>
+  <button type="button" data-set-theme="neonlight" role="menuitem" class="aird-app-theme-menu-item">💜 Neon Light</button>
   <button type="button" data-set-theme="midnight" role="menuitem" class="aird-app-theme-menu-item">🌑 Midnight OLED</button>
   <button type="button" data-set-theme="nord" role="menuitem" class="aird-app-theme-menu-item">❄️ Nord</button>
   <button type="button" data-set-theme="dracula" role="menuitem" class="aird-app-theme-menu-item">🧛 Dracula</button>
@@ -348,6 +404,7 @@
 <script src="{{ static_url('js/transfer-tracker.js') }}"></script>
 <script src="{{ static_url('js/pwa.js') }}" type="module"></script>
 <script src="{{ static_url('js/common/command-palette.js') }}" type="module"></script>
+<script src="{{ static_url('js/common/context-menu.js') }}"></script>
 {% if current_user %}
 <script nonce="{{ csp_nonce }}">document.documentElement.dataset.airdUser = '1';</script>
 <script nonce="{{ csp_nonce }}" src="{{ static_url('js/feature-flags-live.js') }}" defer></script>

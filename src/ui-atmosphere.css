@@ -15,10 +15,35 @@
     --aird-lift-sm: 0 4px 14px color-mix(in oklch, var(--color-base-content) 8%, transparent);
     --aird-hairline: color-mix(in oklch, var(--color-base-content) 12%, transparent);
     --aird-glow: color-mix(in oklch, var(--color-primary) 18%, transparent);
+    --aird-chrome-pad-y: 1rem;
+    --aird-chrome-pad-x: 1rem;
+    --aird-chrome-top: 0.75rem;
+    --aird-chrome-gap: 1rem;
+    --aird-chrome-max: 90rem;
+    --aird-chrome-radius: var(--radius-box, 1rem);
+  }
+
+  @media (min-width: 640px) {
+    :root,
+    [data-theme] {
+      --aird-chrome-pad-y: 1.25rem;
+      --aird-chrome-pad-x: 1.5rem;
+    }
+  }
+
+  @media (min-width: 1600px) {
+    :root,
+    [data-theme] {
+      --aird-chrome-max: 100rem;
+    }
   }
 
   html {
     background-color: var(--color-base-100);
+    /* Same content width whether or not the page scrolls, and wide tables
+       stay inside the shell instead of pushing the bar sideways. */
+    scrollbar-gutter: stable;
+    overflow-x: clip;
   }
 
   body {
@@ -61,14 +86,8 @@
     width: 100%;
     max-width: 72rem; /* readable on ultra-wide; not edge-to-edge forever */
     margin-inline: auto;
-    padding: 1rem;
+    padding: var(--aird-chrome-pad-y) var(--aird-chrome-pad-x);
     box-sizing: border-box;
-  }
-
-  @media (min-width: 640px) {
-    .aird-shell {
-      padding: 1.25rem 1.5rem;
-    }
   }
 
   @media (min-width: 1600px) {
@@ -91,13 +110,8 @@
   /* Same chrome width on every page that has the shared top nav, so the
      collapse script does not flip hamburger ↔ full bar between Chat / Search / P2P. */
   .aird-shell:has(> .aird-nav) {
-    max-width: 90rem;
-  }
-
-  @media (min-width: 1600px) {
-    .aird-shell:has(> .aird-nav) {
-      max-width: 100rem;
-    }
+    max-width: var(--aird-chrome-max);
+    padding: var(--aird-chrome-pad-y) var(--aird-chrome-pad-x);
   }
 
   /* Create/edit forms */
@@ -107,13 +121,7 @@
 
   /* Keep form pages' top nav on the shared chrome width; constrain the body. */
   .aird-shell--form:has(> .aird-nav) {
-    max-width: 90rem;
-  }
-
-  @media (min-width: 1600px) {
-    .aird-shell--form:has(> .aird-nav) {
-      max-width: 100rem;
-    }
+    max-width: var(--aird-chrome-max);
   }
 
   .aird-shell--form:has(> .aird-nav) > :not(.aird-nav):not(script):not(style):not(.tt-sidebar):not(.tt-backdrop) {
@@ -167,6 +175,22 @@
     margin-top: 0.25rem;
   }
 
+  /* Workspace pages fill the viewport under the shared nav. Chat stays fixed. */
+  .aird-shell:has(> .aird-workspace):not(.aird-shell--chat) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+
+  .aird-shell:has(> .aird-workspace):not(.aird-shell--chat) > .aird-nav {
+    flex-shrink: 0;
+  }
+
+  .aird-shell > .aird-workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
   .aird-page-header {
     display: flex;
     flex-wrap: wrap;
@@ -201,16 +225,16 @@
     }
   }
 
-  /* Navbar — glass bar with clearer brand weight */
+  /* Navbar — solid bar so it does not show content through its edges */
   .aird-nav.navbar {
     position: sticky;
-    top: 0.65rem;
+    top: var(--aird-chrome-top);
     z-index: 40;
-    backdrop-filter: blur(14px) saturate(1.15);
-    -webkit-backdrop-filter: blur(14px) saturate(1.15);
-    background: color-mix(in oklch, var(--color-base-200) 72%, transparent) !important;
+    margin-bottom: var(--aird-chrome-gap);
+    border-radius: var(--aird-chrome-radius);
+    background: var(--color-base-100) !important;
     border: 1px solid var(--aird-hairline);
-    box-shadow: var(--aird-lift-sm);
+    box-shadow: none;
     transition:
       box-shadow var(--aird-dur) var(--aird-ease-soft),
       border-color var(--aird-dur) var(--aird-ease-soft),
@@ -254,7 +278,8 @@
 
   .aird-panel:hover {
     border-color: color-mix(in oklch, var(--color-primary) 22%, var(--aird-hairline));
-    box-shadow: var(--aird-lift);
+    box-shadow: var(--aird-lift-sm);
+    transform: none;
   }
 
   .aird-panel--static:hover {
@@ -268,15 +293,7 @@
     font-weight: 800;
     letter-spacing: -0.025em;
     line-height: 1.2;
-    background: linear-gradient(
-      135deg,
-      oklch(0.45 0.2 270) 0%,
-      oklch(0.55 0.25 270) 55%,
-      oklch(0.6 0.22 280) 100%
-    );
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    color: var(--color-base-content);
   }
 
   .aird-page-title--sm {
@@ -435,7 +452,8 @@
   .aird-admin-card.card:hover,
   main .card.bg-base-100:hover {
     border-color: color-mix(in oklch, var(--color-primary) 18%, var(--aird-hairline));
-    box-shadow: var(--aird-lift);
+    box-shadow: var(--aird-lift-sm);
+    transform: none;
   }
 
   main .card .card-title {
@@ -551,10 +569,6 @@
 
   .aird-table-wrap .table tbody tr {
     transition: background var(--aird-dur-fast) ease;
-  }
-
-  .aird-table-wrap .table tbody tr:hover {
-    background: color-mix(in oklch, var(--color-primary) 7%, var(--color-base-100)) !important;
   }
 
   .aird-table-wrap .table thead {

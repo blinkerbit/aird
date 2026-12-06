@@ -2,6 +2,12 @@ import { apiJson, expiresLabel, visibilityChip } from './collab-api.js';
 import { hydrateTagPicker, readTagIds, tagIdsFieldHtml } from './collab-tags.js';
 import { blockType } from './collab/blocks/types.js';
 
+function siteOrigin() {
+  const host = location.hostname.toLowerCase();
+  if (host.endsWith('.aiccloud.online')) return 'https://myaird.com';
+  return location.origin;
+}
+
 function esc(s) {
   const d = document.createElement('div');
   d.textContent = s ?? '';
@@ -470,7 +476,7 @@ export function mountList(root, list, { me, onChange, onDelete, inline = false }
 
 export function mountMeet(root, meet, { me, onChange, onDelete, readOnly = false }) {
   const mine = meet.organizer === me;
-  const link = `${location.origin}${meet.join_path || `/meet/${meet.slug}`}`;
+  const link = `${siteOrigin()}${meet.join_path || `/meet/${meet.slug}`}`;
   const actions = readOnly ? '' : `<div class="collab-ribbon">
       ${meet.live ? `<a class="btn btn-primary btn-sm" href="${esc(meet.join_path)}">Join</a>` : ''}
       <button type="button" class="btn btn-ghost btn-sm" data-act="copy">Copy link</button>

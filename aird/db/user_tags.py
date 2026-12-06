@@ -23,8 +23,9 @@ ACCESS_VALUES = frozenset({ACCESS_NONE, ACCESS_READ, ACCESS_WRITE})
 KIND_FILE = "file"
 KIND_POLL = "poll"
 KIND_LIST = "list"
+KIND_LIST_GROUP = "list_group"
 KIND_MEET = "meet"
-LINK_KINDS = frozenset({KIND_FILE, KIND_POLL, KIND_LIST, KIND_MEET})
+LINK_KINDS = frozenset({KIND_FILE, KIND_POLL, KIND_LIST, KIND_LIST_GROUP, KIND_MEET})
 
 
 def _utcnow_iso() -> str:
@@ -140,6 +141,11 @@ def create_tag(
             try:
                 cleaned = normalize_members(conn, owner_username, members) if members is not None else []
                 _replace_members(conn, tag_id, cleaned or [])
+                if cleaned:
+                    conn.execute(
+                        "UPDATE user_tags SET access = ? WHERE id = ?",
+                        (ACCESS_WRITE, tag_id),
+                    )
             except MemberValidationError:
                 return None
         return get_tag(conn, tag_id)
@@ -192,6 +198,10 @@ def update_tag(
                 try:
                     cleaned = normalize_members(conn, owner_username, members)
                     _replace_members(conn, tag_id, cleaned or [])
+                    conn.execute(
+                        "UPDATE user_tags SET access = ? WHERE id = ?",
+                        (ACCESS_WRITE if cleaned else ACCESS_NONE, tag_id),
+                    )
                 except MemberValidationError:
                     return None
         return get_tag(conn, tag_id)
@@ -319,7 +329,7 @@ def list_granted_files(conn: sqlite3.Connection, viewer_username: str) -> list[d
             FROM user_tags ut
             JOIN user_tag_members m ON m.tag_id = ut.id
             JOIN user_tag_links l ON l.tag_id = ut.id
-            WHERE m.username = ? AND ut.access IN ('read', 'write') AND l.kind = 'file'
+            WHERE m.username = ? AND l.kind = 'file'
             ORDER BY ut.owner_username, l.resource_key
             """,
             (viewer_username,),
@@ -331,7 +341,7 @@ def list_granted_files(conn: sqlite3.Connection, viewer_username: str) -> list[d
         # owner_username, name, access, color, tag_id, resource_key
         owner = str(_row_get(row, "owner_username", 0) or "")
         name = str(_row_get(row, "name", 1) or "")
-        access = str(_row_get(row, "access", 2) or "")
+        access = ACCESS_WRITE
         color = _row_get(row, "color", 3)
         tag_id = int(_row_get(row, "tag_id", 4))
         path = str(_row_get(row, "resource_key", 5) or "")

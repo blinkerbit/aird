@@ -8,18 +8,24 @@ from aird.db.user_tags import (
     ACCESS_NONE,
     ACCESS_READ,
     ACCESS_WRITE,
-    KIND_FILE,
     KIND_LIST,
     KIND_MEET,
     KIND_POLL,
     normalize_rel_path,
 )
 
-_LEVEL_RANK = {ACCESS_NONE: 0, ACCESS_READ: 1, ACCESS_WRITE: 2}
-
-
-def _max_level(a: str, b: str) -> str:
-    return a if _LEVEL_RANK.get(a, 0) >= _LEVEL_RANK.get(b, 0) else b
+__all__ = [
+    "ACCESS_NONE",
+    "ACCESS_READ",
+    "ACCESS_WRITE",
+    "collab_may_edit_via_tag",
+    "collab_tag_access",
+    "file_may_write_via_tag",
+    "file_tag_access",
+    "list_tag_access",
+    "meet_tag_access",
+    "poll_tag_access",
+]
 
 
 def collab_tag_access(
@@ -37,9 +43,9 @@ def collab_tag_access(
     if viewer == org:
         return ACCESS_WRITE
     try:
-        rows = conn.execute(
+        row = conn.execute(
             """
-            SELECT ut.access
+            SELECT 1
             FROM user_tags ut
             JOIN user_tag_members m ON m.tag_id = ut.id
             JOIN user_tag_links l ON l.tag_id = ut.id
@@ -47,16 +53,13 @@ def collab_tag_access(
               AND m.username = ?
               AND l.kind = ?
               AND l.resource_key = ?
-              AND ut.access != 'none'
+            LIMIT 1
             """,
             (org, viewer, kind, resource_id),
-        ).fetchall()
+        ).fetchone()
     except sqlite3.Error:
         return ACCESS_NONE
-    level = ACCESS_NONE
-    for row in rows:
-        level = _max_level(level, str(row[0] or ACCESS_NONE))
-    return level
+    return ACCESS_WRITE if row else ACCESS_NONE
 
 
 def file_tag_access(
@@ -80,27 +83,25 @@ def file_tag_access(
     try:
         rows = conn.execute(
             """
-            SELECT ut.access, l.resource_key
+            SELECT l.resource_key
             FROM user_tags ut
             JOIN user_tag_members m ON m.tag_id = ut.id
             JOIN user_tag_links l ON l.tag_id = ut.id
             WHERE ut.owner_username = ?
               AND m.username = ?
               AND l.kind = 'file'
-              AND ut.access != 'none'
             """,
             (owner, viewer),
         ).fetchall()
     except sqlite3.Error:
         return ACCESS_NONE
-    level = ACCESS_NONE
-    for access, key in rows:
+    for (key,) in rows:
         pattern = normalize_rel_path(key)
         if not pattern:
             continue
         if rel == pattern or (rel and rel.startswith(pattern + "/")):
-            level = _max_level(level, str(access or ACCESS_NONE))
-    return level
+            return ACCESS_WRITE
+    return ACCESS_NONE
 
 
 def poll_tag_access(conn, viewer, organizer, poll_id: str) -> str:

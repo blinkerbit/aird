@@ -216,6 +216,7 @@ def get_conversation(
             "updated_at": row[5],
             "members": members,
             "request": request_state(row[1], members, username),
+            "avatar_url": _group_avatar_url(row[1], row[0]),
         }
 
 
@@ -404,6 +405,26 @@ def create_group_conversation(
     return conv_id
 
 
+def users_are_connected(actor: str, other: str) -> bool:
+    """True when both people have accepted a direct chat."""
+    left = (actor or "").strip()
+    right = (other or "").strip()
+    if not left or not right or left == right:
+        return False
+    conv_id = find_dm_conversation(left, right)
+    if not conv_id:
+        return False
+    conv = get_conversation(left, conv_id)
+    if not conv or conv.get("kind") != "dm":
+        return False
+    by_name = {m.get("username"): m for m in conv.get("members") or []}
+    me = by_name.get(left)
+    them = by_name.get(right)
+    if not me or not them:
+        return False
+    return int(me.get("accepted", 1)) == 1 and int(them.get("accepted", 1)) == 1
+
+
 def add_member(central: sqlite3.Connection, *, actor: str, conversation_id: str, username: str) -> dict:
     rec = user_record(central, username)
     if rec is None:
@@ -416,6 +437,8 @@ def add_member(central: sqlite3.Connection, *, actor: str, conversation_id: str,
     current = conv["members"]
     if any(m["username"] == rec["username"] for m in current):
         return rec
+    if not users_are_connected(actor, rec["username"]):
+        raise ValueError("You can only add someone you are connected with")
     if len(current) >= MAX_GROUP_MEMBERS:
         raise ValueError(f"Group cannot exceed {MAX_GROUP_MEMBERS} members")
     maybe_migrate_user(central, rec["username"])
@@ -701,9 +724,51 @@ def list_conversations(central: sqlite3.Connection, username: str) -> list[dict]
                     "last_preview": preview,
                     "last_type": last_type,
                     "last_e2e": last_e2e,
+                    "avatar_url": _group_avatar_url(kind, conv_id),
                 }
             )
         return out
+
+
+def _group_avatar_url(kind: str, conversation_id: str) -> str:
+    if kind != "group":
+        return ""
+    from aird.constants import ROOT_DIR
+    from aird.core.avatar import group_avatar_url
+
+    return group_avatar_url(ROOT_DIR, conversation_id)
+
+
+def require_group_editor(username: str, conversation_id: str) -> dict:
+    conv = get_conversation(username, conversation_id)
+    if conv is None:
+        raise ValueError(_ERR_CONVERSATION_NOT_FOUND)
+    if conv.get("kind") != "group":
+        raise ValueError("Only group chats can be changed")
+    me = next((m for m in conv.get("members") or [] if m.get("username") == username), None)
+    if me is None or not int(me.get("accepted", 1)):
+        raise ValueError("Join the group before changing it")
+    return conv
+
+
+def rename_group(*, actor: str, conversation_id: str, title: str) -> dict:
+    conv = require_group_editor(actor, conversation_id)
+    clean = str(title or "").strip()[:80]
+    if not clean:
+        raise ValueError("Enter a group name")
+    now = _now_iso()
+
+    def write(box, _m):
+        box.conn.execute(
+            "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+            (clean, now, conversation_id),
+        )
+
+    _fanout_members(conv["members"], write)
+    updated = get_conversation(actor, conversation_id)
+    if updated is None:
+        raise ValueError(_ERR_CONVERSATION_NOT_FOUND)
+    return updated
 
 
 def _message_created(conn: sqlite3.Connection, message_id: str) -> str | None:
@@ -1017,6 +1082,16 @@ def insert_message(
     msg = get_message(username, mid)
     assert msg is not None
     msg["mentions"] = mentions
+    for member in deliver_to:
+        peer = str(member.get("username") or "")
+        if not peer or peer == username:
+            continue
+        mark_delivered(
+            actor=username,
+            conversation_id=conversation_id,
+            message_id=mid,
+            recipient=peer,
+        )
     return msg
 
 
@@ -1133,15 +1208,12 @@ def delete_message(*, actor: str, conversation_id: str, message_id: str) -> dict
             _fts_delete(box, message_id)
             box.conn.commit()
         return {"id": message_id, "conversation_id": conversation_id}
-    if current["sender_username"] != actor:
-        return None
     members = members_of(actor, conversation_id)
+    if not any(m.get("username") == actor for m in members):
+        return None
     meta = current.get("metadata") or {}
-    owned = [
-        a
-        for a in attachment_entries(meta)
-        if (a.get("owner_username") or actor) == actor
-    ]
+    sender = str(current.get("sender_username") or actor)
+    owned = attachment_entries(meta)
 
     def write(box, _m):
         box.conn.execute("DELETE FROM reactions WHERE message_id = ?", (message_id,))
@@ -1156,7 +1228,7 @@ def delete_message(*, actor: str, conversation_id: str, message_id: str) -> dict
     for att in owned:
         try:
             delete_upload_if_owned(
-                owner_username=att.get("owner_username") or actor,
+                owner_username=att.get("owner_username") or sender,
                 owner_rel=att.get("owner_rel") or "",
                 conversation_id=conversation_id,
             )
@@ -1165,16 +1237,84 @@ def delete_message(*, actor: str, conversation_id: str, message_id: str) -> dict
     return {"id": message_id, "conversation_id": conversation_id}
 
 
+def mark_delivered(
+    *,
+    actor: str,
+    conversation_id: str,
+    message_id: str,
+    recipient: str,
+) -> None:
+    msg = get_message(actor, message_id)
+    if msg is None:
+        return
+    now = _now_iso()
+    incoming = (msg["created_at"], message_id)
+    with mailbox(actor) as box:
+        cur = box.conn.execute(
+            """
+            SELECT last_delivered_id FROM receipts
+            WHERE conversation_id = ? AND username = ?
+            """,
+            (conversation_id, recipient),
+        ).fetchone()
+        if cur and cur[0]:
+            old = get_message(actor, str(cur[0]))
+            if old and (old["created_at"], str(cur[0])) >= incoming:
+                return
+        box.conn.execute(
+            """
+            INSERT INTO receipts (
+                conversation_id, username, last_read_id, last_read_at, decrypted,
+                last_delivered_id, last_delivered_at
+            )
+            VALUES (?, ?, '', '', 0, ?, ?)
+            ON CONFLICT(conversation_id, username) DO UPDATE SET
+                last_delivered_id = excluded.last_delivered_id,
+                last_delivered_at = excluded.last_delivered_at
+            """,
+            (conversation_id, recipient, message_id, now),
+        )
+        box.conn.commit()
+
+
+def _read_receipt_current(
+    members: list[dict],
+    actor: str,
+    conversation_id: str,
+    message_id: str,
+    decrypted: bool,
+) -> bool:
+    """True when every other member already has this read cursor."""
+    others = [m for m in members if m.get("username") and m["username"] != actor]
+    if not others:
+        return True
+    for member in others:
+        with mailbox(member["username"]) as box:
+            row = box.conn.execute(
+                """
+                SELECT last_read_id, decrypted FROM receipts
+                WHERE conversation_id = ? AND username = ?
+                """,
+                (conversation_id, actor),
+            ).fetchone()
+        if row is None or row[0] != message_id:
+            return False
+        if decrypted and not row[1]:
+            return False
+    return True
+
+
 def mark_read(
     *,
     actor: str,
     conversation_id: str,
     message_id: str,
     decrypted: bool = False,
-) -> None:
+) -> tuple[str, str] | None:
+    """Record a read cursor. Returns ``(message_id, read_at)`` when it advances."""
     msg = get_message(actor, message_id)
     if msg is None:
-        return
+        return None
     now = _now_iso()
     with mailbox(actor) as box:
         cur = box.conn.execute(
@@ -1187,7 +1327,7 @@ def mark_read(
             current = (last_at, last_id)
             incoming = (msg["created_at"], message_id)
             if incoming < current:
-                return
+                return None
             same_message = incoming == current
         if not same_message:
             box.conn.execute(
@@ -1202,6 +1342,8 @@ def mark_read(
             )
         box.conn.commit()
     members = members_of(actor, conversation_id)
+    if same_message and _read_receipt_current(members, actor, conversation_id, message_id, decrypted):
+        return None
 
     def write(box, m):
         if m["username"] == actor:
@@ -1225,13 +1367,16 @@ def mark_read(
         )
 
     _fanout_members(members, write)
+    return message_id, now
 
 
 def list_receipts(username: str, conversation_id: str) -> list[dict]:
     with mailbox(username) as box:
         rows = box.conn.execute(
             """
-            SELECT username, last_read_id, last_read_at, decrypted FROM receipts
+            SELECT username, last_read_id, last_read_at, decrypted,
+                   last_delivered_id, last_delivered_at
+            FROM receipts
             WHERE conversation_id = ?
             """,
             (conversation_id,),
@@ -1242,6 +1387,8 @@ def list_receipts(username: str, conversation_id: str) -> list[dict]:
                 "last_read_id": r[1],
                 "last_read_at": r[2],
                 "decrypted": bool(r[3]),
+                "last_delivered_id": r[4] or "",
+                "last_delivered_at": r[5] or "",
             }
             for r in rows
         ]

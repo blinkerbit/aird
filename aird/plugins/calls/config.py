@@ -10,6 +10,19 @@ def livekit_url() -> str:
     return (os.environ.get("LIVEKIT_URL") or "").strip().rstrip("/")
 
 
+def livekit_client_url(request_host: str = "") -> str:
+    """Signaling URL on the same site the browser opened.
+
+    myaird.com proxies /livekit. A page there cannot open the platform
+    hostname under the page's cross-origin policy.
+    """
+    configured = livekit_url()
+    host = (request_host or "").split(":")[0].strip().lower()
+    if host in {"myaird.com", "www.myaird.com"}:
+        return "wss://myaird.com/livekit"
+    return configured
+
+
 def livekit_api_key() -> str:
     return (os.environ.get("LIVEKIT_API_KEY") or "").strip()
 

@@ -2,10 +2,10 @@
 // DaisyUI themes are activated via data-theme on <html>
 
 (function applySavedThemeBeforePaint() {
-    const THEMES = ['light', 'dark', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn'];
-    const DARK = { dark: true, midnight: true, dracula: true };
+    const THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn'];
+    const DARK = { dark: true, neon: true, midnight: true, dracula: true };
     const BG = {
-        light: '#ffffff', dark: '#1d232a', midnight: '#000000', nord: '#eceff4', dracula: '#282a36',
+        light: '#ffffff', dark: '#1d232a', neon: '#160824', neonlight: '#f6f3ff', midnight: '#000000', nord: '#eceff4', dracula: '#282a36',
         cyberpunk: '#ffee00', retro: '#e4d8b4', autumn: '#faf1e9',
     };
     const key = 'aird_theme';
@@ -33,6 +33,8 @@ class ThemeManager {
         return [
             { id: 'light',     label: '☀️ Light',          dark: false },
             { id: 'dark',      label: '🌙 Dark',           dark: true  },
+            { id: 'neon',      label: '💜 Neon',           dark: true  },
+            { id: 'neonlight', label: '💜 Neon Light',     dark: false },
             { id: 'midnight',  label: '🌑 Midnight OLED',  dark: true  },
             { id: 'nord',      label: '❄️ Nord',           dark: false },
             { id: 'dracula',   label: '🧛 Dracula',        dark: true  },
@@ -88,9 +90,9 @@ class ThemeManager {
     }
 
     setTheme(theme, save) {
-        const DARK = { dark: true, midnight: true, dracula: true };
+        const DARK = { dark: true, neon: true, midnight: true, dracula: true };
         const BG = {
-            light: '#ffffff', dark: '#1d232a', midnight: '#000000', nord: '#eceff4', dracula: '#282a36',
+            light: '#ffffff', dark: '#1d232a', neon: '#160824', neonlight: '#f6f3ff', midnight: '#000000', nord: '#eceff4', dracula: '#282a36',
             cyberpunk: '#ffee00', retro: '#e4d8b4', autumn: '#faf1e9',
         };
         const root = document.documentElement;

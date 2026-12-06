@@ -85,4 +85,9 @@ def ensure_collab_schema(conn: sqlite3.Connection) -> None:
     for row in missing_keys:
         key = f"{int(row['sort_order']):020d}"
         conn.execute("UPDATE list_items SET order_key = ? WHERE id = ?", (key, row["id"]))
+    event_cols = {row[1] for row in conn.execute("PRAGMA table_info(list_events)")}
+    if event_cols and "rrule" not in event_cols:
+        conn.execute("ALTER TABLE list_events ADD COLUMN rrule TEXT NOT NULL DEFAULT ''")
+    if event_cols and "group_id" not in event_cols:
+        conn.execute("ALTER TABLE list_events ADD COLUMN group_id TEXT NOT NULL DEFAULT ''")
     conn.commit()

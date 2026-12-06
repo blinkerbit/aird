@@ -17,6 +17,7 @@ idna==3.20
 ldap3==2.9.1
 multidict==7.1.0
 packaging==26.3
+pillow==11.2.1
 pip==26.2.1
 propcache==0.5.4
 py-vapid==1.9.4

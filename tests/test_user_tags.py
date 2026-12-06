@@ -43,16 +43,23 @@ def test_same_name_different_owners(conn):
     assert a["id"] != b["id"]
     user_tags_db.add_link(conn, a["id"], owner_username="alice", kind="file", resource_key="docs")
     user_tags_db.add_link(conn, b["id"], owner_username="bob", kind="file", resource_key="docs")
-    assert file_tag_access(conn, viewer="bob", owner_username="alice", rel_path="docs/x.txt") == "read"
+    assert file_tag_access(conn, viewer="bob", owner_username="alice", rel_path="docs/x.txt") == "write"
     assert file_tag_access(conn, viewer="carol", owner_username="bob", rel_path="docs/x.txt") == "write"
     assert file_tag_access(conn, viewer="carol", owner_username="alice", rel_path="docs/x.txt") == "none"
 
 
-def test_simple_tag_grants_nothing(conn):
-    tag = user_tags_db.create_tag(conn, owner_username="alice", name="label", access="none", members=["bob"])
-    user_tags_db.add_link(conn, tag["id"], owner_username="alice", kind="file", resource_key="a.txt")
+def test_access_list_grants_view_and_edit(conn):
+    private = user_tags_db.create_tag(conn, owner_username="alice", name="label", access="none")
+    user_tags_db.add_link(conn, private["id"], owner_username="alice", kind="file", resource_key="a.txt")
     assert file_tag_access(conn, viewer="bob", owner_username="alice", rel_path="a.txt") == "none"
-    assert user_tags_db.get_tag(conn, tag["id"])["files"] == ["a.txt"]
+    shared = user_tags_db.create_tag(conn, owner_username="alice", name="family", members=["bob"])
+    user_tags_db.add_link(conn, shared["id"], owner_username="alice", kind="file", resource_key="a.txt")
+    assert shared["access"] == "write"
+    assert file_tag_access(conn, viewer="bob", owner_username="alice", rel_path="a.txt") == "write"
+    assert user_tags_db.get_tag(conn, shared["id"])["files"] == ["a.txt"]
+    cleared = user_tags_db.update_tag(conn, shared["id"], owner_username="alice", members=[])
+    assert cleared["access"] == "none"
+    assert file_tag_access(conn, viewer="bob", owner_username="alice", rel_path="a.txt") == "none"
 
 
 def test_folder_inheritance_and_write_wins(conn):
@@ -78,7 +85,7 @@ def test_member_add_grants_linked_poll(conn):
     assert polls_db.poll_detail(conn, poll["id"], "bob") is None
     user_tags_db.update_tag(conn, tag["id"], owner_username="alice", members=["bob"])
     assert polls_db.poll_detail(conn, poll["id"], "bob") is not None
-    assert poll_tag_access(conn, "bob", "alice", poll["id"]) == "read"
+    assert poll_tag_access(conn, "bob", "alice", poll["id"]) == "write"
 
 
 def test_non_owner_cannot_attach_tag(conn):
