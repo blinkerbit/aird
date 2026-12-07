@@ -22,6 +22,8 @@ import {
   takePendingBrowseAttachAll,
 } from '../chat-attach.js';
 import { escapeHtml as esc, escapeCssAttrValue as cssEscape } from '../core/dom-safe.js';
+import { giphyMediaUrl, giphyPage } from '../giphy-url.js';
+import { armGif } from '../gif-run.js';
 import { apiFetch } from '../core/http.js';
 import { getXSRFToken } from '../core/xsrf.js';
 import {
@@ -658,8 +660,13 @@ import {
     run.forEach(stashRowBody);
     const leadBody = run[0].querySelector('.aird-chat-bubble-body');
     if (!leadBody) return;
-    const parts = run.map((row) => row.dataset.bodyHtml || '').filter(Boolean);
-    leadBody.innerHTML = parts.map((html) => `<div class="chat-msg-text chat-msg-text--merged">${html}</div>`).join('');
+    const parts = run.map((row) => {
+      const html = row.dataset.bodyHtml || '';
+      if (!html) return '';
+      const mine = row.dataset.mine === '1' ? '1' : '0';
+      return `<div class="chat-msg-text chat-msg-text--merged" data-merged-id="${esc(row.dataset.msgId || '')}" data-merged-mine="${mine}">${html}</div>`;
+    }).filter(Boolean);
+    leadBody.innerHTML = parts.join('');
     group.classList.add('chat-msg-run--merged');
     run.forEach((row, idx) => {
       if (idx > 0) row.classList.add('is-merged-hidden');
@@ -1633,176 +1640,6 @@ import {
     });
   }
 
-  function gifDurationMs(bytes) {
-    if (bytes.length < 13 || bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46) return 0;
-    let i = 13;
-    if (bytes[10] & 0x80) i += 3 * (2 ** ((bytes[10] & 7) + 1));
-    let cs = 0;
-    let frames = 0;
-    while (i < bytes.length) {
-      const sep = bytes[i++];
-      if (sep === 0x3b) break;
-      if (sep === 0x21) {
-        const label = bytes[i++];
-        if (label === 0xf9 && bytes[i] === 4) {
-          const delay = bytes[i + 2] | (bytes[i + 3] << 8);
-          cs += delay || 10;
-          frames += 1;
-        }
-        while (i < bytes.length) {
-          const size = bytes[i++];
-          if (!size) break;
-          i += size;
-        }
-        continue;
-      }
-      if (sep === 0x2c) {
-        if (i + 9 > bytes.length) break;
-        const packed = bytes[i + 8];
-        i += 9;
-        if (packed & 0x80) i += 3 * (2 ** ((packed & 7) + 1));
-        if (i >= bytes.length) break;
-        i += 1;
-        while (i < bytes.length) {
-          const size = bytes[i++];
-          if (!size) break;
-          i += size;
-        }
-        continue;
-      }
-      break;
-    }
-    return frames ? cs * 10 : 0;
-  }
-
-  let gifObserver = null;
-
-  function gifWatch() {
-    if (gifObserver) return gifObserver;
-    gifObserver = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        const img = entry.target;
-        const onScreen = entry.isIntersecting && entry.intersectionRatio >= 0.2;
-        img._gifOnScreen = onScreen;
-        if (!onScreen && img.dataset.gifState === 'playing') {
-          if (Date.now() < (img._gifIgnoreIoUntil || 0)) return;
-          freezeGif(img);
-        }
-      });
-    }, { root: messagesEl, threshold: [0, 0.2] });
-    return gifObserver;
-  }
-
-  function syncGifToggle(img) {
-    const btn = img._gifToggle;
-    if (!btn) return;
-    const playing = img.dataset.gifState === 'playing';
-    btn.textContent = playing ? 'Pause' : 'Play';
-    btn.setAttribute('aria-label', playing ? 'Pause GIF' : 'Play GIF');
-    btn.setAttribute('aria-pressed', playing ? 'true' : 'false');
-  }
-
-  function freezeGif(img) {
-    clearTimeout(img._gifTimer);
-    img._gifWantPlay = false;
-    const canvas = img._gifCanvas;
-    if (img.naturalWidth && canvas) {
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      canvas.getContext('2d').drawImage(img, 0, 0);
-      canvas.hidden = false;
-      img.hidden = true;
-    }
-    img.dataset.gifHold = '1';
-    if (img.getAttribute('src')) img.removeAttribute('src');
-    img.dataset.gifState = 'paused';
-    syncGifToggle(img);
-  }
-
-  function scheduleGifPause(img) {
-    clearTimeout(img._gifTimer);
-    const ms = Math.min(Math.max(Number(img.dataset.gifMs) || 3500, 600), 20000);
-    img._gifTimer = setTimeout(() => {
-      if (img.dataset.gifState === 'playing') freezeGif(img);
-    }, ms);
-  }
-
-  function playGif(img) {
-    if (img.dataset.gifState === 'playing') return;
-    const base = img.dataset.gifSrc;
-    if (!base) return;
-    img._gifWantPlay = true;
-    img._gifIgnoreIoUntil = Date.now() + 500;
-    img.hidden = false;
-    if (img._gifCanvas) img._gifCanvas.hidden = true;
-    img.dataset.gifState = 'playing';
-    delete img.dataset.gifHold;
-    const bust = `${base}${base.includes('?') ? '&' : '?'}_=${Date.now()}`;
-    img.removeAttribute('src');
-    requestAnimationFrame(() => {
-      img.src = bust;
-      if (img.complete && img.naturalWidth) scheduleGifPause(img);
-    });
-    syncGifToggle(img);
-  }
-
-  function toggleGifPlayback(img) {
-    if (img.dataset.gifState === 'playing') freezeGif(img);
-    else playGif(img);
-  }
-
-  function bindGifPause(img) {
-    if (img.dataset.gifBound === '1') return;
-    img.dataset.gifBound = '1';
-    img.dataset.gifSrc = img.getAttribute('src') || img.dataset.full || '';
-    img.removeAttribute('onerror');
-    img.classList.add('chat-msg-gif');
-    img.dataset.gifState = 'paused';
-    const canvas = document.createElement('canvas');
-    canvas.className = 'chat-msg-image chat-msg-gif-still';
-    canvas.hidden = true;
-    canvas.setAttribute('aria-hidden', 'true');
-    img.after(canvas);
-    img._gifCanvas = canvas;
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'chat-gif-toggle';
-    toggle.textContent = 'Play';
-    toggle.setAttribute('aria-label', 'Play GIF');
-    toggle.setAttribute('aria-pressed', 'false');
-    toggle.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      toggleGifPlayback(img);
-    });
-    img.parentElement?.append(toggle);
-    img._gifToggle = toggle;
-    const badge = document.createElement('span');
-    badge.className = 'chat-gif-badge';
-    badge.textContent = 'GIF';
-    img.parentElement?.append(badge);
-    img.addEventListener('load', () => {
-      if (img.dataset.gifState === 'playing') scheduleGifPause(img);
-      else freezeGif(img);
-    });
-    img.addEventListener('error', () => {
-      if (img.dataset.gifHold === '1') return;
-      if (img.dataset.gifState === 'paused' && img._gifCanvas && !img._gifCanvas.hidden) return;
-      img.replaceWith(Object.assign(document.createElement('div'), {
-        className: 'chat-file-unavailable',
-        textContent: 'File unavailable',
-      }));
-    });
-    gifWatch().observe(img);
-    const src = img.dataset.gifSrc;
-    if (!src || img.dataset.gifMs) return;
-    fetch(src, { credentials: 'same-origin' }).then(async (res) => {
-      if (!res.ok) return;
-      const ms = gifDurationMs(new Uint8Array(await res.arrayBuffer()));
-      if (ms) img.dataset.gifMs = String(ms + 80);
-    }).catch(() => {});
-  }
-
   function refPreviewHtml(token, slug) {
     const named = /^(?:#list:|\$\$poll:|\/\/meet:)/i.test(token);
     if (!named && !String(slug).includes('-')) return '';
@@ -1929,6 +1766,18 @@ import {
       .replace(/^\n+|\n+$/g, '');
     if (!plain.trim()) return '';
     return highlightRefs(highlightMentions(esc(plain).replace(/\n/g, '<br>')));
+  }
+
+  function giphyHtml(msg) {
+    const raw = msg?.metadata?.giphy;
+    const url = giphyMediaUrl(raw?.url);
+    if (!url) return '';
+    const page = giphyPage(raw.page, raw.id);
+    const title = String(raw.title || 'GIF');
+    const w = Number(raw.width) || 0;
+    const h = Number(raw.height) || 0;
+    const size = w > 0 && h > 0 ? ` width="${w}" height="${h}"` : '';
+    return `<a class="chat-giphy" href="${esc(page)}" target="_blank" rel="noopener noreferrer"><img class="chat-giphy-img" src="${esc(url)}" alt="${esc(title)}"${size} crossorigin="anonymous" decoding="async"></a>`;
   }
 
   function messageLabel(msg) {
@@ -2153,7 +2002,8 @@ import {
       body += '<div class="chat-forwarded">Forwarded</div>';
     }
     body += replyQuoteHtml(msg);
-    const hasAtt = msgAttachments(msg).length > 0 || msg.msg_type === 'file' || msg.msg_type === 'gif';
+    const catalog = giphyHtml(msg);
+    const hasAtt = msgAttachments(msg).length > 0 || ((msg.msg_type === 'file' || msg.msg_type === 'gif') && !catalog);
     if (msg.msg_type === 'card') {
       body += cardHtml(msg);
     }
@@ -2161,6 +2011,7 @@ import {
     if (rendered) {
       body += `<div class="chat-msg-text">${rendered}</div>`;
     }
+    if (catalog) body += catalog;
     if (hasAtt) {
       body += attachmentHtml(msg);
     }
@@ -2282,6 +2133,9 @@ import {
       if (img.dataset.boundUi === '1') return;
       img.dataset.boundUi = '1';
       img.addEventListener('click', () => openLightbox(img));
+    });
+    scope.querySelectorAll('.chat-msg-image[data-gif="1"], .chat-giphy-img').forEach((img) => {
+      armGif(img, { controls: true });
     });
     bindVoicePlayers(scope);
     scope.querySelectorAll('[data-att="open"]').forEach((btn) => {
@@ -2519,7 +2373,9 @@ import {
 
   function copyMessage(id) {
     const row = findMessageRow(id);
-    const text = (row?.querySelector('.chat-msg-text')?.innerText
+    const segment = messagesEl?.querySelector(`.chat-msg-text--merged[data-merged-id="${cssEscape(id)}"]`);
+    const text = (segment?.innerText
+      || row?.querySelector('.chat-msg-text')?.innerText
       || row?.querySelector('.aird-chat-bubble-body')?.innerText
       || '').trim();
     if (!text || !navigator.clipboard?.writeText) return;
@@ -2542,8 +2398,9 @@ import {
 
   async function editMessage(messageId) {
     const row = messagesEl?.querySelector(`[data-msg-id="${cssEscape(messageId)}"]`);
-    const textEl = row?.querySelector('.chat-msg-text');
-    if (!textEl || textEl.isContentEditable) return;
+    const textEl = messagesEl?.querySelector(`.chat-msg-text--merged[data-merged-id="${cssEscape(messageId)}"]`)
+      || row?.querySelector('.chat-msg-text');
+    if (!row || !textEl || textEl.isContentEditable) return;
     row.querySelectorAll('details[open]').forEach((d) => { d.open = false; });
     const originalHtml = textEl.innerHTML;
     const originalText = (textEl.innerText || '').trim();
@@ -4416,6 +4273,7 @@ import {
 
   function openEmojiPicker(mode, anchor) {
     if (!emojiPicker) return;
+    hideGifPicker();
     const anchorEl = anchor || qs('.chat-editor-wrap') || editor;
     emojiMode = mode || { type: 'insert' };
     rememberEditorRange();
@@ -4438,6 +4296,136 @@ import {
   emojiBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     toggleEmojiPicker();
+  });
+
+  const gifBtn = qs('#chatGifBtn');
+  const gifPicker = qs('#chatGifPicker');
+  let gifUi = null;
+  let gifLoading = null;
+  let gifSending = false;
+
+  function hideGifPicker() {
+    if (!gifPicker) return;
+    gifPicker.hidden = true;
+    gifPicker.classList.add('hidden');
+  }
+
+  function placeGifPicker() {
+    const anchor = gifBtn || qs('.chat-editor-wrap') || editor;
+    const box = anchor?.getBoundingClientRect();
+    if (!box || !gifPicker) return;
+    const view = window.visualViewport;
+    const viewTop = view ? view.offsetTop : 0;
+    const viewLeft = view ? view.offsetLeft : 0;
+    const viewW = view ? view.width : window.innerWidth;
+    const viewH = view ? view.height : window.innerHeight;
+    const width = Math.min(352, viewW - 16);
+    const height = Math.min(352, Math.round(viewH * 0.52), viewH - 16);
+    const left = Math.min(Math.max(viewLeft + 8, box.left), viewLeft + viewW - width - 8);
+    let top = box.top - height - 8;
+    if (top < viewTop + 8) top = Math.min(box.bottom + 8, viewTop + viewH - height - 8);
+    gifPicker.style.width = `${width}px`;
+    gifPicker.style.height = `${Math.max(160, height)}px`;
+    gifPicker.style.left = `${left}px`;
+    gifPicker.style.top = `${Math.max(viewTop + 8, top)}px`;
+  }
+
+  function ensureGifUi() {
+    if (gifUi) return Promise.resolve(gifUi);
+    if (!gifPicker) return Promise.resolve(null);
+    gifLoading ||= import('../giphy-picker.js').then((mod) => {
+      gifUi = mod.mountGiphyPicker(gifPicker, {
+        search: (q, offset) => api(`/api/chat/giphy?q=${encodeURIComponent(q || '')}&offset=${offset || 0}`),
+        onPick: (item) => {
+          hideGifPicker();
+          sendGiphy(item).catch((err) => setE2eStatus(err.message || 'Could not send GIF'));
+        },
+        onUpload: () => {
+          hideGifPicker();
+          const gate = canAttachFiles();
+          if (!gate.ok) {
+            setE2eStatus(gate.reason);
+            return;
+          }
+          gifInput?.click();
+        },
+      });
+      return gifUi;
+    }).catch((err) => {
+      gifLoading = null;
+      console.debug('giphy picker load failed', err);
+      return null;
+    });
+    return gifLoading;
+  }
+
+  function openGifPicker() {
+    if (!gifPicker) return;
+    hideEmojiPicker();
+    if (gifPicker.parentElement !== document.body) document.body.appendChild(gifPicker);
+    gifPicker.hidden = false;
+    gifPicker.classList.remove('hidden');
+    placeGifPicker();
+    ensureGifUi().then((ui) => {
+      ui?.layout?.();
+      ui?.reset();
+    });
+  }
+
+  async function sendGiphy(item) {
+    if (!item?.id || gifSending) return;
+    const enhanced = enhancedSecureView || window.AirdEnhancedSecure?.viewing();
+    if (!enhanced && !activeConvId) return;
+    const reply = replyToId;
+    gifSending = true;
+    try {
+      if (enhanced) {
+        await window.AirdEnhancedSecure.sendGif(item, reply ? { id: reply } : null);
+      } else {
+        const payload = { type: 'gif', giphy_id: item.id };
+        if (reply) payload.reply_to_id = reply;
+        const convId = activeConvId;
+        await api(`/api/chat/conversations/${convId}/messages`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (activeConvId === convId) await openConversation(convId);
+        await loadConversations();
+      }
+      clearReply();
+      setE2eStatus('');
+    } catch (err) {
+      setE2eStatus(err.message || 'Could not send GIF');
+    } finally {
+      gifSending = false;
+    }
+  }
+
+  gifBtn?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (gifPicker && !gifPicker.hidden) {
+      hideGifPicker();
+      return;
+    }
+    openGifPicker();
+  });
+  document.addEventListener('click', (event) => {
+    if (gifPicker?.dataset.scrolled === '1') return;
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    if (path.includes(gifPicker) || path.includes(gifBtn)) return;
+    if (event.target.closest?.('#chatGifPicker, #chatGifBtn')) return;
+    hideGifPicker();
+  });
+  const repositionGif = () => {
+    if (!gifPicker || gifPicker.hidden) return;
+    placeGifPicker();
+    gifUi?.layout?.();
+  };
+  window.addEventListener('resize', repositionGif);
+  window.visualViewport?.addEventListener('resize', repositionGif);
+  window.visualViewport?.addEventListener('scroll', repositionGif);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') hideGifPicker();
   });
   document.addEventListener('click', (e) => {
     // The picker re-renders on tab clicks, so the target may already be detached;
@@ -5432,12 +5420,12 @@ import {
     }
   };
 
-  function messageContextItems(row) {
-    const id = row.dataset.msgId;
-    if (!id || selectMode || row.classList.contains('chat-upload-row')) return null;
+  function messageContextItems(row, segment) {
+    const id = segment?.dataset?.mergedId || row?.dataset?.msgId;
+    if (!id || selectMode || row?.classList.contains('chat-upload-row')) return null;
     const act = (name) => () => onMsgAction(name, id);
-    const enhanced = row.dataset.enhanced === '1' || enhancedSecureView;
-    const mine = row.dataset.mine === '1';
+    const enhanced = !segment && (row?.dataset.enhanced === '1' || enhancedSecureView);
+    const mine = segment ? segment.dataset.mergedMine === '1' : row?.dataset.mine === '1';
     if (enhanced) {
       const items = [{ label: 'Reply', action: act('reply') }];
       const text = (row.querySelector('.chat-msg-text, .aird-chat-bubble-body')?.innerText || '').trim();
@@ -5506,6 +5494,11 @@ import {
 
   globalThis.AirdContextMenu?.add((target) => {
     if (target?.closest?.('.chat-msg-select, .chat-voice-seek, [data-avatar-view]')) return null;
+    const segment = target?.closest?.('.chat-msg-text--merged[data-merged-id]');
+    if (segment && messagesEl?.contains(segment)) {
+      const owner = findMessageRow(segment.dataset.mergedId) || segment.closest('.chat-msg-row[data-msg-id]');
+      return messageContextItems(owner, segment);
+    }
     const row = target?.closest?.('.chat-msg-row[data-msg-id]');
     if (row && messagesEl?.contains(row)) return messageContextItems(row);
     if (target?.closest?.('#chatConvList')) return conversationContextItems(target);

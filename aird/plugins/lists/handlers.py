@@ -356,11 +356,14 @@ class ListDetailHandler(BaseHandler, XSRFTokenMixin):
             return
         try:
             notify_changed(conn, "list", list_id)
-            if not lists_db.delete_list(conn, list_id, name):
-                self.set_status(403)
-                self.write({"error": "Forbidden"})
+            if lists_db.delete_list(conn, list_id, name):
+                self.write({"ok": True, "deleted": True})
                 return
-            self.write({"ok": True})
+            if lists_db.leave_shared_list(conn, list_id, name):
+                self.write({"ok": True, "left": True})
+                return
+            self.set_status(403)
+            self.write({"error": "Forbidden"})
         finally:
             conn.close()
 

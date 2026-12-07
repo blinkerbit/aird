@@ -1586,8 +1586,19 @@ export function initListsHub(root) {
 
   async function deleteOpenList(id) {
     const targetId = id || detail?.id;
-    if (!targetId || !window.confirm('Delete this list?')) return;
-    await apiJson(`/api/lists/${targetId}`, { method: 'DELETE' });
+    if (!targetId) return;
+    const list = listById(targetId) || (detail?.id === targetId ? detail : null);
+    const mine = !list?.organizer || list.organizer === me;
+    const prompt = mine
+      ? 'Delete this list?'
+      : 'Remove this list from your lists? You will lose access. The owner keeps it.';
+    if (!window.confirm(prompt)) return;
+    try {
+      await apiJson(`/api/lists/${targetId}`, { method: 'DELETE' });
+    } catch (err) {
+      showError(err.message || 'Could not delete the list');
+      return;
+    }
     if (activeListId === targetId) {
       activeListId = '';
       detail = null;
