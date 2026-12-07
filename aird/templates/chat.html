@@ -148,10 +148,8 @@
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21.44 11.05 12.06 20.4a5.5 5.5 0 0 1-7.78-7.78l10.6-10.6a3.5 3.5 0 0 1 4.95 4.95L8.7 18.17a1.5 1.5 0 0 1-2.12-2.12l9.9-9.9"/></svg>
                 <input type="file" id="chatFileInput" class="hidden" multiple>
               </label>
-              <label class="chat-toolbar-btn chat-attach-only" title="GIF" aria-label="GIF">
-                GIF
-                <input type="file" id="chatGifInput" accept="image/gif,.gif" class="hidden">
-              </label>
+              <button type="button" class="chat-toolbar-btn chat-attach-only" id="chatGifBtn" title="GIF" aria-label="GIF" aria-haspopup="dialog">GIF</button>
+              <input type="file" id="chatGifInput" accept="image/gif,.gif" class="hidden">
               {% if is_polls_enabled() %}<button type="button" class="chat-toolbar-btn chat-collab-only" id="chatQuickPollBtn" title="Poll" aria-label="Poll">Poll</button>{% end %}
               {% if is_lists_enabled() %}<button type="button" class="chat-toolbar-btn chat-collab-only" id="chatQuickListBtn" title="List" aria-label="List">List</button>{% end %}
               {% if is_meet_enabled() %}<button type="button" class="chat-toolbar-btn chat-collab-only" id="chatQuickMeetBtn" title="Meet" aria-label="Meet">Meet</button>{% end %}
@@ -180,6 +178,7 @@
             </div>
             <div class="chat-editor-wrap">
               <div id="chatEmojiPicker" class="chat-emoji-picker hidden" hidden></div>
+              <div id="chatGifPicker" class="chat-gif-picker hidden" hidden></div>
               <div id="chatPathSuggest" class="chat-path-suggest" hidden></div>
               <div class="chat-composer-row">
                 <div class="chat-composer-field">

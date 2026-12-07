@@ -14,6 +14,7 @@ from aird.plugins.collab.lists_db import (
     add_item,
     create_list,
     delete_list,
+    leave_shared_list,
     get_list,
     cancel_event,
     involved_usernames,
@@ -427,6 +428,25 @@ def test_only_author_can_delete_list_poll_and_meet(collab_db):
     assert get_poll(collab_db, poll["id"]) is None
     assert get_meet(collab_db, meet["id"]) is None
     assert collab_db.execute("SELECT COUNT(*) FROM list_items WHERE list_id = ?", (lst["id"],)).fetchone()[0] == 0
+
+
+def test_shared_user_delete_revokes_only_their_access(collab_db):
+    lst = create_list(
+        collab_db,
+        organizer="alice",
+        title="Trip",
+        kind="todo",
+        visibility="private",
+        items=[{"text": "Pack"}],
+        participants=["bob"],
+    )
+    assert list_detail(collab_db, lst["id"], "bob") is not None
+    assert leave_shared_list(collab_db, lst["id"], "bob") is True
+    assert list_detail(collab_db, lst["id"], "bob") is None
+    assert get_list(collab_db, lst["id"]) is not None
+    assert list_detail(collab_db, lst["id"], "alice") is not None
+    assert "bob" not in [name.lower() for name in shared_with_usernames(collab_db, lst["id"])]
+    assert leave_shared_list(collab_db, lst["id"], "alice") is False
 
 
 def test_index_splits_tasks_for_agenda_views(collab_db):

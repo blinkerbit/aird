@@ -12,6 +12,8 @@ import {
   ecdsaVerify,
 } from './core/chat-crypto.js';
 import { escapeHtml as esc } from './core/dom-safe.js';
+import { giphyMediaUrl, giphyPage } from './giphy-url.js';
+import { armGif } from './gif-run.js';
 
 (function (global) {
   'use strict';
@@ -446,9 +448,17 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     } catch (_) { /* WS receipt already sent */ }
   }
 
+  function directLinkReady(room) {
+    const channel = room?._dc;
+    if (!channel || channel.readyState !== 'open' || !room._rtcLink) return false;
+    if (room._pc?.connectionState !== 'connected') return false;
+    if (channel.bufferedAmount > 256 * 1024) return false;
+    return true;
+  }
+
   function dcSendRaw(room, text) {
     const channel = room._dc;
-    if (!channel || channel.readyState !== 'open') throw new Error('Direct link closed');
+    if (!directLinkReady(room)) throw new Error('Direct link closed');
     if (text.length <= DC_FRAME_CHARS) {
       channel.send(text);
       return;
@@ -710,6 +720,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
         quote: message.quote || '',
         reactions: (message.reactions || []).map((row) => ({ emoji: row.emoji, user: row.user })),
         edited: !!message.edited,
+        ...(packGif(message.gif) ? { gif: packGif(message.gif) } : {}),
       })),
       open: !!room.open,
       requested: !!room.requested,
@@ -823,26 +834,52 @@ import { escapeHtml as esc } from './core/dom-safe.js';
           stored: [],
         };
       }
-      if (data && typeof data === 'object' && (data.t != null || data.a || data.r)) {
+      if (data && typeof data === 'object' && (data.t != null || data.a || data.r || data.g)) {
         return {
           text: String(data.t || ''),
           stored: Array.isArray(data.a) ? data.a : [],
           replyId: String(data.r || ''),
           quote: String(data.q || ''),
+          gif: packGif(data.g),
         };
       }
     } catch (_) { /* plain text */ }
     return { text: raw, stored: [] };
   }
 
-  function packPayload(text, stored, reply) {
+  function packGif(gif) {
+    if (!gif || typeof gif !== 'object') return null;
+    const url = giphyMediaUrl(gif.url || gif.u);
+    if (!url) return null;
+    const id = String(gif.id || gif.i || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 64);
+    const w = Math.min(4096, Math.max(0, Number(gif.width || gif.w) || 0));
+    const h = Math.min(4096, Math.max(0, Number(gif.height || gif.h) || 0));
+    return {
+      i: id,
+      u: url,
+      w,
+      h,
+      p: giphyPage(gif.page || gif.p, id),
+      n: String(gif.title || gif.n || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    };
+  }
+
+  function gifHtml(gif) {
+    if (!gif?.u) return '';
+    const size = gif.w > 0 && gif.h > 0 ? ` width="${gif.w}" height="${gif.h}"` : '';
+    return `<a class="chat-giphy" href="${esc(gif.p)}" target="_blank" rel="noopener noreferrer"><img class="chat-giphy-img" src="${esc(gif.u)}" alt="${esc(gif.n || 'GIF')}"${size} crossorigin="anonymous" decoding="async"></a>`;
+  }
+
+  function packPayload(text, stored, reply, gif) {
     const body = String(text || '');
     const extra = {};
+    const packed = packGif(gif);
     if (reply?.id) {
       extra.r = String(reply.id);
       extra.q = String(reply.quote || '').slice(0, 80);
     }
-    if (!stored?.length && !extra.r) return body;
+    if (packed) extra.g = packed;
+    if (!stored?.length && !extra.r && !packed) return body;
     return JSON.stringify({ t: body, a: stored || [], ...extra });
   }
 
@@ -1144,7 +1181,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     const reply = message.replyId
       ? { id: message.replyId, quote: message.quote || '' }
       : null;
-    const plain = packPayload(message.text || '', stubs, reply);
+    const plain = packPayload(message.text || '', stubs, reply, message.gif);
     markSending(message);
     saveStore();
     paint(room);
@@ -1313,6 +1350,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
       const text = m.text
         ? `<div class="chat-msg-text">${richChat(m.text)}</div>`
         : '';
+      const gif = gifHtml(m.gif);
       const quote = m.replyId && m.quote
         ? `<button type="button" class="chat-quote" data-jump="${esc(m.replyId)}">${esc(m.quote)}</button>`
         : '';
@@ -1328,7 +1366,8 @@ import { escapeHtml as esc } from './core/dom-safe.js';
           return `<span class="chat-enhanced-file chat-enhanced-file--pending">${esc(file.n || 'file')}<span class="chat-enhanced-progress"><span style="width:${pct}%"></span></span><small>${esc(hint)} — stay in Chat until complete</small><button type="button" class="chat-enhanced-continue" data-resume-bid="${bid}">Continue</button></span>`;
         }
         if (String(file.m || '').startsWith('image/') && file.url) {
-          return `<img class="chat-enhanced-img" src="${esc(file.url)}" data-full="${esc(file.url)}" alt="${esc(file.n || 'Photo')}" draggable="false" decoding="async" tabindex="0" role="button">`;
+          const gif = String(file.m || '').startsWith('image/gif') ? ' data-gif="1"' : '';
+          return `<img class="chat-enhanced-img" src="${esc(file.url)}" data-full="${esc(file.url)}" alt="${esc(file.n || 'Photo')}" draggable="false" decoding="async" tabindex="0" role="button"${gif}>`;
         }
         if (file.n) {
           return `<span class="chat-enhanced-file">${esc(file.n)}</span>`;
@@ -1369,13 +1408,16 @@ import { escapeHtml as esc } from './core/dom-safe.js';
         || (statusLabel
           ? `<div class="chat-seen${m.status === 'failed' ? ' chat-seen--failed' : isPendingSend(m.status) ? ' chat-seen--pending' : ''}" data-msg-status="${id}">${esc(statusLabel)}</div>`
           : '');
-      return `<div class="chat-msg-row ${m.mine ? 'chat-msg-row--mine' : 'chat-msg-row--theirs'}${m.status === 'failed' ? ' chat-msg-row--failed' : ''}" data-enhanced="1" data-msg-id="${id}" data-mine="${m.mine ? '1' : '0'}"><div class="chat-msg-stack"><div class="chat-msg-main"><div class="chat-hover-bar" role="toolbar" aria-label="Message actions">${emojis}<details class="chat-msg-more"><summary aria-label="More">⋯</summary><div class="chat-msg-more-list"><button type="button" data-act="reply" data-id="${id}">Reply</button>${copyAct}${editAct}${resendAct}${deleteAct}</div></details></div><div class="aird-chat-bubble ${m.mine ? 'aird-chat-bubble--mine' : 'aird-chat-bubble--theirs'}"><div class="aird-chat-bubble-body">${quote}${text}${files}${edited}</div>${chips ? `<div class="chat-react-row">${chips}</div>` : ''}</div></div>${statusHtml}</div></div>`;
+      return `<div class="chat-msg-row ${m.mine ? 'chat-msg-row--mine' : 'chat-msg-row--theirs'}${m.status === 'failed' ? ' chat-msg-row--failed' : ''}" data-enhanced="1" data-msg-id="${id}" data-mine="${m.mine ? '1' : '0'}"><div class="chat-msg-stack"><div class="chat-msg-main"><div class="chat-hover-bar" role="toolbar" aria-label="Message actions">${emojis}<details class="chat-msg-more"><summary aria-label="More">⋯</summary><div class="chat-msg-more-list"><button type="button" data-act="reply" data-id="${id}">Reply</button>${copyAct}${editAct}${resendAct}${deleteAct}</div></details></div><div class="aird-chat-bubble ${m.mine ? 'aird-chat-bubble--mine' : 'aird-chat-bubble--theirs'}"><div class="aird-chat-bubble-body">${quote}${text}${gif}${files}${edited}</div>${chips ? `<div class="chat-react-row">${chips}</div>` : ''}</div></div>${statusHtml}</div></div>`;
     }
     const body = (room.messages || []).map(msgHtml).join('');
     const request = room.requested
       ? `<div class="chat-enhanced-request"><p>${esc(room.peer)} wants to start an Enhanced Secure Chat.</p><div><button type="button" id="chatEnhancedAccept" class="btn btn-primary btn-sm">Accept</button><button type="button" id="chatEnhancedDecline" class="btn btn-ghost btn-sm">Decline</button></div></div>`
       : '';
     messages.innerHTML = banner + request + (body || (room.requested ? '' : '<div class="chat-empty"><p>No messages yet</p></div>'));
+    messages.querySelectorAll('.chat-giphy-img, .chat-enhanced-img[data-gif="1"]').forEach((img) => {
+      armGif(img, { controls: true });
+    });
     messages.querySelectorAll('.chat-enhanced-img').forEach((img) => {
       img.addEventListener('dragstart', (e) => e.preventDefault());
       img.addEventListener('click', () => {
@@ -1622,7 +1664,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
       ...endpointMeta(),
     };
     // Never mark delivered here — only the peer's decrypt/part-ack proves receipt.
-    if (!forceWs && room._dc?.readyState === 'open') {
+    if (!forceWs && directLinkReady(room)) {
       try {
         dcSendRaw(room, JSON.stringify(packet));
         return messageId;
@@ -1666,7 +1708,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
       try {
         if (attempt > 0) await recoverLink(room);
         // Chat text stays on the relay. A dead direct link must not block it.
-        const viaWs = forceWs || chatOnRelay || attempt > 0 || room._dc?.readyState !== 'open';
+        const viaWs = forceWs || chatOnRelay || attempt > 0 || !directLinkReady(room);
         const delivery = waitAck ? waitConfirm(mid, confirm) : null;
         await encryptAndSend(room, plain, mid, { forceWs: viaWs });
         if (delivery) await delivery;
@@ -1690,7 +1732,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
         if (attempt > 0) await recoverLink(room);
         // Part ack from the peer is the only real proof; ignore relay "delivered".
         const partAck = waitPartAck(file.bid, partIndex);
-        const viaWs = attempt > 0 || room._dc?.readyState !== 'open';
+        const viaWs = attempt > 0 || !directLinkReady(room);
         await encryptAndSend(room, JSON.stringify({
           op: 'chunk',
           bid: file.bid,
@@ -1760,6 +1802,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
   function quoteOf(message) {
     const text = plainChat(message?.text).replace(/\s+/g, ' ');
     if (text) return text.slice(0, 80);
+    if (message?.gif?.u) return 'GIF';
     if ((message?.attachments || []).some((file) => String(file.m || '').startsWith('image/'))) return 'Photo';
     if (message?.attachments?.length) return 'File';
     return 'Message';
@@ -1839,6 +1882,44 @@ import { escapeHtml as esc } from './core/dom-safe.js';
       room.messages = room.messages.filter((item) => item.id !== id);
       saveStore();
       paint(room);
+    }
+  }
+
+  async function sendGif(item, reply = null) {
+    const room = viewing ? rooms.get(viewing) : null;
+    const gif = packGif(item);
+    if (!room) throw new Error('Open Enhanced Secure Chat before sending a GIF');
+    if (!gif) throw new Error('Could not send GIF');
+    if (!room.open || !room.aes) throw new Error(`Waiting for ${room.peer}`);
+    const plain = packPayload('', [], reply, gif);
+    const messageId = newMessageId();
+    const outbound = {
+      id: messageId,
+      mine: true,
+      text: '',
+      gif,
+      attachments: [],
+      at: Date.now(),
+      status: 'sending',
+      sendingSince: Date.now(),
+      replyId: reply?.id || '',
+      quote: reply?.id ? String(reply.quote || quoteOf(findMsg(room, reply.id))).slice(0, 80) : '',
+      reactions: [],
+      edited: false,
+    };
+    room.messages.push(outbound);
+    saveStore();
+    paint(room);
+    scheduleStuckPaint(room);
+    try {
+      await encryptAndSendReliable(room, plain, messageId, { confirm: 'decrypted' });
+      saveStore();
+      paint(room);
+    } catch (err) {
+      outbound.status = 'failed';
+      saveStore();
+      paint(room);
+      throw err;
     }
   }
 
@@ -2100,6 +2181,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
           id: msg.message_id,
           mine: false,
           text: parsed.text,
+          gif: parsed.gif || null,
           attachments: attachmentsFromStubs(parsed.stored),
           at: Date.now(),
           status: 'decrypted',
@@ -2381,6 +2463,7 @@ import { escapeHtml as esc } from './core/dom-safe.js';
     deviceId: () => DEVICE_ID,
     sendText,
     sendMessage,
+    sendGif,
     resumeBundle: (bid) => {
       const room = viewing ? rooms.get(viewing) : null;
       return resumeBundle(room, bid);

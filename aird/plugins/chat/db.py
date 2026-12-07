@@ -25,6 +25,7 @@ from aird.plugins.chat.e2e import (
     parse_e2e_payload,
     parse_wrap,
 )
+from aird.plugins.chat.giphy import sanitize_stored
 from aird.plugins.chat.sanitize import plain_preview
 
 logger = logging.getLogger(__name__)
@@ -98,7 +99,19 @@ def _loads(raw: str | None) -> dict:
         return {}
 
 
+def _keep_giphy(meta: dict) -> None:
+    stored = sanitize_stored(meta.get("giphy"))
+    if stored:
+        meta["giphy"] = stored
+    else:
+        meta.pop("giphy", None)
+
+
 def _meta_name(meta: dict) -> str:
+    giphy = meta.get("giphy") if isinstance(meta, dict) else None
+    if isinstance(giphy, dict) and giphy.get("id"):
+        title = str(giphy.get("title") or "").strip()
+        return title or "GIF"
     names = [str(a.get("original_name") or "") for a in attachment_entries(meta)]
     names = [n for n in names if n]
     if names:
@@ -578,9 +591,12 @@ def _conversation_list_preview(
         return preview, last_type, last_e2e
     last_type = last[2]
     meta = _loads(last[4])
+    _keep_giphy(meta)
     if is_e2e_meta(meta):
         preview = ENCRYPTED_PREVIEW
         last_e2e = meta.get("e2e")
+    elif isinstance(meta.get("giphy"), dict):
+        preview = "Sent a GIF"
     elif last[2] == "text" or last[2] == "missed":
         preview = plain_preview(last[3] or "")
     else:
@@ -609,6 +625,7 @@ def _insert_message_fields(
     member_names: list[str],
 ) -> tuple[str, dict, list[str], str]:
     meta = dict(metadata or {})
+    _keep_giphy(meta)
     if is_e2e_meta(meta):
         meta["e2e"] = parse_e2e_payload(meta.get("e2e"))
         mentions = _filter_mentions(meta.get("mentions") or [], set(member_names))
@@ -778,6 +795,7 @@ def _message_created(conn: sqlite3.Connection, message_id: str) -> str | None:
 
 def _row_to_message(row, *, reactions: list[dict] | None = None) -> dict:
     meta = _loads(row[6] if len(row) > 6 else None)
+    _keep_giphy(meta)
     # row: id, conversation_id, sender_username, sender_id, msg_type, body, metadata_json,
     #      reply_to_id, edited_at, created_at
     msg = {

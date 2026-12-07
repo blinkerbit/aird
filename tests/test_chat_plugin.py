@@ -1494,3 +1494,44 @@ def test_forward_encrypted_file_keeps_pointer_with_new_ciphertext(chat_env, tmp_
     for key in ("saved_rel", "share_id", "share_url"):
         assert key not in out
         assert key not in out["attachments"][0]
+
+
+def test_giphy_message_preview_and_search(chat_env):
+    from aird.plugins.chat import db as chat_db
+
+    a = chat_db.resolve_user_id(chat_env, "alice")
+    b = chat_db.resolve_user_id(chat_env, "bob")
+    conv = chat_db.create_dm_conversation(chat_env, a, b)
+    chat_db.respond_to_request(actor="bob", conversation_id=conv, action="accept")
+    rec = {
+        "id": "abc123",
+        "title": "cat blink",
+        "preview": "https://media2.giphy.com/media/abc123/100w.gif",
+        "url": "https://media.giphy.com/media/abc123/200w.gif",
+        "width": 200,
+        "height": 100,
+        "page": "https://giphy.com/gifs/abc123",
+    }
+    bad = chat_db.insert_message(
+        chat_env,
+        username="alice",
+        conversation_id=conv,
+        msg_type="gif",
+        body="",
+        metadata={"giphy": {**rec, "id": "bad123", "url": "https://evil.example/a.gif"}},
+    )
+    good = chat_db.insert_message(
+        chat_env,
+        username="alice",
+        conversation_id=conv,
+        msg_type="gif",
+        body="",
+        metadata={"giphy": rec},
+    )
+    listed = chat_db.list_conversations(chat_env, "bob")
+    assert listed[0]["last_preview"] == "Sent a GIF"
+    msgs = {m["id"]: m for m in chat_db.list_messages("bob", conv)}
+    assert msgs[good["id"]]["metadata"]["giphy"]["title"] == "cat blink"
+    assert "giphy" not in msgs[bad["id"]]["metadata"]
+    found = chat_db.search_messages("bob", "blink")
+    assert found and "blink" in found[0]["snippet"]

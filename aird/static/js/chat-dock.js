@@ -4,11 +4,13 @@
  */
 import { apiFetch } from './core/http.js';
 import { escapeHtml } from './core/dom-safe.js';
+import { giphyMediaUrl, giphyPage } from './giphy-url.js';
+import { armGif } from './gif-run.js';
 
 const DESKTOP_MQ = '(min-width: 1024px)';
 const MAX_WINDOWS = 3;
 const STATE_KEY = 'aird.chat.dock';
-const STYLE_VER = '2';
+const STYLE_VER = '3';
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif', 'svg']);
 
 /** @typedef {{ id: string, title: string, collapsed: boolean }} DockWin */
@@ -142,8 +144,10 @@ function ensureStyles() {
     .chat-dock-msg--meta{align-self:center;font-size:.72rem;opacity:.6;background:transparent;border:0;padding:.15rem}
     .chat-dock-msg a{color:inherit;text-decoration:underline}
     .chat-dock-att-stack{display:flex;flex-direction:column;gap:6px;margin-top:4px;max-width:100%}
-    .chat-dock-att-img{display:block;line-height:0;border-radius:8px;overflow:hidden;max-width:min(100%,200px)}
+    .chat-dock-att-img{display:block;position:relative;line-height:0;border-radius:8px;overflow:hidden;max-width:min(100%,200px)}
     .chat-dock-att-img img{display:block;width:auto;height:auto;max-width:100%;max-height:120px;object-fit:contain;background:color-mix(in oklch,var(--color-base-content,#111) 6%,transparent)}
+    .chat-dock-att-img img[hidden],.chat-dock-att-img canvas[hidden]{display:none !important}
+    .chat-dock-att-img .chat-gif-toggle{position:absolute;right:.3rem;bottom:.3rem;z-index:2;border:0;border-radius:999px;padding:.15rem .45rem;background:rgba(0,0,0,.62);color:#fff;font-size:.68rem;font-weight:650;cursor:pointer}
     .chat-dock-msg--mine .chat-dock-att-img img{background:rgba(255,255,255,.14)}
     .chat-dock-att-file{display:block;font-size:.78rem;opacity:.92;text-decoration:underline;word-break:break-all}
     .chat-dock-att-audio{max-width:100%;height:2rem}
@@ -242,7 +246,18 @@ function isDockImageAtt(att, msg) {
   return IMAGE_EXTS.has(ext);
 }
 
+function dockGiphyHtml(msg) {
+  const raw = msg?.metadata?.giphy;
+  const url = giphyMediaUrl(raw?.url);
+  if (!url) return '';
+  const page = giphyPage(raw.page, raw.id);
+  const title = String(raw.title || 'GIF');
+  return `<a class="chat-dock-att-img" href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(title)}"><img src="${escapeHtml(url)}" alt="${escapeHtml(title)}" crossorigin="anonymous" decoding="async"></a>`;
+}
+
 function dockAttachmentHtml(msg) {
+  const giphy = dockGiphyHtml(msg);
+  if (giphy) return `<div class="chat-dock-att-stack">${giphy}</div>`;
   const atts = msgAttachments(msg);
   const typesWithFile = msg.msg_type === 'file' || msg.msg_type === 'gif' || msg.msg_type === 'image';
   if (!atts.length && typesWithFile) {
@@ -283,6 +298,12 @@ function paintMessages(convId) {
     const sep = bodyHtml && att ? '<br>' : '';
     return `<div class="chat-dock-msg ${cls}">${bodyHtml}${sep}${att}</div>`;
   }).join('');
+  body.querySelectorAll('img').forEach((img) => {
+    const src = img.getAttribute('src') || '';
+    const name = (img.getAttribute('alt') || '').toLowerCase();
+    if (!/giphy\.com/i.test(src) && !name.endsWith('.gif')) return;
+    armGif(img, { controls: true, autoplay: false });
+  });
   body.scrollTop = body.scrollHeight;
 }
 

@@ -577,7 +577,25 @@ def _groups_for_user(conn: sqlite3.Connection, username: str) -> list[dict]:
     return rows
 
 
+def _is_share_excluded(conn: sqlite3.Connection, list_id: str, username: str) -> bool:
+    name = _named(username)
+    if not name:
+        return False
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM list_share_exclusions WHERE list_id = ? AND lower(username) = lower(?) LIMIT 1",
+            (list_id, name),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return row is not None
+
+
 def _user_may_view(conn: sqlite3.Connection, row: sqlite3.Row, username: str) -> bool:
+    if row["organizer"] == username:
+        return True
+    if _is_share_excluded(conn, row["id"], username):
+        return False
     if can_access(
         visibility=row["visibility"],
         organizer=row["organizer"],
@@ -1165,6 +1183,35 @@ def update_group(conn: sqlite3.Connection, owner: str, group_id: str, *, name: s
     )
     conn.commit()
     return {"id": group_id, "name": title, "sort_order": order}
+
+
+def leave_shared_list(conn: sqlite3.Connection, list_id: str, username: str) -> bool:
+    """Drop the caller's access. The list stays for the organizer and everyone else."""
+    name = _named(username)
+    if not name:
+        return False
+    row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
+    if not row or row["organizer"] == name:
+        return False
+    if not _user_may_view(conn, row, name):
+        return False
+    conn.execute(
+        "DELETE FROM list_participants WHERE list_id = ? AND lower(username) = lower(?)",
+        (list_id, name),
+    )
+    conn.execute(
+        "INSERT OR IGNORE INTO list_share_exclusions (list_id, username) VALUES (?,?)",
+        (list_id, name),
+    )
+    try:
+        conn.execute(
+            "DELETE FROM list_item_members WHERE list_id = ? AND lower(username) = lower(?)",
+            (list_id, name),
+        )
+    except sqlite3.OperationalError:
+        pass
+    conn.commit()
+    return True
 
 
 def delete_list(conn: sqlite3.Connection, list_id: str, username: str) -> bool:

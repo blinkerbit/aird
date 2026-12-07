@@ -27,6 +27,7 @@ from aird.handlers.base_handler import (
     require_db,
 )
 from aird.plugins.chat import db as chat_db
+from aird.plugins.chat import giphy as giphy_api
 from aird.plugins.chat import is_chat_enabled
 from aird.plugins.chat.files import (
     attachment_entries,
@@ -706,6 +707,9 @@ def _forward_target_meta(src: dict, conversation_id: str, e2e_payload) -> tuple[
     atts = _forward_attachments(src.get("metadata") or {})
     meta: dict = pack_attachments(atts) if atts else {}
     meta["forwarded_from"] = forwarded_from
+    stored = giphy_api.sanitize_stored((src.get("metadata") or {}).get("giphy"))
+    if stored:
+        meta["giphy"] = stored
     if e2e_payload is not None:
         meta.update(metadata_from_e2e_request({"e2e": e2e_payload}))
         return meta, True
@@ -1033,6 +1037,11 @@ class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
         except tornado.web.HTTPError:
             return
         msg_type = str(body.get("type") or "text")
+        if msg_type == "gif":
+            _send_giphy_message(
+                self, name=name, uid=uid, conversation_id=conversation_id, body=body
+            )
+            return
         if msg_type != "text":
             self.set_status(400)
             self.write({"error": "Use /attach for files"})
@@ -1136,6 +1145,34 @@ def _cleanup_tmp_paths(tmps: list[str]) -> None:
             os.unlink(tmp)
         except OSError:
             pass
+
+
+def _send_giphy_message(
+    handler: BaseHandler,
+    *,
+    name: str,
+    uid: int,
+    conversation_id: str,
+    body: dict,
+) -> None:
+    reply_to = str(body.get("reply_to_id") or "") or None
+    try:
+        record = giphy_api.fetch_gif(str(body.get("giphy_id") or ""))
+    except giphy_api.GiphyError as exc:
+        handler.set_status(exc.status)
+        handler.write({"error": str(exc)})
+        return
+    msg = chat_db.insert_message(
+        handler.db_conn,
+        username=name,
+        conversation_id=conversation_id,
+        msg_type="gif",
+        body="",
+        metadata={"giphy": record},
+        reply_to_id=reply_to,
+    )
+    dispatch_message(msg, sender_id=uid, sender_username=name)
+    handler.write({"message": msg})
 
 
 def _insert_chat_attachment_message(
@@ -1845,6 +1882,26 @@ class ChatRequestHandler(BaseHandler, XSRFTokenMixin):
         except Exception:
             logger.debug("chat request dispatch failed", exc_info=True)
         self.write({"ok": True, "conversation": result})
+
+
+class ChatGiphyHandler(BaseHandler):
+    @tornado.web.authenticated
+    @require_db
+    def get(self):
+        if not _require_chat(self):
+            return
+        try:
+            offset = int(self.get_argument("offset", "0") or 0)
+        except ValueError:
+            offset = 0
+        try:
+            payload = giphy_api.search(self.get_argument("q", ""), offset)
+        except giphy_api.GiphyError as exc:
+            self.set_status(exc.status)
+            self.write({"error": str(exc)})
+            return
+        self.set_header("Cache-Control", _CACHE_NO_STORE)
+        self.write(payload)
 
 
 class ChatSearchHandler(BaseHandler):
