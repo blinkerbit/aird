@@ -12,7 +12,7 @@ import {
   ecdsaVerify,
 } from './core/chat-crypto.js';
 import { escapeHtml as esc } from './core/dom-safe.js';
-import { giphyMediaUrl, giphyPage } from './giphy-url.js';
+import { klipyMediaUrl, klipyPage } from './klipy-url.js';
 import { armGif } from './gif-run.js';
 
 (function (global) {
@@ -37,10 +37,27 @@ import { armGif } from './gif-run.js';
   const MAX_SEND_BYTES = 1024 * 1024 * 1024;
   const CHUNK_ACK_TIMEOUT_MS = 15_000;
   const CHUNK_SEND_ATTEMPTS = 4;
-  const PEER_CONFIRM_ATTEMPTS = 2;
   /** After this, a still-sending message gets its own Retry even if a newer one shows Seen. */
-  const STUCK_SEND_MS = 3_000;
+  const STUCK_SEND_MS = 8_000;
+  /**
+   * Chat text is held by the server until their tab confirms it, so a send only
+   * waits for the server's receipt. Silence this long means the socket is dead.
+   */
+  const SERVER_ACK_TIMEOUT_MS = 6_000;
+  const HELD_SEND_ATTEMPTS = 4;
+  /** A confirmed message their tab has not read is sent again after this long. */
+  const RESEND_AFTER_MS = 20_000;
+  /** File parts, file-resume requests and call setup are live only, never held. */
+  const LIVE_OPS = new Set(['chunk', 'need', 'ask-need', 'rtc']);
   let stuckPaintTimer = null;
+
+  function formatMsgTime(at) {
+    const d = new Date(Number(at));
+    if (!at || Number.isNaN(d.getTime())) return '';
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (d.toDateString() === new Date().toDateString()) return time;
+    return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${time}`;
+  }
 
   function plainChat(value) {
     return String(value || '')
@@ -84,6 +101,10 @@ import { armGif } from './gif-run.js';
   const pendingDeliveries = new Map();
   /** `${bid}:${part}` → { settle(ok, err) } while waiting for peer part ack. */
   const pendingPartAcks = new Map();
+  /** File part message id → its part-ack key, so a server refusal stops the wait. */
+  const chunkByMessage = new Map();
+  /** Message ids being sent right now; a rejoin must not send them twice. */
+  const inFlight = new Set();
   let viewing = null;
   let draftPeer = null;
   /** Serialize decrypt work so chunk order matches arrival under load. */
@@ -265,16 +286,22 @@ import { armGif } from './gif-run.js';
     return `${v} B`;
   }
 
-  function rejectAllPending(reason) {
+  /** Fail the waits of one room only. Other chats keep sending. */
+  function rejectRoomPending(roomId, reason) {
     const err = reason instanceof Error ? reason : new Error(String(reason || 'Transfer failed'));
-    for (const pending of pendingDeliveries.values()) {
+    for (const map of [pendingDeliveries, pendingPartAcks]) {
+      for (const pending of [...map.values()]) {
+        if (roomId && pending.roomId && pending.roomId !== roomId) continue;
+        try { pending.settle(false, err); } catch (_) { /* */ }
+      }
+    }
+  }
+
+  function rejectPartAcks(reason) {
+    const err = reason instanceof Error ? reason : new Error(String(reason || 'Transfer failed'));
+    for (const pending of [...pendingPartAcks.values()]) {
       try { pending.settle(false, err); } catch (_) { /* */ }
     }
-    pendingDeliveries.clear();
-    for (const pending of pendingPartAcks.values()) {
-      try { pending.settle(false, err); } catch (_) { /* */ }
-    }
-    pendingPartAcks.clear();
   }
 
   function waitMapEntry(map, key, timeoutMs, label, extra = {}) {
@@ -302,14 +329,14 @@ import { armGif } from './gif-run.js';
     });
   }
 
-  function waitConfirm(messageId, confirm = 'delivered') {
+  function waitConfirm(messageId, confirm = 'delivered', roomId = '', timeoutMs = CHUNK_ACK_TIMEOUT_MS) {
     const minRank = RECEIPT_RANK[confirm] || RECEIPT_RANK.delivered;
     const label = confirm === 'decrypted' ? 'Peer confirm' : 'Delivery';
-    return waitMapEntry(pendingDeliveries, messageId, CHUNK_ACK_TIMEOUT_MS, label, { minRank });
+    return waitMapEntry(pendingDeliveries, messageId, timeoutMs, label, { minRank, roomId });
   }
 
-  function waitPartAck(bid, part) {
-    return waitMapEntry(pendingPartAcks, `${bid}:${part}`, CHUNK_ACK_TIMEOUT_MS, 'Part ack');
+  function waitPartAck(bid, part, roomId = '') {
+    return waitMapEntry(pendingPartAcks, `${bid}:${part}`, CHUNK_ACK_TIMEOUT_MS, 'Part ack', { roomId });
   }
 
   function endpointMeta() {
@@ -373,9 +400,7 @@ import { armGif } from './gif-run.js';
     channel.binaryType = 'arraybuffer';
     channel.addEventListener('open', () => {
       room._rtcLink = true;
-      if (viewing === room.roomId) {
-        status(`Direct secure link with ${room.peer}`);
-      }
+      if (viewing === room.roomId) paint(room);
     });
     channel.addEventListener('close', () => {
       room._rtcLink = false;
@@ -825,12 +850,17 @@ import { armGif } from './gif-run.js';
             candidate: data.candidate || null,
           };
         }
+        let state = null;
+        if (data.s === 1 || data.s === true) state = true;
+        else if (data.s === 0 || data.s === false) state = false;
         return {
           op: String(data.op),
           target: String(data.i || ''),
           emoji: String(data.e || ''),
           user: String(data.u || ''),
           text: String(data.t || ''),
+          // Reactions say on or off, so a message delivered twice cannot flip it back.
+          state,
           stored: [],
         };
       }
@@ -849,9 +879,9 @@ import { armGif } from './gif-run.js';
 
   function packGif(gif) {
     if (!gif || typeof gif !== 'object') return null;
-    const url = giphyMediaUrl(gif.url || gif.u);
+    const url = klipyMediaUrl(gif.url || gif.u);
     if (!url) return null;
-    const id = String(gif.id || gif.i || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 64);
+    const id = String(gif.id || gif.i || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 80);
     const w = Math.min(4096, Math.max(0, Number(gif.width || gif.w) || 0));
     const h = Math.min(4096, Math.max(0, Number(gif.height || gif.h) || 0));
     return {
@@ -859,7 +889,7 @@ import { armGif } from './gif-run.js';
       u: url,
       w,
       h,
-      p: giphyPage(gif.page || gif.p, id),
+      p: klipyPage(gif.page || gif.p, id),
       n: String(gif.title || gif.n || '').replace(/\s+/g, ' ').trim().slice(0, 120),
     };
   }
@@ -867,7 +897,13 @@ import { armGif } from './gif-run.js';
   function gifHtml(gif) {
     if (!gif?.u) return '';
     const size = gif.w > 0 && gif.h > 0 ? ` width="${gif.w}" height="${gif.h}"` : '';
-    return `<a class="chat-giphy" href="${esc(gif.p)}" target="_blank" rel="noopener noreferrer"><img class="chat-giphy-img" src="${esc(gif.u)}" alt="${esc(gif.n || 'GIF')}"${size} crossorigin="anonymous" decoding="async"></a>`;
+    return `<a class="chat-klipy" href="${esc(gif.p)}" target="_blank" rel="noopener noreferrer"><img class="chat-klipy-img" src="${esc(gif.u)}" alt="${esc(gif.n || 'GIF')}"${size} crossorigin="anonymous" decoding="async"></a>`;
+  }
+
+  function replyMeta(room, reply) {
+    if (!reply?.id) return null;
+    const quote = String(reply.quote || quoteOf(findMsg(room, reply.id))).replace(/\s+/g, ' ').trim().slice(0, 80);
+    return { id: String(reply.id), quote: quote || 'Message' };
   }
 
   function packPayload(text, stored, reply, gif) {
@@ -876,7 +912,7 @@ import { armGif } from './gif-run.js';
     const packed = packGif(gif);
     if (reply?.id) {
       extra.r = String(reply.id);
-      extra.q = String(reply.quote || '').slice(0, 80);
+      extra.q = String(reply.quote || 'Message').slice(0, 80);
     }
     if (packed) extra.g = packed;
     if (!stored?.length && !extra.r && !packed) return body;
@@ -1080,14 +1116,13 @@ import { armGif } from './gif-run.js';
     return { stubs, chunks, localByBid };
   }
 
-  function failLastOutbound(roomId, reason) {
+  /** Mark one of my messages as not sent. Other messages are left alone. */
+  function failMessage(roomId, messageId, reason) {
     const room = rooms.get(roomId);
-    if (!room?.messages?.length) return;
-    const last = room.messages[room.messages.length - 1];
-    if (!last?.mine) return;
-    const stuck = !last.status || last.status === 'sending' || last.status === 'delivered';
-    if (!stuck) return;
-    last.status = 'failed';
+    const message = room?.messages?.find((item) => item.mine && item.id === messageId);
+    if (!message || message.status !== 'sending') return;
+    message.status = 'failed';
+    delete message.sendingSince;
     saveStore();
     if (viewing === roomId) paint(room);
     status(reason || 'Message not sent');
@@ -1106,8 +1141,14 @@ import { armGif } from './gif-run.js';
     return target === SESSION_ID;
   }
 
+  /** Only a message the server has not accepted yet is still sending. */
   function isPendingSend(status) {
-    return status === 'sending' || status === 'delivered';
+    return status === 'sending';
+  }
+
+  function sendConfirmed(room, messageId) {
+    const message = findMsg(room, messageId);
+    return (RECEIPT_RANK[message?.status] || 0) >= RECEIPT_RANK.delivered;
   }
 
   function markSending(message) {
@@ -1151,11 +1192,8 @@ import { armGif } from './gif-run.js';
     }, Math.max(250, soonest || STUCK_SEND_MS));
   }
 
-  async function resendFailed(id) {
-    const room = viewing ? rooms.get(viewing) : null;
-    const message = findMsg(room, id);
-    if (!room?.open || !room.aes || !message?.mine) return;
-    if (message.status !== 'failed' && !isStuckSending(message) && !isPendingSend(message.status)) return;
+  /** Rebuild what a stored outbound message carried, for a resend under the same id. */
+  function outboundPayload(room, message) {
     const stubs = [];
     for (const att of message.attachments || []) {
       if (att?.bid && att.pending) {
@@ -1178,17 +1216,36 @@ import { armGif } from './gif-run.js';
         });
       }
     }
-    const reply = message.replyId
+    const reply = replyMeta(room, message.replyId
       ? { id: message.replyId, quote: message.quote || '' }
-      : null;
-    const plain = packPayload(message.text || '', stubs, reply, message.gif);
+      : null);
+    return { plain: packPayload(message.text || '', stubs, reply, message.gif), stubs };
+  }
+
+  async function resendFailed(id) {
+    const room = viewing ? rooms.get(viewing) : null;
+    const message = findMsg(room, id);
+    if (!room?.open || !room.aes || !message?.mine) return;
+    if (message.status !== 'failed' && message.status !== 'sending') return;
+    const { plain, stubs } = outboundPayload(room, message);
     markSending(message);
     saveStore();
     paint(room);
     scheduleStuckPaint(room);
     try {
       kickRtc(room).catch(() => {});
-      await encryptAndSendReliable(room, plain, message.id, { confirm: 'decrypted' });
+      await sendHeld(room, plain, message.id);
+    } catch (err) {
+      if (isPendingSend(message.status)) {
+        message.status = 'failed';
+        delete message.sendingSince;
+        saveStore();
+        paint(room);
+      }
+      status(err.message || 'Message not sent');
+      return;
+    }
+    try {
       for (const stub of stubs) {
         if (!stub.pending || !stub.bid) continue;
         const src = ensureSources(room).get(stub.bid);
@@ -1196,16 +1253,44 @@ import { armGif } from './gif-run.js';
         const miss = [...Array(src.parts).keys()];
         await fulfillNeed(room, stub.bid, miss);
       }
-      saveStore();
-      paint(room);
-      scheduleStuckPaint(room);
     } catch (err) {
-      message.status = 'failed';
-      delete message.sendingSince;
-      saveStore();
-      paint(room);
-      status(err.message || 'Message not sent');
+      // The text went through. A file part needs them online; Continue resumes it.
+      status(`${err.message || 'A file did not finish sending'}. Tap Continue when ${room.peer} is back.`);
     }
+    saveStore();
+    paint(room);
+    scheduleStuckPaint(room);
+  }
+
+  /**
+   * Our tab or theirs just (re)joined. Send again what the server never
+   * accepted, and what it accepted but their tab has not confirmed, in case a
+   * server restart lost it. Their tab drops duplicates by message id.
+   */
+  function resendUnconfirmed(room) {
+    if (!room?.open || !room.aes || room._resending) return;
+    const now = Date.now();
+    const due = (room.messages || []).filter((m) => m?.mine && !inFlight.has(m.id) && (
+      m.status === 'sending'
+      || (m.status === 'delivered'
+        && now - (Number(m.lastSentAt) || Number(m.at) || 0) >= RESEND_AFTER_MS)
+    ));
+    if (!due.length) return;
+    room._resending = true;
+    (async () => {
+      for (const message of due) {
+        if (rooms.get(room.roomId) !== room || !room.open) break;
+        if (message.status !== 'sending' && message.status !== 'delivered') continue;
+        try {
+          await sendHeld(room, outboundPayload(room, message).plain, message.id);
+        } catch (_) {
+          /* Left as it is; the next rejoin tries again. */
+        }
+      }
+    })().finally(() => {
+      room._resending = false;
+      if (viewing === room.roomId) paint(room);
+    });
   }
 
   function wipe(roomId) {
@@ -1217,7 +1302,7 @@ import { armGif } from './gif-run.js';
     }
     rooms.delete(roomId);
     pendingInbound.delete(roomId);
-    rejectAllPending('Secure chat ended');
+    rejectRoomPending(roomId, 'Secure chat ended');
     saveStore();
     if (viewing === roomId) {
       viewing = null;
@@ -1333,7 +1418,7 @@ import { armGif } from './gif-run.js';
       room.requested ? decline(room.roomId) : end(room.roomId)
     ));
     const link = room._rtcLink ? 'Direct peer link active.' : 'Using encrypted relay (direct link when available).';
-    const banner = `<div class="chat-enhanced-banner">One tab ↔ one tab only. Closing this tab ends the chat and drops its messages — other devices never see it. ${esc(link)} If a transfer stalls, tap Continue; if a message fails, it shows as Message not sent.</div>`;
+    const banner = `<div class="chat-enhanced-banner">One tab ↔ one tab only. Closing this tab ends the chat and drops its messages — other devices never see it. If they step away, messages wait on the server, still encrypted, and arrive when they are back; after 10 minutes away the chat ends. ${esc(link)} If a file transfer stalls, tap Continue.</div>`;
 
     const lastMineId = [...(room.messages || [])].reverse().find((m) => m.mine)?.id || '';
     const now = Date.now();
@@ -1351,8 +1436,9 @@ import { armGif } from './gif-run.js';
         ? `<div class="chat-msg-text">${richChat(m.text)}</div>`
         : '';
       const gif = gifHtml(m.gif);
-      const quote = m.replyId && m.quote
-        ? `<button type="button" class="chat-quote" data-jump="${esc(m.replyId)}">${esc(m.quote)}</button>`
+      const quoted = m.replyId ? (m.quote || quoteOf(findMsg(room, m.replyId)) || 'Message') : '';
+      const quote = m.replyId
+        ? `<button type="button" class="chat-quote" data-jump="${esc(m.replyId)}">${esc(quoted)}</button>`
         : '';
       const files = (m.attachments || []).map((file) => {
         if (file.pending && !file.url) {
@@ -1408,14 +1494,16 @@ import { armGif } from './gif-run.js';
         || (statusLabel
           ? `<div class="chat-seen${m.status === 'failed' ? ' chat-seen--failed' : isPendingSend(m.status) ? ' chat-seen--pending' : ''}" data-msg-status="${id}">${esc(statusLabel)}</div>`
           : '');
-      return `<div class="chat-msg-row ${m.mine ? 'chat-msg-row--mine' : 'chat-msg-row--theirs'}${m.status === 'failed' ? ' chat-msg-row--failed' : ''}" data-enhanced="1" data-msg-id="${id}" data-mine="${m.mine ? '1' : '0'}"><div class="chat-msg-stack"><div class="chat-msg-main"><div class="chat-hover-bar" role="toolbar" aria-label="Message actions">${emojis}<details class="chat-msg-more"><summary aria-label="More">⋯</summary><div class="chat-msg-more-list"><button type="button" data-act="reply" data-id="${id}">Reply</button>${copyAct}${editAct}${resendAct}${deleteAct}</div></details></div><div class="aird-chat-bubble ${m.mine ? 'aird-chat-bubble--mine' : 'aird-chat-bubble--theirs'}"><div class="aird-chat-bubble-body">${quote}${text}${gif}${files}${edited}</div>${chips ? `<div class="chat-react-row">${chips}</div>` : ''}</div></div>${statusHtml}</div></div>`;
+      const timeLabel = formatMsgTime(m.at);
+      const timeHtml = timeLabel ? `<div class="chat-msg-time">${esc(timeLabel)}</div>` : '';
+      return `<div class="chat-msg-row ${m.mine ? 'chat-msg-row--mine' : 'chat-msg-row--theirs'}${m.status === 'failed' ? ' chat-msg-row--failed' : ''}" data-enhanced="1" data-msg-id="${id}" data-mine="${m.mine ? '1' : '0'}"><div class="chat-msg-stack"><div class="chat-msg-main"><div class="chat-hover-bar" role="toolbar" aria-label="Message actions">${emojis}<details class="chat-msg-more"><summary aria-label="More">⋯</summary><div class="chat-msg-more-list"><button type="button" data-act="reply" data-id="${id}">Reply</button>${copyAct}${editAct}${resendAct}${deleteAct}</div></details></div><div class="aird-chat-bubble ${m.mine ? 'aird-chat-bubble--mine' : 'aird-chat-bubble--theirs'}"><div class="aird-chat-bubble-body">${quote}${text}${gif}${files}${edited}</div>${chips ? `<div class="chat-react-row">${chips}</div>` : ''}</div></div>${timeHtml}${statusHtml}</div></div>`;
     }
     const body = (room.messages || []).map(msgHtml).join('');
     const request = room.requested
       ? `<div class="chat-enhanced-request"><p>${esc(room.peer)} wants to start an Enhanced Secure Chat.</p><div><button type="button" id="chatEnhancedAccept" class="btn btn-primary btn-sm">Accept</button><button type="button" id="chatEnhancedDecline" class="btn btn-ghost btn-sm">Decline</button></div></div>`
       : '';
     messages.innerHTML = banner + request + (body || (room.requested ? '' : '<div class="chat-empty"><p>No messages yet</p></div>'));
-    messages.querySelectorAll('.chat-giphy-img, .chat-enhanced-img[data-gif="1"]').forEach((img) => {
+    messages.querySelectorAll('.chat-klipy-img, .chat-enhanced-img[data-gif="1"]').forEach((img) => {
       armGif(img, { controls: true });
     });
     messages.querySelectorAll('.chat-enhanced-img').forEach((img) => {
@@ -1522,8 +1610,10 @@ import { armGif } from './gif-run.js';
   }
 
   async function ensureWs() {
-    try { global.AirdChatWS?.wake?.('enhanced'); } catch (_) { /* */ }
+    // wake() arms a 2s reconnect probe. Doing that on every send closed a live
+    // socket and dropped the message that was just written.
     if (global.AirdChatWS?.isOpen()) return true;
+    try { global.AirdChatWS?.wake?.('enhanced'); } catch (_) { /* */ }
     if (typeof global.AirdChatWS?.whenOpen === 'function') {
       return global.AirdChatWS.whenOpen(15000);
     }
@@ -1646,7 +1736,7 @@ import { armGif } from './gif-run.js';
       .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
   }
 
-  async function encryptAndSend(room, plain, messageId = newMessageId(), { forceWs = false } = {}) {
+  async function encryptAndSend(room, plain, messageId = newMessageId(), { forceWs = false, hold = false } = {}) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv },
@@ -1664,7 +1754,8 @@ import { armGif } from './gif-run.js';
       ...endpointMeta(),
     };
     // Never mark delivered here — only the peer's decrypt/part-ack proves receipt.
-    if (!forceWs && directLinkReady(room)) {
+    // Held messages always use the relay: the server keeps them for their tab.
+    if (!hold && !forceWs && directLinkReady(room)) {
       try {
         dcSendRaw(room, JSON.stringify(packet));
         return messageId;
@@ -1680,6 +1771,7 @@ import { armGif } from './gif-run.js';
       v: 1,
       iv: packet.iv,
       ct: packet.ct,
+      ...(hold ? { hold: 1 } : {}),
       ...endpointMeta(),
     })) {
       throw new Error('Chat connection is not open');
@@ -1695,6 +1787,65 @@ import { armGif } from './gif-run.js';
     if (room._dc?.readyState !== 'open') scheduleRtcRestart(room);
   }
 
+  /**
+   * The server did not answer, so the socket is dead even if it still says
+   * open. Open a new one; rejoin() runs on chat_ws_open and rebinds this tab.
+   */
+  async function freshSocket() {
+    status('Reconnecting…');
+    global.AirdChatWS?.reconnect?.();
+    const ok = typeof global.AirdChatWS?.whenOpen === 'function'
+      ? await global.AirdChatWS.whenOpen(15000)
+      : !!global.AirdChatWS?.isOpen?.();
+    status('');
+    return ok;
+  }
+
+  /**
+   * Chat text, edits, reactions and deletes. The server keeps the ciphertext
+   * until their tab confirms it, so this only waits for the server's receipt.
+   * Delivered and Seen arrive later through onReceipt.
+   */
+  async function sendHeld(room, plain, messageId) {
+    let lastErr = null;
+    inFlight.add(messageId);
+    try {
+      for (let attempt = 0; attempt < HELD_SEND_ATTEMPTS; attempt += 1) {
+        try {
+          if (sendConfirmed(room, messageId)) return messageId;
+          const socketOpen = !!global.AirdChatWS?.isOpen?.();
+          // One missed receipt is not a dead socket. Reconnecting here drops the
+          // receipt that is about to arrive and the retry fails with it.
+          if (attempt > 0 && (!socketOpen || attempt >= 2) && !await freshSocket()) {
+            lastErr = new Error('Chat connection is not open');
+            continue;
+          }
+          const message = findMsg(room, messageId);
+          if (message) message.lastSentAt = Date.now();
+          const accepted = waitConfirm(messageId, 'delivered', room.roomId, SERVER_ACK_TIMEOUT_MS);
+          // Rejected by our own guard when the socket is closed; the wait below reports it.
+          accepted.catch(() => {});
+          await encryptAndSend(room, plain, messageId, { forceWs: true, hold: true });
+          await accepted;
+          return messageId;
+        } catch (err) {
+          lastErr = err;
+          if (sendConfirmed(room, messageId)) return messageId;
+          const pending = pendingDeliveries.get(messageId);
+          if (pending) {
+            try { pending.settle(false, err); } catch (_) { /* */ }
+          }
+          // The server refused it (room ended, too many waiting): retrying will not help.
+          if (err?.final) break;
+        }
+      }
+    } finally {
+      inFlight.delete(messageId);
+    }
+    throw lastErr || new Error('Message not sent');
+  }
+
+  /** Live-only control frames (file resume requests, call setup). */
   async function encryptAndSendReliable(room, plain, messageId, {
     waitAck = true,
     forceWs = false,
@@ -1702,14 +1853,13 @@ import { armGif } from './gif-run.js';
   } = {}) {
     const mid = messageId || newMessageId();
     let lastErr = null;
-    const attempts = confirm === 'decrypted' ? PEER_CONFIRM_ATTEMPTS : CHUNK_SEND_ATTEMPTS;
-    const chatOnRelay = confirm === 'decrypted';
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
+    for (let attempt = 0; attempt < CHUNK_SEND_ATTEMPTS; attempt += 1) {
       try {
         if (attempt > 0) await recoverLink(room);
-        // Chat text stays on the relay. A dead direct link must not block it.
-        const viaWs = forceWs || chatOnRelay || attempt > 0 || !directLinkReady(room);
-        const delivery = waitAck ? waitConfirm(mid, confirm) : null;
+        // The ack comes from the server, so anything that waits for it uses the relay.
+        const viaWs = forceWs || waitAck || attempt > 0 || !directLinkReady(room);
+        const delivery = waitAck ? waitConfirm(mid, confirm, room.roomId) : null;
+        delivery?.catch(() => {});
         await encryptAndSend(room, plain, mid, { forceWs: viaWs });
         if (delivery) await delivery;
         return mid;
@@ -1719,6 +1869,7 @@ import { armGif } from './gif-run.js';
         if (pending) {
           try { pending.settle(false, err); } catch (_) { /* */ }
         }
+        if (err?.final) break;
       }
     }
     throw lastErr || new Error('They are not in this secure chat right now');
@@ -1726,12 +1877,15 @@ import { armGif } from './gif-run.js';
 
   async function sendChunkReliable(room, file, partIndex, slice) {
     let lastErr = null;
+    const ackKey = `${file.bid}:${partIndex}`;
     for (let attempt = 0; attempt < CHUNK_SEND_ATTEMPTS; attempt += 1) {
       const mid = newMessageId();
       try {
         if (attempt > 0) await recoverLink(room);
         // Part ack from the peer is the only real proof; ignore relay "delivered".
-        const partAck = waitPartAck(file.bid, partIndex);
+        const partAck = waitPartAck(file.bid, partIndex, room.roomId);
+        partAck.catch(() => {});
+        chunkByMessage.set(mid, ackKey);
         const viaWs = attempt > 0 || !directLinkReady(room);
         await encryptAndSend(room, JSON.stringify({
           op: 'chunk',
@@ -1746,10 +1900,14 @@ import { armGif } from './gif-run.js';
         return mid;
       } catch (err) {
         lastErr = err;
-        const ack = pendingPartAcks.get(`${file.bid}:${partIndex}`);
+        const ack = pendingPartAcks.get(ackKey);
         if (ack) {
           try { ack.settle(false, err); } catch (_) { /* */ }
         }
+        // They are not online: parts are live only, so stop and let Continue resume.
+        if (err?.final) break;
+      } finally {
+        chunkByMessage.delete(mid);
       }
     }
     throw lastErr || new Error('Attachment chunk could not be delivered');
@@ -1766,6 +1924,14 @@ import { armGif } from './gif-run.js';
     else message.reactions.push({ emoji, user });
   }
 
+  function hasReaction(message, emoji, user) {
+    return (message?.reactions || []).some((row) => row.emoji === emoji && row.user === user);
+  }
+
+  function setReaction(message, emoji, user, on) {
+    if (hasReaction(message, emoji, user) !== !!on) toggleReaction(message, emoji, user);
+  }
+
   function applyOp(room, parsed) {
     const message = findMsg(room, parsed.target);
     if (parsed.op === 'delete') {
@@ -1780,21 +1946,27 @@ import { armGif } from './gif-run.js';
       message.text = parsed.text;
       message.edited = true;
     } else if (parsed.op === 'react' && parsed.emoji && parsed.user) {
-      toggleReaction(message, parsed.emoji, parsed.user);
+      if (parsed.state === null || parsed.state === undefined) {
+        toggleReaction(message, parsed.emoji, parsed.user);
+      } else {
+        setReaction(message, parsed.emoji, parsed.user, parsed.state);
+      }
     }
   }
 
+  /** Edits, reactions and deletes are held like chat text, so they arrive too. */
   async function sendControl(room, payload) {
     if (!room?.open || !room.aes) throw new Error(`Waiting for ${room.peer}`);
-    await encryptAndSend(room, JSON.stringify(payload));
+    await sendHeld(room, JSON.stringify(payload), newMessageId());
   }
 
   async function react(id, emoji) {
     const room = viewing ? rooms.get(viewing) : null;
     const message = findMsg(room, id);
     if (!room || !message || !emoji) return;
-    await sendControl(room, { op: 'react', i: id, e: emoji, u: me() });
-    toggleReaction(message, emoji, me());
+    const on = !hasReaction(message, emoji, me());
+    await sendControl(room, { op: 'react', i: id, e: emoji, u: me(), s: on ? 1 : 0 });
+    setReaction(message, emoji, me(), on);
     saveStore();
     paint(room);
   }
@@ -1858,7 +2030,7 @@ import { armGif } from './gif-run.js';
     const message = findMsg(room, id);
     if (!room || !message) return;
     if (act === 'reply') {
-      global.AirdChatPage?.setReply?.(id);
+      global.AirdChatPage?.setReply?.(id, quoteOf(message));
       return;
     }
     if (act === 'copy') {
@@ -1891,7 +2063,8 @@ import { armGif } from './gif-run.js';
     if (!room) throw new Error('Open Enhanced Secure Chat before sending a GIF');
     if (!gif) throw new Error('Could not send GIF');
     if (!room.open || !room.aes) throw new Error(`Waiting for ${room.peer}`);
-    const plain = packPayload('', [], reply, gif);
+    const linked = replyMeta(room, reply);
+    const plain = packPayload('', [], linked, gif);
     const messageId = newMessageId();
     const outbound = {
       id: messageId,
@@ -1902,8 +2075,8 @@ import { armGif } from './gif-run.js';
       at: Date.now(),
       status: 'sending',
       sendingSince: Date.now(),
-      replyId: reply?.id || '',
-      quote: reply?.id ? String(reply.quote || quoteOf(findMsg(room, reply.id))).slice(0, 80) : '',
+      replyId: linked?.id || '',
+      quote: linked?.quote || '',
       reactions: [],
       edited: false,
     };
@@ -1912,11 +2085,13 @@ import { armGif } from './gif-run.js';
     paint(room);
     scheduleStuckPaint(room);
     try {
-      await encryptAndSendReliable(room, plain, messageId, { confirm: 'decrypted' });
+      await sendHeld(room, plain, messageId);
       saveStore();
       paint(room);
     } catch (err) {
+      if (!isPendingSend(outbound.status)) throw err;
       outbound.status = 'failed';
+      delete outbound.sendingSince;
       saveStore();
       paint(room);
       throw err;
@@ -1942,7 +2117,8 @@ import { armGif } from './gif-run.js';
         size: file.size,
       });
     }
-    const plain = packPayload(caption, stubs, reply);
+    const linked = replyMeta(room, reply);
+    const plain = packPayload(caption, stubs, linked);
     const messageId = newMessageId();
     const outbound = {
       id: messageId,
@@ -1952,8 +2128,8 @@ import { armGif } from './gif-run.js';
       at: Date.now(),
       status: 'sending',
       sendingSince: Date.now(),
-      replyId: reply?.id || '',
-      quote: reply?.id ? String(reply.quote || quoteOf(findMsg(room, reply.id))).slice(0, 80) : '',
+      replyId: linked?.id || '',
+      quote: linked?.quote || '',
       reactions: [],
       edited: false,
     };
@@ -1962,8 +2138,17 @@ import { armGif } from './gif-run.js';
     paint(room);
     scheduleStuckPaint(room);
     try {
-      // Require peer decrypt — server/DC "sent" is not delivery.
-      await encryptAndSendReliable(room, plain, messageId, { confirm: 'decrypted' });
+      // The server holds the text until their tab confirms it (Delivered).
+      await sendHeld(room, plain, messageId);
+    } catch (err) {
+      if (!isPendingSend(outbound.status)) throw err;
+      outbound.status = 'failed';
+      delete outbound.sendingSince;
+      saveStore();
+      paint(room);
+      throw err;
+    }
+    try {
       for (const file of chunks) {
         for (let p = 0; p < file.parts; p += 1) {
           const start = p * CHUNK_RAW_BYTES;
@@ -2008,9 +2193,10 @@ import { armGif } from './gif-run.js';
       await flushMedia();
       status('');
     } catch (err) {
-      rejectAllPending(err);
-      failLastOutbound(room.roomId, err.message || 'Attachment could not be delivered');
-      throw err;
+      // The text was sent. File parts are live only: the file stays half sent
+      // with a Continue button. Not throwing keeps the chat page from putting
+      // the text back in the composer, which would send it twice.
+      status(`${err.message || 'A file did not finish sending'}. Tap Continue when ${room.peer} is back.`);
     }
     saveStore();
     paint(room);
@@ -2063,6 +2249,8 @@ import { armGif } from './gif-run.js';
       if (viewing === room.roomId) paint(room);
       return;
     }
+    // Already accepted. A replayed invite must not close the open chat.
+    if (room.privateKey || room.aes) return;
     // Duplicate invite frames (rejoin / wake) — update keys quietly, no spam.
     const same =
       room.requested
@@ -2094,7 +2282,7 @@ import { armGif } from './gif-run.js';
 
   async function onRoom(msg) {
     const room = await ensureRoom(msg.room_id, msg.peer);
-    room.open = false;
+    if (!room.aes) room.open = false;
     if (room.publicJwk) room.requested = false;
     saveStore();
     if (room.publicJwk && !await sendJoin(room)) {
@@ -2138,6 +2326,7 @@ import { armGif } from './gif-run.js';
     if (viewing === room.roomId) paint(room);
     global.AirdChatPage?.refreshList?.();
     status(`Enhanced Secure Chat with ${room.peer} is ready`);
+    resendUnconfirmed(room);
   }
 
   async function decryptInbound(room, msg) {
@@ -2163,8 +2352,14 @@ import { armGif } from './gif-run.js';
       const parsed = parsePayload(decoded);
       if (parsed.op) {
         if (!room.seenCtl) room.seenCtl = new Set();
-        if (room.seenCtl.has(msg.message_id)) return;
+        const held = !LIVE_OPS.has(parsed.op);
+        if (room.seenCtl.has(msg.message_id)) {
+          // A resend after a lost receipt: confirm again so the server drops it.
+          if (held) sendReceipt(room, msg.message_id, 'decrypted');
+          return;
+        }
         room.seenCtl.add(msg.message_id);
+        if (held) sendReceipt(room, msg.message_id, 'decrypted');
         if (parsed.op === 'chunk') {
           await applyChunk(room, parsed);
         } else if (parsed.op === 'need') {
@@ -2173,6 +2368,7 @@ import { armGif } from './gif-run.js';
           await handleAskNeed(room, parsed);
         } else if (parsed.op === 'rtc') {
           await handleRtcSignal(room, parsed);
+          return;
         } else {
           applyOp(room, parsed);
         }
@@ -2245,10 +2441,11 @@ import { armGif } from './gif-run.js';
   }
 
   function receiptLabel(status) {
-    // "Delivered" only after the peer decrypts — relay/DC write is still Sending…
+    // "delivered" is the server's receipt: it holds the message for their tab.
+    // "Delivered" is shown only after their tab decrypts it.
     if (status === 'seen') return 'Seen';
     if (status === 'decrypted') return 'Delivered';
-    if (status === 'delivered') return 'Sending…';
+    if (status === 'delivered') return 'Sent';
     if (status === 'sending') return 'Sending…';
     if (status === 'failed') return 'Message not sent';
     return '';
@@ -2281,6 +2478,36 @@ import { armGif } from './gif-run.js';
       paint(room);
       scheduleStuckPaint(room);
     }
+  }
+
+  /**
+   * The server names the room and message an error belongs to. Only that send
+   * fails, and only a room the server no longer has is removed. Errors without
+   * a name (an invite that could not start) are shown and change nothing else.
+   */
+  function onEnhancedError(msg) {
+    const text = String(msg.message || 'Enhanced Secure Chat failed');
+    const roomId = String(msg.room_id || '');
+    const messageId = String(msg.message_id || '');
+    if (messageId) {
+      const err = new Error(text);
+      // "not open" happens while a rejoin is still landing. Retry that.
+      // gone / offline / full will not succeed on another attempt.
+      err.final = msg.code === 'gone' || msg.code === 'offline' || msg.code === 'full';
+      const pending = pendingDeliveries.get(messageId);
+      if (pending) pending.settle(false, err);
+      const partKey = chunkByMessage.get(messageId);
+      const partWait = partKey ? pendingPartAcks.get(partKey) : null;
+      if (partWait) partWait.settle(false, err);
+      if (!pending && !partWait && roomId) failMessage(roomId, messageId, text);
+    }
+    if (roomId && msg.code === 'gone' && rooms.has(roomId)) {
+      const peer = rooms.get(roomId)?.peer || 'them';
+      wipe(roomId);
+      status(`Enhanced Secure Chat with ${peer} has ended`);
+      return;
+    }
+    if (!messageId) status(text);
   }
 
   function onPartAck(msg) {
@@ -2349,22 +2576,11 @@ import { armGif } from './gif-run.js';
       else if (msg.type === 'enhanced_typing') onTyping(msg);
       else if (msg.type === 'enhanced_ended') {
         clearTyping();
-        rejectAllPending('Secure chat ended');
         wipe(msg.room_id);
       }
-      else if (msg.type === 'enhanced_error') {
-        const text = msg.message || 'Enhanced Secure Chat failed';
-        status(text);
-        rejectAllPending(text);
-        const rid = viewing || [...rooms.values()].find((r) => r.open)?.roomId;
-        const room = rid ? rooms.get(rid) : null;
-        const last = room?.messages?.[room.messages.length - 1];
-        if (room && last?.mine && last.status === 'sending') {
-          failLastOutbound(rid, text);
-        }
-      }
+      else if (msg.type === 'enhanced_error') onEnhancedError(msg);
       else if (msg.type === 'error' && msg.message === 'Message too large') {
-        rejectAllPending('Attachment chunk was too large');
+        rejectPartAcks('Attachment chunk was too large');
         status('Attachment chunk was too large for chat — try again or update the app.');
       }
       else if (msg.type === 'chat_ws_open') rejoin();
@@ -2373,9 +2589,19 @@ import { armGif } from './gif-run.js';
     }
   }
 
+  const FAST_TYPES = new Set([
+    'enhanced_receipt', 'enhanced_part_ack', 'enhanced_error', 'enhanced_typing',
+  ]);
+
   function onEvent(msg) {
     if (!ready) {
       queued.push(msg);
+      return;
+    }
+    // A file decrypt or key check on the chain used to hold the server ack
+    // past the send timeout, so a message that was accepted showed as failed.
+    if (msg && FAST_TYPES.has(msg.type)) {
+      handle(msg).catch((err) => status(err.message || 'Enhanced Secure Chat failed'));
       return;
     }
     handleChain = handleChain

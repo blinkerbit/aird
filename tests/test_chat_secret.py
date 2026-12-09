@@ -37,9 +37,8 @@ def test_enhanced_secure_room_relays_without_storing_plaintext():
     assert peer == "bob"
     assert blob["ct"]
     assert hub.peer_for("bob", room["room_id"]) == "alice"
-    pending = hub.pending_for("bob")
-    assert pending[0]["type"] == "enhanced_open"
-    assert "ct" not in pending[0]
+    # Tab-scoped: nothing is replayed to other devices or tabs on connect.
+    assert hub.pending_for("bob") == []
 
 
 def test_enhanced_secure_close_and_drop_remove_the_room():
@@ -81,9 +80,7 @@ def test_enhanced_secure_invite_reaches_another_process(tmp_path):
         "from": "alice",
         "epk": _jwk(7),
     })
-    pending = right.pending_for("bob")
-    assert pending[0]["type"] == "enhanced_request"
-    assert pending[0]["room_id"] == room["room_id"]
+    assert right.pending_for("bob") == []
     notes = right.take_outbox({"bob"})
     assert notes[0][0] == "bob"
     assert notes[0][1]["type"] == "enhanced_request"
@@ -92,7 +89,7 @@ def test_enhanced_secure_invite_reaches_another_process(tmp_path):
     peer, blob = left.relay("alice", room["room_id"], _blob())
     assert peer == "bob"
     assert blob["ct"]
-    assert "ct" not in left.pending_for("bob")[0]
+    assert left.pending_for("bob") == []
 
 
 def test_enhanced_outbox_is_claimed_once(tmp_path):

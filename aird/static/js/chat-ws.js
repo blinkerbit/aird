@@ -14,9 +14,15 @@ import { createReconnectingSocket, sameOriginWsUrl } from './core/ws.js';
 
   const PING_MS = 25000;
   const PROBE_MS = 2000;
+  /**
+   * A socket can die without closing (mobile network change, NAT timeout) and
+   * still report OPEN; anything sent then is lost. No pong this long → reconnect.
+   */
+  const PONG_WAIT_MS = 10000;
   const listeners = new Set();
   let pingTimer = null;
   let probeTimer = null;
+  let pongTimer = null;
   let lastPongAt = 0;
 
   function hasChatUi() {
@@ -63,17 +69,39 @@ import { createReconnectingSocket, sameOriginWsUrl } from './core/ws.js';
   }
 
   function stopPing() {
+    if (pongTimer != null) {
+      clearTimeout(pongTimer);
+      pongTimer = null;
+    }
     if (pingTimer == null) return;
     clearInterval(pingTimer);
     pingTimer = null;
   }
 
+  function pageVisible() {
+    return global.document?.visibilityState !== 'hidden';
+  }
+
+  function ping() {
+    if (!live.isOpen()) return;
+    const sentAt = Date.now();
+    if (!live.send({ type: 'ping' })) {
+      live.reconnect();
+      return;
+    }
+    if (pongTimer != null) return;
+    pongTimer = setTimeout(() => {
+      pongTimer = null;
+      if (lastPongAt >= sentAt) return;
+      // A hidden page's timers run late; wake() probes again when it is shown.
+      if (!pageVisible()) return;
+      live.reconnect();
+    }, PONG_WAIT_MS);
+  }
+
   function startPing() {
     stopPing();
-    pingTimer = setInterval(() => {
-      if (!live.isOpen()) return;
-      live.send({ type: 'ping' });
-    }, PING_MS);
+    pingTimer = setInterval(ping, PING_MS);
   }
 
   function connect() {
@@ -119,12 +147,14 @@ import { createReconnectingSocket, sameOriginWsUrl } from './core/ws.js';
       live.reconnect();
       return;
     }
+    // A probe is already waiting for its pong. Starting another would push the
+    // reconnect back every time something wakes the socket.
+    if (probeTimer != null) return;
     const sentAt = Date.now();
     if (!live.send({ type: 'ping' })) {
       live.reconnect();
       return;
     }
-    clearProbe();
     probeTimer = setTimeout(() => {
       probeTimer = null;
       if (lastPongAt >= sentAt) return;
