@@ -79,6 +79,46 @@ describe('JmapClient', () => {
     expect(sleep).toHaveBeenCalledWith(3000);
   });
 
+  it('waits when Stalwart is busy with the same person\'s other requests, but not on a final limit', async () => {
+    const sleep = vi.fn(() => Promise.resolve());
+    const { server, client } = setup({}, { sleep });
+    await client.session();
+    // As recorded through the gateway (web/tests/fixtures/jmap/concurrency-limit.json): HTTP 400, no Retry-After.
+    const busy = { type: 'urn:ietf:params:jmap:error:limit', status: 400, detail: 'The request exceeds the maximum number of concurrent requests.', limit: 'maxConcurrentRequests' };
+    const problem = { 'Content-Type': 'application/problem+json' };
+    server.failNext({ status: 400, headers: problem, body: busy });
+    await expect(client.call('Email/get', { accountId: 'a1', ids: ['e1'] })).resolves.toMatchObject({ list: [{ id: 'e1' }] });
+    expect(sleep).toHaveBeenCalledWith(1000);
+    server.failNext({ status: 400, headers: problem, body: { ...busy, limit: 'maxSizeRequest', detail: 'Too big.' } });
+    await expect(client.call('Email/get', { accountId: 'a1', ids: ['e1'] })).rejects.toMatchObject({ code: 'jmap', jmapType: 'limit' });
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it("never has more requests out at once than the session's maxConcurrentRequests", async () => {
+    const server = new FakeJmap({ maxObjectsInGet: 1, maxCallsInRequest: 1 });
+    server.put('Email', Array.from({ length: 6 }, (_, index) => ({ id: `e${index + 1}`, subject: `S${index + 1}`, mailboxIds: { inbox: true }, receivedAt: '2026-12-01T00:00:00Z' })));
+    let out = 0;
+    let most = 0;
+    const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      out += 1;
+      most = Math.max(most, out);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        return await server.fetch(input, init);
+      } finally {
+        out -= 1;
+      }
+    };
+    const client = new JmapClient({ http: createHttp({ xsrf: () => 'x', fetch, base: 'http://aird.test' }), sleep: () => Promise.resolve() });
+    await client.session();
+    most = 0;
+    // One id per call and one call per request: six requests, the fake's session allows four at once.
+    const result = await client.call('Email/get', { accountId: 'a1', ids: ['e1', 'e2', 'e3', 'e4', 'e5', 'e6'] });
+    expect(result.list).toHaveLength(6);
+    expect(server.requests).toHaveLength(6);
+    expect(most).toBe(4);
+  });
+
   it('fails one call without failing the rest of its request', async () => {
     const { server, client } = setup();
     server.failMethod('Mailbox/get', 'forbidden');
