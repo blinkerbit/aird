@@ -61,4 +61,6 @@ export interface SectionManifest {
   settings?: readonly SettingDef[];
   /** Live topic areas this section listens to, for example ['mail']. */
   liveTopics?: readonly string[];
+  /** Only on staging servers (AIRD_STAGING=1), like the kit gallery at /dev/kit. */
+  staging?: boolean;
 }

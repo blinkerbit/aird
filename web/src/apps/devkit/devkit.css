@@ -1,0 +1,85 @@
+/* The kit gallery's layout only; the components bring their own styles. */
+.devkit-screen {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: 1rem;
+}
+.devkit-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.devkit-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box);
+  background: var(--color-base-100);
+}
+.devkit-block-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.devkit-block-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.devkit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.devkit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+.devkit-card {
+  border: 1px dashed color-mix(in oklab, var(--color-base-content) 18%, transparent);
+  border-radius: var(--radius-box);
+}
+.devkit-context {
+  display: flex;
+  min-height: 5rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed color-mix(in oklab, var(--color-base-content) 25%, transparent);
+  border-radius: var(--radius-box);
+  font-size: 0.875rem;
+  color: var(--fg-muted);
+  user-select: none;
+}
+.devkit-hint {
+  border-bottom: 1px dotted currentColor;
+  font-size: 0.875rem;
+  cursor: help;
+}
+.devkit-note {
+  font-size: 0.8rem;
+  color: var(--fg-muted);
+}
+.devkit-list {
+  height: 24rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box);
+  overflow: hidden;
+}
+.devkit-list-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}

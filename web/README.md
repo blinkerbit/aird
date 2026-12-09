@@ -45,16 +45,25 @@ Run builds and tests with `nice`: the server also runs production.
 
 Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.config.mjs`).
 
-1. **Imports.** A section imports its own folder, `@kit`, `@contracts/*`, `@lib/*`,
-   and the public entries `@engine`, `@actions`, `@query`, `@shell`. Never another
-   section, never engine or shell internals, never `aird/static/js` directly.
-   Sections share through contracts, actions and search providers.
+1. **Imports.** A section imports its own folder, kit parts (`@kit/button`,
+   `@kit/menu`, …), `@contracts/*`, `@lib/*`, and the public entries `@engine`,
+   `@actions`, `@query`, `@shell`. Never another section, never engine or shell
+   internals, never `aird/static/js` directly. Sections share through contracts,
+   actions and search providers. The kit has no index file on purpose: esbuild
+   can't split code through one, so a page would load every kit part.
+   `web/package.json` marks the app free of import-time side effects, so nothing
+   may rely on being imported for its side effects (register things by calling
+   a function).
 2. **Network and storage.** Only `engine/` uses `fetch`, WebSocket, IndexedDB and
    cookies; only `lib/storage` uses localStorage. Sections ask the engine.
 3. **HTML.** No `innerHTML` or `dangerouslySetInnerHTML`. Mail HTML is cleaned with
    DOMPurify in `lib/sanitize` and shown in a sandboxed frame without scripts.
-4. **Look and feel.** Theme tokens only, no hex colours. Kit date and time pickers,
-   no native date inputs. Motion from `kit/motion`, honouring reduced motion.
+4. **Look and feel.** Theme tokens only, no hex colours. Text colours come from
+   `--fg-muted`, `--fg-accent`, `--fg-error`, … (`text-fg-*` classes), never from
+   opacity or a raw theme colour: they keep 4.5:1 contrast in all ten themes
+   (`web/src/styles/tokens.css`; the gallery's axe test checks every theme).
+   Kit date and time pickers, no native date inputs. Motion from `kit/motion`,
+   honouring reduced motion.
    Every interactive element shows hover, press, focus, loading, success, error
    and disabled states: every action, hover included, gets visible feedback.
 5. **Words.** Every visible string goes through `t('<section>.<key>')`, with

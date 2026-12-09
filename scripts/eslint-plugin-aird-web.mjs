@@ -17,7 +17,6 @@ import path from 'node:path';
 
 const ALIASES = [
   [/^@contracts\/(.*)$/, 'contracts/$1'],
-  [/^@kit$/, 'kit/index'],
   [/^@kit\/(.*)$/, 'kit/$1'],
   [/^@engine$/, 'engine/index'],
   [/^@engine\/(.*)$/, 'engine/$1'],

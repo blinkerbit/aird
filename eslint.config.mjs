@@ -129,6 +129,10 @@ const webConfigs = [
       "no-restricted-globals": "off",
       "no-restricted-properties": "off",
       "no-restricted-syntax": "off",
+      // Testing Library's act() is thenable but usually needn't be awaited,
+      // and test harness components don't need read-only props.
+      "@typescript-eslint/no-floating-promises": "off",
+      "sonarjs/prefer-read-only-props": "off",
     },
   },
 ];
