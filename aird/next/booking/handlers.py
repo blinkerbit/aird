@@ -252,17 +252,13 @@ class ManageIcsHandler(_Public):
 def shell_assets(handler: BaseHandler) -> str:
     """Script and style tags for the guest booking app, from the foundation's asset helper.
 
-    Empty until the helper exists; the page then shows its ``<noscript>`` text.
+    Empty while the build has no guest entry, or if the helper fails; the page
+    then shows its ``<noscript>`` text.
     """
+    from aird.next.core.assets import public_entry_tags
+
     try:
-        from aird.next.core import assets  # type: ignore[attr-defined]
-    except ImportError:
-        return ""
-    tags = getattr(assets, "public_entry_tags", None)
-    if tags is None:
-        return ""
-    try:
-        return str(tags(handler, "booking"))
+        return str(public_entry_tags(handler, "booking"))
     except Exception:
         logger.exception("booking shell: asset helper failed")
         return ""

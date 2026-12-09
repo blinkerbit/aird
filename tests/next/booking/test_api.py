@@ -6,9 +6,7 @@ import json
 import os
 import shutil
 import sqlite3
-import sys
 import tempfile
-import types
 from unittest import mock
 
 import tornado.testing
@@ -305,8 +303,10 @@ class BookingApiTest(tornado.testing.AsyncHTTPTestCase):
 
     def test_guest_shell_takes_the_foundations_asset_tags(self):
         self.setup_page()
-        helper = types.ModuleType("aird.next.core.assets")
-        helper.public_entry_tags = lambda handler, entry: f'<script type="module" src="/next/{entry}.js" nonce="{handler.get_csp_nonce()}"></script>'
-        with mock.patch.dict(sys.modules, {"aird.next.core.assets": helper}):
+
+        def fake(handler, entry):
+            return f'<script type="module" src="/next/{entry}.js" nonce="{handler.get_csp_nonce()}"></script>'
+
+        with mock.patch("aird.next.core.assets.public_entry_tags", fake):
             response = self.call("/book/ana", user=None, raw=True)
         assert b'<script type="module" src="/next/booking.js" nonce="' in response.body
