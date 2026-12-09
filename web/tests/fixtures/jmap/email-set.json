@@ -1,0 +1,59 @@
+{
+  "name": "email-set",
+  "description": "Mark one unread inbox email as read.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Email/set",
+          {
+            "accountId": "A-ana",
+            "ifInState": "st-3",
+            "update": {
+              "E-design-review-invite": {
+                "keywords/$seen": true
+              }
+            }
+          },
+          "0"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "methodResponses": [
+        [
+          "Email/set",
+          {
+            "accountId": "A-ana",
+            "oldState": "st-3",
+            "newState": "st-5",
+            "updated": {
+              "E-design-review-invite": null
+            }
+          },
+          "0"
+        ]
+      ],
+      "sessionState": "st-2"
+    }
+  }
+}
