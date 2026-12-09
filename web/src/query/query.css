@@ -1,0 +1,23 @@
+/* The search box with its filter chips (query/input.tsx). Same layer as the
+   kit (see kit.css): beats daisyUI, loses to plain utilities. */
+@layer utilities {
+@layer kit {
+  .kit-query {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+  .kit-query-box > input {
+    min-width: 4rem;
+  }
+  .kit-query-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+}

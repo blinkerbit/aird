@@ -11,6 +11,7 @@ import { cx } from '../cx';
 import { describedBy, FieldFrame } from '../field';
 import { Icon } from '../icons';
 import { Popover } from '../popover';
+import { OptionList, optionId } from '../options';
 
 export function hitKey(hit: SearchHit): string {
   return `${hit.ref.kind}:${hit.ref.accountId ?? ''}:${hit.ref.id}`;
@@ -159,7 +160,6 @@ interface PickerListProps {
 }
 
 function PickerList({ id, label, sections, active, loading, failed, onActive, onPick, renderHit }: Readonly<PickerListProps>) {
-  let index = -1;
   const total = sections.reduce((sum, section) => sum + section.hits.length, 0);
   let status: ComponentChildren = null;
   if (failed) {
@@ -172,32 +172,18 @@ function PickerList({ id, label, sections, active, loading, failed, onActive, on
     status = <div class="kit-picker-empty">{t(loading ? 'core.state.searching' : 'core.picker.noMatches')}</div>;
   }
   return (
-    <div id={id} role="listbox" aria-label={label} aria-busy={loading} class="kit-picker-list">
-      {sections.map((section) => (
-        <div key={section.key} role="group" aria-label={section.heading ?? undefined}>
-          {section.heading ? <div class="kit-picker-group">{section.heading}</div> : null}
-          {section.hits.map((hit) => {
-            index++;
-            const at = index;
-            return (
-              <div
-                key={hitKey(hit)}
-                id={`${id}-${at}`}
-                role="option"
-                aria-selected={at === active}
-                class={cx('kit-picker-option', at === active && 'kit-picker-option-active')}
-                onPointerDown={(event) => event.preventDefault()}
-                onPointerMove={() => onActive(at)}
-                onClick={() => onPick(hit)}
-              >
-                {renderHit ? renderHit(hit) : <DefaultHit hit={hit} />}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-      {status}
-    </div>
+    <OptionList
+      id={id}
+      label={label}
+      sections={sections.map((section) => ({ key: section.key, heading: section.heading, items: section.hits }))}
+      active={active}
+      itemKey={hitKey}
+      render={(hit) => (renderHit ? renderHit(hit) : <DefaultHit hit={hit} />)}
+      onActive={onActive}
+      onPick={onPick}
+      busy={loading}
+      status={status}
+    />
   );
 }
 
@@ -332,7 +318,7 @@ export function Picker(props: Readonly<PickerProps>) {
           aria-expanded={showList}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={showList && options[active] ? `${listId}-${active}` : undefined}
+          aria-activedescendant={showList && options[active] ? optionId(listId, active) : undefined}
           aria-describedby={describedBy(id, hint, error)}
           aria-invalid={error ? 'true' : undefined}
           onFocus={() => setOpen(true)}
