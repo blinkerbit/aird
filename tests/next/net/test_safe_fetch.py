@@ -174,6 +174,12 @@ class _Big(tornado.web.RequestHandler):
             self.write(b"x" * size)
 
 
+class _BigHead(tornado.web.RequestHandler):
+    def head(self):
+        self.set_header("Content-Length", str(50 * 1024 * 1024))
+        self.set_status(200)
+
+
 class _Bomb(tornado.web.RequestHandler):
     def get(self):
         payload = gzip.compress(b"\0" * (20 * 1024 * 1024))
@@ -191,7 +197,7 @@ class _Slow(tornado.web.RequestHandler):
 async def server():
     app = tornado.web.Application(
         [(r"/hello", _Hello), (r"/redirect", _Redirect), (r"/loop", _Loop), (r"/big", _Big),
-         (r"/bomb", _Bomb), (r"/slow", _Slow)]
+         (r"/bomb", _Bomb), (r"/slow", _Slow), (r"/bighead", _BigHead)]
     )
     sock, port = bind_unused_port()
     http = HTTPServer(app)
@@ -292,6 +298,12 @@ async def test_size_cap(server, chunked):
     assert len(small.body) == 1000
     with pytest.raises(sf.TooLarge):
         await fetcher.fetch(f"http://a.test:{server}/big?n=500000&chunked={chunked}")
+
+
+async def test_head_answers_are_not_held_to_the_body_cap(server):
+    fetcher, _ = _fetcher(server, {"a.test": [["127.0.0.1"]]}, max_bytes=1000)
+    result = await fetcher.fetch(f"http://a.test:{server}/bighead", method="HEAD")
+    assert result.status == 200 and result.body == b""
 
 
 async def test_gzip_bombs_stop_at_the_cap_after_decompression(server):
