@@ -101,7 +101,8 @@ class _TestAuth:
         name = self.request.headers.get("X-Test-User")
         if not name:
             return None
-        return {"username": name, "role": "user", "must_change_password": False}
+        role = self.request.headers.get("X-Test-Role") or "user"
+        return {"username": name, "role": role, "must_change_password": False}
 
 
 def with_test_auth(routes: list) -> list:
