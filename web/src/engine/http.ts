@@ -96,6 +96,25 @@ function withQuery(url: string, query: RequestOptions['query']): string {
   return `${url}${url.includes('?') ? '&' : '?'}${text}`;
 }
 
+const JMAP_ERROR = 'urn:ietf:params:jmap:error:';
+/** JMAP limits that pass once an earlier request finishes (RFC 8620 3.6.1). */
+const BUSY_LIMITS = new Set(['maxConcurrentRequests', 'maxConcurrentUpload']);
+
+/**
+ * A JMAP request-level error. Stalwart answers too many requests at once with
+ * HTTP 400 and no Retry-After: a rate limit to wait out, unlike a request that
+ * is too big, which fails for good.
+ */
+function jmapRequestError(
+  body: Record<string, unknown> | null,
+  type: string,
+  info: { readonly status: number; readonly retryAfter: number | undefined; readonly detail: string | undefined },
+): EngineError {
+  const name = type.slice(JMAP_ERROR.length);
+  const busy = name === 'limit' && typeof body?.limit === 'string' && BUSY_LIMITS.has(body.limit);
+  return new EngineError({ code: busy ? 'rate_limited' : 'jmap', status: info.status, jmapType: name, retryAfter: info.retryAfter, message: info.detail ?? type });
+}
+
 function retryAfterSeconds(response: Response, body: Record<string, unknown> | null): number | undefined {
   const fromBody = body?.retryAfter;
   if (typeof fromBody === 'number' && fromBody >= 0) return fromBody;
@@ -140,10 +159,8 @@ export async function errorFromResponse(response: Response): Promise<EngineError
     const code: EngineErrorCode = gatewayType === 'urn:aird:gateway:rateLimited' ? 'rate_limited' : 'gateway';
     return new EngineError({ code, status, gateway: gatewayType, retryAfter, message: detail ?? gatewayType });
   }
-  const jmapType = typeof body?.type === 'string' && body.type.startsWith('urn:ietf:params:jmap:error:') ? body.type : undefined;
-  if (jmapType) {
-    return new EngineError({ code: 'jmap', status, jmapType: jmapType.slice('urn:ietf:params:jmap:error:'.length), message: detail ?? jmapType });
-  }
+  const jmapType = typeof body?.type === 'string' && body.type.startsWith(JMAP_ERROR) ? body.type : undefined;
+  if (jmapType) return jmapRequestError(body, jmapType, { status, retryAfter, detail });
   const fromBody = typeof body?.error === 'string' ? BODY_CODES[body.error] : undefined;
   const code = fromBody ?? STATUS_CODES[status] ?? (status >= 500 ? 'internal' : 'bad_request');
   return new EngineError({ code, status, retryAfter, message: detail ?? (typeof body?.error === 'string' ? body.error : `HTTP ${status}`) });

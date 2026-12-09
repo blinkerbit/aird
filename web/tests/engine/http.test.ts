@@ -83,6 +83,16 @@ describe('http', () => {
     await expect(http.get('/a')).rejects.toMatchObject({ code: 'internal', status: 500, message: 'Kaput' });
   });
 
+  it("treats Stalwart's 'too many requests at once' as a rate limit, and other limits as final", async () => {
+    // As recorded through the gateway (web/tests/fixtures/jmap/concurrency-limit.json).
+    const busy = { type: 'urn:ietf:params:jmap:error:limit', status: 400, detail: 'The request exceeds the maximum number of concurrent requests.', limit: 'maxConcurrentRequests' };
+    const problem = { 'Content-Type': 'application/problem+json' };
+    const answers = [json(busy, 400, problem), json({ ...busy, limit: 'maxSizeRequest', detail: 'Too big.' }, 400, problem)];
+    const { http } = setup(() => answers.shift()!);
+    await expect(http.post('/api/mail/jmap', {})).rejects.toMatchObject({ code: 'rate_limited', status: 400, jmapType: 'limit', message: busy.detail });
+    await expect(http.post('/api/mail/jmap', {})).rejects.toMatchObject({ code: 'jmap', jmapType: 'limit', message: 'Too big.' });
+  });
+
   it('tells reachability and maps no network to offline', async () => {
     const onReachability = vi.fn();
     let up = false;
