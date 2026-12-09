@@ -101,3 +101,26 @@ def test_prepare_database_before_fork_never_raises(monkeypatch, caplog):
     monkeypatch.setattr(main, "get_data_dir", broken)
     main._prepare_database_before_fork()
     assert "each worker will try" in caplog.text
+
+
+def test_bulk_tcp_listener_binds_the_configured_address(monkeypatch):
+    """AIRD_BULK_PORT's raw TCP listener follows AIRD_BIND_ADDRESS too."""
+    import types
+
+    from aird import main
+    from aird.core.bulk import tcp_server
+
+    monkeypatch.setenv("AIRD_BIND_ADDRESS", "127.0.0.1")
+    monkeypatch.setenv("AIRD_BULK_PORT", "0")
+    monkeypatch.setattr("aird.main.tornado.process.task_id", lambda: None)
+    # start() sets the module's globals; put them back afterwards.
+    for name in ("_server", "_bulk_tcp_port"):
+        monkeypatch.setattr(tcp_server, name, getattr(tcp_server, name, None), raising=False)
+    app = types.SimpleNamespace(settings={"app_context": object(), "cookie_secret": "s"})
+    main._maybe_start_bulk_server(app, 8000)
+    server = app.settings["bulk_tcp_server"]
+    try:
+        assert server._sock.getsockname()[0] == "127.0.0.1"
+        assert server.port > 0
+    finally:
+        server.stop()
