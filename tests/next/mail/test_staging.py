@@ -29,7 +29,7 @@ from tornado.simple_httpclient import SimpleAsyncHTTPClient
 
 from aird.net import safe_fetch
 from aird.next import live as next_live
-from aird.next.mail import creds, gateway, links, live, timers, upstream
+from aird.next.mail import creds, gateway, links, live, push_actions, timers, upstream
 from tests.next.mail.conftest import Server, check
 from tests.next.mail.test_timers import FakeQueue
 
@@ -77,7 +77,7 @@ async def staged(conn, flags_on, monkeypatch):
     conn.commit()
     client = SimpleAsyncHTTPClient(force_instance=True, max_clients=16, max_body_size=1 << 40)
     upstream.set_http_client(client)
-    server = Server([*gateway.routes(), *links.routes()], conn)
+    server = Server([*gateway.routes(), *links.routes(), *push_actions.routes()], conn)
     yield SimpleNamespace(conn=conn, server=server, url=url, users=data["users"])
     server.close()
     upstream.set_http_client(None)
@@ -179,13 +179,11 @@ async def test_gateway(staged):
             ["Email/set", {"accountId": "g", "destroy": [created["id"]]}, "d"]]}, user="ana")
 
 
-async def test_live_bridge(staged, monkeypatch):
+async def test_live_bridge(staged, monkeypatch, pushes):
     sent: list[dict] = []
-    pushes: list[dict] = []
     next_live.set_transport(lambda username, payload: sent.append(payload))
     monkeypatch.setattr(live, "START_SPREAD_S", 0.0)
-    bridge = live.Bridge(wanted=lambda: ["ana"], prefs=lambda u: {}, deliver=lambda **kw: pushes.append(kw),
-                         rand=lambda: 0.0)
+    bridge = live.Bridge(wanted=lambda: ["ana"], prefs=lambda u: {}, rand=lambda: 0.0)
     subject = f"bridge staging check {uuid.uuid4().hex[:6]}"
     try:
         await bridge.reconcile()
@@ -194,12 +192,21 @@ async def test_live_bridge(staged, monkeypatch):
         # ben's mail is local and authenticated, so it reaches ana's Inbox.
         await send_as(staged, "ben", "ana@mailserver.test", subject)
         await until(lambda: pushes, message="push for the new mail")
-        payload = check("PushPayloadV2", pushes[0]["push_payload"])
+        payload = pushes[0]["payload"]  # checked as a PushPayloadV2 by the fixture
         assert payload["kind"] == "mail.new" and subject in payload["body"]
         assert [a["id"] for a in payload["actions"]] == ["archive", "read"]
         states = [p for p in sent if p["type"] == "live_state"]
         assert states and check("LiveState", states[0])["topic"] == "mail:g"
-        check("Notify", next(p for p in sent if p["type"] == "notify"))
+        note = check("Notify", next(p for p in sent if p["type"] == "notify"))
+        assert note["notifyId"] == payload["notifyId"]
+        # The Mark read button, as the service worker presses it (no XSRF token).
+        response, _ = await staged.server.call("/api/mail/act", "POST", {"token": payload["actions"][1]["token"]},
+                                               xsrf=False)
+        assert response.code == 204
+        email_id = note["entity"]["id"]
+        answer = await jmap(staged, "ana", [["Email/get", {"accountId": "g", "ids": [email_id],
+                                                           "properties": ["keywords"]}, "k"]])
+        assert upstream.result(answer, "k")["list"][0]["keywords"].get("$seen") is True
     finally:
         bridge.stop_all()
         next_live.set_transport(None)
@@ -208,11 +215,9 @@ async def test_live_bridge(staged, monkeypatch):
         await destroy_by_subject(staged, "ben", "h", subject)
 
 
-async def test_timers(staged, monkeypatch):
-    pushes: list[dict] = []
+async def test_timers(staged, monkeypatch, pushes):
     notes: list[dict] = []
     monkeypatch.setattr(timers, "_learned_hold_s", None)
-    monkeypatch.setattr(timers, "_deliver", lambda **kw: pushes.append(kw))
     next_live.set_transport(lambda username, payload: notes.append(payload))
     queue = FakeQueue()
     inbox = await role_mailbox(staged, "ana", "g", "inbox")

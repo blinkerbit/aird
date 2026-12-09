@@ -54,10 +54,6 @@ CREATE TABLE IF NOT EXISTS mail_status (
     snapshot TEXT NOT NULL,
     updated_at REAL NOT NULL
 );
-CREATE TABLE IF NOT EXISTS mail_used_tokens (
-    jti TEXT PRIMARY KEY,
-    used_at REAL NOT NULL
-);
 """
 
 

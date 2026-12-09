@@ -52,7 +52,7 @@ class FakeQueue:
 
 
 @pytest.fixture
-async def world(conn, stalwart, flags_on, monkeypatch):
+async def world(conn, stalwart, flags_on, monkeypatch, pushes):
     add_person(conn, stalwart, "ana", account="g")
     found = JmapWorld()
     stalwart.world = found
@@ -60,9 +60,8 @@ async def world(conn, stalwart, flags_on, monkeypatch):
         found.add_mailbox("g", box, role)
     found.account("g")["identities"]["I1"] = {"id": "I1", "email": "ana@mailserver.test"}
     found.notes = []
-    found.pushes = []
+    found.pushes = pushes
     next_live.set_transport(lambda username, payload: found.notes.append(payload))
-    monkeypatch.setattr(timers, "_deliver", lambda **kw: found.pushes.append(kw))
     found.fake = stalwart
     monkeypatch.setattr(timers, "_learned_hold_s", None)
     yield found
@@ -93,7 +92,38 @@ def test_handlers_cover_the_mail_timer_kinds():
     from aird.next import contracts
 
     kinds = contracts.wire_schema()["definitions"]["TimerKind"]["enum"]
-    assert set(timers.timer_handlers()) == {k for k in kinds if k.startswith("mail.")}
+    assert set(timers.timer_handlers()) == set(timers.timer_validators()) == {k for k in kinds if k.startswith("mail.")}
+
+
+def test_validators_check_the_payload_of_their_own_kind():
+    validators = timers.timer_validators()
+    assert validators["mail.follow_up"]({"accountId": "g", "emailId": "M1", "since": "2026-12-09T10:00:00+05:30"}) == {
+        "accountId": "g", "emailId": "M1", "since": "2026-12-09T04:30:00Z"}
+    with pytest.raises(ValueError):
+        validators["mail.snooze"]({"accountId": "g", "emailId": "M1"})  # a follow-up payload
+
+
+async def test_people_can_schedule_mail_timers_over_http(conn, flags_on, monkeypatch):
+    """POST /api/timers takes the mail kinds now that the package lists validators."""
+    import aird.next.mail as mail
+    from aird.next import register
+    from aird.next.core import timers as queue
+    from tests.next.mail.conftest import Server
+
+    queue.ensure_schema(conn)
+    monkeypatch.setattr(register, "_found", [mail])
+    server = Server([(r"/api/timers", queue.TimersHandler)], conn)
+    try:
+        good = {"kind": "mail.send_later", "dueAt": "2027-01-01T09:00:00Z",
+                "payload": {"accountId": "g", "emailId": "M1", "identityId": "I1", "sendAt": "2027-01-01T09:00:00Z"}}
+        response, data = await server.call("/api/timers", "POST", good)
+        assert response.code == 201, data
+        assert check("Timer", data)["payload"]["sendAt"] == "2027-01-01T09:00:00Z"
+        bad = {**good, "payload": {"accountId": "g", "emailId": "../M1", "identityId": "I1"}}
+        response, data = await server.call("/api/timers", "POST", bad)
+        assert response.code == 400 and data["error"] == "bad_request"
+    finally:
+        server.close()
 
 
 # -- snooze -------------------------------------------------------------------------
@@ -112,7 +142,7 @@ async def test_snooze_brings_mail_back_unread(world):
     assert emails["M2"]["mailboxIds"] == {"news": True}
     note = check("Notify", world.notes[0])
     assert note["kind"] == "mail.snooze" and note["body"] == "Invoice"
-    check("PushPayloadV2", world.pushes[0]["push_payload"])
+    assert world.pushes[0]["notifyId"] == note["notifyId"]  # one id for the tab and the push
     # Running it again changes nothing and says nothing.
     row["state"] = "pending"
     assert (await queue.run(row))["state"] == "done"

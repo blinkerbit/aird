@@ -19,11 +19,14 @@ and what happens:
   ``mail_live_state`` so a reconnect can tell clients what they missed;
 * ``EmailDelivery`` means new mail: new, unread, non-draft messages in an Inbox
   (unless the person's preferences say otherwise, and never in muted accounts
-  or mailboxes) become an in-tab ``notify`` and a web push with a
-  ``PushPayloadV2`` body and Archive / Mark read buttons;
+  or mailboxes) go to ``aird.next.live.notify``: an in-tab ``notify`` plus a
+  web push with the same id and Archive / Mark read buttons
+  (:mod:`aird.next.mail.push_actions`);
 * ``CalendarAlert`` becomes a ``calendar.alert`` reminder the same way.
 
-Quiet hours stop the push, not the in-tab notification. A 401 flags the
+Preferences come from :func:`set_prefs_source` (the foundation maps the
+settings ``mail.notifications`` and ``notify.quiet_hours`` onto the keys read
+here). Quiet hours, or push turned off, stop the push, not the in-tab notice. A 401 flags the
 credential (:func:`aird.next.mail.creds.reject`) and that stream stops for
 good; other failures reconnect after a random, growing delay.
 """
@@ -36,7 +39,6 @@ import json
 import logging
 import random
 import time
-import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -73,6 +75,8 @@ START_SPREAD_S = 10.0
 RECHECK_S = 300.0
 MAX_EVENT_BYTES = 1 << 20
 NOTIFY_WINDOW_S = 900
+#: A calendar reminder pushed later than this is no use; the push service drops it.
+ALERT_PUSH_TTL_S = 3600
 MAX_PUSH_PER_BATCH = 3
 REMEMBER_IDS = 500
 RESYNC_ACCOUNTS = 10
@@ -92,7 +96,6 @@ RESYNC_TYPES: dict[str, str] = {
 
 WantedSource = Callable[[], "Iterable[str] | Awaitable[Iterable[str]]"]
 PrefsSource = Callable[[str], "Mapping[str, Any] | None"]
-Deliver = Callable[..., Any]
 
 
 def _nobody() -> Iterable[str]:
@@ -103,10 +106,12 @@ def _no_prefs(_username: str) -> Mapping[str, Any] | None:
     return None
 
 
-def _engine_deliver(**kwargs: Any) -> Any:
-    from aird.notifications.engine import deliver
-
-    return deliver(**kwargs)
+def notify(username: str, **kwargs: Any) -> None:
+    """``aird.next.live.notify`` (in-tab notice, and the push when ``push=True``); failures are logged."""
+    try:
+        next_live.notify(username, **kwargs)
+    except Exception:
+        logger.warning("mail notification for %s failed", username, exc_info=True)
 
 
 # -- URLs the notifications open (the web app's routes; see the report) ----------
@@ -235,13 +240,11 @@ class Bridge:
         *,
         wanted: WantedSource | None = None,
         prefs: PrefsSource | None = None,
-        deliver: Deliver | None = None,
         clock: Callable[[], float] = time.monotonic,
         rand: Callable[[], float] = random.random,
     ) -> None:
         self.wanted_source = wanted
         self.prefs_source = prefs
-        self.deliver = deliver
         self.clock = clock
         self.rand = rand
         self.streams: dict[str, _Stream] = {}
@@ -269,12 +272,6 @@ class Bridge:
             logger.warning("mail notification preferences of %s could not be read", username, exc_info=True)
             found = None
         return found if isinstance(found, Mapping) else {}
-
-    def _deliver(self, **kwargs: Any) -> None:
-        try:
-            (self.deliver or _engine_deliver)(**kwargs)
-        except Exception:
-            logger.warning("mail push for %s failed", kwargs.get("username"), exc_info=True)
 
     @staticmethod
     def allowed() -> bool:
@@ -613,22 +610,12 @@ class Bridge:
         subject = str(email.get("subject") or "(no subject)")
         preview = str(email.get("preview") or "")
         body = (subject + ("\n" + preview if preview else ""))[:1024]
-        url = email_url(account_id, email_id)
-        tag = f"mail:{account_id}:{email.get('threadId') or email_id}"[:128]
-        nid = uuid.uuid4().hex
-        next_live.notify(
-            username, kind="mail.new", title=title, body=body, url=url, tag=tag, notify_id=nid,
+        notify(
+            username, kind="mail.new", title=title, body=body, url=email_url(account_id, email_id),
+            tag=f"mail:{account_id}:{email.get('threadId') or email_id}"[:128],
             entity={"kind": "mail.email", "id": email_id, "accountId": account_id, "title": subject[:512]},
+            push=push, buttons=push_actions.buttons_for(account_id, email_id) if push else (), badge=badge,
         )
-        if push:
-            payload: dict[str, Any] = {"v": 2, "notifyId": nid, "kind": "mail.new", "title": title, "body": body,
-                                       "url": url, "tag": tag}
-            if badge is not None:
-                payload["badge"] = badge
-            actions = push_actions.actions_for(username, account_id, email_id)
-            if actions:
-                payload["actions"] = actions
-            self._push(username, "mail.new", payload)
 
     def _notify_many(self, username: str, account_id: str, emails: list[dict[str, Any]], *, badge: int | None,
                      push: bool) -> None:
@@ -638,27 +625,10 @@ class Bridge:
             name = str((first or {}).get("name") or (first or {}).get("email") or "")
             if name and name not in senders:
                 senders.append(name)
-        title = f"{len(emails)} new messages"
         body = ", ".join(senders[:5])[:1024]
-        url = f"/mail?account={quote(account_id, safe='')}"
-        tag = f"mail:{account_id}:batch"
-        nid = uuid.uuid4().hex
-        next_live.notify(username, kind="mail.new", title=title, body=body or None, url=url, tag=tag, notify_id=nid)
-        if push:
-            payload: dict[str, Any] = {"v": 2, "notifyId": nid, "kind": "mail.new", "title": title, "url": url,
-                                       "tag": tag}
-            if body:
-                payload["body"] = body
-            if badge is not None:
-                payload["badge"] = badge
-            self._push(username, "mail.new", payload)
-
-    def _push(self, username: str, kind: str, payload: dict[str, Any]) -> None:
-        user_id = mail_db.user_id(mail_db.conn(), username)
-        if user_id is None:
-            return
-        self._deliver(username=username, user_id=user_id, kind=kind, socket_payload=None,
-                      push_payload=payload, push=True)
+        notify(username, kind="mail.new", title=f"{len(emails)} new messages", body=body or None,
+               url=f"/mail?account={quote(account_id, safe='')}", tag=f"mail:{account_id}:batch", push=push,
+               badge=badge)
 
     async def _calendar_alert(self, st: _Stream, cred: creds.Credential, conn: Any, alert: Mapping[str, Any]) -> None:
         account_id = str(alert.get("accountId") or "")
@@ -683,20 +653,13 @@ class Bridge:
         found = upstream.result(answer, "e").get("list") or []
         event = found[0] if found and isinstance(found[0], dict) else {}
         title = str(event.get("title") or "Event")[:256]
-        body = describe_start(event, alert.get("recurrenceId"))
-        url = event_url(account_id, event_id)
-        tag = f"calendar:{account_id}:{event_id}"[:128]
-        nid = uuid.uuid4().hex
-        next_live.notify(
-            st.username, kind="calendar.alert", title=title, body=body or None, url=url, tag=tag, notify_id=nid,
+        notify(
+            st.username, kind="calendar.alert", title=title,
+            body=describe_start(event, alert.get("recurrenceId")) or None, url=event_url(account_id, event_id),
+            tag=f"calendar:{account_id}:{event_id}"[:128],
             entity={"kind": "calendar.event", "id": event_id, "accountId": account_id, "title": title},
+            push=not (in_quiet_hours(prefs) or prefs.get("push") is False), push_ttl=ALERT_PUSH_TTL_S,
         )
-        if not (in_quiet_hours(prefs) or prefs.get("push") is False):
-            payload: dict[str, Any] = {"v": 2, "notifyId": nid, "kind": "calendar.alert", "title": title,
-                                       "url": url, "tag": tag}
-            if body:
-                payload["body"] = body
-            self._push(st.username, "calendar.alert", payload)
 
     # status
 

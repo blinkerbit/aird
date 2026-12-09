@@ -10,6 +10,7 @@ import pytest
 
 from aird.next import flags
 from aird.next import live as next_live
+from aird.next.core import push as push_tokens
 from aird.next.mail import accounts, creds, live
 from tests.next.mail.conftest import add_person, check
 from tests.next.mail.fake_stalwart import JmapWorld, session_for
@@ -31,7 +32,7 @@ def _ago(seconds: float) -> str:
 
 
 class Env:
-    def __init__(self, conn, fake, monkeypatch):
+    def __init__(self, conn, fake, monkeypatch, pushes):
         self.conn = conn
         self.fake = fake
         self.world = JmapWorld()
@@ -41,15 +42,14 @@ class Env:
         self.world.add_mailbox("g", "news", None, "Newsletters")
         self.world.add_mailbox("j", "teaminbox", "inbox")
         self.sent: list[tuple[str, dict]] = []
-        self.pushes: list[dict] = []
+        self.pushes = pushes
         self.wanted = ["ana"]
         self.prefs: dict[str, dict] = {}
         next_live.set_transport(lambda username, payload: self.sent.append((username, payload)))
         monkeypatch.setattr(live, "BACKOFF_BASE_S", 0.05)
         monkeypatch.setattr(live, "WATCH_EVERY_S", 0.05)
         monkeypatch.setattr(live, "START_SPREAD_S", 0.0)
-        self.bridge = live.Bridge(wanted=lambda: self.wanted, prefs=lambda u: self.prefs.get(u),
-                                  deliver=lambda **kw: self.pushes.append(kw), rand=lambda: 0.0)
+        self.bridge = live.Bridge(wanted=lambda: self.wanted, prefs=lambda u: self.prefs.get(u), rand=lambda: 0.0)
 
     def of_type(self, kind):
         return [p for _, p in self.sent if p["type"] == kind]
@@ -65,9 +65,9 @@ class Env:
 
 
 @pytest.fixture
-async def env(conn, stalwart, flags_on, monkeypatch):
+async def env(conn, stalwart, flags_on, monkeypatch, pushes):
     add_person(conn, stalwart, "ana", account="g", shared={"j": "team"})
-    found = Env(conn, stalwart, monkeypatch)
+    found = Env(conn, stalwart, monkeypatch, pushes)
     yield found
     found.close()
     await asyncio.sleep(0)
@@ -99,13 +99,15 @@ async def test_new_inbox_mail_is_notified_and_pushed(env):
     assert note["kind"] == "mail.new" and note["title"] == "Ben"
     assert note["body"].startswith("Lunch?") and note["entity"] == {
         "kind": "mail.email", "id": "M2", "accountId": "g", "title": "Lunch?"}
-    push = env.pushes[0]
-    assert push["username"] == "ana" and push["kind"] == "mail.new" and push["socket_payload"] is None
-    payload = check("PushPayloadV2", push["push_payload"])
+    (push,) = env.pushes
+    assert push["username"] == "ana" and push["kind"] == "mail.new" and push["pushTtl"] == 86400
+    payload = push["payload"]  # checked as a PushPayloadV2 by the fixture
     assert payload["notifyId"] == note["notifyId"] and payload["url"] == note["url"]
     assert payload["badge"] == 3
     assert [a["id"] for a in payload["actions"]] == ["archive", "read"]
     assert all(a["endpoint"] == "/api/mail/act" for a in payload["actions"])
+    claim = push_tokens.redeem(env.conn, payload["actions"][0]["token"], "ana")
+    assert claim.action == "mail.archive" and claim.data == {"accountId": "g", "emailId": "M2"}
 
 
 @pytest.mark.parametrize("email, prefs", [
@@ -136,7 +138,7 @@ async def test_inbox_only_can_be_turned_off(env):
     env.fake.push_state(LOGIN, "g", "Email", "EmailDelivery")
     await until(lambda: env.pushes, message="push")
     await asyncio.sleep(0.05)
-    assert [p["push_payload"]["url"] for p in env.pushes] == [live.email_url("g", "M4")]
+    assert [p["payload"]["url"] for p in env.pushes] == [live.email_url("g", "M4")]
 
 
 async def test_quiet_hours_keep_the_in_tab_notice_but_not_the_push(env):
@@ -151,6 +153,30 @@ async def test_quiet_hours_keep_the_in_tab_notice_but_not_the_push(env):
     assert env.pushes == []
 
 
+async def test_the_foundations_settings_drive_the_bridge(env):
+    """mail.notifications (MailNotifySettings) and notify.quiet_hours (QuietHours), as core.wiring maps them."""
+    from aird.next.core import settings, wiring
+
+    settings.ensure_schema(env.conn)  # the pushes fixture made env.conn Aird's shared connection
+    now = datetime.now(timezone.utc)
+    quiet = check("QuietHours", {"start": (now - timedelta(hours=1)).strftime("%H:%M"),
+                                 "end": (now + timedelta(hours=1)).strftime("%H:%M"), "timeZone": "UTC"})
+    settings.put_setting(env.conn, "ana", wiring.QUIET_HOURS_KEY, quiet, 0)
+    env.bridge.prefs_source = wiring.mail_prefs
+    await env.open()
+    env.world.add_email("g", "Q1", mailboxIds={"inbox": True})
+    env.fake.push_state(LOGIN, "g", "Email", "EmailDelivery")
+    await until(lambda: env.of_type("notify"), message="notify")
+    await asyncio.sleep(0.05)
+    assert env.pushes == []  # quiet hours: in the tab only
+    settings.put_setting(env.conn, "ana", wiring.MAIL_NOTIFY_KEY, check("MailNotifySettings", {"enabled": False}), 0)
+    env.world.add_email("g", "Q2", mailboxIds={"inbox": True})
+    env.fake.push_state(LOGIN, "g", "Email", "EmailDelivery")
+    await until(lambda: len(env.of_type("live_state")) >= 2, message="second live_state")
+    await asyncio.sleep(0.1)
+    assert len(env.of_type("notify")) == 1 and env.pushes == []  # mail notices off
+
+
 async def test_a_burst_becomes_one_notification(env):
     await env.open()
     for i in range(5):
@@ -160,8 +186,8 @@ async def test_a_burst_becomes_one_notification(env):
     await until(lambda: env.pushes, message="push")
     await asyncio.sleep(0.05)
     assert len(env.pushes) == 1 and len(env.of_type("notify")) == 1
-    payload = check("PushPayloadV2", env.pushes[0]["push_payload"])
-    assert payload["title"] == "5 new messages" and "P0" in payload["body"]
+    payload = env.pushes[0]["payload"]
+    assert payload["title"] == "5 new messages" and "P0" in payload["body"] and "actions" not in payload
 
 
 async def test_each_message_is_notified_once(env):
@@ -175,7 +201,7 @@ async def test_each_message_is_notified_once(env):
     env.fake.push_state(LOGIN, "g", "Email", "EmailDelivery")
     await until(lambda: len(env.pushes) == 2, message="second push")
     await asyncio.sleep(0.05)
-    assert [p["push_payload"]["url"] for p in env.pushes] == [live.email_url("g", "M7"), live.email_url("g", "M8")]
+    assert [p["payload"]["url"] for p in env.pushes] == [live.email_url("g", "M7"), live.email_url("g", "M8")]
 
 
 async def test_shared_account_mail_is_notified_too(env):
@@ -197,7 +223,7 @@ async def test_calendar_alerts_become_reminders(env):
     note = check("Notify", env.of_type("notify")[0])
     assert note["kind"] == "calendar.alert" and note["title"] == "Standup"
     assert note["body"] == "Starts 2026-12-09 09:30 (Asia/Kolkata)"
-    check("PushPayloadV2", env.pushes[0]["push_payload"])
+    assert env.pushes[0]["payload"]["notifyId"] == note["notifyId"] and env.pushes[0]["pushTtl"] == 3600
     env.fake.push(LOGIN, "calendarAlert", alert)  # the same alert twice is one reminder
     env.fake.push(LOGIN, "ping", {"interval": 60})
     await asyncio.sleep(0.1)

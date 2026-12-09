@@ -1,19 +1,19 @@
-"""POST /api/mail/act: signed, single-use notification buttons."""
+"""POST /api/mail/act: the Archive / Mark read buttons, on the foundation's push tokens."""
 
 from __future__ import annotations
-
-import time
 
 import pytest
 
 from aird.next import flags
+from aird.next import live as next_live
+from aird.next.core import push
 from aird.next.mail import push_actions
-from tests.next.mail.conftest import MAIL_SECRET, Server, add_person, check
+from tests.next.mail.conftest import Server, add_person
 from tests.next.mail.fake_stalwart import JmapWorld
 
 
 @pytest.fixture
-async def act(conn, stalwart, flags_on):
+async def act(conn, stalwart, flags_on, pushes):
     add_person(conn, stalwart, "ana", account="g")
     world = JmapWorld()
     stalwart.world = world
@@ -22,84 +22,95 @@ async def act(conn, stalwart, flags_on):
     world.add_email("g", "M1", mailboxIds={"inbox": True})
     server = Server(push_actions.routes(), conn)
     server.world = world
+    server.conn = conn
     yield server
     server.close()
 
 
-async def post(server, token, **kwargs):
-    kwargs.setdefault("user", None)
-    kwargs.setdefault("xsrf", False)
-    return await server.call("/api/mail/act", "POST", {"token": token}, **kwargs)
+def tokens(conn, email_id="M1", username="ana", account_id="g") -> dict[str, str]:
+    """Button id -> token, issued the way live.notify(push=True) issues them."""
+    actions = push.issue(conn, username, f"n-{email_id}", push_actions.buttons_for(account_id, email_id))
+    return {a["id"]: a["token"] for a in actions}
 
 
-def test_actions_match_the_schema(monkeypatch):
-    monkeypatch.setenv("AIRD_MAIL_SECRET", MAIL_SECRET)
-    actions = push_actions.actions_for("ana", "g", "M1")
-    assert [a["id"] for a in actions] == ["archive", "read"]
-    payload = {"v": 2, "notifyId": "n1", "kind": "mail.new", "title": "t", "url": "/mail", "actions": actions}
-    check("PushPayloadV2", payload)
+async def post(server, token, user="ana"):
+    # The service worker sends the session cookie but no XSRF token.
+    return await server.call("/api/mail/act", "POST", {"token": token}, user=user, xsrf=False)
 
 
-async def test_mark_read_without_a_session_or_xsrf(act):
-    response, data = await post(act, push_actions.make_token("ana", "read", "g", "M1"))
-    assert response.code == 200 and data == {"ok": True, "action": "read"}
+def test_new_mail_pushes_carry_both_buttons(conn, pushes):
+    next_live.notify("ana", kind="mail.new", title="Ben", url="/mail?account=g&email=M1", push=True,
+                     buttons=push_actions.buttons_for("g", "M1"))
+    (queued,) = pushes
+    actions = queued["payload"]["actions"]
+    assert [(a["id"], a["title"], a["endpoint"]) for a in actions] == [
+        ("archive", "Archive", "/api/mail/act"), ("read", "Mark read", "/api/mail/act")]
+    claim = push.redeem(conn, actions[1]["token"], "ana")
+    assert claim.action == "mail.read" and claim.data == {"accountId": "g", "emailId": "M1"}
+
+
+async def test_mark_read_without_xsrf(act):
+    response, _ = await post(act, tokens(act.conn)["read"])
+    assert response.code == 204
     assert act.world.account("g")["emails"]["M1"]["keywords"] == {"$seen": True}
 
 
 async def test_archive_moves_out_of_the_inbox(act):
-    response, data = await post(act, push_actions.make_token("ana", "archive", "g", "M1"))
-    assert response.code == 200
+    response, _ = await post(act, tokens(act.conn)["archive"])
+    assert response.code == 204
     assert act.world.account("g")["emails"]["M1"]["mailboxIds"] == {"arch": True}
 
 
-async def test_tokens_work_once(act):
-    token = push_actions.make_token("ana", "read", "g", "M1")
-    assert (await post(act, token))[0].code == 200
+async def test_one_button_spends_both(act):
+    issued = tokens(act.conn)
+    assert (await post(act, issued["read"]))[0].code == 204
+    for token in issued.values():
+        response, data = await post(act, token)
+        assert response.code == 410 and data == {"error": "gone", "detail": "token_spent"}
+    assert act.world.account("g")["emails"]["M1"]["mailboxIds"] == {"inbox": True}
+
+
+@pytest.mark.parametrize("token", ["x" * 43, "", 12345])
+async def test_unknown_tokens_are_refused(act, token):
     response, data = await post(act, token)
-    assert response.code == 409 and data == {"error": "conflict", "detail": "token_used"}
-
-
-@pytest.mark.parametrize("mangle", [
-    lambda t: t[:-2] + ("AA" if not t.endswith("AA") else "BB"),
-    lambda t: "x" + t,
-    lambda t: t.split(".")[0],
-    lambda t: "",
-])
-async def test_tampered_tokens_are_refused(act, mangle):
-    response, data = await post(act, mangle(push_actions.make_token("ana", "read", "g", "M1")))
-    assert response.code == 403 and data["error"] == "forbidden"
+    assert response.code in (400, 410) and data["error"] in ("bad_request", "gone")
     assert act.world.calls == []
 
 
-async def test_expired_tokens_are_refused(act):
-    token = push_actions.make_token("ana", "read", "g", "M1", now=time.time() - push_actions.TOKEN_TTL_S - 5)
-    response, data = await post(act, token)
-    assert response.code == 403 and data == {"error": "forbidden", "detail": "token_expired"}
-
-
-async def test_a_session_must_match_the_token(act):
-    add_person(act.app.settings["db_conn"], None, "ben", account="h")
-    response, data = await post(act, push_actions.make_token("ana", "read", "g", "M1"), user="ben")
-    assert response.code == 403 and data["detail"] == "other_person"
-    response, _ = await post(act, push_actions.make_token("ana", "read", "g", "M1"), user="ana")
-    assert response.code == 200
+async def test_a_token_works_only_for_its_person(act):
+    add_person(act.conn, None, "ben", account="h")
+    issued = tokens(act.conn)
+    response, data = await post(act, issued["read"], user="ben")
+    assert response.code == 410 and data["detail"] == "token_spent"
+    assert (await post(act, issued["read"], user=None))[0].code == 401
+    assert (await post(act, issued["read"]))[0].code == 204
 
 
 async def test_gone_messages_and_missing_archive(act):
-    response, data = await post(act, push_actions.make_token("ana", "read", "g", "NOPE"))
+    response, data = await post(act, tokens(act.conn, "NOPE")["read"])
     assert response.code == 404 and data["detail"] == "message_gone"
     del act.world.account("g")["mailboxes"]["arch"]
-    response, data = await post(act, push_actions.make_token("ana", "archive", "g", "M1"))
+    response, data = await post(act, tokens(act.conn)["archive"])
     assert response.code == 409 and data["detail"] == "no_archive_mailbox"
 
 
-async def test_flag_off(act, flags_on):
+async def test_actions_and_ids_are_checked(act):
+    odd = push.Button(id="delete", title="Delete", endpoint=push_actions.ENDPOINT, action="mail.delete",
+                      data={"accountId": "g", "emailId": "M1"})
+    bad_id = push.Button(id="read", title="Mark read", endpoint=push_actions.ENDPOINT, action="mail.read",
+                         data={"accountId": "g", "emailId": "../M1"})
+    for button in (odd, bad_id):
+        (issued,) = push.issue(act.conn, "ana", f"n-{button.id}", [button])
+        response, data = await post(act, issued["token"])
+        assert response.code == 400 and data["detail"] == "bad_action"
+    assert act.world.calls == []
+
+
+async def test_flag_and_plugin(act, flags_on, monkeypatch):
     flags_on.discard(flags.MAIL_LIVE)
-    response, data = await post(act, push_actions.make_token("ana", "read", "g", "M1"))
+    response, data = await post(act, tokens(act.conn)["read"])
     assert response.code == 404 and data == {"error": "disabled"}
-
-
-def test_no_key_no_buttons(monkeypatch):
-    monkeypatch.setenv("AIRD_MAIL_SECRET", "short")
-    monkeypatch.delenv("AIRD_JWT_SECRET", raising=False)
-    assert push_actions.actions_for("ana", "g", "M1") == []
+    flags_on.add(flags.MAIL_LIVE)
+    monkeypatch.setattr(push_actions.ActHandler, "_plugin_allowed", lambda self, plugin: False)
+    response, data = await post(act, tokens(act.conn)["read"])
+    assert response.code == 403 and data["detail"] == "plugin_not_allowed"
