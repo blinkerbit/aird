@@ -352,13 +352,29 @@ import {
     return sortMessages(merged);
   }
 
-  async function paintThreadMessages(msgs) {
+  function paintThreadMessages(msgs) {
     clearMessagesView();
     if (!msgs.length) {
       showEmptyThread();
       return;
     }
-    msgs.forEach((m) => paintMessage(m));
+    // One recluster at the end — reclustering after every row was O(n²) on large chats.
+    clusterObserver?.disconnect();
+    clustering = true;
+    try {
+      for (const m of msgs) {
+        tagMine(m);
+        const day = dayKey(m.created_at);
+        if (day && day !== lastDayKey()) {
+          messagesEl.insertAdjacentHTML('beforeend', dateChipHtml(m.created_at));
+        }
+        messagesEl.insertAdjacentHTML('beforeend', messageHtml(m));
+        bindMessageUi(messagesEl.lastElementChild);
+      }
+    } finally {
+      clustering = false;
+    }
+    reclusterMessages();
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
@@ -596,6 +612,14 @@ import {
     if (msg.e2e || blob) {
       const priorBody = messageHasBody(msg) ? msg.body : '';
       const cachedPlain = e2ePlain.get(msg.id);
+      // Warm cache / switch-back: do not run AES again for rows we already have.
+      if (priorBody && (msg._decryptOk || cachedPlain)) {
+        msg._e2e = true;
+        msg._decryptOk = true;
+        if (!cachedPlain) e2ePlain.set(msg.id, priorBody);
+        rememberMsgLabel(msg);
+        return msg;
+      }
       if (cachedPlain && !priorBody) {
         msg.body = cachedPlain;
         msg._e2e = true;
@@ -2900,11 +2924,13 @@ import {
     const afterId = cached?.messages?.length
       ? cached.messages[cached.messages.length - 1].id
       : '';
+    // Warm switch-back: only ask for messages newer than the cache. The extra
+    // "latest 50" + gap-index round trips made large chats feel multi-second.
     const [tailData, recentData] = await Promise.all([
       afterId
         ? api(`/api/chat/conversations/${convId}/messages?after_id=${encodeURIComponent(afterId)}&limit=100`)
         : api(`/api/chat/conversations/${convId}/messages?limit=50`),
-      afterId
+      afterId && !fromCache
         ? api(`/api/chat/conversations/${convId}/messages?limit=50`)
         : Promise.resolve(null),
     ]);
@@ -2918,8 +2944,8 @@ import {
     let merged = cached?.messages ? cached.messages.map(cloneCachedMessage) : [];
     const newer = data.messages || [];
     const recent = recentData?.messages || [];
-    for await (const m of newer) await prepareMessage(m);
-    for await (const m of recent) await prepareMessage(m);
+    for (const m of newer) await prepareMessage(m);
+    for (const m of recent) await prepareMessage(m);
     if (!afterId) {
       merged = newer.map(cloneCachedMessage);
       hasOlder = newer.length >= 50;
@@ -2938,9 +2964,20 @@ import {
       hasOlder = recent.length >= 50 || (cached?.hasOlder ?? true);
     }
 
+    const warmHit = fromCache && newer.length === 0;
     try {
-      merged = await repairThreadGaps(convId, merged);
-      for await (const m of merged) await prepareMessage(m);
+      if (!warmHit) {
+        merged = await repairThreadGaps(convId, merged);
+        for (const m of merged) await prepareMessage(m);
+      } else {
+        for (const m of merged) {
+          if (messageIsE2e(m) && !messageHasBody(m) && e2ePlain.has(m.id)) {
+            m.body = e2ePlain.get(m.id);
+            m._e2e = true;
+            m._decryptOk = true;
+          }
+        }
+      }
     } catch (err) {
       console.debug('thread gap repair failed', err);
     }
@@ -2948,25 +2985,25 @@ import {
 
     cachePut(convId, { messages: merged, pins, receipts, hasOlder });
 
+    if (newer.length) {
+      for (const m of newer) {
+        if (!messagesEl?.querySelector(`[data-msg-id="${cssEscape(m.id)}"]`)) {
+          await appendMessage(m);
+        }
+      }
+    }
+
     const paintedRows = [...(messagesEl?.querySelectorAll('[data-msg-id]') || [])];
     const paintedIds = paintedRows.map((el) => el.dataset.msgId);
     const mergedIds = merged.map((m) => m.id);
     const same =
-      fromCache
-      && paintedIds.length === mergedIds.length
+      paintedIds.length === mergedIds.length
       && paintedIds.every((id, i) => id === mergedIds[i]);
     // Wake/tab sync used to cache empty E2E bodies; same ids then skipped repaint
     // and left hollow bubbles until a full reload.
-    const hollowE2e = paintedRows.some((el) => {
-      if (el.dataset.e2e !== '1') return false;
-      const bubble = el.querySelector('.aird-chat-bubble-body');
-      if (!bubble) return true;
-      return !bubble.querySelector(
-        '.chat-msg-text, .chat-att, .chat-att-stack, .chat-klipy, .chat-collab-card, img, video, audio',
-      );
-    });
+    const hollowE2e = paintedRows.some((el) => rowIsHollow(el));
     if (!same || hollowE2e) {
-      await paintThreadMessages(merged);
+      paintThreadMessages(merged);
     }
 
     if (hasOlder && threadFits()) runAsync(() => loadOlderMessages(), 'loadOlderMessages');
@@ -3007,7 +3044,6 @@ import {
       // Unknown older history until refresh says otherwise — never stick false
       // from a truncated cache or we stop loading on scroll-up.
       hasOlder = cached.hasOlder !== false;
-      clearMessagesView();
       for (const m of cached.messages) {
         tagMine(m);
         if (messageIsE2e(m) && !messageHasBody(m) && e2ePlain.has(m.id)) {
@@ -3016,8 +3052,7 @@ import {
           m._e2e = true;
         }
       }
-      cached.messages.forEach((m) => paintMessage(m));
-      messagesEl.scrollTop = messagesEl.scrollHeight;
+      paintThreadMessages(cached.messages);
       renderPins();
     } else {
       messagesEl.innerHTML = '<div class="chat-empty"><p>Loading…</p></div>';
@@ -3038,7 +3073,13 @@ import {
       return;
     }
     composer.classList.remove('hidden');
+    // Let the cached thread paint before key/network work blocks the turn.
+    if (hadCache) {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      if (gen !== loadGen) return;
+    }
     try { await e2eReady(convId); } catch (err) { console.debug('e2e ready on openConversation failed', err); }
+    if (gen !== loadGen) return;
     try {
       await refreshOpenThread(convId, gen, { fromCache: hadCache });
     } catch (err) {
