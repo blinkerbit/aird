@@ -446,6 +446,14 @@ def make_app(
             ]
         )
 
+    # New web app (aird/next): its routes go last, so they never shadow a URL above.
+    try:
+        from aird.next.register import register_next
+
+        register_next(routes)
+    except Exception:
+        logger.exception("aird.next failed to register; the new web app stays off")
+
     return tornado.web.Application(routes, **settings)
 
 
@@ -826,6 +834,12 @@ def _run_http_server(app, ssl_options, sockets, http_port: int) -> None:
 
         start_host_scheduler(io_loop)
         reload_watchers(getattr(constants, "DB_CONN", None))
+        try:
+            from aird.next.jobs import start_worker0_jobs
+
+            start_worker0_jobs(io_loop)
+        except Exception:
+            logger.exception("aird.next jobs failed to start")
     io_loop.start()
 
 

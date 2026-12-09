@@ -1,0 +1,299 @@
+# Features owned by "shell", from the mail/calendar feature catalog.
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+# Sources: S Stalwart, B Bulwark (checklist only, never its code), A Aird, New.
+section: shell
+items:
+  - id: shell.12.offline
+    title: Offline
+    from: catalog 12. Offline, push and notifications
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Mail, calendar and contacts, with an outbox and a list of conflicts.
+      - Offline drafts; a time window and size limits; clear. (B)
+  - id: shell.12.pwa
+    title: PWA
+    from: catalog 12. Offline, push and notifications
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: "install, app shortcuts, mailto and webcal handlers, share target, update prompt. (B, A:
+      Aird is already a PWA.)"
+  - id: shell.12.push-notifications
+    title: Push notifications
+    from: catalog 12. Offline, push and notifications
+    sources:
+      - A
+    status: todo
+    test: null
+    detail: |-
+      - Show the sender and subject, with Archive, Mark read and Reply actions.
+      - Junk and muted folders are skipped; an Inbox-only option. (B)
+      - Aird already sends web push with its own keys. (A)
+  - id: shell.12.calendar-reminders-as-push
+    title: Calendar reminders as push
+    from: catalog 12. Offline, push and notifications
+    sources:
+      - S
+      - A
+    status: todo
+    test: null
+    detail: Stalwart sends CalendarAlert and Aird relays it. (S, A)
+  - id: shell.12.badges
+    title: Badges
+    from: catalog 12. Offline, push and notifications
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: "favicon count, title count, app badge. (B, A: Aird has app-badge.js)"
+  - id: shell.12.notification-centre
+    title: Notification centre
+    from: catalog 12. Offline, push and notifications
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: with the last 50; sounds; do not disturb; quiet hours; mutes per folder and per account. (B)
+  - id: shell.12.live-updates
+    title: Live updates
+    from: catalog 12. Offline, push and notifications
+    sources:
+      - New
+      - A
+    status: todo
+    test: null
+    detail: one connection per tab carries mail, calendar and chat changes, for every account. Bulwark
+      polls shared accounts every 20 s. (New, A)
+  - id: shell.15.mail-keys
+    title: Mail keys
+    from: catalog 15. Keyboard and commands
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      (Gmail style)
+      - j/k, o or Enter, Esc, n, x or Space.
+      - r, Shift+R or a, f, s, e, # or Del, u, Shift+I, !, z, c, /.
+      - g then i/s/t/d/a; ? for help. (B)
+  - id: shell.15.writing
+    title: Writing
+    from: catalog 15. Keyboard and commands
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: Ctrl+Enter send, Ctrl+Shift+Enter schedule, Ctrl+S save, Ctrl+K link, Ctrl+Shift+V plain
+      paste, show Cc/Bcc, t for templates. (B)
+  - id: shell.15.calendar
+    title: Calendar
+    from: catalog 15. Keyboard and commands
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: arrows, t, d/w/m/a/k for the views, n new, e edit. (B)
+  - id: shell.15.contacts-and-files
+    title: Contacts and files
+    from: catalog 15. Keyboard and commands
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: keys. (B)
+  - id: shell.15.moving-around
+    title: Moving around
+    from: catalog 15. Keyboard and commands
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: F6 cycles panes; Shift+F10 opens the menu; a key for the toolbar. (B)
+  - id: shell.15.behaviour
+    title: Behaviour
+    from: catalog 15. Keyboard and commands
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: works with any keyboard layout; single-key shortcuts can be turned off; a help sheet per
+      app. (B)
+  - id: shell.15.rebinding-shortcuts
+    title: Rebinding shortcuts
+    from: catalog 15. Keyboard and commands
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: ; Bulwark lacks it. (New)
+  - id: shell.15.command-palette
+    title: Command palette
+    from: catalog 15. Keyboard and commands
+    sources:
+      - B
+      - A
+      - New
+    status: todo
+    test: null
+    detail: "every action and place, plus commands in plain words. (B; A: Aird has a basic palette; New)"
+  - id: shell.16.standard
+    title: Standard
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: WCAG 2.2 AA, with axe checks in CI. (B)
+  - id: shell.16.presets
+    title: Presets
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: screen reader, low vision, dyslexia, focus, keyboard and motor, motion-safe, deaf or hard of
+      hearing. (B)
+  - id: shell.16.text
+    title: Text
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: size 87.5–200%; fonts (Atkinson Hyperlegible, Lexend, OpenDyslexic); spacing; reading width;
+      reading mask. (B)
+  - id: shell.16.display
+    title: Display
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Contrast, reduce transparency, reduce motion, pause animations.
+      - Large targets (44 px), underlined links, a colour-blind palette with letters. (B)
+  - id: shell.16.focus
+    title: Focus
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: outline sizes, always show focus, wider scrollbars. (B)
+  - id: shell.16.keyboard-structure
+    title: Keyboard structure
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - The mail list is a treegrid with one tab stop.
+      - The calendar grid works from the keyboard.
+      - Every drag has a keyboard alternative. (B)
+  - id: shell.16.announcements
+    title: Announcements
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: for screen readers, which never read out message content. (B)
+  - id: shell.16.simple-mode
+    title: Simple mode
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: with a paged list. (B)
+  - id: shell.16.languages
+    title: Languages
+    from: catalog 16. Accessibility and languages
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: |-
+      - Bulwark has 33, none of them Indian. (B)
+      - Add Hindi, Tamil, Telugu, Kannada, Malayalam, Marathi, Bengali and Gujarati. (New)
+  - id: shell.16.writing-systems-and-formats
+    title: Writing systems and formats
+    from: catalog 16. Accessibility and languages
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: right-to-left and bidi safety; regional date formats; Jalali. (B)
+  - id: shell.17.mail-panes
+    title: Mail panes
+    from: catalog 17. Layouts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: split, list only, or bottom; resizable panes remembered per device. (B)
+  - id: shell.17.top-bar-layout
+    title: Top-bar layout
+    from: catalog 17. Layouts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: (Gmail style) with a side panel of today, tasks and contacts. (B)
+  - id: shell.17.tabs-with-split-panes
+    title: Tabs with split panes
+    from: catalog 17. Layouts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: ", for power users. (B)"
+  - id: shell.17.phone
+    title: Phone
+    from: catalog 17. Layouts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: a single pane, bottom bar, drawer, floating compose button, bottom sheets. (B)
+  - id: shell.17.tablet
+    title: Tablet
+    from: catalog 17. Layouts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: an icon sidebar that peeks open on hover. (B)
+  - id: shell.17.pop-out-windows
+    title: Pop-out windows
+    from: catalog 17. Layouts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: (B)
+  - id: shell.17.today-screen
+    title: Today screen
+    from: catalog 17. Layouts
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: across all apps. (New)
+  - id: shell.17.one-shell-for-every-aird-app
+    title: One shell for every Aird app
+    from: catalog 17. Layouts
+    sources:
+      - New
+      - A
+    status: todo
+    test: null
+    detail: ", with a shared side panel. (New, A)"

@@ -1,0 +1,125 @@
+// Local ESLint rule for the new web app (web/src): who may import whom.
+//
+//   apps/<id>    its own folder, kit, contracts, lib, '@engine', '@actions',
+//                '@query', '@shell'. Never another section, engine or shell
+//                internals, or the kept engines in aird/static/js.
+//   public/<id>  its own folder, kit, contracts, lib, '@engine'.
+//   kit          kit, contracts, lib.
+//   engine       engine, contracts, lib.
+//   lib          lib, contracts; only lib/legacy may import '@legacy/*'.
+//   contracts    contracts only.
+//   actions, query  themselves, contracts, lib, '@engine'.
+//   shell        anything except section internals; only the generated
+//                registry imports apps/<id>/manifest.
+//
+// See web/README.md for the reasons.
+import path from 'node:path';
+
+const ALIASES = [
+  [/^@contracts\/(.*)$/, 'contracts/$1'],
+  [/^@kit$/, 'kit/index'],
+  [/^@kit\/(.*)$/, 'kit/$1'],
+  [/^@engine$/, 'engine/index'],
+  [/^@engine\/(.*)$/, 'engine/$1'],
+  [/^@actions$/, 'actions/index'],
+  [/^@query$/, 'query/index'],
+  [/^@shell$/, 'shell/api'],
+  [/^@shell\/(.*)$/, 'shell/$1'],
+  [/^@lib\/(.*)$/, 'lib/$1'],
+  [/^@apps\/(.*)$/, 'apps/$1'],
+  [/^@legacy\/(.*)$/, '@legacy/$1'],
+];
+
+/** Path of a file relative to web/src, in posix form, or null. */
+function srcRelative(filename) {
+  const posix = filename.split(path.sep).join('/');
+  const at = posix.lastIndexOf('/web/src/');
+  return at < 0 ? null : posix.slice(at + '/web/src/'.length);
+}
+
+/** Where an import points, relative to web/src ('@legacy/...' for kept engines, null for npm). */
+function resolveTarget(fromRel, spec) {
+  if (spec.startsWith('.')) {
+    const joined = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
+    return joined.startsWith('../') ? '@outside/' + joined : joined;
+  }
+  for (const [re, to] of ALIASES) {
+    if (re.test(spec)) return spec.replace(re, to);
+  }
+  return null;
+}
+
+const PUBLIC_ENTRY = new Set(['engine/index', 'actions/index', 'query/index', 'shell/api']);
+
+function stripExt(p) {
+  return p.replace(/\.(tsx?|jsx?|json|css)$/, '');
+}
+
+function check(fromRel, target) {
+  const [area, sub] = fromRel.split('/');
+  const t = stripExt(target);
+  const [tArea, tSub] = t.split('/');
+  const same = tArea === area;
+  if (t.startsWith('@outside/')) return 'Imports must stay inside web/src (use the @legacy alias from lib/legacy for kept engines).';
+  if (tArea === '@legacy' && !fromRel.startsWith('lib/legacy/')) {
+    return 'Kept engines in aird/static/js are used only through typed wrappers in lib/legacy.';
+  }
+  switch (area) {
+    case 'apps':
+    case 'public': {
+      if (same && tSub === sub) return null;
+      if (tArea === 'apps' || tArea === 'public') return 'Sections do not import each other. Share through contracts, actions or search providers.';
+      if (['kit', 'contracts', 'lib'].includes(tArea)) return null;
+      if (PUBLIC_ENTRY.has(t) && !(area === 'public' && tArea === 'shell')) return null;
+      return `Use the public entry ('@engine', '@actions', '@query', '@shell') instead of ${tArea} internals.`;
+    }
+    case 'kit':
+      return ['kit', 'contracts', 'lib'].includes(tArea) ? null : 'The kit may import only kit, contracts and lib.';
+    case 'engine':
+      return ['engine', 'contracts', 'lib'].includes(tArea) ? null : 'The engine may import only engine, contracts and lib.';
+    case 'lib':
+      return ['lib', 'contracts', '@legacy'].includes(tArea) ? null : 'lib may import only lib and contracts.';
+    case 'contracts':
+      return tArea === 'contracts' ? null : 'Contracts may import only contracts.';
+    case 'actions':
+    case 'query':
+      if (same || ['contracts', 'lib'].includes(tArea) || t === 'engine/index') return null;
+      return `${area} may import only itself, contracts, lib and '@engine'.`;
+    case 'shell':
+      if (tArea === 'apps' || tArea === 'public') {
+        return fromRel === 'shell/sections.generated.ts' && /^apps\/[^/]+\/manifest$/.test(t)
+          ? null
+          : 'Only the generated section registry imports sections.';
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+const boundaries = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Keep web/src areas and sections behind their public entries.' },
+    schema: [],
+  },
+  create(context) {
+    const fromRel = srcRelative(context.filename ?? context.getFilename());
+    if (!fromRel) return {};
+    const visit = (node, source) => {
+      if (!source || source.type !== 'Literal' || typeof source.value !== 'string') return;
+      const target = resolveTarget(fromRel, source.value);
+      if (!target) return;
+      const problem = check(fromRel, target);
+      if (problem) context.report({ node: source, message: problem });
+    };
+    return {
+      ImportDeclaration: (node) => visit(node, node.source),
+      ExportAllDeclaration: (node) => visit(node, node.source),
+      ExportNamedDeclaration: (node) => visit(node, node.source),
+      ImportExpression: (node) => visit(node, node.source),
+    };
+  },
+};
+
+export default { meta: { name: 'aird-web' }, rules: { boundaries } };

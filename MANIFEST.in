@@ -8,6 +8,7 @@ include aird/static/favicon.png
 include aird/static/favicon.ico
 include aird/static/favicon.svg
 include aird/static/manifest.webmanifest
+recursive-include aird/next/contracts *.json
 
 # Frontend build scripts: setup.py regenerates the git-ignored JS bundles at
 # build time, so sdists must ship the scripts (and the freshly built bundles,

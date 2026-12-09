@@ -1,0 +1,51 @@
+/* Tokens the new UI adds on top of the shared themes (src/themes.css): motion,
+   layering and elevation. Components use these names, never raw values, so a
+   theme or Simple mode can change them in one place. */
+
+@theme {
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+}
+
+:root {
+  /* Motion: short for feedback, longer for things that move across the screen. */
+  --motion-instant: 60ms;
+  --motion-fast: 120ms;
+  --motion-medium: 200ms;
+  --motion-slow: 320ms;
+
+  /* Layers, lowest first. Anything new goes between two of these. */
+  --layer-base: 0;
+  --layer-sticky: 10;
+  --layer-rail: 20;
+  --layer-panel: 30;
+  --layer-popover: 40;
+  --layer-sheet: 50;
+  --layer-dialog: 60;
+  --layer-toast: 70;
+  --layer-call: 80;
+  --layer-tooltip: 90;
+
+  /* Elevation: shadows tinted by the theme's base content colour. */
+  --elevation-1: 0 1px 2px color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  --elevation-2: 0 2px 8px color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  --elevation-3: 0 8px 24px color-mix(in oklab, var(--color-base-content) 18%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-instant: 0ms;
+    --motion-fast: 0ms;
+    --motion-medium: 0ms;
+    --motion-slow: 0ms;
+  }
+}
+
+/* Simple mode (a person's setting): no motion, larger targets. */
+:root[data-simple] {
+  --motion-instant: 0ms;
+  --motion-fast: 0ms;
+  --motion-medium: 0ms;
+  --motion-slow: 0ms;
+}

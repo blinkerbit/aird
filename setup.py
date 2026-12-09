@@ -75,6 +75,7 @@ setup(
         "static/favicon.*",
         "static/manifest.webmanifest",
         "static/vendor/swagger/*",
+        "next/contracts/*.json",
     ]},
     entry_points={
         "console_scripts": [

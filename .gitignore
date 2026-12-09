@@ -91,3 +91,11 @@ src/Untitled
 /vis/
 ubuntu@o
 uv.lock
+
+# New web app (web/): build output, generated files, Playwright output.
+aird/static/app/
+web/src/**/*.generated.ts
+web/src/**/*.generated.css
+test-results/
+playwright-report/
+e2e/.auth/

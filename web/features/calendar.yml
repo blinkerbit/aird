@@ -1,0 +1,282 @@
+# Features owned by "calendar", from the mail/calendar feature catalog.
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+# Sources: S Stalwart, B Bulwark (checklist only, never its code), A Aird, New.
+section: calendar
+items:
+  - id: calendar.7.views
+    title: Views
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Month, week, day, agenda, tasks; work week; 3 days on narrow screens.
+      - Every view and event has a link. (B)
+  - id: calendar.7.year-view
+    title: Year view
+    from: catalog 7. Calendar and tasks
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: (New)
+  - id: calendar.7.navigation
+    title: Navigation
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: today, previous/next, swipe; mini month with dots; week numbers; free scrolling. (B)
+  - id: calendar.7.time-grid
+    title: Time grid
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: a now-line, visible hours with "N earlier/later", an all-day lane, overlapping events side
+      by side, preview on hover. (B)
+  - id: calendar.7.status-styling
+    title: Status styling
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: declined and cancelled struck through, unanswered hatched, tentative dashed. (B)
+  - id: calendar.7.creating-events
+    title: Creating events
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: >-
+      - Click, double-click, or drag with 15-minute snapping, into a quick editor or the full
+      editor.
+
+      - Right-click menu; drag across days in month view. (B)
+  - id: calendar.7.editor
+    title: Editor
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Title, all-day, start and end, time zone per event, calendar.
+      - Location, meeting link, description, people, repeat, reminders, attachments, colour.
+      - Busy/free; public, private or secret; confirmed, tentative or cancelled.
+      - Times can be typed; a warning on overlaps. (B, S)
+  - id: calendar.7.event-card
+    title: Event card
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Shows "your time", a map link, and a Join button for Aird Meet and other services.
+      - RSVP, edit, duplicate, forward, copy to another calendar or account.
+      - Export .ics, copy link, print, delete. (B)
+  - id: calendar.7.drag-to-move-or-resize
+    title: Drag to move or resize
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: '"move and notify" or "move my copy"; undo. (B)'
+  - id: calendar.7.edit-rights
+    title: Edit rights
+    from: catalog 7. Calendar and tasks
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: "follow sharing: write all, or write own. (S)"
+  - id: calendar.7.repeat
+    title: Repeat
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: presets and custom rules, a plain summary, and edit this / this and following / all. (B, S)
+  - id: calendar.7.invitations
+    title: Invitations
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - People from contacts and groups, required or optional, with answer counts.
+      - Stalwart emails the invitations (iMIP) and sends a cancellation on delete. (B, S)
+  - id: calendar.7.rsvp
+    title: RSVP
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: ", with a comment, from the card, the editor, the grid, the menu or a pending list. (B, S)"
+  - id: calendar.7.invitation-banner-in-mail
+    title: Invitation banner in mail
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: >-
+      - Covers invitations, updates, replies, counter-proposals (with a diff and "apply") and
+      cancellations.
+
+      - Add to calendar; a warning when the sender check fails. (B)
+  - id: calendar.7.change-notices
+    title: Change notices
+    from: catalog 7. Calendar and tasks
+    sources:
+      - S
+      - B
+    status: todo
+    test: null
+    detail: others' changes (CalendarEventNotification) and new shares (ShareNotification). (S, B)
+  - id: calendar.7.reminders
+    title: Reminders
+    from: catalog 7. Calendar and tasks
+    sources: []
+    status: todo
+    test: null
+    detail: |-
+      - Minutes, hours or days before, as a notification or an email.
+      - Defaults per calendar.
+      - An in-app toast with Join, a system notification, snooze; only one tab fires. (B, S)
+      - Stalwart fires the alarms itself.
+  - id: calendar.7.managing-calendars
+    title: Managing calendars
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Create, rename, colour, set default, default reminders, delete, reorder.
+      - Your own colour for shared calendars; subscribe or hide them. (B, S)
+  - id: calendar.7.sharing
+    title: Sharing
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: free/busy only, read, read & write, or manager. (B, S)
+  - id: calendar.7.working-hours
+    title: Working hours
+    from: catalog 7. Calendar and tasks
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: a Stalwart setting; free/busy reports time outside them as unavailable. (S)
+  - id: calendar.7.ics-subscriptions
+    title: ICS subscriptions
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: "with a refresh interval; webcal links; import once or subscribe. (B, A: Aird fetches the
+      feeds)"
+  - id: calendar.7.extra-calendars
+    title: Extra calendars
+    from: catalog 7. Calendar and tasks
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: |-
+      - Birthdays from contacts, company calendars, an out-of-office block. (B)
+      - Holiday calendars for India, national and by state. (New)
+  - id: calendar.7.free-busy
+    title: Free/busy
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: per attendee; "suggest times" (5 slots); a scheduling grid. (B, S)
+  - id: calendar.7.time-zones
+    title: Time zones
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: display zone automatic or pinned; a searchable zone per event; floating times kept. (B)
+  - id: calendar.7.second-time-zone
+    title: Second time zone
+    from: catalog 7. Calendar and tasks
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: in the grid. (New)
+  - id: calendar.7.tasks-are-aird-lists-items-shown-on-the-calendar
+    title: Tasks are Aird Lists items, shown on the calendar.
+    from: catalog 7. Calendar and tasks
+    sources: []
+    status: todo
+    test: null
+    detail: |-
+      We don't build a separate tasks app. (A)
+      - Bulwark's task features are the checklist for Lists:
+      - due date and time, priority, status, reminder, repeat;
+      - subtasks 4 levels deep;
+      - due dates typed in plain words;
+      - pending, completed and overdue filters. (B)
+      - Stalwart has no JMAP task object.
+  - id: calendar.7.import-and-export
+    title: Import and export
+    from: catalog 7. Calendar and tasks
+    sources: []
+    status: todo
+    test: null
+    detail: |-
+      - Import .ics from a file or a URL, choosing which events; no invitations are sent. (B, S)
+      - Export a single event (B) or a whole calendar (New).
+  - id: calendar.7.print
+    title: Print
+    from: catalog 7. Calendar and tasks
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: month, week, day, agenda or tasks. (B)
+  - id: calendar.7.rooms-and-equipment
+    title: Rooms and equipment
+    from: catalog 7. Calendar and tasks
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: accept or decline on their own, by rules on conflicts, booking window and duration. (S)
+  - id: calendar.7.booking-pages
+    title: Booking pages
+    from: catalog 7. Calendar and tasks
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: see section 13. (New)

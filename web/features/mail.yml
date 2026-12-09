@@ -1,0 +1,1390 @@
+# Features owned by "mail", from the mail/calendar feature catalog.
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+# Sources: S Stalwart, B Bulwark (checklist only, never its code), A Aird, New.
+section: mail
+items:
+  - id: mail.1.conversations
+    title: Conversations
+    from: catalog 1. Mail list
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Conversations can be switched on or off.
+      - A thread row shows the names and a count, and is bold if anything in it is unread.
+      - A "Draft" mark appears when a reply draft exists. (B, S)
+  - id: mail.1.sort
+    title: Sort
+    from: catalog 1. Mail list
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Newest, oldest, unread first, starred first, sender, subject, size.
+      - Custom sort with up to 3 levels, for the Inbox only or for every folder. (B, S)
+  - id: mail.1.group-by-date
+    title: Group by date
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Today, Yesterday, the weekday, Last week, Last month, Older.
+      - The groups fold, and pinned mail has its own group. (B)
+  - id: mail.1.unread-section
+    title: Unread section
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: above everything else, Gmail style. (B)
+  - id: mail.1.density
+    title: Density
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: extra compact, compact, regular, regular without pictures, comfortable (2 preview lines). (B)
+  - id: mail.1.row-shapes
+    title: Row shapes
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: stacked, one line, or columns (From, Subject, Date, Size). (B)
+  - id: mail.1.row-extras
+    title: Row extras
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Preview text.
+      - Recipients in Sent and Drafts.
+      - A source-folder chip in combined views.
+      - Icons for importance, pinned, starred, replied, forwarded, attachment and scheduled.
+      - Optional tint by tag colour. (B)
+  - id: mail.1.sender-picture
+    title: Sender picture
+    from: catalog 1. Mail list
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: |-
+      - The contact's photo, else the BIMI logo, else the company favicon, else initials.
+      - The picture doubles as the checkbox.
+      - A shield shows when the sender check fails. (B; A for fetching BIMI logos and favicons)
+  - id: mail.1.attachment-chips
+    title: Attachment chips
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: in rows, with a preview straight from the list. (B)
+  - id: mail.1.one-time-codes
+    title: One-time codes
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: verification codes are detected and can be copied from the row; shown for 24 h. (B)
+  - id: mail.1.counts
+    title: Counts
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: such as "1–50 of 1,234"; screen readers hear when a folder has loaded. (B)
+  - id: mail.1.hover-actions
+    title: Hover actions
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: chosen by the user (delete, star, read, archive, tag, spam), inline or floating. (B)
+  - id: mail.1.swipes
+    title: Swipes
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Left and right are chosen by the user: archive, delete, read, star or spam.
+      - A long press opens the menu. (B)
+  - id: mail.1.selection
+    title: Selection
+    from: catalog 1. Mail list
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Checkbox or picture; Ctrl and Shift ranges; Shift+J/K.
+      - Select all, or "select all N in this folder" (up to 5,000, Stalwart's query cap). (B, S)
+  - id: mail.1.bulk-bar
+    title: Bulk bar
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: archive, delete, move, read/unread, tag (three-state), remove from this folder, spam/not
+      spam, report phishing. (B)
+  - id: mail.1.selection-view
+    title: Selection view
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: the reading pane shows a grid of actions for the current selection. (B)
+  - id: mail.1.right-click-menu
+    title: Right-click menu
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Edit draft, reply, reply all, forward, edit as new, restore.
+      - Archive, delete forever, move, copy to another mailbox or account.
+      - Read, star, pin, tag, spam.
+      - Open in a window, create event, copy link, rules, find emails from.
+      - Export .eml, print, view source. (B)
+  - id: mail.1.scheduled-mail
+    title: Scheduled mail
+    from: catalog 1. Mail list
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: reschedule, cancel and edit, or cancel the send. (B, S)
+  - id: mail.1.move-menu
+    title: Move menu
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Recent folders and a filter box.
+      - Your own, shared and other accounts. (B)
+  - id: mail.1.drag
+    title: Drag
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Onto a folder to move, or onto a tag to apply it.
+      - Out of the app as .eml (or .zip for several); onto a new tab for a link. (B)
+  - id: mail.1.undo
+    title: Undo
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: an 8-second toast; Ctrl+Z walks back the last 10 actions. (B)
+  - id: mail.1.pin
+    title: Pin
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: ($pinned floats to the top) and **star** ($flagged). (B)
+  - id: mail.1.mark-as-read
+    title: Mark as read
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: instantly, after 3 s, after 5 s, or never; also after replying. (B)
+  - id: mail.1.delete
+    title: Delete
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Mail goes to Trash, to Trash and marked read, or is deleted permanently.
+      - Restore puts it back in its original folder.
+      - Deleting several asks first. (B)
+  - id: mail.1.archive
+    title: Archive
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: into one folder, or per year or per month; existing archives can be reorganised. (B)
+  - id: mail.1.emptying
+    title: Emptying
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: an empty Trash/Junk banner; empty a folder; empty every trash. (B)
+  - id: mail.1.combined-views
+    title: Combined views
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: >-
+      - All inboxes, all sent, drafts, trash, archive, junk; optionally all mail, unread and
+      starred.
+
+      - Group mailboxes are included. (B)
+  - id: mail.1.inbox-tabs
+    title: Inbox tabs
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: "such as Primary and Promotions, based on a search or a tag. (B: a plugin there, built in
+      here)"
+  - id: mail.1.refreshing-and-loading
+    title: Refreshing and loading
+    from: catalog 1. Mail list
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Pull to refresh; F5 refreshes the data, not the page.
+      - Infinite scroll and skeleton rows; folders already in the cache appear instantly. (B)
+  - id: mail.1.snooze
+    title: Snooze
+    from: catalog 1. Mail list
+    sources:
+      - A
+    status: todo
+    test: null
+    detail: "until a chosen time, such as later today, tomorrow morning or next week; the mail returns
+      to the top. (A: an Aird timer. Stalwart has a Snoozed folder role but no timer.)"
+  - id: mail.1.inbox-sections
+    title: Inbox sections
+    from: catalog 1. Mail list
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: |-
+      - People, Bills & receipts, Newsletters, Updates, Invitations.
+      - Sorted by headers and by whether the sender is in your contacts.
+      - "Archive all" per section. (New)
+  - id: mail.1.saved-searches
+    title: Saved searches
+    from: catalog 1. Mail list
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: as smart folders in the sidebar, with unread counts. (New)
+  - id: mail.2.panes
+    title: Panes
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: split, list only, or bottom; full-screen reading with its own link. (B)
+  - id: mail.2.after-delete-archive-or-move
+    title: After delete, archive or move
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: ", the next conversation opens. (B)"
+  - id: mail.2.conversation-view
+    title: Conversation view
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Oldest first, with the newest and unread messages open.
+      - Long runs fold into "Show N older".
+      - Reply, forward and a menu on each message; delete the whole conversation. (B)
+  - id: mail.2.quote-folding
+    title: Quote folding
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: for Gmail, Apple, Outlook and plain ">" quotes. (B)
+  - id: mail.2.remote-images
+    title: Remote images
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Ask, block or allow, plus "always trust this sender".
+      - Blocked images stay hidden, including in quotes and when printing. (B)
+  - id: mail.2.image-proxy
+    title: Image proxy
+    from: catalog 2. Reading
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: remote images are fetched through Aird without cookies or referrer, so senders can't see
+      your IP. (B, A)
+  - id: mail.2.safe-rendering
+    title: Safe rendering
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - The mail is sanitised and shown in a sandboxed frame with no scripts and a strict CSP.
+      - cid: images become blob URLs.
+      - Links are checked before they open. (B)
+  - id: mail.2.dark-mode
+    title: Dark mode
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: recolours the mail instead of inverting it; each message has a light/dark toggle. (B)
+  - id: mail.2.layout
+    title: Layout
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: fit wide messages, reading width, plain or formatted view, monospace plain text. (B)
+  - id: mail.2.reading-aids
+    title: Reading aids
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: text size, "use my font and colours", reading mask, reader view, pause animated images. (B)
+  - id: mail.2.read-aloud
+    title: Read aloud
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: with highlighting, a choice of voice and speed. (B)
+  - id: mail.2.translate
+    title: Translate
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: a message through a self-hosted LibreTranslate, with no outside service. (B; optional)
+  - id: mail.2.header-badges
+    title: Header badges
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: external sender, BIMI, sender check, importance. (B)
+  - id: mail.2.details
+    title: Details
+    from: catalog 2. Reading
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Reply-To, and the sent, received and delivered times.
+      - SPF/DKIM/DMARC with explanations, from Stalwart's Authentication-Results.
+      - Reverse DNS and the spam score (X-Spam-Score, X-Spam-Result).
+      - Message-ID, References and list headers. (B, S)
+  - id: mail.2.address-popover
+    title: Address popover
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: copy, new message, view or add contact, find emails from. (B)
+  - id: mail.2.view-source
+    title: View source
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: and **export .eml**. (B)
+  - id: mail.2.attachments
+    title: Attachments
+    from: catalog 2. Reading
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: |-
+      - Tiles and thumbnails; rename.
+      - Save to Aird Files; download all as a ZIP; save to a folder. (B, A)
+  - id: mail.2.previews
+    title: Previews
+    from: catalog 2. Reading
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: |-
+      - Images (zoom, rotate), PDF, audio, video, Markdown, text and code, HTML.
+      - .eml, with "import to a folder".
+      - Office files read-only through Aird's viewers.
+      - winmail.dat is decoded. (B, A)
+  - id: mail.2.banners
+    title: Banners
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: >-
+      - Unsubscribe in one click: the link is checked first; a mailto unsubscribe is sent from your
+      account after you confirm.
+
+      - Read-receipt request: send or ignore.
+
+      - Sender check failed; scheduled; offline.
+
+      - Marked as phishing, with links turned off. (B)
+  - id: mail.2.travel-and-order-cards
+    title: Travel and order cards
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Flights, trains, buses, hotels, cars, events, restaurants, and parcels with tracking.
+      - Add or update the calendar event.
+      - Only for verified senders. (B)
+  - id: mail.2.spam-and-phishing
+    title: Spam and phishing
+    from: catalog 2. Reading
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: >-
+      - Spam / not spam trains Stalwart's filter.
+
+      - Report phishing forwards the mail or sends an ARF report, tags it $phishing and moves it to
+      Junk. (B, S)
+  - id: mail.2.print
+    title: Print
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: with headers and the attachment list; Ctrl+P. (B)
+  - id: mail.2.pop-out-windows
+    title: Pop-out windows
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: ", kept in sync with each other. (B)"
+  - id: mail.2.navigation
+    title: Navigation
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: previous/next and "1 of N"; on phones a bottom bar with previous, reply, reply all, forward
+      and next. (B)
+  - id: mail.2.toolbar
+    title: Toolbar
+    from: catalog 2. Reading
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: position and labels; quick reply box; docked reply. (B)
+  - id: mail.2.invitations-from-outside-senders
+    title: Invitations from outside senders
+    from: catalog 2. Reading
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: an "Add to calendar" button. Stalwart adds invitations on its own only when the sender is
+      local or in your contacts. (S caveat)
+  - id: mail.2.turn-this-into
+    title: Turn this into…
+    from: catalog 2. Reading
+    sources:
+      - New
+      - B
+    status: todo
+    test: null
+    detail: an event, a task or a chat message from any email. (New; B has "create event")
+  - id: mail.2.plain-words-safety-notes
+    title: Plain-words safety notes
+    from: catalog 2. Reading
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: such as "first time this sender has written to you" and "this link goes to a different
+      site". (New)
+  - id: mail.3.rich-editor
+    title: Rich editor
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Font sizes; bold, italic, underline, strikethrough; text colours.
+      - Headings, lists, quotes, code, alignment, links.
+      - Clear formatting, format painter, undo. (B)
+  - id: mail.3.tables
+    title: Tables
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: with row and column tools; pasting from Excel or Word keeps the styling. (B)
+  - id: mail.3.inline-images
+    title: Inline images
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: paste or drop, resize, add alt text. (B)
+  - id: mail.3.plain-text
+    title: Plain text
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: plain-text mode for everything or for one message; paste as plain text; pasted bullets
+      become lists. (B)
+  - id: mail.3.defaults
+    title: Defaults
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: font and size, writing direction, writing language. (B)
+  - id: mail.3.recipient-chips
+    title: Recipient chips
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Edit a chip, move it between To/Cc/Bcc, or drag it.
+      - Pasted lists are split and de-duplicated.
+      - A contact group is one chip. (B)
+  - id: mail.3.autocomplete
+    title: Autocomplete
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: from contacts, the directory (Aird users), recent recipients and shared-mailbox recipients.
+      (B, A)
+  - id: mail.3.mentions
+    title: "@mentions"
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: add the person to the message. (B)
+  - id: mail.3.priority
+    title: Priority
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: high, normal or low. (B)
+  - id: mail.3.reply-rules
+    title: Reply rules
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Reply-To wins over From.
+      - Reply all drops your own addresses, including +tags.
+      - Replying to your own mail goes to its recipients. (B)
+  - id: mail.3.prefixes-and-quoting
+    title: Prefixes and quoting
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: "Re:/Fwd: in many languages; a quote header; the original is collapsed. (B)"
+  - id: mail.3.forwarding
+    title: Forwarding
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Inline, which re-attaches the files.
+      - As an attachment, including several mails in one.
+      - Edit as new. (B)
+  - id: mail.3.compose-windows
+    title: Compose windows
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: full screen, minimised to a "continue draft" bar, docked, or popped out. (B)
+  - id: mail.3.drafts
+    title: Drafts
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Saved 2 s after you stop typing, or with Ctrl+S.
+      - Saved on close, with Undo on discard.
+      - Saved on sign-out. (B)
+  - id: mail.3.attachments
+    title: Attachments
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: |-
+      - Size limits come from the server; upload progress with cancel; rename.
+      - Attach from Aird Files without uploading again; a drop zone. (B, A)
+  - id: mail.3.missing-attachment-reminder
+    title: Missing-attachment reminder
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: ", with keywords in many languages. (B)"
+  - id: mail.3.signatures
+    title: Signatures
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Text and HTML per address; a delimiter; placed below the quote; inserted automatically.
+      - A company template with fields, locked or as a default, plus a disclaimer. (B)
+  - id: mail.3.identities
+    title: Identities
+    from: catalog 3. Writing and sending
+    sources: []
+    status: todo
+    test: null
+    detail: |-
+      - Name, Reply-To and automatic Bcc per address.
+      - Addresses used only for replies; From follows the open mailbox. (B, S)
+      - Users can add identities only for their own addresses, up to 20.
+  - id: mail.3.reply-from-the-right-address
+    title: Reply from the right address
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: the one the mail was sent to, matched on To, Cc, Bcc, +tag or Delivered-To. (B)
+  - id: mail.3.plus-addresses
+    title: Plus addresses
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: send as you+tag@, with suggestions. (B, S)
+  - id: mail.3.send-as-a-shared-or-group-mailbox
+    title: Send as a shared or group mailbox
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: ; the draft and the Sent copy stay in that mailbox. (B, S)
+  - id: mail.3.checks-before-sending
+    title: Checks before sending
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: >-
+      - No subject, empty body, attachment mentioned but missing, leftover placeholders such as
+      {{name}}, TODO or [CAPS].
+
+      - Replying from another account.
+
+      - Optional confirm before sending, and a confirm for external recipients. (B)
+  - id: mail.3.undo-send
+    title: Undo send
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Off, 5, 10 or 30 seconds, using a real server hold (HOLDFOR).
+      - "Send now" skips the wait. (B, S)
+  - id: mail.3.send-later
+    title: Send later
+    from: catalog 3. Writing and sending
+    sources:
+      - A
+    status: todo
+    test: null
+    detail: >-
+      - Presets (this morning, this afternoon, tomorrow, Monday) or a custom time.
+
+      - A Scheduled folder with send now, reschedule and cancel. (B, S)
+
+      - Stalwart holds mail for at most 7 days. Aird keeps longer ones and hands them to Stalwart
+      inside that window. (A)
+  - id: mail.3.receipts
+    title: Receipts
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: "ask for a read receipt; answer receipts with ask, always or never. (B, S: MDN/send)"
+  - id: mail.3.delivery-reports-dsn
+    title: Delivery reports (DSN)
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: and **REQUIRETLS** when asked for. (B, S)
+  - id: mail.3.filing
+    title: Filing
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: archive after replying; file the reply and the original in a folder; tag while writing. (B)
+  - id: mail.3.offline-outbox
+    title: Offline outbox
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: (B)
+  - id: mail.3.templates
+    title: Templates
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Name, category, subject, body, default recipients, identity, favourites.
+      - Fields with defaults, such as {{name}} and the date.
+      - Picker with search and recent templates, in personal, team and company scopes.
+      - Save as template; import and export. (B)
+  - id: mail.3.proofreading
+    title: Proofreading
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: through a self-hosted LanguageTool; only changed paragraphs are sent. (B; optional)
+  - id: mail.3.mailto-links
+    title: mailto links
+    from: catalog 3. Writing and sending
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: and the phone share sheet open a draft. (B, A)
+  - id: mail.3.suggest-times
+    title: Suggest times
+    from: catalog 3. Writing and sending
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: insert free slots from your calendar; the recipient clicks one to book, with no account. (New)
+  - id: mail.3.large-files
+    title: Large files
+    from: catalog 3. Writing and sending
+    sources:
+      - New
+      - A
+    status: todo
+    test: null
+    detail: go as Aird share links with expiry, password and download count. (New, A)
+  - id: mail.3.send-when-they-re-likely-awake
+    title: Send when they're likely awake
+    from: catalog 3. Writing and sending
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: ", in the recipient's time zone. (New)"
+  - id: mail.3.follow-up-nudge
+    title: Follow-up nudge
+    from: catalog 3. Writing and sending
+    sources:
+      - New
+      - A
+    status: todo
+    test: null
+    detail: "\"remind me if there's no reply in 3 days\". (New, A)"
+  - id: mail.3.sending-signed-or-encrypted-mail
+    title: Sending signed or encrypted mail
+    from: catalog 3. Writing and sending
+    sources: []
+    status: todo
+    test: null
+    detail: (S/MIME or PGP) comes later. Stalwart can already encrypt stored mail with your key (see
+      section 10).
+  - id: mail.4.free-text
+    title: Free text
+    from: catalog 4. Search
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: words are combined with AND; "phrases" and word* prefixes work. It looks in From, To, Cc,
+      Bcc, Subject, the body **and attachments**. (S)
+  - id: mail.4.attachment-text
+    title: Attachment text
+    from: catalog 4. Search
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: is searched inside PDF, Word, Excel, PowerPoint, OpenDocument, EPUB and RTF. (S)
+  - id: mail.4.languages
+    title: Languages
+    from: catalog 4. Search
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: the language is detected and words are stemmed (Tamil included); a prefix such as `ta:`
+      forces a language. (S)
+  - id: mail.4.highlighted-snippets
+    title: Highlighted snippets
+    from: catalog 4. Search
+    sources:
+      - S
+      - B
+    status: todo
+    test: null
+    detail: (SearchSnippet). (S, B)
+  - id: mail.4.operators-in-the-mail-search-box
+    title: Operators in the mail search box
+    from: catalog 4. Search
+    sources:
+      - S
+      - New
+    status: todo
+    test: null
+    detail: |-
+      (Bulwark's mail search has none):
+      - `from:` `to:` `cc:` `bcc:` `subject:` `body:`
+      - `has:attachment`
+      - `is:unread|read|starred|pinned|answered|draft`
+      - `in:` and `-in:`, `tag:`
+      - `before:`/`after:`, plus sent-date versions (a Stalwart extra)
+      - `older_than:`/`newer_than:`, `larger:`/`smaller:`
+      - `header:name` or `header:name=value`, `list:`
+      - `OR`, `-not`, `( )`, `"phrases"`
+      - (S, New)
+  - id: mail.4.filter-panel
+    title: Filter panel
+    from: catalog 4. Search
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      that writes the same query
+      - Chips: unread, starred, attachments, no tags.
+      - From, to, subject and words; date presets; size; folder scope. (B)
+  - id: mail.4.scope
+    title: Scope
+    from: catalog 4. Search
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: all folders except Spam and Trash, all folders, or this folder; shared and group mailboxes
+      included. (B)
+  - id: mail.4.suggestions
+    title: Suggestions
+    from: catalog 4. Search
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: recent searches and people. (B)
+  - id: mail.4.search-everything
+    title: Search everything
+    from: catalog 4. Search
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: mail, contacts, events, files, lists and chats from one box. (B covers mail, contacts,
+      events and files; A)
+  - id: mail.4.saved-searches
+    title: Saved searches
+    from: catalog 4. Search
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: as smart folders. (New)
+  - id: mail.4.search-rule
+    title: Search → rule
+    from: catalog 4. Search
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: '"do this to mail like this from now on". (New)'
+  - id: mail.4.offline-search
+    title: Offline search
+    from: catalog 4. Search
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: of cached mail. (B)
+  - id: mail.5.conditions
+    title: Conditions
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - From, To or Cc: contains, is, starts or ends with, matches, or domain.
+      - Subject, any header, body, size.
+      - Has an attachment, or an attachment of a given type.
+      - Delivered to (envelope, including +tags), spam score, date window, all messages.
+      - Match all or any; regex. (B, S)
+  - id: mail.5.actions
+    title: Actions
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Mark read, star, add tags, copy to, move to.
+      - Forward, keeping a copy if wanted; Stalwart allows 1 forward address.
+      - Keep out of spam, reject with a message, discard, stop or continue. (B, S)
+  - id: mail.5.rule-list
+    title: Rule list
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: drag to reorder, an on/off switch, undo on delete, a live count of matching mail. (B)
+  - id: mail.5.apply-to-existing-mail
+    title: Apply to existing mail
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: new mail only, one folder, or all mail. (B)
+  - id: mail.5.quick-rules-from-a-message
+    title: Quick rules from a message
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: always move from this sender, domain or list; always mark read; always tag; block the
+      sender. (B)
+  - id: mail.5.raw-sieve-editor
+    title: Raw Sieve editor
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: with validation, for advanced users. (B, S)
+  - id: mail.5.rules-written-by-other-apps
+    title: Rules written by other apps
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: are shown and kept. (B)
+  - id: mail.5.storage
+    title: Storage
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: "rules, vacation and the sender lists live together in Stalwart's \"managed\" script,
+      through x:MailRule, x:BlockedSender and x:SafeSender. (S; to decide: Stalwart's rule objects
+      or our own generated Sieve)"
+  - id: mail.5.out-of-office
+    title: Out of office
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Dates, subject, rich or plain text.
+      - Reply to everyone, internal senders only, or external only.
+      - Company templates; block my calendar; a banner with "turn off". (B, S)
+  - id: mail.5.out-of-office-forwarding
+    title: Out-of-office forwarding
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: to a deputy, only during the absence. (B)
+  - id: mail.5.blocked-and-safe-senders
+    title: Blocked and safe senders
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - S
+      - New
+    status: todo
+    test: null
+    detail: lists of addresses and domains, with a settings page (Bulwark has no page for this). (S, New)
+  - id: mail.5.spam-not-spam
+    title: Spam / not spam
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - S
+      - B
+    status: todo
+    test: null
+    detail: trains Stalwart's classifier; the spam score is shown. (S, B)
+  - id: mail.5.rule-templates
+    title: Rule templates
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: "\"newsletters to Read later\", \"bills → tag and remind\", \"kids' safe mode\", \"copy
+      invoices to the accountant\". (New)"
+  - id: mail.5.rule-import-export-and-duplicate
+    title: Rule import, export and duplicate
+    from: catalog 5. Rules, blocking and spam
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: (New)
+  - id: mail.6.tags
+    title: Tags
+    from: catalog 6. Tags and folders
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Name, colour (palette or hex), parent (nesting with /).
+      - In the sidebar: show, show if unread, or hide.
+      - Reorder or sort A–Z. (B)
+  - id: mail.6.untagged-keywords
+    title: Untagged keywords
+    from: catalog 6. Tags and folders
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: can be found and turned into tags; renaming a tag moves its mail across. (B)
+  - id: mail.6.tag-picker
+    title: Tag picker
+    from: catalog 6. Tags and folders
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: with a filter, three states and inline "new tag"; badges or lettered dots that are safe for
+      colour blindness. (B)
+  - id: mail.6.sidebar-tag-views
+    title: Sidebar tag views
+    from: catalog 6. Tags and folders
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: with counts; drop mail on a tag. (B)
+  - id: mail.6.shared-tags
+    title: Shared tags
+    from: catalog 6. Tags and folders
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: in group mailboxes, stored in Stalwart metadata. (B, S)
+  - id: mail.6.folders
+    title: Folders
+    from: catalog 6. Tags and folders
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Create, nest (10 levels), rename.
+      - Delete, except protected role folders.
+      - Icons; drag to reorder and re-parent. (B, S)
+  - id: mail.6.folder-display
+    title: Folder display
+    from: catalog 6. Tags and folders
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: a counter style per folder; hide unsubscribed folders. (B, S)
+  - id: mail.6.folder-menu
+    title: Folder menu
+    from: catalog 6. Tags and folders
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - Mark all read (with subfolders), new subfolder.
+      - Share as read only, read & write, manager or custom rights.
+      - Rules, mute notifications, hide, import, export, empty. (B, S)
+  - id: mail.6.role-folders
+    title: Role folders
+    from: catalog 6. Tags and folders
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: Inbox, Drafts, Sent, Trash, Junk, Archive, plus Important, Memos, Scheduled and Snoozed. (S)
+  - id: mail.6.one-tag-across-apps
+    title: One tag across apps
+    from: catalog 6. Tags and folders
+    sources:
+      - New
+      - A
+    status: todo
+    test: null
+    detail: |-
+      - The same tag works on mail, events, contacts, list items and files.
+      - A tag page gathers everything with that tag. (New, A: Aird already has user tags for files.)
+  - id: mail.6.favourite-folders
+    title: Favourite folders
+    from: catalog 6. Tags and folders
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: (New)
+  - id: mail.9.one-sidebar
+    title: One sidebar
+    from: catalog 9. Accounts, sharing and teams
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: for your own, shared and group mailboxes; hide or reorder the shared ones; compact mode. (B, S)
+  - id: mail.9.combined-inbox
+    title: Combined inbox
+    from: catalog 9. Accounts, sharing and teams
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: across all of them. (B)
+  - id: mail.9.delegates-page
+    title: Delegates page
+    from: catalog 9. Accounts, sharing and teams
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: >-
+      - Give someone your mail (all of it or the Inbox only), calendar and contacts, as read or read
+      & write, in one step.
+
+      - A "who has access" list. (B, S)
+  - id: mail.9.send-on-behalf-of
+    title: Send on behalf of
+    from: catalog 9. Accounts, sharing and teams
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: someone who delegated to you; Bulwark lacks this. (New; first check Stalwart's identity rules.)
+  - id: mail.9.team-mailboxes
+    title: Team mailboxes
+    from: catalog 9. Accounts, sharing and teams
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Assign and unassign, several assignees, done and reopen.
+      - Notes with @mentions.
+      - Tabs: Open, Assigned to me, Mentions, With notes. (B)
+  - id: mail.9.collision-warning
+    title: Collision warning
+    from: catalog 9. Accounts, sharing and teams
+    sources:
+      - New
+      - A
+    status: todo
+    test: null
+    detail: such as "Ravi is replying", through Aird's live connection. (New, A)
+  - id: mail.9.internal-notes-thread
+    title: Internal notes thread
+    from: catalog 9. Accounts, sharing and teams
+    sources:
+      - New
+      - A
+    status: todo
+    test: null
+    detail: on any email, through Aird chat. (New, A)
+  - id: mail.9.mailboxes-are-created-only-by-aird
+    title: Mailboxes are created only by Aird
+    from: catalog 9. Accounts, sharing and teams
+    sources:
+      - A
+    status: todo
+    test: null
+    detail: (an existing rule). (A)
+  - id: mail.11.import-mail
+    title: Import mail
+    from: catalog 11. Import and export
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: |-
+      - .eml, .zip, .mbox and Outlook .pst (processed in a worker).
+      - Resumable, and paced to Stalwart's limit of 1,000 uploads or 50 MB per hour.
+      - Flags and folders are kept, and imported mail is tagged $imported. (B, S)
+  - id: mail.11.move-from-gmail-or-outlook-com
+    title: Move from Gmail or Outlook.com
+    from: catalog 11. Import and export
+    sources:
+      - New
+      - A
+    status: todo
+    test: null
+    detail: over IMAP; Bulwark lacks this. (New, A)
+  - id: mail.11.export-mail
+    title: Export mail
+    from: catalog 11. Import and export
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: a folder or the whole account, as mbox or a ZIP of .eml files. (B)
+  - id: mail.11.other-exports
+    title: Other exports
+    from: catalog 11. Import and export
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: .ics, .vcf, CSV, settings, templates. (B)
+  - id: mail.11.open-files-from-the-device
+    title: Open files from the device
+    from: catalog 11. Import and export
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: .eml, .ics and .vcf. (B)

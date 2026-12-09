@@ -1,0 +1,184 @@
+{
+  "$comment": "Who may change which files during the aird-next rebuild. A side session works on branch next/<owner> and may change only files whose most specific matching pattern belongs to it; anything unlisted belongs to the foundation. Checked by scripts/check-ownership.mjs (part of npm run web:check). Ask the foundation session for changes to its files.",
+  "integrationBranch": "aird-next",
+  "branchPrefix": "next/",
+  "defaultOwner": "foundation",
+  "owners": {
+    "foundation": {
+      "who": "the coordinating session: shared code, contracts, configs, Python hooks",
+      "paths": [
+        "aird/main.py",
+        "aird/next/*.py",
+        "aird/next/contracts/**",
+        "aird/next/core/**",
+        "aird/handlers/base_handler.py",
+        "aird/handlers/view_handlers.py",
+        "aird/plugins/chat/ws.py",
+        "aird/plugins/access.py",
+        "aird/db/schema.py",
+        "aird/assets.py",
+        "aird/templates/_app_nav_header.html",
+        "aird/static/js/sw.js",
+        "aird/static/manifest.webmanifest",
+        "package.json",
+        "package-lock.json",
+        "eslint.config.mjs",
+        "vitest.config.mjs",
+        "scripts/*.mjs",
+        "scripts/*.sh",
+        "scripts/build_frontend.py",
+        "setup.py",
+        "MANIFEST.in",
+        ".gitignore",
+        ".github/**",
+        "src/themes.css",
+        "src/input.css",
+        "web/*",
+        "web/tests/*",
+        "web/src/contracts/**",
+        "web/src/kit/**",
+        "web/src/engine/**",
+        "web/src/actions/**",
+        "web/src/query/**",
+        "web/src/shell/**",
+        "web/src/lib/**",
+        "web/src/styles/**",
+        "web/src/i18n/**",
+        "web/src/apps/today/**",
+        "web/features/shell.yml",
+        "web/features/today.yml",
+        "e2e/*",
+        "tests/next/*",
+        "tests/next/core/**"
+      ]
+    },
+    "staging": {
+      "who": "staging kit: throwaway Stalwart and Aird, fake Authentik, seed data, fixtures",
+      "paths": [
+        "scripts/staging/**",
+        "e2e/staging/**",
+        "e2e/fixtures/**",
+        "web/tests/fixtures/**"
+      ]
+    },
+    "mail-server": {
+      "who": "JMAP gateway, live bridge, mail timers, image proxy, safe fetcher",
+      "paths": [
+        "aird/next/mail/**",
+        "aird/net/**",
+        "aird/mail/stalwart.py",
+        "tests/next/mail/**",
+        "tests/next/net/**"
+      ]
+    },
+    "booking-server": {
+      "who": "booking pages, availability, public booking API, booking emails",
+      "paths": [
+        "aird/next/booking/**",
+        "aird/plugins/collab/meet_db.py",
+        "tests/next/booking/**"
+      ]
+    },
+    "chat": {
+      "who": "Chat, Calls, Meet and Secure Chat screens, and the always-on layer",
+      "paths": [
+        "web/src/apps/chat/**",
+        "web/src/apps/meet/**",
+        "web/src/lib/legacy/chat/**",
+        "aird/static/js/chat-secret.js",
+        "aird/static/js/chat-calls.js",
+        "aird/static/js/chat-notify.js",
+        "aird/next/chat/**",
+        "tests/next/chat/**",
+        "e2e/chat/**",
+        "e2e/meet/**",
+        "web/features/chat.yml",
+        "web/features/meet.yml"
+      ]
+    },
+    "mail": {
+      "who": "Mail screens",
+      "paths": [
+        "web/src/apps/mail/**",
+        "e2e/mail/**",
+        "web/features/mail.yml"
+      ]
+    },
+    "calendar": {
+      "who": "Calendar, Contacts and Booking screens, including the guest booking pages",
+      "paths": [
+        "web/src/apps/calendar/**",
+        "web/src/apps/contacts/**",
+        "web/src/apps/booking/**",
+        "web/src/public/booking/**",
+        "e2e/calendar/**",
+        "e2e/contacts/**",
+        "e2e/booking/**",
+        "web/features/calendar.yml",
+        "web/features/contacts.yml",
+        "web/features/booking.yml"
+      ]
+    },
+    "files": {
+      "who": "Files, library, Share, transfers, P2P, OneDrive, GitLab, media viewer and editor",
+      "paths": [
+        "web/src/apps/files/**",
+        "web/src/apps/share/**",
+        "web/src/public/p2p/**",
+        "web/src/lib/legacy/transfers/**",
+        "aird/templates/shared_list.html",
+        "aird/next/files/**",
+        "tests/next/files/**",
+        "e2e/files/**",
+        "e2e/share/**",
+        "web/features/files.yml",
+        "web/features/share.yml"
+      ]
+    },
+    "lists": {
+      "who": "Lists, Polls, Tags and Search",
+      "paths": [
+        "web/src/apps/lists/**",
+        "web/src/apps/polls/**",
+        "web/src/apps/tags/**",
+        "web/src/apps/search/**",
+        "web/src/public/lists/**",
+        "web/src/lib/legacy/lists/**",
+        "aird/static/js/collab/blocks/**",
+        "aird/next/lists/**",
+        "tests/next/lists/**",
+        "e2e/lists/**",
+        "e2e/polls/**",
+        "e2e/tags/**",
+        "e2e/search/**",
+        "web/features/lists.yml",
+        "web/features/polls.yml",
+        "web/features/tags.yml",
+        "web/features/search.yml"
+      ]
+    },
+    "account": {
+      "who": "Profile, Admin and Help, their JSON endpoints, and the restyled sign-in and error pages",
+      "paths": [
+        "web/src/apps/profile/**",
+        "web/src/apps/admin/**",
+        "web/src/apps/help/**",
+        "aird/next/account/**",
+        "aird/next/admin/**",
+        "tests/next/account/**",
+        "tests/next/admin/**",
+        "aird/templates/login.html",
+        "aird/templates/admin_login.html",
+        "aird/templates/reset_password.html",
+        "aird/templates/mandatory_password.html",
+        "aird/templates/token_verification.html",
+        "aird/templates/error.html",
+        "e2e/profile/**",
+        "e2e/admin/**",
+        "web/features/profile.yml",
+        "web/features/admin.yml",
+        "web/features/help.yml"
+      ]
+    }
+  }
+}

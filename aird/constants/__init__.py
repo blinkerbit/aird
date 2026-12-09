@@ -58,6 +58,17 @@ FEATURE_FLAGS = {
     "meet": False,
     "reminders": False,
     "transfer_sendfile": True,
+    # New web app (aird/next). Each part stays off until turned on; aird/next/flags.py
+    # says what each one controls.
+    "next_shell": False,
+    "mail_client": False,
+    "calendar": False,
+    "contacts": False,
+    "booking": False,
+    "mail_gateway": False,
+    "mail_live": False,
+    "next_timers": False,
+    "image_proxy": False,
 }
 
 CHAT_SHARE_FOLDER = ".aird-shares"
