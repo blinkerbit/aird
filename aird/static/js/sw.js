@@ -468,18 +468,24 @@ globalThis.addEventListener('notificationclick', (event) => {
 async function deliverCallAction(action, payload, launch, note) {
   const msg = { type: 'aird-call-action', action, payload };
   pendingCallAction = { ...msg, at: Date.now() };
-  const windows = await globalThis.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  await Promise.all(windows.map((client) => client.postMessage(msg).catch(() => {})));
+  let opened = null;
   if (launch) {
-    try {
-      const opened = await launch;
-      if (opened) {
-        await opened.postMessage(msg).catch(() => {});
-        if (opened.focus) await opened.focus();
-      }
-    } catch { /* a window is already open */ }
-    const visible = windows.find((client) => client.visibilityState === 'visible') || windows[0];
-    try { if (visible?.focus) await visible.focus(); } catch { /* ignore */ }
+    try { opened = await launch; } catch { opened = null; }
+  }
+  const windows = await globalThis.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const settled = { type: 'aird-call-settled', action, payload };
+  if (opened) {
+    // The new page joins from its URL. Other pages only stop ringing.
+    pendingCallAction = null;
+    await Promise.all(windows.filter((client) => client.id !== opened.id).map((client) => client.postMessage(settled).catch(() => {})));
+    try { if (opened.focus) await opened.focus(); } catch { /* ignore */ }
+  } else {
+    const target = windows.find((client) => client.visibilityState === 'visible') || windows[0];
+    if (target) {
+      await target.postMessage(msg).catch(() => {});
+      await Promise.all(windows.filter((client) => client.id !== target.id).map((client) => client.postMessage(settled).catch(() => {})));
+      try { if (target.focus) await target.focus(); } catch { /* ignore */ }
+    }
   }
   try { note?.close(); } catch { /* already closed */ }
 }

@@ -580,6 +580,11 @@ class ListEventsHandler(BaseHandler, XSRFTokenMixin):
                 self.write({"error": "Forbidden"})
                 return
             event["invite"] = lists_db.send_event_invites(conn, list_id, str(event.get("id") or ""), name) or {}
+            meet_id = str(event.get("meet_id") or "")
+            if meet_id and not str(event.get("group_id") or ""):
+                from aird.plugins.meet.handlers import attach_meet_chat
+
+                event["conversation_id"] = attach_meet_chat(self.db_conn, conn, meet_id, name)
             notify_changed(conn, "list", list_id)
             self.write(event)
         except ValueError as err:

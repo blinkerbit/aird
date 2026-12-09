@@ -1,4 +1,4 @@
-import { giphyMediaUrl } from './giphy-url.js';
+import { klipyMediaUrl } from './klipy-url.js';
 import { armGif } from './gif-run.js';
 
 function attr(value) {
@@ -8,17 +8,17 @@ function attr(value) {
     .replaceAll('<', '&lt;');
 }
 
-export function mountGiphyPicker(root, { search, onPick, onUpload }) {
+export function mountKlipyPicker(root, { search, onPick, onUpload }) {
   if (!root || root.dataset.mounted === '1') return { reset() {} };
   root.dataset.mounted = '1';
   root.innerHTML = `
-    <input type="search" class="chat-gif-search" placeholder="Search GIPHY" aria-label="Search GIPHY" autocomplete="off">
+    <input type="search" class="chat-gif-search" placeholder="Search KLIPY" aria-label="Search KLIPY" autocomplete="off">
     <div class="chat-gif-scroll">
       <div class="chat-gif-grid"></div>
     </div>
     <div class="chat-gif-foot">
       <button type="button" class="chat-gif-upload">Upload a GIF</button>
-      <a class="chat-gif-brand" href="https://giphy.com/" target="_blank" rel="noopener noreferrer">Powered by GIPHY</a>
+      <a class="chat-gif-brand" href="https://klipy.com/" target="_blank" rel="noopener noreferrer">Powered by KLIPY</a>
     </div>`;
   const input = root.querySelector('.chat-gif-search');
   const scroller = root.querySelector('.chat-gif-scroll');
@@ -32,7 +32,7 @@ export function mountGiphyPicker(root, { search, onPick, onUpload }) {
 
   function paint(items, replace) {
     const html = items.map((item) => {
-      const src = giphyMediaUrl(item.preview || item.url);
+      const src = klipyMediaUrl(item.preview || item.url);
       if (!src || !item.id) return '';
       byId.set(item.id, item);
       const w = Number(item.width) > 0 ? Number(item.width) : 200;
@@ -64,7 +64,7 @@ export function mountGiphyPicker(root, { search, onPick, onUpload }) {
       if (token !== seq) return;
       next = null;
       if (replace) {
-        grid.innerHTML = `<p class="chat-gif-empty">${attr(err?.message || 'GIPHY is unavailable')}</p>`;
+        grid.innerHTML = `<p class="chat-gif-empty">${attr(err?.message || 'KLIPY is unavailable')}</p>`;
       }
     } finally {
       if (token === seq) loading = false;

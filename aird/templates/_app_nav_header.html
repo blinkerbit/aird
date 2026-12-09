@@ -29,10 +29,6 @@
     </a>
     {% end %}
   </div>
-  <button type="button" class="aird-nav-burger btn btn-ghost btn-sm btn-square" id="airdNavBurger" aria-label="Open menu" aria-expanded="false" aria-controls="airdNavActions">
-    <svg class="aird-nav-burger-open hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
-    <svg class="aird-nav-burger-close hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-  </button>
   <div class="aird-nav-actions flex items-center gap-1" id="airdNavActions">
     {% if current_user %}
     <span class="btn btn-ghost btn-sm gap-1 max-w-[10rem] sm:max-w-[14rem]{% if _nav == 'profile' %} aird-nav-link--active{% end %}">
@@ -166,73 +162,109 @@
     </a>
     {% end %}
   </div>
+  <button type="button" class="aird-nav-burger btn btn-ghost btn-sm btn-square" id="airdNavBurger" aria-label="Open menu" aria-expanded="false" aria-controls="airdNavMenu airdNavActions">
+    <svg class="aird-nav-burger-open hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+    <svg class="aird-nav-burger-close hdr-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+  </button>
+  <div class="aird-nav-menu" id="airdNavMenu"></div>
 </div>
 <script nonce="{{ csp_nonce }}">
 (function () {
   var nav = document.querySelector('.aird-nav');
   var btn = document.getElementById('airdNavBurger');
   var actions = document.getElementById('airdNavActions');
-  if (!nav || !btn || !actions) return;
+  var menu = document.getElementById('airdNavMenu');
+  var switcher = nav && nav.querySelector('.aird-nav-switch');
+  if (!nav || !btn || !actions || !menu) return;
   var mq = window.matchMedia('(max-width: 767px)');
   var measuring = false;
   var lastWidth = 0;
-  var COLLAPSE_KEY = 'aird-nav-collapsed';
-  function readStoredCollapse() {
-    try { return sessionStorage.getItem(COLLAPSE_KEY) === '1'; } catch (e) { return false; }
-  }
-  function writeStoredCollapse(on) {
-    try { sessionStorage.setItem(COLLAPSE_KEY, on ? '1' : '0'); } catch (e) { /* private mode */ }
-  }
-  // Avoid hamburger/full flip flash when shell width differs across pages.
-  if (!mq.matches && readStoredCollapse()) nav.classList.add('is-collapsed');
+  var observer = null;
+  var order = Array.prototype.slice.call(actions.children);
   function setOpen(open) {
     nav.classList.toggle('is-menu-open', open);
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
   }
-  function actionEdge() {
+  function takesSpace(el) {
+    var rect = el.getBoundingClientRect();
+    return rect.width >= 1 && rect.height >= 1;
+  }
+  function rightEdge() {
     var edge = 0;
-    var kids = actions.children;
-    for (var i = 0; i < kids.length; i++) {
-      var rect = kids[i].getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) continue;
+    [actions, btn, switcher].forEach(function (el) {
+      if (!el) return;
+      var rect = el.getBoundingClientRect();
+      if (rect.width < 1) return;
       if (rect.right > edge) edge = rect.right;
-    }
+    });
     return edge;
+  }
+  function fits() {
+    var navRect = nav.getBoundingClientRect();
+    if (navRect.width < 8) return true;
+    var cs = getComputedStyle(nav);
+    var padR = parseFloat(cs.paddingRight) || 0;
+    var borderR = parseFloat(cs.borderRightWidth) || 0;
+    return rightEdge() <= navRect.right - padR - borderR + 1;
+  }
+  function primaryVisible() {
+    return !!actions.querySelector('a[href="/files/"], a[href^="/search"], a[href="/chat"]');
+  }
+  function restoreBar() {
+    order.forEach(function (el) { actions.appendChild(el); });
+    nav.classList.remove('is-icons', 'has-overflow', 'show-switch', 'is-collapsed');
+  }
+  function lastWide() {
+    var kids = actions.children;
+    for (var i = kids.length - 1; i >= 0; i--) {
+      if (takesSpace(kids[i])) return kids[i];
+    }
+    return null;
   }
   function updateCollapse() {
     raf = 0;
+    if (observer) observer.disconnect();
     measuring = true;
-    var was = nav.classList.contains('is-collapsed');
-    if (mq.matches) {
-      if (was) {
-        nav.classList.remove('is-collapsed');
+    var brand = nav.querySelector('.aird-nav-brand');
+    var prevFlex = brand ? brand.style.flex : '';
+    try {
+      if (mq.matches) {
+        restoreBar();
+        lastWidth = nav.getBoundingClientRect().width;
+        return;
+      }
+      if (brand) brand.style.flex = '0 0 auto';
+      restoreBar();
+      if (fits()) {
+        setOpen(false);
+        lastWidth = nav.getBoundingClientRect().width;
+        return;
+      }
+      nav.classList.add('has-overflow');
+      var guard = 0;
+      while (!fits() && guard < order.length) {
+        guard += 1;
+        var item = lastWide();
+        if (!item) break;
+        menu.insertBefore(item, menu.firstChild);
+        nav.classList.toggle('show-switch', !primaryVisible());
+      }
+      if (!menu.children.length) {
+        nav.classList.remove('has-overflow');
         setOpen(false);
       }
       lastWidth = nav.getBoundingClientRect().width;
-      measuring = false;
-      return;
-    }
-    if (was) nav.classList.remove('is-collapsed');
-    var brand = nav.querySelector('.aird-nav-brand');
-    var prevFlex = brand ? brand.style.flex : '';
-    if (brand) brand.style.flex = '0 0 auto';
-    var navRect = nav.getBoundingClientRect();
-    if (navRect.width < 8) {
+    } finally {
       if (brand) brand.style.flex = prevFlex;
-      if (was) nav.classList.add('is-collapsed');
       measuring = false;
-      return;
+      if (observer) observer.observe(actions, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['class', 'hidden']
+      });
     }
-    var padR = parseFloat(getComputedStyle(nav).paddingRight) || 0;
-    var slack = navRect.right - padR - actionEdge();
-    if (brand) brand.style.flex = prevFlex;
-    var collapse = was ? slack < 16 : slack < -0.5;
-    nav.classList.toggle('is-collapsed', collapse);
-    writeStoredCollapse(collapse);
-    if (was && !collapse) setOpen(false);
-    lastWidth = nav.getBoundingClientRect().width;
-    measuring = false;
   }
   var raf = 0;
   function schedule() {
@@ -264,12 +296,7 @@
       schedule();
     }).observe(nav);
   }
-  new MutationObserver(schedule).observe(actions, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: ['class', 'hidden']
-  });
+  observer = new MutationObserver(schedule);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
   updateCollapse();
 })();

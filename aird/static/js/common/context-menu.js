@@ -1,6 +1,6 @@
 /**
- * Right-click / long-press. Row actions come from the page. Go to uses the
- * links already in the bar, so hidden features stay hidden.
+ * Right-click, or a long-press on touch. Row actions come from the page.
+ * Go to uses the links already in the bar, so hidden features stay hidden.
  * Shift+right-click keeps the browser menu.
  */
 (function (global) {
@@ -51,13 +51,13 @@
     });
     menu.addEventListener('contextmenu', (event) => event.preventDefault());
     menu.addEventListener('wheel', (event) => {
+      event.preventDefault();
       const max = menu.scrollHeight - menu.clientHeight;
-      if (max <= 0) {
-        event.preventDefault();
-        return;
-      }
-      const next = menu.scrollTop + event.deltaY;
-      if (next <= 0 || next >= max) event.preventDefault();
+      if (max <= 0) return;
+      let dy = event.deltaY;
+      if (event.deltaMode === 1) dy *= 16;
+      else if (event.deltaMode === 2) dy *= menu.clientHeight || 240;
+      menu.scrollTop = Math.max(0, Math.min(max, menu.scrollTop + dy));
     }, { passive: false });
     return menu;
   }
@@ -229,10 +229,9 @@
     event.stopPropagation();
   }, true);
   document.addEventListener('pointerup', clearPress);
-  document.addEventListener('pointercancel', clearPress);
   document.addEventListener('pointermove', (event) => {
     if (!press) return;
-    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) clearPress();
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 28) clearPress();
   });
   document.addEventListener('keydown', (event) => {
     if (!menu || menu.hidden) return;
@@ -269,6 +268,7 @@
   document.addEventListener('scroll', (event) => {
     const node = event.target;
     if (node === menu || node?.closest?.('.aird-ctx')) return;
+    if (menu && !menu.hidden && menu.matches(':hover')) return;
     hide();
   }, true);
 

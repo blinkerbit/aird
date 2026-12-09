@@ -28,6 +28,9 @@
 .collab-index button { display: grid; gap: .15rem; width: 100%; text-align: left; padding: .65rem .85rem; border: 0; border-bottom: 1px solid color-mix(in oklch, var(--color-base-content) 8%, transparent); background: transparent; color: inherit; cursor: pointer; }
 .collab-index button.is-active { background: var(--color-base-100); font-weight: 600; box-shadow: inset 2px 0 0 var(--color-primary); }
 .collab-detail { border: 0; border-radius: 0; background: var(--color-base-100); padding: 1rem 1.1rem; min-width: 0; overflow: auto; }
+.collab-detail:has(.meet-chat) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.meet-summary { padding: 1rem 1.1rem .25rem; flex-shrink: 0; }
+.meet-chat { flex: 1; min-height: 16rem; min-width: 0; display: flex; flex-direction: column; border-top: 1px solid color-mix(in oklch, var(--color-base-content) 14%, transparent); }
 @media (max-width: 900px) {
   .collab-index { border-right: 0; border-bottom: 1px solid color-mix(in oklch, var(--color-base-content) 14%, transparent); max-height: 40vh; }
 }

@@ -27,7 +27,7 @@ from aird.handlers.base_handler import (
     require_db,
 )
 from aird.plugins.chat import db as chat_db
-from aird.plugins.chat import giphy as giphy_api
+from aird.plugins.chat import klipy as klipy_api
 from aird.plugins.chat import is_chat_enabled
 from aird.plugins.chat.files import (
     attachment_entries,
@@ -707,9 +707,9 @@ def _forward_target_meta(src: dict, conversation_id: str, e2e_payload) -> tuple[
     atts = _forward_attachments(src.get("metadata") or {})
     meta: dict = pack_attachments(atts) if atts else {}
     meta["forwarded_from"] = forwarded_from
-    stored = giphy_api.sanitize_stored((src.get("metadata") or {}).get("giphy"))
+    stored = klipy_api.sanitize_stored((src.get("metadata") or {}).get("klipy"))
     if stored:
-        meta["giphy"] = stored
+        meta["klipy"] = stored
     if e2e_payload is not None:
         meta.update(metadata_from_e2e_request({"e2e": e2e_payload}))
         return meta, True
@@ -1038,7 +1038,7 @@ class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
             return
         msg_type = str(body.get("type") or "text")
         if msg_type == "gif":
-            _send_giphy_message(
+            _send_klipy_message(
                 self, name=name, uid=uid, conversation_id=conversation_id, body=body
             )
             return
@@ -1147,7 +1147,7 @@ def _cleanup_tmp_paths(tmps: list[str]) -> None:
             pass
 
 
-def _send_giphy_message(
+def _send_klipy_message(
     handler: BaseHandler,
     *,
     name: str,
@@ -1157,8 +1157,8 @@ def _send_giphy_message(
 ) -> None:
     reply_to = str(body.get("reply_to_id") or "") or None
     try:
-        record = giphy_api.fetch_gif(str(body.get("giphy_id") or ""))
-    except giphy_api.GiphyError as exc:
+        record = klipy_api.fetch_gif(str(body.get("klipy_id") or ""))
+    except klipy_api.KlipyError as exc:
         handler.set_status(exc.status)
         handler.write({"error": str(exc)})
         return
@@ -1168,7 +1168,7 @@ def _send_giphy_message(
         conversation_id=conversation_id,
         msg_type="gif",
         body="",
-        metadata={"giphy": record},
+        metadata={"klipy": record},
         reply_to_id=reply_to,
     )
     dispatch_message(msg, sender_id=uid, sender_username=name)
@@ -1884,7 +1884,7 @@ class ChatRequestHandler(BaseHandler, XSRFTokenMixin):
         self.write({"ok": True, "conversation": result})
 
 
-class ChatGiphyHandler(BaseHandler):
+class ChatKlipyHandler(BaseHandler):
     @tornado.web.authenticated
     @require_db
     def get(self):
@@ -1895,8 +1895,8 @@ class ChatGiphyHandler(BaseHandler):
         except ValueError:
             offset = 0
         try:
-            payload = giphy_api.search(self.get_argument("q", ""), offset)
-        except giphy_api.GiphyError as exc:
+            payload = klipy_api.search(self.get_argument("q", ""), offset, _username(self))
+        except klipy_api.KlipyError as exc:
             self.set_status(exc.status)
             self.write({"error": str(exc)})
             return

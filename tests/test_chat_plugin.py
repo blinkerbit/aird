@@ -92,8 +92,10 @@ def test_list_messages_after_id(chat_env):
     newer = chat_db.list_messages("alice", conv, after_id=m1["id"])
     assert len(newer) == 1
     assert newer[0]["body"] == "two"
+    # Unknown after_id must not fall back to the latest page (that re-fed
+    # ciphertext into an open thread and wiped decrypted bubbles on wake).
     caught_up = chat_db.list_messages("alice", conv, after_id="pending-missing")
-    assert [m["body"] for m in caught_up] == ["one", "two"]
+    assert caught_up == []
     assert chat_db.get_message("bob", m1["id"])["body"] == "one"
 
 
@@ -1496,7 +1498,7 @@ def test_forward_encrypted_file_keeps_pointer_with_new_ciphertext(chat_env, tmp_
         assert key not in out["attachments"][0]
 
 
-def test_giphy_message_preview_and_search(chat_env):
+def test_klipy_message_preview_and_search(chat_env):
     from aird.plugins.chat import db as chat_db
 
     a = chat_db.resolve_user_id(chat_env, "alice")
@@ -1504,13 +1506,13 @@ def test_giphy_message_preview_and_search(chat_env):
     conv = chat_db.create_dm_conversation(chat_env, a, b)
     chat_db.respond_to_request(actor="bob", conversation_id=conv, action="accept")
     rec = {
-        "id": "abc123",
+        "id": "hello-hi-662",
         "title": "cat blink",
-        "preview": "https://media2.giphy.com/media/abc123/100w.gif",
-        "url": "https://media.giphy.com/media/abc123/200w.gif",
+        "preview": "https://static2.klipy.com/ii/abc/sm.gif",
+        "url": "https://static.klipy.com/ii/abc/md.gif",
         "width": 200,
         "height": 100,
-        "page": "https://giphy.com/gifs/abc123",
+        "page": "https://klipy.com/gifs/hello-hi-662",
     }
     bad = chat_db.insert_message(
         chat_env,
@@ -1518,7 +1520,7 @@ def test_giphy_message_preview_and_search(chat_env):
         conversation_id=conv,
         msg_type="gif",
         body="",
-        metadata={"giphy": {**rec, "id": "bad123", "url": "https://evil.example/a.gif"}},
+        metadata={"klipy": {**rec, "id": "bad-slug", "url": "https://evil.example/a.gif"}},
     )
     good = chat_db.insert_message(
         chat_env,
@@ -1526,12 +1528,31 @@ def test_giphy_message_preview_and_search(chat_env):
         conversation_id=conv,
         msg_type="gif",
         body="",
-        metadata={"giphy": rec},
+        metadata={"klipy": rec},
     )
     listed = chat_db.list_conversations(chat_env, "bob")
     assert listed[0]["last_preview"] == "Sent a GIF"
     msgs = {m["id"]: m for m in chat_db.list_messages("bob", conv)}
-    assert msgs[good["id"]]["metadata"]["giphy"]["title"] == "cat blink"
-    assert "giphy" not in msgs[bad["id"]]["metadata"]
+    assert msgs[good["id"]]["metadata"]["klipy"]["title"] == "cat blink"
+    assert "klipy" not in msgs[bad["id"]]["metadata"]
     found = chat_db.search_messages("bob", "blink")
     assert found and "blink" in found[0]["snippet"]
+
+
+def test_meet_chat_is_created_once(chat_env):
+    from aird.plugins.chat import db as chat_db
+
+    first = chat_db.ensure_meet_conversation(
+        chat_env, meet_id="meet-1", title="Standup", usernames=["alice"]
+    )
+    second = chat_db.ensure_meet_conversation(
+        chat_env, meet_id="meet-1", title="Standup", usernames=["alice", "bob"]
+    )
+    assert first == second == chat_db.meet_conversation_id("meet-1")
+    conv = chat_db.get_conversation("bob", first)
+    assert conv["kind"] == "group"
+    assert {m["username"] for m in conv["members"]} == {"alice", "bob"}
+    assert chat_db.delete_meet_conversation(chat_env, "alice", "meet-1") is True
+    assert chat_db.get_conversation("alice", first) is None
+    assert chat_db.get_conversation("bob", first) is None
+    assert chat_db.delete_meet_conversation(chat_env, "alice", "meet-1") is False

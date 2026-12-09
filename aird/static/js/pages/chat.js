@@ -22,7 +22,7 @@ import {
   takePendingBrowseAttachAll,
 } from '../chat-attach.js';
 import { escapeHtml as esc, escapeCssAttrValue as cssEscape } from '../core/dom-safe.js';
-import { giphyMediaUrl, giphyPage } from '../giphy-url.js';
+import { klipyMediaUrl, klipyPage } from '../klipy-url.js';
 import { armGif } from '../gif-run.js';
 import { apiFetch } from '../core/http.js';
 import { getXSRFToken } from '../core/xsrf.js';
@@ -219,6 +219,37 @@ import {
     };
   }
 
+  function messageHasBody(msg) {
+    return !!String(msg?.body || '').trim();
+  }
+
+  function messageIsE2e(msg) {
+    return !!(msg?.e2e || msg?._e2e || msg?.metadata?.e2e);
+  }
+
+  /** Server E2E rows keep body "". Never let those wipe a decrypted cache entry. */
+  function mergeCachedMessage(prev, incoming) {
+    if (!incoming) return prev || null;
+    if (!prev) return incoming;
+    const out = { ...incoming };
+    if (!Array.isArray(out.reactions) && Array.isArray(prev.reactions)) {
+      out.reactions = prev.reactions.map((r) => ({ ...r }));
+    }
+    if (messageIsE2e(incoming) || messageIsE2e(prev) || prev._decryptOk) {
+      if (!messageHasBody(out) && messageHasBody(prev)) out.body = prev.body;
+      if (prev._decryptOk) {
+        out._decryptOk = true;
+        out._e2e = true;
+      } else if (prev._e2e && out._e2e == null) {
+        out._e2e = prev._e2e;
+      }
+    } else if (!messageHasBody(out) && messageHasBody(prev)) {
+      out.body = prev.body;
+    }
+    if (out._mine == null && prev._mine != null) out._mine = prev._mine;
+    return out;
+  }
+
   function cacheGet(convId) {
     return convId ? threadCache.get(convId) || null : null;
   }
@@ -244,8 +275,9 @@ import {
   function cacheUpsert(convId, msg) {
     if (!convId || !msg?.id) return;
     const cur = cacheGet(convId) || { messages: [], pins: [], receipts: [], hasOlder: false };
+    const prev = cur.messages.find((m) => m.id === msg.id) || null;
     const next = cur.messages.filter((m) => m.id !== msg.id);
-    next.push(cloneCachedMessage(msg));
+    next.push(mergeCachedMessage(prev, cloneCachedMessage(msg)));
     cachePut(convId, {
       messages: next,
       pins: cur.pins,
@@ -333,7 +365,13 @@ import {
   function lastMessageId() {
     const nodes = messagesEl?.querySelectorAll('[data-msg-id]');
     if (!nodes?.length) return '';
-    return nodes[nodes.length - 1].dataset.msgId || '';
+    // Skip local pending-* ids — they are not in the mailbox, and using them as
+    // after_id used to re-pull the latest page and blank decrypted bubbles.
+    for (let i = nodes.length - 1; i >= 0; i -= 1) {
+      const id = nodes[i].dataset.msgId || '';
+      if (id && !id.startsWith('pending-')) return id;
+    }
+    return '';
   }
 
   function firstMessageId() {
@@ -353,9 +391,15 @@ import {
         added = true;
         if (!m._e2e || m._decryptOk) lastReadable = m;
       } else {
+        // Keep decrypted text in cache; only refresh metadata/reactions.
+        seedMessageBody(m);
+        await prepareMessage(m);
         cacheUpsert(activeConvId, m);
+        const row = messagesEl.querySelector(`[data-msg-id="${cssEscape(m.id)}"]`);
+        if (rowIsHollow(row) && messageHasBody(m)) await replaceMessage(m);
       }
     }
+    await repairHollowBubbles();
     if (data.pins) {
       pins = data.pins;
       const cur = cacheGet(activeConvId);
@@ -550,14 +594,97 @@ import {
     if (!msg) return msg;
     const blob = msg.metadata?.e2e;
     if (msg.e2e || blob) {
+      const priorBody = messageHasBody(msg) ? msg.body : '';
+      const cachedPlain = e2ePlain.get(msg.id);
+      if (cachedPlain && !priorBody) {
+        msg.body = cachedPlain;
+        msg._e2e = true;
+        msg._decryptOk = true;
+        rememberMsgLabel(msg);
+        return msg;
+      }
       const result = await decryptPayload(msg.conversation_id, blob);
-      msg.body = result.html;
+      if (result.decrypted && result.html) {
+        msg.body = result.html;
+        e2ePlain.set(msg.id, result.html);
+        msg._decryptOk = true;
+      } else if (priorBody) {
+        // Keep whatever plaintext we already had — never blank a bubble on a
+        // wake/tab sync when decrypt is slow or the ciphertext is missing.
+        msg.body = priorBody;
+        msg._decryptOk = true;
+      } else if (cachedPlain) {
+        msg.body = cachedPlain;
+        msg._decryptOk = true;
+      } else {
+        msg.body = result.html || '';
+        msg._decryptOk = false;
+      }
       msg._e2e = true;
-      msg._decryptOk = result.decrypted;
-      if (result.decrypted) e2ePlain.set(msg.id, result.html);
     }
     rememberMsgLabel(msg);
     return msg;
+  }
+
+  function rowBubbleContent(row) {
+    return row?.querySelector?.(
+      '.aird-chat-bubble-body .chat-msg-text, .aird-chat-bubble-body .chat-att, .aird-chat-bubble-body .chat-att-stack, .aird-chat-bubble-body .chat-klipy, .aird-chat-bubble-body .chat-collab-card, .aird-chat-bubble-body img, .aird-chat-bubble-body video, .aird-chat-bubble-body audio',
+    );
+  }
+
+  function rowIsHollow(row) {
+    if (!row || row.dataset.e2e !== '1') return false;
+    if (row.classList.contains('is-merged-hidden')) return false;
+    const bubble = row.querySelector('.aird-chat-bubble-body');
+    if (!bubble) return true;
+    return !rowBubbleContent(row);
+  }
+
+  function seedMessageBody(msg) {
+    if (!msg?.id || messageHasBody(msg)) return msg;
+    const plain = e2ePlain.get(msg.id);
+    if (plain) {
+      msg.body = plain;
+      msg._e2e = true;
+      msg._decryptOk = true;
+      return msg;
+    }
+    const cached = cacheGet(msg.conversation_id || activeConvId)?.messages?.find((m) => m.id === msg.id);
+    if (cached && messageHasBody(cached)) {
+      msg.body = cached.body;
+      msg._e2e = cached._e2e || msg._e2e || messageIsE2e(msg);
+      msg._decryptOk = cached._decryptOk || true;
+    }
+    return msg;
+  }
+
+  /** Refill empty E2E bubbles left after a tab wake without a full reload. */
+  async function repairHollowBubbles() {
+    if (!messagesEl || enhancedSecureView || !activeConvId) return;
+    const hollow = [...messagesEl.querySelectorAll('[data-msg-id][data-e2e="1"]')]
+      .filter((row) => rowIsHollow(row));
+    if (!hollow.length) return;
+    for (const row of hollow) {
+      const id = row.dataset.msgId;
+      const cached = cacheGet(activeConvId)?.messages?.find((m) => m.id === id);
+      const msg = cloneCachedMessage(cached) || {
+        id,
+        conversation_id: activeConvId,
+        sender_username: row.dataset.sender || '',
+        body: e2ePlain.get(id) || '',
+        e2e: true,
+        _e2e: true,
+        created_at: row.dataset.createdAt || '',
+        metadata: {},
+      };
+      seedMessageBody(msg);
+      if (!messageHasBody(msg) && msg.metadata?.e2e) await prepareMessage(msg);
+      if (!messageHasBody(msg) && e2ePlain.has(id)) {
+        msg.body = e2ePlain.get(id);
+        msg._decryptOk = true;
+      }
+      if (messageHasBody(msg)) await replaceMessage(msg);
+    }
   }
 
   function extractMentions(html, conv) {
@@ -1252,19 +1379,19 @@ import {
     return bits.join('\n').toLowerCase().includes(q);
   }
 
+  let convListMarkup = '';
+
   function renderConvList() {
     if (!convList) return;
     const enhancedHtml = window.AirdEnhancedSecure?.listHtml?.() || '';
     const shown = convFilter
       ? conversations.filter((c) => c.id === convFilterKeepId || convMatchesQuery(c, convFilter))
       : conversations;
-    if (!shown.length && !enhancedHtml) {
-      convList.innerHTML = convFilter
+    const html = (!shown.length && !enhancedHtml)
+      ? (convFilter
         ? '<li class="p-3 text-sm opacity-50 text-center">No matches</li>'
-        : '<li class="p-3 text-sm opacity-50 text-center">No conversations yet</li>';
-      return;
-    }
-    convList.innerHTML = enhancedHtml + shown.map((c) => {
+        : '<li class="p-3 text-sm opacity-50 text-center">No conversations yet</li>')
+      : enhancedHtml + shown.map((c) => {
       const active = !enhancedSecureView && c.id === activeConvId ? ' active' : '';
       const badge = c.unread ? `<span class="badge badge-primary badge-xs">${c.unread}</span>` : '';
       const preview = convListPreview(c);
@@ -1290,6 +1417,9 @@ import {
       const groupPic = c.kind === 'group' ? (c.avatar_url || '') : '';
       return `<li class="chat-conv-row"><a href="#" class="chat-conv-item${active}${c.request ? ' is-request' : ''}" data-id="${esc(c.id)}">${avatarHtml(title, '', face, groupPic)}${dot}<span class="chat-conv-main"><span class="chat-conv-top"><span class="chat-conv-name">${esc(title)}${mute}</span><span class="chat-conv-meta">${when}${badge}</span></span><span class="chat-conv-preview">${requestPill(c)}${preview}</span></span></a>${more}</li>`;
     }).join('');
+    if (html === convListMarkup) return;
+    convListMarkup = html;
+    convList.innerHTML = html;
   }
 
   function mergeConvMemberPresence(conv) {
@@ -1768,16 +1898,16 @@ import {
     return highlightRefs(highlightMentions(esc(plain).replace(/\n/g, '<br>')));
   }
 
-  function giphyHtml(msg) {
-    const raw = msg?.metadata?.giphy;
-    const url = giphyMediaUrl(raw?.url);
+  function klipyHtml(msg) {
+    const raw = msg?.metadata?.klipy;
+    const url = klipyMediaUrl(raw?.url);
     if (!url) return '';
-    const page = giphyPage(raw.page, raw.id);
+    const page = klipyPage(raw.page, raw.id);
     const title = String(raw.title || 'GIF');
     const w = Number(raw.width) || 0;
     const h = Number(raw.height) || 0;
     const size = w > 0 && h > 0 ? ` width="${w}" height="${h}"` : '';
-    return `<a class="chat-giphy" href="${esc(page)}" target="_blank" rel="noopener noreferrer"><img class="chat-giphy-img" src="${esc(url)}" alt="${esc(title)}"${size} crossorigin="anonymous" decoding="async"></a>`;
+    return `<a class="chat-klipy" href="${esc(page)}" target="_blank" rel="noopener noreferrer"><img class="chat-klipy-img" src="${esc(url)}" alt="${esc(title)}"${size} crossorigin="anonymous" decoding="async"></a>`;
   }
 
   function messageLabel(msg) {
@@ -2002,7 +2132,7 @@ import {
       body += '<div class="chat-forwarded">Forwarded</div>';
     }
     body += replyQuoteHtml(msg);
-    const catalog = giphyHtml(msg);
+    const catalog = klipyHtml(msg);
     const hasAtt = msgAttachments(msg).length > 0 || ((msg.msg_type === 'file' || msg.msg_type === 'gif') && !catalog);
     if (msg.msg_type === 'card') {
       body += cardHtml(msg);
@@ -2134,7 +2264,7 @@ import {
       img.dataset.boundUi = '1';
       img.addEventListener('click', () => openLightbox(img));
     });
-    scope.querySelectorAll('.chat-msg-image[data-gif="1"], .chat-giphy-img').forEach((img) => {
+    scope.querySelectorAll('.chat-msg-image[data-gif="1"], .chat-klipy-img').forEach((img) => {
       armGif(img, { controls: true });
     });
     bindVoicePlayers(scope);
@@ -2181,7 +2311,7 @@ import {
     scope.querySelectorAll('.chat-hover-bar [data-act]').forEach((btn) => {
       if (btn.dataset.boundUi === '1') return;
       btn.dataset.boundUi = '1';
-      btn.addEventListener('click', () => onMsgAction(btn.dataset.act, btn.dataset.id));
+      btn.addEventListener('click', () => onMsgAction(btn.dataset.act, actionMessageId(btn)));
     });
     scope.querySelectorAll('[data-ref-token]').forEach((btn) => {
       if (btn.dataset.boundUi === '1') return;
@@ -2277,6 +2407,15 @@ import {
     const body = row.querySelector('.aird-chat-bubble-body');
     if (body) body.insertAdjacentHTML('afterend', next);
     else row.querySelector('.aird-chat-bubble')?.insertAdjacentHTML('beforeend', next);
+  }
+
+  function actionMessageId(node) {
+    const stamped = node?.dataset?.id || '';
+    if (stamped && findMessageRow(stamped)) return stamped;
+    const segment = node?.closest?.('.chat-msg-text--merged[data-merged-id]');
+    if (segment?.dataset?.mergedId) return segment.dataset.mergedId;
+    const row = node?.closest?.('[data-msg-id]');
+    return row?.dataset?.msgId || stamped;
   }
 
   function onMsgAction(act, id) {
@@ -2382,10 +2521,10 @@ import {
     navigator.clipboard.writeText(text).catch(() => {});
   }
 
-  function setReply(id) {
+  function setReply(id, label) {
     replyToId = id;
-    const row = messagesEl?.querySelector(`[data-msg-id="${cssEscape(id)}"]`);
-    const text = rowLabel(row);
+    const row = findMessageRow(id);
+    const text = String(label || rowLabel(row) || 'Message').replace(/\s+/g, ' ').trim().slice(0, 80);
     if (replyPreview) replyPreview.textContent = `Replying to: ${text}`;
     replyBar?.classList.remove('hidden');
     editor?.focus();
@@ -2581,7 +2720,13 @@ import {
       pendingRowText(row) === incoming
     ));
     if (!el) return false;
+    const oldId = el.dataset.msgId || '';
     el.dataset.msgId = msg.id;
+    el.querySelectorAll('[data-id], [data-select-id], [data-react-more]').forEach((node) => {
+      if (node.dataset.id === oldId) node.dataset.id = msg.id;
+      if (node.dataset.selectId === oldId) node.dataset.selectId = msg.id;
+      if (node.dataset.reactMore === oldId) node.dataset.reactMore = msg.id;
+    });
     el.classList.remove('is-pending');
     el.dataset.e2e = msg._e2e ? '1' : '0';
     el.dataset.decryptOk = msg._decryptOk ? '1' : '0';
@@ -2649,11 +2794,19 @@ import {
   }
 
   async function replaceMessage(msg) {
+    const el = messagesEl?.querySelector(`[data-msg-id="${cssEscape(msg.id)}"]`);
+    const hadVisibleText = !!(el && rowBubbleContent(el));
+    seedMessageBody(msg);
     await prepareMessage(msg);
+    // A wake/edit frame must not paint an empty E2E shell over a good bubble.
+    if (messageIsE2e(msg) && !messageHasBody(msg) && hadVisibleText) {
+      if (msg.conversation_id) cacheUpsert(msg.conversation_id, msg);
+      else if (activeConvId) cacheUpsert(activeConvId, msg);
+      return;
+    }
     tagMine(msg);
     if (msg.conversation_id) cacheUpsert(msg.conversation_id, msg);
     else if (activeConvId) cacheUpsert(activeConvId, msg);
-    const el = messagesEl?.querySelector(`[data-msg-id="${cssEscape(msg.id)}"]`);
     if (!el) {
       runAsync(() => appendMessage(msg), 'appendMessage');
       return;
@@ -2772,10 +2925,17 @@ import {
       hasOlder = newer.length >= 50;
     } else {
       const byId = new Map(merged.map((m) => [m.id, m]));
-      for (const m of recent) byId.set(m.id, cloneCachedMessage(m));
-      for (const m of newer) byId.set(m.id, cloneCachedMessage(m));
+      for (const m of recent) {
+        const row = cloneCachedMessage(m);
+        byId.set(m.id, mergeCachedMessage(byId.get(m.id), row));
+      }
+      for (const m of newer) {
+        const row = cloneCachedMessage(m);
+        byId.set(m.id, mergeCachedMessage(byId.get(m.id), row));
+      }
       merged = sortMessages([...byId.values()]);
-      hasOlder = cached?.hasOlder ?? true;
+      // A full recent page means there may still be history above the cache.
+      hasOlder = recent.length >= 50 || (cached?.hasOlder ?? true);
     }
 
     try {
@@ -2788,14 +2948,24 @@ import {
 
     cachePut(convId, { messages: merged, pins, receipts, hasOlder });
 
-    const paintedIds = [...(messagesEl?.querySelectorAll('[data-msg-id]') || [])]
-      .map((el) => el.dataset.msgId);
+    const paintedRows = [...(messagesEl?.querySelectorAll('[data-msg-id]') || [])];
+    const paintedIds = paintedRows.map((el) => el.dataset.msgId);
     const mergedIds = merged.map((m) => m.id);
     const same =
       fromCache
       && paintedIds.length === mergedIds.length
       && paintedIds.every((id, i) => id === mergedIds[i]);
-    if (!same) {
+    // Wake/tab sync used to cache empty E2E bodies; same ids then skipped repaint
+    // and left hollow bubbles until a full reload.
+    const hollowE2e = paintedRows.some((el) => {
+      if (el.dataset.e2e !== '1') return false;
+      const bubble = el.querySelector('.aird-chat-bubble-body');
+      if (!bubble) return true;
+      return !bubble.querySelector(
+        '.chat-msg-text, .chat-att, .chat-att-stack, .chat-klipy, .chat-collab-card, img, video, audio',
+      );
+    });
+    if (!same || hollowE2e) {
       await paintThreadMessages(merged);
     }
 
@@ -2834,9 +3004,18 @@ import {
     if (hadCache) {
       pins = cached.pins || [];
       receipts = cached.receipts || [];
-      hasOlder = !!cached.hasOlder;
+      // Unknown older history until refresh says otherwise — never stick false
+      // from a truncated cache or we stop loading on scroll-up.
+      hasOlder = cached.hasOlder !== false;
       clearMessagesView();
-      for (const m of cached.messages) tagMine(m);
+      for (const m of cached.messages) {
+        tagMine(m);
+        if (messageIsE2e(m) && !messageHasBody(m) && e2ePlain.has(m.id)) {
+          m.body = e2ePlain.get(m.id);
+          m._decryptOk = true;
+          m._e2e = true;
+        }
+      }
       cached.messages.forEach((m) => paintMessage(m));
       messagesEl.scrollTop = messagesEl.scrollHeight;
       renderPins();
@@ -3087,9 +3266,12 @@ import {
           console.debug('appendMessage failed', err);
         });
       } else {
-        cacheUpsert(msg.conversation_id, msg);
+        prepareMessage(msg).then(() => {
+          cacheUpsert(msg.conversation_id, msg);
+        }).catch((err) => console.debug('cache upsert prepare failed', err));
       }
     } else if (msg.conversation_id) {
+      // Merge preserves any decrypted body already in the thread cache.
       cacheUpsert(msg.conversation_id, msg);
     }
     runAsync(() => loadConversations(), 'loadConversations');
@@ -3132,6 +3314,7 @@ import {
     chat_message_edited: (data) => {
       if (enhancedSecureView) return;
       if (data.message?.conversation_id === activeConvId) {
+        seedMessageBody(data.message);
         replaceMessage(data.message).catch((err) => {
           console.debug('replaceMessage failed', err);
         });
@@ -3173,8 +3356,10 @@ import {
       renderPins();
     },
     chat_presence: (data) => {
-      presence[data.username] = !!data.online;
-      renderConvList();
+      const online = !!data.online;
+      const changed = presence[data.username] !== online;
+      presence[data.username] = online;
+      if (changed) renderConvList();
       if (!enhancedSecureView && activeConvId) setThreadHeader(activeConv());
     },
     chat_notify: (data) => {
@@ -3617,6 +3802,25 @@ import {
     e2eReady(convId).catch((err) => console.debug('e2e sync after send', err));
     const mentions = extractMentions(body, activeConv());
     return { e2e, mentions };
+  }
+
+  let callChatHome = null;
+
+  async function mountCallChat(host, convId) {
+    const body = document.querySelector('.chat-thread-body');
+    if (!body || !host) return false;
+    if (body.parentElement !== host) {
+      callChatHome = body.parentElement;
+      host.appendChild(body);
+    }
+    if (convId && convId !== activeConvId) await openConversation(convId);
+    return body.parentElement === host;
+  }
+
+  function releaseCallChat() {
+    const body = document.querySelector('.chat-thread-body');
+    if (!body || !callChatHome || body.parentElement === callChatHome) return;
+    callChatHome.appendChild(body);
   }
 
   function formatUploadSize(bytes) {
@@ -4078,6 +4282,13 @@ import {
 
   let applyingFormat = false;
 
+  function fontWeightNum(value) {
+    if (value === 'bold' || value === 'bolder') return 700;
+    if (value === 'normal' || value === 'lighter') return 400;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 400;
+  }
+
   function syncFormatButtons() {
     const sel = window.getSelection();
     const inside = !!(editor && sel?.anchorNode && editor.contains(sel.anchorNode));
@@ -4088,6 +4299,13 @@ import {
         bold = document.queryCommandState('bold');
         italic = document.queryCommandState('italic');
       } catch { /* selection outside a form control */ }
+      // Chrome reports bold as on for italic text. Use the real weight then.
+      if (bold && italic && editor) {
+        const node = sel.anchorNode;
+        const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+        const weight = el ? fontWeightNum(getComputedStyle(el).fontWeight) : 400;
+        bold = weight > fontWeightNum(getComputedStyle(editor).fontWeight);
+      }
     }
     document.querySelector('.chat-toolbar [data-cmd="bold"]')?.classList.toggle('is-on', bold);
     document.querySelector('.chat-toolbar [data-cmd="italic"]')?.classList.toggle('is-on', italic);
@@ -4333,12 +4551,12 @@ import {
   function ensureGifUi() {
     if (gifUi) return Promise.resolve(gifUi);
     if (!gifPicker) return Promise.resolve(null);
-    gifLoading ||= import('../giphy-picker.js').then((mod) => {
-      gifUi = mod.mountGiphyPicker(gifPicker, {
-        search: (q, offset) => api(`/api/chat/giphy?q=${encodeURIComponent(q || '')}&offset=${offset || 0}`),
+    gifLoading ||= import('../klipy-picker.js').then((mod) => {
+      gifUi = mod.mountKlipyPicker(gifPicker, {
+        search: (q, offset) => api(`/api/chat/klipy?q=${encodeURIComponent(q || '')}&offset=${offset || 0}`),
         onPick: (item) => {
           hideGifPicker();
-          sendGiphy(item).catch((err) => setE2eStatus(err.message || 'Could not send GIF'));
+          sendKlipy(item).catch((err) => setE2eStatus(err.message || 'Could not send GIF'));
         },
         onUpload: () => {
           hideGifPicker();
@@ -4353,7 +4571,7 @@ import {
       return gifUi;
     }).catch((err) => {
       gifLoading = null;
-      console.debug('giphy picker load failed', err);
+      console.debug('klipy picker load failed', err);
       return null;
     });
     return gifLoading;
@@ -4372,7 +4590,7 @@ import {
     });
   }
 
-  async function sendGiphy(item) {
+  async function sendKlipy(item) {
     if (!item?.id || gifSending) return;
     const enhanced = enhancedSecureView || window.AirdEnhancedSecure?.viewing();
     if (!enhanced && !activeConvId) return;
@@ -4382,7 +4600,7 @@ import {
       if (enhanced) {
         await window.AirdEnhancedSecure.sendGif(item, reply ? { id: reply } : null);
       } else {
-        const payload = { type: 'gif', giphy_id: item.id };
+        const payload = { type: 'gif', klipy_id: item.id };
         if (reply) payload.reply_to_id = reply;
         const convId = activeConvId;
         await api(`/api/chat/conversations/${convId}/messages`, {
@@ -4777,6 +4995,8 @@ import {
   const voiceAudio = qs('#chatVoiceAudio');
   const voiceSend = qs('#chatVoiceSend');
   let voicePreviewUrl = '';
+  let voiceEpoch = 0;
+  let voiceSamples = [];
   function voiceExtForMime(mime) {
     const m = String(mime || '').toLowerCase();
     if (m.includes('mp4')) return 'm4a';
@@ -4830,8 +5050,41 @@ import {
     return host;
   }
 
+  function resampleVoice(samples, count) {
+    if (!samples.length) return Array.from({ length: count }, () => 0.28);
+    const out = [];
+    for (let i = 0; i < count; i += 1) {
+      const from = Math.floor(i * samples.length / count);
+      const to = Math.max(from + 1, Math.floor((i + 1) * samples.length / count));
+      let peak = 0;
+      for (let j = from; j < to; j += 1) peak = Math.max(peak, samples[j] || 0);
+      out.push(Math.min(1, peak));
+    }
+    return out;
+  }
+
+  function paintPreviewWaves() {
+    const host = qs('#chatVoicePreviewLive');
+    if (!host) return;
+    host.innerHTML = resampleVoice(voiceSamples, VOICE_BARS).map((level) => (
+      `<i style="height:${Math.round(4 + level * 24)}px"></i>`
+    )).join('');
+    paintPreviewProgress();
+  }
+
+  function paintPreviewProgress() {
+    const host = qs('#chatVoicePreviewLive');
+    if (!host) return;
+    const bars = [...host.children];
+    const dur = finiteAudioDuration(voiceAudio) || Number(voiceSeek?.max) || 0;
+    const ratio = dur > 0 ? Math.min(1, (voiceAudio?.currentTime || 0) / dur) : 0;
+    const played = Math.round(ratio * bars.length);
+    bars.forEach((bar, i) => bar.classList.toggle('is-played', i < played));
+  }
+
   function startVoiceMeter(stream) {
     if (voiceMeterFrame) cancelAnimationFrame(voiceMeterFrame);
+    voiceSamples = [];
     const host = voiceBarHost();
     const ctx = voiceAudioCtx;
     if (!host || !ctx || !stream) return;
@@ -4847,16 +5100,20 @@ import {
       analyser.getByteTimeDomainData(data);
       const step = data.length / bars.length;
       const t = performance.now() / 180;
+      let frame = 0;
       bars.forEach((bar, i) => {
         const from = Math.floor(i * step);
         const to = Math.max(from + 1, Math.floor((i + 1) * step));
         let peak = 0;
         for (let j = from; j < to; j += 1) peak = Math.max(peak, Math.abs(data[j] - 128));
         const level = Math.min(1, peak / 18);
+        frame = Math.max(frame, level);
         const idle = 0.22 + 0.18 * Math.sin(t + i * 0.62);
         const mixed = Math.min(1, Math.max(level, idle * (1 - level)));
         bar.style.height = `${Math.round(4 + mixed * 24)}px`;
       });
+      voiceSamples.push(frame);
+      if (voiceSamples.length > 480) voiceSamples.shift();
       voiceMeterFrame = requestAnimationFrame(draw);
     };
     ctx.resume?.().catch(() => {});
@@ -4938,6 +5195,8 @@ import {
       setE2eStatus('Voice recording is not supported in this browser.');
       return;
     }
+    const epoch = voiceEpoch + 1;
+    voiceEpoch = epoch;
     resetVoiceCapture();
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (AudioCtx) {
@@ -4971,6 +5230,7 @@ import {
       if (ev.data?.size) voiceChunks.push(ev.data);
     });
     voiceRecorder.addEventListener('stop', () => {
+      if (epoch !== voiceEpoch) return;
       stopVoiceTracks();
       clearVoiceTimer();
       const blob = new Blob(voiceChunks, { type: playableVoiceType(voiceMime) });
@@ -4992,6 +5252,7 @@ import {
         voiceSeek.value = '0';
       }
       setVoiceUi('preview');
+      paintPreviewWaves();
       primeVoicePreview(voicePreviewUrl);
     });
     voiceStartedAt = Date.now();
@@ -5009,6 +5270,8 @@ import {
   }
 
   function cancelVoiceRecord() {
+    voiceEpoch += 1;
+    voiceSamples = [];
     resetVoiceCapture();
   }
 
@@ -5066,6 +5329,7 @@ import {
         releaseVoicePreview();
         voicePreviewUrl = URL.createObjectURL(voiceBlob);
         setVoiceUi('preview');
+        paintPreviewWaves();
         primeVoicePreview(voicePreviewUrl);
         if (reply) setReply(reply);
       }
@@ -5105,6 +5369,7 @@ import {
     if (voiceSeek) voiceSeek.value = '0';
     const label = qs('#chatVoicePreviewLabel');
     if (label && voiceAudio.duration) label.textContent = formatVoiceClock(voiceAudio.duration);
+    paintPreviewProgress();
   });
   voiceAudio?.addEventListener('timeupdate', () => {
     if (!voiceAudio || !voiceSeek || voiceSeek.dataset.scrubbing === '1') return;
@@ -5115,6 +5380,18 @@ import {
       const total = Number.isFinite(voiceAudio.duration) ? voiceAudio.duration : Number(voiceSeek.max) || 0;
       label.textContent = `${formatVoiceClock(voiceAudio.currentTime || 0)} / ${formatVoiceClock(total)}`;
     }
+    paintPreviewProgress();
+  });
+  qs('#chatVoicePreviewLive')?.addEventListener('click', (event) => {
+    const host = event.currentTarget;
+    if (!voiceAudio || !host) return;
+    const rect = host.getBoundingClientRect();
+    const ratio = rect.width ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0;
+    const dur = finiteAudioDuration(voiceAudio) || Number(voiceSeek?.max) || 0;
+    if (!dur) return;
+    try { voiceAudio.currentTime = ratio * dur; } catch { /* not seekable yet */ }
+    if (voiceSeek) voiceSeek.value = String(ratio * dur);
+    paintPreviewProgress();
   });
   voiceSeek?.addEventListener('pointerdown', () => { voiceSeek.dataset.scrubbing = '1'; });
   voiceSeek?.addEventListener('pointerup', () => { delete voiceSeek.dataset.scrubbing; });
@@ -5254,7 +5531,7 @@ import {
     closeMessageMenus();
   });
 
-  bindDropZone(qs('.chat-thread-panel'), {
+  bindDropZone(qs('.chat-thread-body'), {
     canAttach: canAttachFiles,
     onFiles(files) {
       const before = pending.length;
@@ -5633,6 +5910,7 @@ import {
   document.addEventListener('visibilitychange', () => {
     markLatestVisibleRead();
     if (document.visibilityState !== 'visible' || !activeConvId) return;
+    repairHollowBubbles().catch((err) => { console.debug('chat hollow repair failed', err); });
     syncNewMessages().catch((err) => { console.debug('chat visibility sync failed', err); });
   });
 
@@ -5663,6 +5941,8 @@ import {
           },
           sendWs: (payload) => window.AirdChatWS?.send(payload),
           openConversation,
+          mountCallChat,
+          releaseCallChat,
         });
         if (activeConvId) setThreadHeader(activeConv());
       }).catch((err) => console.debug('chat calls init', err));

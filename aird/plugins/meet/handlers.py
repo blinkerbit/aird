@@ -17,6 +17,24 @@ from aird.plugins.collab.schema import collab_conn
 from aird.plugins.meet import is_meet_enabled
 
 
+def attach_meet_chat(user_conn, collab, meet_id: str, actor: str) -> str:
+    """Chat room for this meeting. Created once, then reused. Skipped when chat is off."""
+    if user_conn is None or not meet_id or not is_chat_enabled():
+        return ""
+    detail = meet_db.meet_detail(collab, meet_id, actor) or meet_db.get_meet(collab, meet_id) or {}
+    names = [detail.get("organizer") or actor, actor]
+    names.extend(detail.get("participants") or [])
+    try:
+        return chat_db.ensure_meet_conversation(
+            user_conn,
+            meet_id=meet_id,
+            title=str(detail.get("title") or "Meeting"),
+            usernames=names,
+        )
+    except Exception:
+        return ""
+
+
 def _require(handler: BaseHandler) -> bool:
     if not is_meet_enabled():
         handler.set_status(404)
@@ -117,6 +135,8 @@ class MeetListHandler(BaseHandler, XSRFTokenMixin):
             meet = augment_detail_tag_ids(
                 main, meet, viewer=name, kind=user_tags_db.KIND_MEET
             ) or meet
+            if meet.get("id"):
+                meet["conversation_id"] = attach_meet_chat(main, conn, str(meet["id"]), name)
             self.write(meet)
         finally:
             conn.close()
@@ -146,6 +166,7 @@ class MeetDetailHandler(BaseHandler, XSRFTokenMixin):
             detail = augment_detail_tag_ids(
                 self.db_conn, detail, viewer=name, kind=user_tags_db.KIND_MEET
             )
+            detail["conversation_id"] = attach_meet_chat(self.db_conn, conn, meet_id, name)
             self.write(detail)
         finally:
             conn.close()
@@ -239,6 +260,10 @@ class MeetRemoveHandler(BaseHandler, XSRFTokenMixin):
                 self.set_status(403)
                 self.write({"error": "Forbidden"})
                 return
+            try:
+                chat_db.delete_meet_conversation(self.db_conn, name, meet_id)
+            except Exception:
+                pass
             self.write({"ok": True})
         finally:
             conn.close()
@@ -290,7 +315,19 @@ class MeetTokenHandler(BaseHandler, XSRFTokenMixin):
             identity=f"{name}:{uuid.uuid4().hex[:8]}",
             name=name,
         )
-        self.write({"url": livekit_client_url(self.request.host), "token": token, "room": room})
+        chat_id = ""
+        chat_conn = collab_conn()
+        if chat_conn is not None:
+            try:
+                chat_id = attach_meet_chat(self.db_conn, chat_conn, meet_id, name)
+            finally:
+                chat_conn.close()
+        self.write({
+            "url": livekit_client_url(self.request.host),
+            "token": token,
+            "room": room,
+            "conversation_id": chat_id,
+        })
 
 
 class MeetShareHandler(BaseHandler, XSRFTokenMixin):

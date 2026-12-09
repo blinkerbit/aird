@@ -126,7 +126,11 @@ export function createReconnectingSocket(options = {}) {
 
   function send(data) {
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-    socket.send(typeof data === 'string' ? data : JSON.stringify(data));
+    try {
+      socket.send(typeof data === 'string' ? data : JSON.stringify(data));
+    } catch {
+      return false;
+    }
     return true;
   }
 
