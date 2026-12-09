@@ -41,6 +41,10 @@ def session_for(login: str, account_id: str, shared: dict[str, str] | None = Non
         "urn:ietf:params:jmap:principals": {},
     }
     account_caps = {k: {} for k in caps_all if k != CORE}
+    account_caps["urn:ietf:params:jmap:submission"] = {
+        "maxDelayedSend": 2592000,
+        "submissionExtensions": {"FUTURERELEASE": [], "SIZE": [], "DSN": [], "DELIVERYBY": [], "REQUIRETLS": []},
+    }
     account_caps["urn:stalwart:jmap"] = {}
     account_caps["urn:ietf:params:jmap:principals:owner"] = {"accountIdForPrincipal": account_id}
     accounts = {account_id: {"name": login, "isPersonal": True, "isReadOnly": False,
