@@ -44,7 +44,8 @@ class FakeCalendar:
 
     ``fail`` holds operation names (free_busy, create_event, update_event,
     cancel_event) that raise :class:`HostCalendarError`. ``delay`` makes every
-    call yield to the event loop, so concurrent requests interleave.
+    call yield to the event loop, so concurrent requests interleave. ``hooks``
+    maps an operation name to a coroutine function run once, mid-call.
     """
 
     def __init__(self, delay: float = 0.0) -> None:
@@ -53,6 +54,7 @@ class FakeCalendar:
         self.fail: set[str] = set()
         self.calls: list[tuple[str, str]] = []
         self.delay = delay
+        self.hooks: dict[str, Any] = {}
         self._ids = itertools.count(1)
 
     def add_busy(self, host: str, start: datetime, end: datetime, uid: str | None = None) -> None:
@@ -64,6 +66,9 @@ class FakeCalendar:
             await asyncio.sleep(self.delay)
         else:
             await asyncio.sleep(0)
+        hook = self.hooks.pop(name, None)
+        if hook is not None:
+            await hook()
         if name in self.fail:
             raise HostCalendarError("unreachable")
 

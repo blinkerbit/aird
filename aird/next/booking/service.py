@@ -1315,52 +1315,81 @@ async def reschedule(token: str, data: Mapping[str, Any], *, ip: str) -> dict[st
     if Intervals(calendar).overlaps(*block):
         raise BookingError(409, "conflict", "slot_taken")
     local_date = start.astimezone(schedule.zone).date()
-    old = {
-        key: row[key]
-        for key in ("starts_at", "ends_at", "block_start", "block_end", "local_date", "sequence", "guest_time_zone", "duration")
-    }
+    # While the host's event moves, a placeholder holds the new time and the
+    # booking keeps its old one: a failed move leaves only the placeholder to drop,
+    # and nobody can take either time meanwhile.
+    placeholder = tokens.new_id("bk")
     with db.session() as conn:
         try:
             with db.write(conn):
+                _expire_holds(conn, now, row["host"])
                 if _conflict(conn, row["host"], start, end, block, now, exclude=row["id"]):
                     raise BookingError(409, "conflict", "slot_taken")
                 if rules.daily_cap and _taken(conn, mtype.id, local_date, local_date, now, exclude=row["id"]).get(local_date, 0) >= rules.daily_cap:
                     raise BookingError(409, "conflict", "day_full")
-                cursor = conn.execute(
-                    "UPDATE booking_bookings SET starts_at = ?, ends_at = ?, block_start = ?, block_end = ?, "
-                    "local_date = ?, guest_time_zone = ?, duration = ?, sequence = sequence + 1, "
-                    "reschedule_count = reschedule_count + 1, updated_at = ? "
-                    "WHERE id = ? AND state = 'confirmed' AND sequence = ?",
+                current = _booking(conn, row["id"])
+                if current is None or current["state"] != "confirmed" or current["sequence"] != row["sequence"]:
+                    raise BookingError(409, "conflict", "changed")
+                conn.execute(
+                    "INSERT INTO booking_bookings (id, page_id, type_id, host, state, starts_at, ends_at, block_start, "
+                    "block_end, local_date, guest_name, guest_email, guest_time_zone, page_slug, page_title, type_slug, "
+                    "type_title, duration, location, host_time_zone, uid, sequence, manage_nonce, created_at, updated_at) "
+                    "SELECT ?, page_id, type_id, host, 'holding', ?, ?, ?, ?, ?, guest_name, guest_email, guest_time_zone, "
+                    "page_slug, page_title, type_slug, type_title, ?, location, host_time_zone, ?, sequence, ?, ?, ? "
+                    "FROM booking_bookings WHERE id = ?",
                     (
-                        to_iso(start), to_iso(end), to_iso(block[0]), to_iso(block[1]), local_date.isoformat(),
-                        guest_zone, rules.duration, to_iso(now), row["id"], row["sequence"],
+                        placeholder, to_iso(start), to_iso(end), to_iso(block[0]), to_iso(block[1]), local_date.isoformat(),
+                        rules.duration, f"{placeholder}@move", tokens.new_nonce(), to_iso(now), to_iso(now), row["id"],
                     ),
                 )
-                if cursor.rowcount != 1:
-                    raise BookingError(409, "conflict", "changed")
         except sqlite3.IntegrityError:
             raise BookingError(409, "conflict", "slot_taken") from None
-        moved = _booking(conn, row["id"])
-    assert moved is not None
+
+    def drop_placeholder() -> None:
+        with db.session() as conn, db.write(conn):
+            conn.execute("DELETE FROM booking_bookings WHERE id = ?", (placeholder,))
+
     host = row["host"]
-    join_url = _join_url(moved, svc.base_url())
-    if moved["event_id"]:
+    planned = {
+        **dict(row),
+        "starts_at": to_iso(start),
+        "ends_at": to_iso(end),
+        "duration": rules.duration,
+        "sequence": int(row["sequence"]) + 1,
+        "guest_time_zone": guest_zone,
+    }
+    if row["event_id"]:
         try:
             await svc.calendar.update_event(
                 host,
-                EventRef(moved["event_id"], moved["event_account"]),
-                _event_spec(moved, svc.host_name(host), svc.host_email(host), join_url),
+                EventRef(row["event_id"], row["event_account"]),
+                _event_spec(planned, svc.host_name(host), svc.host_email(host), _join_url(row, svc.base_url())),
             )
         except HostCalendarError as exc:
             logger.warning("booking: host event was not moved (%s); booking keeps its time", exc.reason)
-            with db.session() as conn, db.write(conn):
-                conn.execute(
-                    "UPDATE booking_bookings SET starts_at = ?, ends_at = ?, block_start = ?, block_end = ?, "
-                    "local_date = ?, sequence = ?, guest_time_zone = ?, duration = ?, "
-                    "reschedule_count = reschedule_count - 1 WHERE id = ?",
-                    (*old.values(), row["id"]),
-                )
+            drop_placeholder()
             raise BookingError(503, "unavailable", "host_calendar_unavailable") from None
+        except BaseException:
+            drop_placeholder()
+            raise
+    with db.session() as conn:
+        with db.write(conn):
+            conn.execute("DELETE FROM booking_bookings WHERE id = ?", (placeholder,))
+            cursor = conn.execute(
+                "UPDATE booking_bookings SET starts_at = ?, ends_at = ?, block_start = ?, block_end = ?, "
+                "local_date = ?, guest_time_zone = ?, duration = ?, sequence = sequence + 1, "
+                "reschedule_count = reschedule_count + 1, updated_at = ? "
+                "WHERE id = ? AND state = 'confirmed' AND sequence = ?",
+                (
+                    to_iso(start), to_iso(end), to_iso(block[0]), to_iso(block[1]), local_date.isoformat(),
+                    guest_zone, rules.duration, to_iso(now), row["id"], row["sequence"],
+                ),
+            )
+        moved = _booking(conn, row["id"])
+    assert moved is not None
+    if cursor.rowcount != 1:
+        # Cancelled while the event moved; cancelling removes the event.
+        raise BookingError(409, "conflict", "changed")
     if moved["meet_id"]:
         try:
             svc.rooms.move(host, moved["meet_id"], start, end)
