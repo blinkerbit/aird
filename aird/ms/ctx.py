@@ -232,6 +232,9 @@ def template_globals(request: Request, nonce: str, **extra: Any) -> dict[str, An
         "nav_active": nav_active_for_path(req_path),
         "is_admin_user": show_admin,
         "ldap_enabled": bool(state.settings.get("ldap_server")),
+        # The Tornado server hides the local login form when Authentik is the
+        # only way in; this stack keeps showing it.
+        "sso_only": False,
         "authentik_password_url": _authentik_password_url(state.db_conn),
         "current_user": user,
         "handler": _TemplateHandler(request, user),

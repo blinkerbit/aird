@@ -29,6 +29,8 @@
         </div>
 
         <div id="step-profile" class="space-y-3 hidden">
+          <label class="form-control"><span class="label-text">Email</span>
+            <input type="email" id="email" class="input input-bordered" value="{{ escape(invite['email']) }}" autocomplete="email" required /></label>
           <label class="form-control"><span class="label-text">First name</span>
             <input type="text" id="first-name" class="input input-bordered" maxlength="80" required /></label>
           <label class="form-control"><span class="label-text">Last name</span>
@@ -37,6 +39,8 @@
             <input type="text" id="username" class="input input-bordered" value="{{ escape(default_username) }}" pattern="[A-Za-z0-9_-]{3,50}" required /></label>
           <label class="form-control"><span class="label-text">Password</span>
             <input type="password" id="password" class="input input-bordered" autocomplete="new-password" required /></label>
+          <label class="form-control"><span class="label-text">Confirm password</span>
+            <input type="password" id="password-confirm" class="input input-bordered" autocomplete="new-password" required /></label>
           <label class="form-control"><span class="label-text">Profile photo (optional)</span>
             <input type="file" id="avatar-file" class="file-input file-input-bordered file-input-sm" accept="image/jpeg,image/png,image/webp" /></label>
           <button type="button" id="btn-finish" class="btn btn-primary">Create account</button>
@@ -72,10 +76,18 @@
         } catch (e) { err(e.message); }
       });
       document.getElementById('btn-finish').addEventListener('click', async () => {
+        const password = document.getElementById('password').value;
+        const passwordConfirm = document.getElementById('password-confirm').value;
+        if (password !== passwordConfirm) {
+          err('Passwords do not match');
+          return;
+        }
         const body = {
           token,
+          email: document.getElementById('email').value.trim(),
           username: document.getElementById('username').value.trim(),
-          password: document.getElementById('password').value,
+          password,
+          password_confirm: passwordConfirm,
           first_name: document.getElementById('first-name').value.trim(),
           last_name: document.getElementById('last-name').value.trim(),
         };

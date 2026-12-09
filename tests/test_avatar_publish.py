@@ -62,31 +62,31 @@ def test_sync_creates_owner_card_and_patches_existing(monkeypatch):
     assert "cara@example.net" not in by_login
 
 
-def test_sync_also_updates_a_mailbox_described_as_the_user(monkeypatch):
+def test_sync_uses_only_the_recorded_mailbox(monkeypatch):
+    """The row is the person's mailbox. A look-alike account is never adopted."""
     monkeypatch.setenv("AIRD_MAIL_SECRET", "mail-secret-value-32b")
     monkeypatch.setenv("AIRD_STALWART_URL", "https://mail.example")
     monkeypatch.setenv("AIRD_STALWART_TOKEN", "token")
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    store.save_mailbox(conn, "test", "test@example.net", "t1", "secret-t")
+    # Aird user `test` owns vis@; the derived test@ is not theirs.
+    store.save_mailbox(conn, "test", "vis@example.net", "v1", "secret-v")
     calls = []
 
     class Fake:
         def accounts_for_username(self, username):
-            return [("t1", "test@example.net"), ("v1", "vis@example.net")]
+            raise AssertionError("no other account may be looked up")
 
         def create_app_password(self, account_id, description):
-            assert account_id == "v1"
-            return "vis-secret"
+            raise AssertionError("no new password is needed")
 
         def push_contact_photo(self, login, secret, target, name, uri, media, *, create):
             calls.append((login, target, create))
 
     monkeypatch.setattr("aird.mail.avatar_contact.client_from_env", lambda: Fake())
     monkeypatch.setattr("aird.mail.avatar_contact.stalwart_configured", lambda: True)
-    sync_avatar_contacts(conn, "test", "https://host-1.provider.test/api/avatar/test?v=1", "image/svg+xml")
-    assert ("test@example.net", "test@example.net", True) in calls
-    assert ("vis@example.net", "vis@example.net", True) in calls
+    sync_avatar_contacts(conn, "test", "https://example.net/api/avatar/test?v=1", "image/svg+xml")
+    assert calls == [("vis@example.net", "vis@example.net", True)]
 
 
 def test_sync_creates_a_mailbox_secret_when_missing(monkeypatch):

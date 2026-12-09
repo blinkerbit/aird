@@ -10,7 +10,7 @@ from aird.db.invites import normalize_email, set_user_email, username_taken, val
 from aird.db.invites_aird import finish_enrolled, get_aird_invite
 from aird.db.quota import set_user_quota
 from aird.db.users import delete_user
-from aird.email.invite_letters import welcome_letter
+from aird.email.invite_letters import ESTATE_QUOTA_BYTES, welcome_letter
 from aird.mail import provision
 from aird.mail.settings import mail_domain
 from aird.mail.send import send_system
@@ -18,7 +18,34 @@ from aird.mail.stalwart import StalwartError, client_from_env
 
 logger = logging.getLogger(__name__)
 
-ESTATE_QUOTA_BYTES = 8 * 1024 * 1024 * 1024
+GENDERS = ("", "female", "male", "other")
+
+
+def clean_gender(value: str) -> str | None:
+    gender = (value or "").strip().lower()
+    if gender not in GENDERS:
+        return None
+    return gender
+
+
+def signup_field_error(
+    *,
+    email: str,
+    invite_email: str,
+    password: str,
+    password_confirm: str,
+    gender: str,
+) -> str | None:
+    typed = normalize_email(email)
+    if not typed:
+        return "Enter your email"
+    if typed != normalize_email(invite_email):
+        return "Use the email this invite was sent to"
+    if password != password_confirm:
+        return "Passwords do not match"
+    if clean_gender(gender) is None:
+        return "Choose female, male, other, or leave gender blank"
+    return None
 
 
 def _aird_group_pk(groups: list[dict]) -> str | None:
@@ -83,7 +110,11 @@ def complete_signup(
         except Exception:
             logger.warning("Quota was not set for %s", username, exc_info=True)
         try:
-            provision.ensure_oidc_mailbox(conn, username)
+            from aird.mail import store
+
+            provision.provision_user(conn, username, password)
+            if store.mailbox_row(conn, username) is None:
+                raise StalwartError("mailbox was not created")
         except (StalwartError, Exception):
             if created and created.get("id"):
                 delete_user(conn, int(created["id"]))

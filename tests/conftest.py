@@ -10,6 +10,13 @@ import shutil
 import sqlite3
 from unittest.mock import patch, MagicMock
 
+import aird.mail.settings as _mail_settings
+
+# Tests must never read the server's own mail settings (/opt/aird-home/mail.env):
+# that file holds the live Stalwart token and SMTP login, so a test could reach
+# the real mail server or send real email.
+_mail_settings._MAIL_ENV_LOADED = True
+
 
 @pytest.fixture
 def temp_dir():

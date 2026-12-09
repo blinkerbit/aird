@@ -370,6 +370,10 @@
           <input type="checkbox" id="authentikSsoEnabled" class="toggle toggle-primary toggle-sm" {% if authentik_sso_view.get('enabled') %}checked{% end %}>
           <span class="label-text">Enable Authentik auto-login</span>
         </label>
+        <label class="label cursor-pointer justify-start gap-3 border border-base-300 rounded-lg px-3 py-2 w-fit" title="With auto-login on, turn off AIRD passwords, the access token, and AIRD passkeys for everyone reaching AIRD through the proxy. An admin can still sign in on the server itself, for example over an SSH tunnel to 127.0.0.1.">
+          <input type="checkbox" id="authentikSsoOnly" class="toggle toggle-primary toggle-sm" {% if authentik_sso_view.get('enabled') and not authentik_sso_view.get('local_login', True) %}checked{% end %}>
+          <span class="label-text">Authentik only: no AIRD passwords, access token, or AIRD passkeys from the network</span>
+        </label>
         <label class="form-control max-w-md" for="authentikSsoHeader">
           <span class="label-text text-sm font-semibold">Username header</span>
           <input type="text" id="authentikSsoHeader" class="input input-bordered input-sm w-full" maxlength="128" autocomplete="off" spellcheck="false" value="{{ authentik_sso_view.get('username_header', 'X-authentik-username') }}">
@@ -490,6 +494,7 @@
           var secretEl = document.getElementById('authentikSsoSecret');
           var logoutEl = document.getElementById('authentikSsoLogoutUrl');
           var passwordEl = document.getElementById('authentikSsoPasswordUrl');
+          var onlyEl = document.getElementById('authentikSsoOnly');
           var hintEl = document.getElementById('authentikSsoSecretHint');
           function setAuthentikStatus(text, ok) {
             if (!statusEl) return;
@@ -511,6 +516,7 @@
               name_header: nameEl ? nameEl.value : '',
               logout_url: logoutEl ? logoutEl.value : '',
               password_url: passwordEl ? passwordEl.value : '',
+              local_login: !(onlyEl && onlyEl.checked),
               secret: secretEl ? secretEl.value : ''
             })
           }).then(function (res) {
@@ -526,6 +532,7 @@
               return;
             }
             if (enabledEl) enabledEl.checked = !!data.enabled;
+            if (onlyEl) onlyEl.checked = !!data.enabled && data.local_login === false;
             if (headerEl && data.username_header) headerEl.value = data.username_header;
             if (nameEl && data.name_header) nameEl.value = data.name_header;
             if (logoutEl && data.logout_url) logoutEl.value = data.logout_url;

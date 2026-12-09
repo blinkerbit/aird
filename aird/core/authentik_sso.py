@@ -3,6 +3,10 @@
 Auto-login proceeds when the setting is on and the username header is an
 existing active AIRD user. A stored shared secret must still match. If none
 is stored, the username header is enough. It never creates users.
+
+With ``local_login`` off, Authentik is the only way in: AIRD's own password,
+access-token and passkey sign-in only work for requests made on the server
+itself (an emergency admin login over SSH).
 """
 
 from __future__ import annotations
@@ -104,6 +108,7 @@ def default_authentik_sso() -> dict:
         "logout_url": DEFAULT_LOGOUT_URL,
         "password_url": DEFAULT_PASSWORD_URL,
         "secret": "",
+        "local_login": True,
     }
 
 
@@ -122,6 +127,7 @@ def public_authentik_sso(config: dict | None) -> dict:
         "logout_url": _stored_logout_url(cfg),
         "password_url": _stored_password_url(cfg),
         "secret_set": bool(cfg.get("secret")),
+        "local_login": _stored_local_login(cfg),
     }
 
 
@@ -142,7 +148,51 @@ def load_authentik_sso(conn) -> dict:
         "logout_url": _stored_logout_url(raw),
         "password_url": _stored_password_url(raw),
         "secret": secret,
+        "local_login": _stored_local_login(raw),
     }
+
+
+def authentik_only(conn) -> bool:
+    """True when Authentik is the only way in for requests from the network."""
+    cfg = load_authentik_sso(conn)
+    return bool(cfg.get("enabled")) and not cfg.get("local_login", True)
+
+
+def local_login_allowed(conn, request) -> bool:
+    """May this request use AIRD's own password, access token, or passkey?"""
+    if not authentik_only(conn):
+        return True
+    from aird.core.security import is_server_local_request
+
+    return is_server_local_request(request)
+
+
+def find_sso_user(conn, username: str, get_user=None) -> dict | None:
+    """The AIRD account an Authentik username signs in to.
+
+    The account linked to that Authentik username always wins. Without a
+    link, an account with the same AIRD username is used only if no other
+    Authentik account owns it, and never when Authentik is the only way in.
+    Otherwise a new Authentik user could pick the name of someone else's
+    AIRD account and be signed in as them.
+    """
+    from aird.db.users import get_user_by_authentik_username, get_user_by_username
+
+    name = (username or "").strip()
+    if conn is None or not name:
+        return None
+    linked = get_user_by_authentik_username(conn, name)
+    if linked is not None:
+        return linked
+    if authentik_only(conn):
+        logger.warning("Authentik sign-in refused: %s is not linked to an AIRD account", name)
+        return None
+    local = get_user_by_username(conn, name)
+    if local is None or str(local.get("authentik_username") or "").strip():
+        return None
+    if get_user is not None:
+        return get_user(name)
+    return local
 
 
 def post_logout_redirect_url(conn) -> str:
@@ -213,6 +263,11 @@ def merge_authentik_sso(current: dict, payload: dict) -> dict:
     else:
         password_url = _stored_password_url(current)
 
+    if "local_login" in payload:
+        local_login = _as_bool(payload.get("local_login"))
+    else:
+        local_login = _stored_local_login(current)
+
     return {
         "enabled": enabled,
         "username_header": header,
@@ -220,6 +275,7 @@ def merge_authentik_sso(current: dict, payload: dict) -> dict:
         "logout_url": logout_url,
         "password_url": password_url,
         "secret": secret,
+        "local_login": local_login,
     }
 
 
@@ -236,6 +292,7 @@ def save_authentik_sso(conn, payload: dict) -> dict:
             "logout_url": updated["logout_url"],
             "password_url": updated["password_url"],
             "secret": updated["secret"],
+            "local_login": updated["local_login"],
         },
     )
     return updated
@@ -286,6 +343,14 @@ def decide_authentik_login(config: dict, headers, lookup_user) -> AuthentikLogin
             "must_change_password": bool(user.get("must_change_password")),
         },
     )
+
+
+def _stored_local_login(raw: dict | None) -> bool:
+    """Missing means on, so existing installs keep their login form."""
+    value = (raw or {}).get("local_login")
+    if value is None:
+        return True
+    return _as_bool(value)
 
 
 def _stored_name_header(raw: dict | None) -> str:

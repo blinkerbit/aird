@@ -349,10 +349,10 @@ def _authentik_sso_response(
         ACCESS_DENIED_HTML,
         decide_authentik_login,
         display_name_from_headers,
+        find_sso_user,
         load_authentik_sso,
         stable_username_from_headers,
     )
-    from aird.db.users import get_user_by_authentik_username, get_user_by_username
     from aird.ms.deps import db_conn as request_db
     from aird.ms.deps import get_service
 
@@ -360,15 +360,11 @@ def _authentik_sso_response(
     config = load_authentik_sso(conn)
 
     def lookup(username: str):
-        if conn is None:
-            return None
-        linked = get_user_by_authentik_username(conn, username)
-        if linked is not None:
-            return linked
         service = get_service(request, "user_service")
+        get_user = None
         if service is not None:
-            return service.get_user(conn, username)
-        return get_user_by_username(conn, username)
+            get_user = lambda name: service.get_user(conn, name)  # noqa: E731
+        return find_sso_user(conn, username, get_user)
 
     decision = decide_authentik_login(config, request.headers, lookup)
     if decision.action == "forbidden":
@@ -671,7 +667,34 @@ async def profile_get(request: Request):
         authentik_password_url=_profile_authentik_password_url(bridge),
         account_email=_ms_account_email(db_conn, user),
         mail=_ms_mail(db_conn, user),
+        recovery=_ms_recovery(db_conn, user),
+        avatar=_ms_avatar(db_conn, user),
+        app_password_plain=None,
+        app_password_label="",
     )
+
+
+def _ms_avatar(conn, user) -> dict:
+    from aird.core.avatar import AVATAR_COLORS, color_index
+
+    username = str((user or {}).get("username") or "") if isinstance(user, dict) else ""
+    try:
+        index = color_index(conn, username)
+    except Exception:
+        index = 0
+    return {"colors": AVATAR_COLORS, "index": index, "has_photo": False}
+
+
+def _ms_recovery(conn, user) -> dict:
+    from aird.core.recovery_email import pending_change
+    from aird.mail.settings import mail_domain
+
+    username = str((user or {}).get("username") or "") if isinstance(user, dict) else ""
+    try:
+        pending = pending_change(conn, username)
+    except Exception:
+        pending = ""
+    return {"pending": pending, "domain": mail_domain()}
 
 
 # ---------------------------------------------------------------------------

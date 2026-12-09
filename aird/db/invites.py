@@ -132,21 +132,29 @@ def get_invite(conn: sqlite3.Connection, invite_id: int) -> dict | None:
     return _row(row) if row else None
 
 
-def claim_pending(conn: sqlite3.Connection, invite_id: int) -> dict | None:
+def claim_pending(
+    conn: sqlite3.Connection, invite_id: int, *, estate: bool = False
+) -> dict | None:
+    """Take a nomination for sending. ``estate`` gives it the full account."""
     stamp = _iso(_now())
     with conn:
         cur = conn.execute(
-            "UPDATE invites SET status = 'sending', updated_at = ? "
+            "UPDATE invites SET status = 'sending', updated_at = ?, estate = ? "
             "WHERE id = ? AND status = 'pending'",
-            (stamp, invite_id),
+            (stamp, 1 if estate else 0, invite_id),
         )
         if cur.rowcount != 1:
             return None
     return get_invite(conn, invite_id)
 
 
-def insert_direct(conn: sqlite3.Connection, email: str, admin: str) -> dict | None:
-    """Create a sending row for an admin invite. None when the address is taken."""
+def insert_direct(
+    conn: sqlite3.Connection, email: str, admin: str, *, estate: bool = False
+) -> dict | None:
+    """Create a sending row for an admin invite. None when the address is taken.
+
+    ``estate`` asks for the full account on enrollment: storage quota and mailbox.
+    """
     address = normalize_email(email)
     if not looks_like_email(address):
         return None
@@ -156,14 +164,23 @@ def insert_direct(conn: sqlite3.Connection, email: str, admin: str) -> dict | No
     try:
         with conn:
             cur = conn.execute(
-                "INSERT INTO invites (email, status, nominated_by, created_at, updated_at) "
-                "VALUES (?, 'sending', ?, ?, ?)",
-                (address, admin, stamp, stamp),
+                "INSERT INTO invites (email, status, nominated_by, created_at, updated_at, "
+                "delivery, estate) VALUES (?, 'sending', ?, ?, ?, 'authentik', ?)",
+                (address, admin, stamp, stamp, 1 if estate else 0),
             )
             invite_id = int(cur.lastrowid)
     except sqlite3.IntegrityError:
         return None
     return get_invite(conn, invite_id)
+
+
+def invite_is_estate(conn: sqlite3.Connection, invite_id: int) -> bool:
+    """True when the invite asked for storage and a mailbox."""
+    try:
+        row = conn.execute("SELECT estate FROM invites WHERE id = ?", (invite_id,)).fetchone()
+    except sqlite3.Error:
+        return False
+    return bool(row and row[0])
 
 
 def mark_sent(
@@ -241,17 +258,23 @@ def revert_enrolled(conn: sqlite3.Connection, invite_id: int, authentik_username
         )
 
 
+# Invites from the retired AIRD-hosted sign-up page can be sent again as
+# Authentik invitations.
+RESENDABLE_STATUSES = frozenset({"sent", "expired", "opened", "otp_ok"})
+
+
 def prepare_resend(conn: sqlite3.Connection, invite_id: int) -> dict | None:
     """Move a sent or expired invite back to sending. None if it cannot be resent."""
     current = get_invite(conn, invite_id)
-    if current is None or current["status"] not in {"sent", "expired"}:
+    if current is None or current["status"] not in RESENDABLE_STATUSES:
         return None
     if email_on_user(conn, current["email"]):
         return None
     stamp = _iso(_now())
     with conn:
         cur = conn.execute(
-            "UPDATE invites SET status = 'sending', updated_at = ? "
+            "UPDATE invites SET status = 'sending', delivery = 'authentik', "
+            "invite_token_hash = '', updated_at = ? "
             "WHERE id = ? AND status = ?",
             (stamp, invite_id, current["status"]),
         )

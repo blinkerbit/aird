@@ -1,11 +1,14 @@
-"""Profile photos: one JPEG per user, size-capped."""
+"""Profile photos: one JPEG per user, size-capped, or initials drawn here."""
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
+import os
 import re
 import struct
+from html import escape
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -38,30 +41,121 @@ def generated_avatar_path(root: str | Path, username: str) -> Path:
     return avatar_dir(root) / f"{_safe_name(username)}.svg"
 
 
-def ensure_generated_avatar(root: str | Path, username: str) -> tuple[Path | None, bool]:
-    """Return a cached DiceBear portrait. The bool is true when this call wrote the file."""
-    name = (username or "").strip()
-    if not name:
-        return None, False
-    path = generated_avatar_path(root, name)
-    if path.is_file() and path.stat().st_size > 0:
-        return path, False
-    from urllib.parse import urlencode
-    from urllib.request import urlopen
+# Neutral colours for initials. None stands for a gender, and white text is
+# easy to read on each. People can pick one on their profile.
+AVATAR_COLORS = (
+    "#1d4ed8",
+    "#0f766e",
+    "#15803d",
+    "#b45309",
+    "#b91c1c",
+    "#7e22ce",
+    "#334155",
+    "#4338ca",
+    "#0e7490",
+    "#c2410c",
+)
+INITIALS_MARK = b'data-aird="initials"'
+COLOR_PREFS_KEY = "avatar_colors"
 
-    url = "https://api.dicebear.com/9.x/lorelei/svg?" + urlencode({"seed": name})
+
+def initials_for(name: str) -> str:
+    """One or two letters: "Ada Lovelace" is AL, "sankeerth" is S, "prp_test" is PT."""
+    parts = [part for part in re.split(r"[\s._-]+", (name or "").strip()) if part]
+    letters = []
+    for part in parts:
+        first = next((ch for ch in part if ch.isalnum()), "")
+        if first:
+            letters.append(first)
+        if len(letters) == 2:
+            break
+    return "".join(letters).upper() or "?"
+
+
+def default_color_index(username: str) -> int:
+    digest = hashlib.sha256((username or "").strip().lower().encode("utf-8")).digest()
+    return digest[0] % len(AVATAR_COLORS)
+
+
+def color_index(conn, username: str) -> int:
+    """The colour this person picked, or one that stays the same for their name."""
+    if conn is not None and username:
+        try:
+            from aird.db.config import load_json_server_config
+
+            picked = load_json_server_config(conn, COLOR_PREFS_KEY).get(_safe_name(username))
+            if isinstance(picked, int) and 0 <= picked < len(AVATAR_COLORS):
+                return picked
+        except Exception:
+            logger.debug("avatar colour lookup failed", exc_info=True)
+    return default_color_index(username)
+
+
+def set_color_index(conn, username: str, index: int) -> bool:
+    if conn is None or not username or not (0 <= int(index) < len(AVATAR_COLORS)):
+        return False
+    from aird.db.config import load_json_server_config, save_json_server_config
+
+    prefs = load_json_server_config(conn, COLOR_PREFS_KEY)
+    prefs[_safe_name(username)] = int(index)
+    save_json_server_config(conn, COLOR_PREFS_KEY, prefs)
+    return True
+
+
+def initials_svg(name: str, color: str) -> bytes:
+    letters = initials_for(name)
+    size = 56 if len(letters) == 1 else 48
+    fill = color if re.fullmatch(r"#[0-9a-fA-F]{6}", color or "") else AVATAR_COLORS[0]
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" '
+        f'height="128" data-aird="initials" role="img" aria-label="{escape(letters)}">'
+        f'<rect width="128" height="128" fill="{fill}"/>'
+        '<text x="64" y="64" dy=".35em" text-anchor="middle" fill="#ffffff" '
+        "font-family=\"system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif\" "
+        f'font-size="{size}" font-weight="600">{escape(letters)}</text></svg>'
+    ).encode("utf-8")
+
+
+def is_initials_avatar(path: Path) -> bool:
     try:
-        with urlopen(url, timeout=8) as resp:
-            data = resp.read(65536)
-    except Exception:
-        logger.warning("DiceBear portrait was not fetched for %s", name, exc_info=True)
+        with open(path, "rb") as handle:
+            return INITIALS_MARK in handle.read(400)
+    except OSError:
+        return False
+
+
+def write_initials_avatar(root: str | Path, username: str, *, name: str = "", color: str = "") -> Path:
+    path = generated_avatar_path(root, username)
+    data = initials_svg(name or username, color or AVATAR_COLORS[default_color_index(username)])
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+    return path
+
+
+def ensure_generated_avatar(
+    root: str | Path, username: str, gender: str = "", *, name: str = "", color: str = ""
+) -> tuple[Path | None, bool]:
+    """The initials avatar. The bool is true when this call wrote the file.
+
+    Drawn here, never fetched, and never based on gender (the argument is
+    ignored). A portrait from the old outside service is replaced.
+    """
+    who = (username or "").strip()
+    if not who:
         return None, False
-    start = data.lstrip()[:200].lower()
-    if not start.startswith(b"<svg") and b"<svg" not in start:
-        logger.warning("DiceBear portrait for %s was not an SVG", name)
-        return None, False
-    path.write_bytes(data)
-    return path, True
+    path = generated_avatar_path(root, who)
+    if path.is_file() and is_initials_avatar(path):
+        return path, False
+    return write_initials_avatar(root, who, name=name, color=color), True
+
+
+def remove_photo(root: str | Path, username: str) -> bool:
+    path = avatar_path(root, username)
+    if path.is_file():
+        path.unlink()
+        return True
+    return False
 
 
 def _jpeg_size(data: bytes) -> tuple[int, int] | None:

@@ -87,6 +87,30 @@ def _limit_ip(handler) -> str:
     )
 
 
+SSO_ONLY_MSG = "Password sign-in is off. Sign in with your Aird account."
+SSO_ONLY_ADMIN_MSG = "The admin pages are only for admins."
+
+
+def _local_login_allowed(handler) -> bool:
+    """AIRD's own password, token, and passkey sign-in for this request.
+
+    When Authentik is the only way in, only requests made on the server itself
+    may use them (emergency admin access over SSH). Fails closed.
+    """
+    from aird.core.authentik_sso import local_login_allowed
+
+    try:
+        return local_login_allowed(handler.db_conn, handler.request)
+    except Exception:
+        logging.exception("Could not read the Authentik sign-in settings")
+        return False
+
+
+def _sso_only_namespace(handler, namespace: dict) -> dict:
+    namespace["sso_only"] = not _local_login_allowed(handler)
+    return namespace
+
+
 def check_login_rate_limit(remote_ip):
     now = time.time()
     with _LOGIN_ATTEMPTS_LOCK:
@@ -530,7 +554,41 @@ def _profile_mail(handler, user) -> dict:
         return profile_context(None, username)
 
 
-def _profile_render(handler, user, error=None, success=None, ldap_enabled=None, passkeys=None):
+def _profile_avatar(handler, user) -> dict:
+    from aird.constants import ROOT_DIR
+    from aird.core.avatar import AVATAR_COLORS, avatar_path, color_index
+
+    username = _profile_username(user) if user else ""
+    try:
+        has_photo = bool(username) and avatar_path(ROOT_DIR, username).is_file()
+        index = color_index(handler.db_conn, username)
+    except Exception:
+        has_photo, index = False, 0
+    return {"colors": AVATAR_COLORS, "index": index, "has_photo": has_photo}
+
+
+def _profile_recovery(handler, user) -> dict:
+    from aird.core.recovery_email import pending_change
+    from aird.mail.settings import mail_domain
+
+    username = _profile_username(user) if user else ""
+    try:
+        pending = pending_change(handler.db_conn, username)
+    except Exception:
+        pending = ""
+    return {"pending": pending, "domain": mail_domain()}
+
+
+def _profile_render(
+    handler,
+    user,
+    error=None,
+    success=None,
+    ldap_enabled=None,
+    passkeys=None,
+    app_password_plain=None,
+    app_password_label="",
+):
     """Render profile template with common kwargs."""
     if ldap_enabled is None:
         ldap_enabled = handler.settings.get("ldap_server") is not None
@@ -550,6 +608,10 @@ def _profile_render(handler, user, error=None, success=None, ldap_enabled=None, 
         authentik_password_url=_profile_authentik_password_url(handler),
         account_email=_profile_account_email(handler, user),
         mail=_profile_mail(handler, user),
+        recovery=_profile_recovery(handler, user),
+        avatar=_profile_avatar(handler, user),
+        app_password_plain=app_password_plain,
+        app_password_label=app_password_label,
     )
 
 
@@ -580,6 +642,9 @@ def _do_profile_password_update(
 
 
 class LDAPLoginHandler(BaseHandler):
+    def get_template_namespace(self):
+        return _sso_only_namespace(self, super().get_template_namespace())
+
     def get(self):
         cu = self.current_user
         if cu:
@@ -592,6 +657,10 @@ class LDAPLoginHandler(BaseHandler):
         self.render(LOGIN_HTML, error=None, settings=self.settings)
 
     def post(self):
+        if not _local_login_allowed(self):
+            self.set_status(403)
+            self.render(LOGIN_HTML, error=SSO_ONLY_MSG, settings=self.settings)
+            return
         if not check_login_rate_limit(_limit_ip(self)):
             self.set_status(429)
             self.render(
@@ -710,6 +779,9 @@ class ApiLoginHandler(BaseHandler):
         return
 
     def post(self):
+        if not _local_login_allowed(self):
+            self.write_json_error(403, SSO_ONLY_MSG)
+            return
         if not check_login_rate_limit(_limit_ip(self)):
             self.write_json_error(429, TOO_MANY_LOGIN_ATTEMPTS_MSG)
             return
@@ -799,24 +871,20 @@ def _try_authentik_auto_login(handler: BaseHandler) -> bool:
         ACCESS_DENIED_HTML,
         decide_authentik_login,
         display_name_from_headers,
+        find_sso_user,
         load_authentik_sso,
         stable_username_from_headers,
     )
-    from aird.db.users import get_user_by_authentik_username, get_user_by_username
 
     conn = handler.db_conn
     config = load_authentik_sso(conn)
 
     def lookup(username: str):
-        if conn is None:
-            return None
-        linked = get_user_by_authentik_username(conn, username)
-        if linked is not None:
-            return linked
         service = handler.get_service("user_service")
+        get_user = None
         if service is not None:
-            return service.get_user(conn, username)
-        return get_user_by_username(conn, username)
+            get_user = lambda name: service.get_user(conn, name)  # noqa: E731
+        return find_sso_user(conn, username, get_user)
 
     decision = decide_authentik_login(config, handler.request.headers, lookup)
     if decision.action == "form":
@@ -859,6 +927,9 @@ def _try_authentik_auto_login(handler: BaseHandler) -> bool:
 
 
 class LoginHandler(BaseHandler):
+    def get_template_namespace(self):
+        return _sso_only_namespace(self, super().get_template_namespace())
+
     def _is_safe_redirect_url(self, url: str) -> bool:
         """Validate that a redirect URL is safe (relative path only, no external redirects)."""
         if not url:
@@ -903,7 +974,11 @@ class LoginHandler(BaseHandler):
             self.redirect(next_url)
             return
         # After an explicit logout, skip SSO auto-login so the login form shows.
-        if not logged_out and _try_authentik_auto_login(self):
+        # When Authentik is the only way in, the logout also ended the
+        # Authentik session, so a request that gets here signed in again.
+        from aird.core.authentik_sso import authentik_only
+
+        if (not logged_out or authentik_only(self.db_conn)) and _try_authentik_auto_login(self):
             return
         # Not logged in, show login form with next URL preserved
         next_url = self._get_safe_next_url()
@@ -911,6 +986,15 @@ class LoginHandler(BaseHandler):
         self.render(LOGIN_HTML, error=None, settings=self.settings, next_url=next_url)
 
     def post(self):
+        if not _local_login_allowed(self):
+            self.set_status(403)
+            self.render(
+                LOGIN_HTML,
+                error=SSO_ONLY_MSG,
+                settings=self.settings,
+                next_url=self._get_safe_next_url(),
+            )
+            return
         if not check_login_rate_limit(_limit_ip(self)):
             self.set_status(429)
             self.render(
@@ -972,6 +1056,9 @@ class LoginHandler(BaseHandler):
 
 
 class AdminLoginHandler(BaseHandler):
+    def get_template_namespace(self):
+        return _sso_only_namespace(self, super().get_template_namespace())
+
     def get(self):
         cu = self.current_user
         from aird.core.authentik_sso import password_change_url
@@ -988,9 +1075,20 @@ class AdminLoginHandler(BaseHandler):
         if self.is_admin_user():
             self.redirect(ADMIN_URL)
             return
+        if not _local_login_allowed(self):
+            if cu:
+                self.set_status(403)
+                self.render(ADMIN_LOGIN_TEMPLATE, error=SSO_ONLY_ADMIN_MSG)
+                return
+            self.redirect("/login?next=" + tornado.escape.url_escape(ADMIN_URL))
+            return
         self.render(ADMIN_LOGIN_TEMPLATE, error=None)
 
     def post(self):
+        if not _local_login_allowed(self):
+            self.set_status(403)
+            self.render(ADMIN_LOGIN_TEMPLATE, error=SSO_ONLY_MSG)
+            return
         if not check_login_rate_limit(_limit_ip(self)):
             self.set_status(429)
             self.render(

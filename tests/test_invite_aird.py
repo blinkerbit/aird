@@ -40,3 +40,33 @@ def test_aird_invite_token_flow(conn):
 def test_token_hash_stable():
     t = "abc"
     assert hash_invite_token(t) == hash_invite_token(t)
+
+
+def test_signup_fields_require_matching_email_and_password():
+    from aird.core.invite_signup import signup_field_error
+
+    assert signup_field_error(
+        email="New@Example.com",
+        invite_email="new@example.com",
+        password="secret",
+        password_confirm="secret",
+        gender="",
+    ) is None
+    assert signup_field_error(
+        email="other@example.com",
+        invite_email="new@example.com",
+        password="secret",
+        password_confirm="secret",
+        gender="female",
+    ) == "Use the email this invite was sent to"
+    assert signup_field_error(
+        email="new@example.com",
+        invite_email="new@example.com",
+        password="secret",
+        password_confirm="different",
+        gender="male",
+    ) == "Passwords do not match"
+    # Avatars are initials drawn locally; gender plays no part.
+    from aird.core.avatar import initials_svg
+
+    assert initials_svg("Ada Lovelace", "#1d4ed8") == initials_svg("Ada Lovelace", "#1d4ed8")

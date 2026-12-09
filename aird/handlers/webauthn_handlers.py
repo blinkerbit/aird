@@ -52,12 +52,23 @@ PURPOSE_REGISTER = "register"
 PURPOSE_AUTH = "auth"
 
 
-def _webauthn_enabled() -> bool:
-    return is_feature_enabled("webauthn", False)
+def _webauthn_enabled(handler=None) -> bool:
+    """AIRD's own passkeys: the feature flag, and off when Authentik is the only way in."""
+    if not is_feature_enabled("webauthn", False):
+        return False
+    if handler is None:
+        return True
+    from aird.core.authentik_sso import authentik_only
+
+    try:
+        return not authentik_only(getattr(handler, "db_conn", None))
+    except Exception:
+        logger.warning("Could not read the Authentik sign-in settings", exc_info=True)
+        return False
 
 
 def _require_webauthn(method):
-    """404 when the webauthn feature flag is off."""
+    """404 when the webauthn feature flag is off or Authentik is the only way in."""
 
     def _disabled(self) -> None:
         self.set_status(404)
@@ -67,7 +78,7 @@ def _require_webauthn(method):
 
         @functools.wraps(method)
         async def async_wrapper(self, *args, **kwargs):
-            if not _webauthn_enabled():
+            if not _webauthn_enabled(self):
                 _disabled(self)
                 return None
             return await method(self, *args, **kwargs)
@@ -76,7 +87,7 @@ def _require_webauthn(method):
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
-        if not _webauthn_enabled():
+        if not _webauthn_enabled(self):
             _disabled(self)
             return None
         return method(self, *args, **kwargs)
