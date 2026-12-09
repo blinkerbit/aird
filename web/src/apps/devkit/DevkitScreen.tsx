@@ -12,6 +12,7 @@ import { DateField, type PlainDate, type PlainTime, TimeField } from '@kit/datet
 import { confirmDialog, Dialog, promptDialog } from '@kit/dialog';
 import { Check, RadioGroup, SearchField, Select, TextArea, TextField } from '@kit/field';
 import { Icon } from '@kit/icons';
+import { Panes } from '@kit/layout';
 import { createSelection, RowCheck, VirtualList } from '@kit/list';
 import { MenuButton, type MenuEntry, useContextMenu } from '@kit/menu';
 import { PersonName } from '@kit/person';
@@ -22,7 +23,9 @@ import { toast } from '@kit/toast';
 import { TAG_COLORS, THEMES } from '@kit/tokens';
 import { Tooltip } from '@kit/tooltip';
 import { Tree, type TreeNode } from '@kit/tree';
-import { t } from '@shell';
+import { commonFields, parseQuery, printQuery, QueryInput } from '@query';
+import type { ValueSuggester } from '@query';
+import { openCommandBar, t } from '@shell';
 
 
 const PEOPLE: readonly PersonRef[] = [
@@ -437,6 +440,99 @@ function IdentityBlock() {
   );
 }
 
+const SEARCH_FIELDS = commonFields(['from', 'to', 'subject', 'is', 'has', 'in', 'tag', 'before', 'after', 'newer_than', 'larger'], {
+  is: {
+    choices: [
+      { value: 'unread', label: 'devkit.unread' },
+      { value: 'starred', label: 'devkit.starred' },
+    ],
+  },
+  has: { choices: [{ value: 'attachment', label: 'devkit.hasAttachment' }] },
+});
+
+const suggestPeople: ValueSuggester = (_field, prefix) => {
+  const needle = prefix.toLowerCase();
+  return Promise.resolve(
+    PEOPLE.filter((person) => `${person.name ?? ''} ${person.email ?? ''}`.toLowerCase().includes(needle)).map((person) => ({
+      value: person.email ?? '',
+      label: person.name ?? person.email ?? '',
+      ...(person.name && person.email ? { detail: person.email } : {}),
+      icon: 'user',
+    })),
+  );
+};
+
+const FOLDERS = ['Inbox', 'Sent', 'Archive'];
+
+function SearchBlock() {
+  const [text, setText] = useState('from:ana@staging.test has:attachment -in:trash');
+  const [folder, setFolder] = useState('Inbox');
+  const [open, setOpen] = useState<number | null>(null);
+  const [asideOpen, setAsideOpen] = useState(false);
+  const { node, problems } = parseQuery(text, { fields: SEARCH_FIELDS.map((field) => field.name) });
+  return (
+    <Block title={t('devkit.search')}>
+      <QueryInput label={t('devkit.searchMail')} value={text} onValue={setText} fields={SEARCH_FIELDS} suggest={suggestPeople} onSubmit={(query) => toast(query || '∅')} />
+      <code class="devkit-code">{problems.length ? `${printQuery(node)}  (${problems.map((problem) => problem.kind).join(', ')})` : printQuery(node)}</code>
+      <div class="devkit-row">
+        <Button icon="command" onClick={() => openCommandBar()}>
+          {t('devkit.commandBar')}
+        </Button>
+        <Button variant="ghost" icon="panel-left" onClick={() => setAsideOpen(true)}>
+          {t('devkit.folders')}
+        </Button>
+      </div>
+      <div class="devkit-panes">
+        <Panes
+          aside={
+            <ul class="menu w-full">
+              {FOLDERS.map((name) => (
+                <li key={name}>
+                  <button
+                    type="button"
+                    class={name === folder ? 'menu-active' : undefined}
+                    onClick={() => {
+                      setFolder(name);
+                      setAsideOpen(false);
+                    }}
+                  >
+                    {name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          }
+          asideLabel={t('devkit.folders')}
+          asideOpen={asideOpen}
+          onAsideClose={() => setAsideOpen(false)}
+          list={
+            <ul class="menu w-full">
+              {[1, 2, 3, 4].map((at) => (
+                <li key={at}>
+                  <button type="button" class={open === at ? 'menu-active' : undefined} onClick={() => setOpen(at)}>
+                    {folder} · {t('devkit.message', { n: at })}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          }
+          detail={
+            open === null ? null : (
+              <div class="flex flex-col gap-2 p-4">
+                <Button variant="ghost" size="sm" icon="arrow-left" class="self-start" onClick={() => setOpen(null)}>
+                  {t('devkit.back')}
+                </Button>
+                <p>{t('devkit.message', { n: open })}</p>
+              </div>
+            )
+          }
+          empty={<EmptyState icon="mail" title={t('devkit.nothingOpen')} />}
+        />
+      </div>
+    </Block>
+  );
+}
+
 function setTheme(theme: string): void {
   document.documentElement.dataset.theme = theme;
 }
@@ -478,6 +574,7 @@ export default function DevkitScreen(_props: Readonly<RouteProps>) {
       <InputsBlock />
       <CollectionsBlock />
       <IdentityBlock />
+      <SearchBlock />
     </section>
   );
 }

@@ -60,7 +60,7 @@
   "email": "Email",
   "emailError": "That isn't an email address.",
   "password": "Password",
-  "search": "Search",
+  "search": "Search and layout",
   "searchPlaceholder": "Search mail",
   "notes": "Notes",
   "notesHint": "Grows as you type.",
@@ -91,5 +91,14 @@
   "hasAttachment": "Has attachment",
   "date": "Date",
   "time": "Time",
-  "snoozed": "Snoozed."
+  "snoozed": "Snoozed.",
+  "searchMail": "Search mail",
+  "starred": "Starred",
+  "commandBar": "Command bar",
+  "folders": "Folders",
+  "message": "Message {n}",
+  "back": "Back",
+  "nothingOpen": "Nothing open",
+  "showToast": "Show a toast",
+  "toastShown": "A toast from the command bar."
 }

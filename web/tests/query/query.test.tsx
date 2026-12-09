@@ -199,6 +199,16 @@ describe('QueryInput', () => {
     expect(screen.getByTestId('text').textContent).toBe('');
   });
 
+  it('words chips plainly', async () => {
+    function Fixed() {
+      return <QueryInput label="Search mail" value="is:unread -in:trash larger:5MB" onValue={() => undefined} fields={[...FIELDS, ...commonFields(['in'])]} />;
+    }
+    render(<Fixed />);
+    expect(await screen.findByRole('button', { name: 'Remove Is' })).toBeTruthy(); // the choice's own label
+    expect(screen.getByRole('button', { name: 'Remove Not in: trash' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove Larger than: 5MB' })).toBeTruthy();
+  });
+
   it('submits on Enter and clears on Escape', () => {
     const onSubmit = vi.fn();
     render(<Box onSubmit={onSubmit} />);

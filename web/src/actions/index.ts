@@ -2,7 +2,7 @@
 // menus, keyboard shortcuts, swipes, bulk bars, the command bar and rules.
 //
 //   const archive = useAction('mail.archive');           // null when it doesn't apply
-//   <Button loading={archive.running} onClick={archive.run}>{archive.label}</Button>
+//   <Button busy={archive.running} onClick={archive.run}>{archive.label}</Button>
 //   const bulk = useActions({ bulk: true });             // for the selection bar
 //   setSelection([{ kind: 'mail.thread', id }]);          // what the section has selected
 import type { ActionContext, ActionDef } from '@contracts/actions';

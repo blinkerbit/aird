@@ -63,4 +63,10 @@ export interface SectionManifest {
   liveTopics?: readonly string[];
   /** Only on staging servers (AIRD_STAGING=1), like the kit gallery at /dev/kit. */
   staging?: boolean;
+  /**
+   * Mounted on every new-UI page for people who may use the section, whether
+   * or not its own screens are switched on: Chat's unread badge, call ring and
+   * popup. Keep it small; it loads right after the first screen.
+   */
+  alwaysOn?: () => Promise<{ default: ComponentType }>;
 }

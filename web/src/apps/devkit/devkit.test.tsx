@@ -25,6 +25,7 @@ describe('devkit section', () => {
       'Inputs',
       'Lists and trees',
       'People and tags',
+      'Search and layout',
     ]);
     expect(screen.getByRole('listbox', { name: '10,000 rows' })).toBeTruthy();
   });

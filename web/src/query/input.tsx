@@ -87,13 +87,18 @@ function useLookup(field: FieldDef | null, prefix: string, enabled: boolean, sug
   return enabled && state ? state : null;
 }
 
+const lowerFirst = (text: string) => text.charAt(0).toLocaleLowerCase() + text.slice(1);
+
+/** 'From: ana', 'Unread' (a choice says it all), 'Larger than: 5MB', 'Not in: trash'. */
 function chipLabel(token: TermToken, field: FieldDef): string {
   const choice = field.choices?.find((one) => one.value === token.value.toLowerCase());
-  const value = choice ? t(choice.label) : token.value;
   const implied = IMPLIED_CMP[field.name] ?? '=';
   const name = t(field.label);
-  const plain = token.cmp === implied ? t('core.query.chip', { field: name, value }) : `${name} ${token.cmp} ${value}`;
-  return token.negated ? t('core.query.not', { filter: plain }) : plain;
+  let plain: string;
+  if (choice) plain = t(choice.label);
+  else if (token.cmp === implied) plain = t('core.query.chip', { field: name, value: token.value });
+  else plain = `${name} ${token.cmp} ${token.value}`;
+  return token.negated ? t('core.query.not', { filter: lowerFirst(plain) }) : plain;
 }
 
 function SuggestionView({ item }: Readonly<{ item: Suggestion }>) {
