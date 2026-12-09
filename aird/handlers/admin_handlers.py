@@ -134,7 +134,9 @@ def _admin_checkbox(handler: BaseHandler, name: str) -> bool:
 
 
 def _apply_admin_feature_flags(handler: BaseHandler) -> str:
-    for name in _ADMIN_FEATURE_FLAG_NAMES:
+    from aird.next import flags as next_flags
+
+    for name in (*_ADMIN_FEATURE_FLAG_NAMES, *next_flags.ALL):
         FEATURE_FLAGS[name] = _admin_checkbox(handler, name)
     plugin_notice = ""
     direct_messages_requested = _admin_checkbox(handler, "direct_messages")

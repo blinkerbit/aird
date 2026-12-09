@@ -1,0 +1,145 @@
+// What the shell knows: the page it was served with, who is signed in, which
+// sections exist and which of them run here, and where things are.
+import { computed, signal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
+import type { RouteDef, SectionManifest } from '@contracts/section';
+import type { Me } from '@contracts/wire.generated';
+import type { Http } from '@engine';
+import { sections as allSections } from './sections.generated';
+
+/**
+ * What the server put on the shell page:
+ *   <div id="app" data-user="ana" data-worker="/static/app/worker-HASH.js" data-build="…">
+ *   <html data-staging>  (staging servers only)
+ */
+export interface Boot {
+  readonly user: string | null;
+  readonly workerUrl: string | null;
+  readonly build: string;
+  readonly staging: boolean;
+}
+
+export function readBoot(root: HTMLElement | null = document.getElementById('app')): Boot {
+  const data = root?.dataset ?? {};
+  return {
+    user: data.user || null,
+    workerUrl: data.worker || null,
+    build: data.build ?? '',
+    staging: document.documentElement.hasAttribute('data-staging'),
+  };
+}
+
+export const boot = signal<Boot>({ user: null, workerUrl: null, build: '', staging: false });
+
+/** Who is signed in (GET /api/me); null until it has loaded. */
+export const me = signal<Me | null>(null);
+
+export async function loadMe(http: Http): Promise<Me> {
+  const who = await http.get<Me>('/api/me');
+  me.value = who;
+  return who;
+}
+
+/** Every section's manifest (generated from web/src/apps; tests swap in their own). */
+export const manifests = signal<readonly SectionManifest[]>(allSections);
+
+/** Sections this server has (staging-only ones only on staging). */
+export const sections = computed(() => manifests.value.filter((section) => boot.value.staging || !section.staging));
+
+/** Whether the person may use the section (its plugin is on for them). Unknown until /api/me: yes. */
+export function mayUse(section: SectionManifest, who: Me | null = me.value): boolean {
+  if (!section.plugin || !who) return true;
+  return who.plugins[section.plugin] !== false;
+}
+
+/** Whether the section's new screens are switched on for this person (the old page serves it otherwise). */
+export function runsHere(section: SectionManifest, who: Me | null = me.value): boolean {
+  if (section.staging) return true;
+  return who?.uiNext[section.id] === 1;
+}
+
+/** First path segments a section's routes use: '/mail/:id' → 'mail'. */
+function segments(section: SectionManifest): string[] {
+  return [...new Set(section.routes.map((route) => route.path.split('/')[1] ?? '').filter((part) => part && !part.startsWith(':') && part !== '*'))];
+}
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The shell's own screens (not sections); the server serves them to everyone signed in. */
+export const SHELL_ROUTES: readonly RouteDef[] = [{ path: '/next', load: () => import('./screens/new-look') }];
+
+/** Paths this app shows itself; links elsewhere load the page from the server. */
+export const routerScope = computed(() => {
+  const parts = [
+    ...SHELL_ROUTES.map((route) => route.path.split('/')[1] ?? ''),
+    ...sections.value.filter((section) => mayUse(section) && runsHere(section)).flatMap(segments),
+  ];
+  // Matches nothing when no section runs here.
+  return parts.length ? new RegExp(`^/(?:${parts.map(escape).join('|')})(?:[/?#]|$)`) : /^(?!)/;
+});
+
+export function sectionAt(path: string): SectionManifest | null {
+  const first = path.split(/[/?#]/)[1] ?? '';
+  return sections.value.find((section) => segments(section).includes(first)) ?? null;
+}
+
+/** The route an old URL (a bookmark, a link in an email) now lives at, if it moved. */
+export function movedTo(url: string): string | null {
+  for (const section of sections.value) {
+    for (const legacy of section.legacyUrls ?? []) {
+      legacy.match.lastIndex = 0;
+      const match = legacy.match.exec(url);
+      if (match) return legacy.to(match);
+    }
+  }
+  return null;
+}
+
+/** The current location, kept by the router. */
+export const location$ = signal({ path: '/', url: '/' });
+
+let routeTo: ((url: string, replace?: boolean) => void) | null = null;
+
+/** The router hands over its navigate function. */
+export function bindRouter(route: ((url: string, replace?: boolean) => void) | null): void {
+  routeTo = route;
+}
+
+/** Go somewhere: inside the app when it shows that page, otherwise a full page load. */
+export function navigate(url: string, options: { readonly replace?: boolean } = {}): void {
+  const target = new URL(url, globalThis.location.href);
+  const local = target.pathname + target.search + target.hash;
+  if (target.origin === globalThis.location.origin && routeTo && routerScope.value.test(local)) {
+    routeTo(local, options.replace);
+    return;
+  }
+  if (options.replace) globalThis.location.replace(target.href);
+  else globalThis.location.assign(target.href);
+}
+
+export interface PanelSpec {
+  /** Opening another panel with the same key replaces it; closePanel(key) closes only it. */
+  readonly key: string;
+  /** Already translated. */
+  readonly title: string;
+  readonly render: () => ComponentChildren;
+}
+
+/** The side panel: a column beside the screen on wide screens, a sheet on phones. */
+export const panel = signal<PanelSpec | null>(null);
+
+export function openPanel(spec: PanelSpec): void {
+  panel.value = spec;
+}
+
+export function closePanel(key?: string): void {
+  if (key === undefined || panel.value?.key === key) panel.value = null;
+}
+
+/** Unread counts by live topic, shown on nav items (NavEntry.badge). */
+export const badges = signal<ReadonlyMap<string, number>>(new Map());
+
+export function setBadge(topic: string, count: number): void {
+  if ((badges.value.get(topic) ?? 0) === count) return;
+  badges.value = new Map(badges.value).set(topic, count);
+}

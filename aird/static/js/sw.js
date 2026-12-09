@@ -11,6 +11,12 @@ let pendingCallAction = null;
 let ringingCall = null;
 const PAGE_CACHE = 'aird-pages-v1';
 const SHELL = '/static/pwa-shell.html';
+/* The new web app (web/, aird/next/shell.py): hashed files under /static/app/,
+   and one copy of its page (it holds no user content, only the username) kept in
+   PAGE_CACHE under NEXT_SHELL_KEY instead of one copy per URL. */
+const APP_CACHE = 'aird-app-v1';
+const APP_CACHE_MAX = 600;
+const NEXT_SHELL_KEY = '/__aird/next-shell';
 const MANIFEST_MS = 30 * 60 * 1000;
 let fontHashes = Object.create(null);
 let manifestBuild = '';
@@ -24,7 +30,7 @@ globalThis.addEventListener('install', () => {
 globalThis.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const keep = new Set([STATIC_CACHE, PAGE_CACHE]);
+      const keep = new Set([STATIC_CACHE, PAGE_CACHE, APP_CACHE]);
       const keys = await caches.keys();
       await Promise.all(keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k)));
       await globalThis.clients.claim();
@@ -57,6 +63,41 @@ function isHashedStatic(url) {
 
 function isAppCode(url) {
   return url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/');
+}
+
+function isNextAppFile(url) {
+  const path = url.pathname;
+  return path.startsWith('/static/app/') && path !== '/static/app/manifest.json' && !path.startsWith('/static/app/manifests/');
+}
+
+async function appCacheFirst(request) {
+  const cache = await caches.open(APP_CACHE);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  try {
+    const response = await fetch(request);
+    if (canStore(response)) {
+      await cache.put(request, response.clone());
+      const keys = await cache.keys();
+      await Promise.all(keys.slice(0, Math.max(0, keys.length - APP_CACHE_MAX)).map((key) => cache.delete(key)));
+    }
+    return response;
+  } catch {
+    return Response.error();
+  }
+}
+
+function isNextShell(response) {
+  return Boolean(response && response.headers.get('x-aird-shell') === '1');
+}
+
+async function nextShellFor(url) {
+  const cache = await caches.open(PAGE_CACHE);
+  const page = await cache.match(NEXT_SHELL_KEY);
+  if (!page) return null;
+  const scope = String(page.headers.get('x-aird-shell-scope') || '').split(',').filter(Boolean);
+  const first = url.pathname.split('/')[1] || '';
+  return scope.includes(first) ? page : null;
 }
 
 function isFont(url) {
@@ -101,15 +142,26 @@ async function networkFirstAsset(request, cacheName) {
   }
 }
 
+async function rememberPage(request, response) {
+  if (request.mode !== 'navigate' || !canStore(response)) return;
+  const cache = await caches.open(PAGE_CACHE);
+  if (isNextShell(response)) {
+    /* One copy for every URL it serves; an old page kept for this URL is stale now. */
+    await cache.put(NEXT_SHELL_KEY, response.clone());
+    await cache.delete(request);
+  } else {
+    await cache.put(request, response.clone());
+  }
+}
+
 async function networkFirstPage(request) {
   try {
     const response = await fetch(request, { cache: 'reload' });
-    if (request.mode === 'navigate' && canStore(response)) {
-      const cache = await caches.open(PAGE_CACHE);
-      await cache.put(request, response.clone());
-    }
+    await rememberPage(request, response);
     return response;
   } catch {
+    const next = request.mode === 'navigate' ? await nextShellFor(new URL(request.url)) : null;
+    if (next) return next;
     const cached = await caches.match(request);
     if (cached) return cached;
     if (request.mode === 'navigate') {
@@ -240,6 +292,10 @@ globalThis.addEventListener('fetch', (event) => {
     return;
   }
   if (bypassCache(event.request, url)) return;
+  if (isNextAppFile(url)) {
+    event.respondWith(appCacheFirst(event.request));
+    return;
+  }
   if (url.pathname === SHELL || url.pathname === '/manifest.webmanifest') {
     event.respondWith(networkFirstAsset(event.request, STATIC_CACHE));
     return;
@@ -295,6 +351,10 @@ async function handlePush(event) {
     }
   }
 
+  if (data && data.v === 2) {
+    await showNextNotification(data);
+    return;
+  }
   if (data.kind === 'call_end' || data.type === 'call_end') {
     await stopCallAlert(data);
     return;
@@ -442,8 +502,71 @@ function callOpenUrl(data, action) {
   return url.href;
 }
 
+/* PushPayloadV2 (aird/next/contracts/wire.schema.json): built by the server, shown as is. */
+function sitePath(value) {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '';
+}
+
+function nextAction(item) {
+  if (!item || typeof item.id !== 'string' || typeof item.title !== 'string' || typeof item.token !== 'string') return null;
+  const endpoint = sitePath(item.endpoint);
+  if (!endpoint.startsWith('/api/')) return null;
+  return { id: item.id.slice(0, 64), title: item.title.slice(0, 64), endpoint, token: item.token };
+}
+
+async function showNextNotification(data) {
+  const id = String(data.notifyId || '');
+  if (id && shownNotifyIds.has(id)) return;
+  const actions = (Array.isArray(data.actions) ? data.actions : []).map(nextAction).filter(Boolean).slice(0, 2);
+  const note = {
+    body: String(data.body || ''),
+    icon: '/static/img/pwa-icon-192.png',
+    badge: '/static/img/pwa-icon-192.png',
+    tag: String(data.tag || (id ? `aird-next.${id}` : 'aird-next')),
+    renotify: Boolean(data.tag),
+    data: { v: 2, url: sitePath(data.url) || '/', notify_id: id, kind: String(data.kind || ''), actions },
+  };
+  if (actions.length && (globalThis.Notification?.maxActions || 0) > 0) {
+    note.actions = actions.map((item) => ({ action: item.id, title: item.title }));
+  }
+  try {
+    await globalThis.registration.showNotification(String(data.title || 'Aird'), note);
+  } catch {
+    delete note.actions;
+    await globalThis.registration.showNotification(String(data.title || 'Aird'), note);
+  }
+  const badge = Number(data.badge);
+  if (typeof navigator.setAppBadge === 'function' && Number.isFinite(badge)) {
+    if (badge > 0) await navigator.setAppBadge(badge);
+    else await navigator.clearAppBadge();
+  }
+}
+
+/* A notification button: POST its signed one-time token (the worker has no XSRF token).
+   If that fails, open the notification's page so the person can act there. */
+async function runNextAction(item, url) {
+  try {
+    const response = await fetch(item.endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: item.token }),
+    });
+    /* A redirect means the sign-in page answered, not the endpoint. */
+    if (response.ok && !response.redirected) return;
+  } catch { /* offline: fall through */ }
+  await openOrFocus(url);
+}
+
 globalThis.addEventListener('notificationclick', (event) => {
   const note = event.notification;
+  if (note.data?.v === 2) {
+    note.close();
+    const url = sitePath(note.data.url) || '/';
+    const chosen = event.action ? (note.data.actions || []).find((item) => item.id === event.action) : null;
+    event.waitUntil(chosen ? runNextAction(chosen, url) : openOrFocus(url));
+    return;
+  }
   const data = callDataFromNotification(note);
   if (data?.call_id) {
     const action = event.action === 'accept' || event.action === 'decline' ? event.action : 'open';

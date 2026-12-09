@@ -48,6 +48,7 @@ def fake_packages(tmp_path, monkeypatch):
     monkeypatch.setattr(aird.next, "__path__", [*aird.next.__path__, str(tmp_path)])
     monkeypatch.setattr(register, "_found", None)
     monkeypatch.setattr(live, "_areas", {})
+    monkeypatch.setattr(live, "_transport", None)  # core's routes() installs the socket transport
     yield
     for name in packages:
         sys.modules.pop(f"aird.next.{name}", None)
@@ -65,7 +66,8 @@ def test_register_adds_routes_last_and_isolates_failures(fake_packages, caplog):
     conn = sqlite3.connect(":memory:")
     added = register.register_next(routes, conn)
 
-    assert added == ["/api/zz/good", "/api/zz/named"]
+    # Real packages (core, …) add their own routes; only the fakes' are checked here.
+    assert [p for p in added if p.startswith("/api/zz/")] == ["/api/zz/good", "/api/zz/named"]
     assert register.route_pattern(routes[0]) == "/files/(.*)"  # existing route still first
     assert [register.route_pattern(r) for r in routes[1:]] == added
     assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'zz_good_rows'").fetchone()
