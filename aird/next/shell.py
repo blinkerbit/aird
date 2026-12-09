@@ -296,6 +296,38 @@ def may_switch(conn: sqlite3.Connection | None, section: str, *, is_admin: bool)
     return is_admin or bool(policies(conn).get(section, {}).get("optIn"))
 
 
+def people_on(conn: sqlite3.Connection | None, section_id: str) -> list[str]:
+    """Active people who get the new UI for *section_id*, by username.
+
+    Empty while next_shell is off or the deployed build has no such section.
+    Server parts that only matter to people using a section (the mail live
+    bridge) use this to decide whom to serve.
+    """
+    build = current_build()
+    section = build.section(section_id) if build else None
+    if conn is None or section is None or not flags.enabled(flags.NEXT_SHELL):
+        return []
+    if section.staging and not staging.is_staging():
+        return []
+    if policies(conn).get(section_id, {}).get("default") == MODE_NEW:
+        rows = conn.execute(
+            "SELECT u.username FROM users u WHERE u.active = 1 AND NOT EXISTS ("
+            "SELECT 1 FROM next_ui_user c WHERE c.username = u.username AND c.section = ? AND c.mode = 0"
+            ") ORDER BY u.username",
+            (section_id,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT c.username FROM next_ui_user c JOIN users u ON u.username = c.username "
+            "WHERE c.section = ? AND c.mode = 1 AND u.active = 1 ORDER BY c.username",
+            (section_id,),
+        ).fetchall()
+    names = [row[0] for row in rows]
+    if section.plugin:
+        names = [name for name in names if plugin_on(section.plugin, name, conn)]
+    return names
+
+
 # ---------------------------------------------------------------------------- gate
 
 

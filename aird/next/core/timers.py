@@ -172,8 +172,14 @@ def get_timer(conn: sqlite3.Connection, timer_id: str) -> dict[str, Any] | None:
     return _row(row) if row else None
 
 
+def _shared_db() -> sqlite3.Connection | None:
+    import aird.constants as constants
+
+    return getattr(constants, "DB_CONN", None)
+
+
 def schedule(
-    conn: sqlite3.Connection,
+    conn: sqlite3.Connection | None = None,
     *,
     kind: str,
     owner: str,
@@ -181,7 +187,17 @@ def schedule(
     payload: Mapping[str, Any],
     key: str | None = None,
 ) -> dict[str, Any]:
-    """Add a pending timer. With *key*, an unfinished timer of the same kind, owner and key is replaced."""
+    """Add a pending timer. With *key*, an unfinished timer of the same kind, owner and key is replaced.
+
+    Without *conn* it uses Aird's shared connection, so call it on the IO loop
+    and outside any transaction of your own (booking does this after its commit).
+    """
+    if conn is None:
+        conn = _shared_db()
+        if conn is None:
+            raise RuntimeError("the database is not open")
+    if due_at.tzinfo is None:
+        raise ValueError("due_at needs a time zone")
     if kind not in known_kinds():
         raise ValueError(f"unknown timer kind {kind!r}")
     if not owner:
@@ -357,9 +373,7 @@ def _cleanup(conn: sqlite3.Connection, now: float) -> None:
 async def run_due(conn: sqlite3.Connection | None = None, *, now: float | None = None) -> dict[str, int]:
     """Run every due timer once. Returns how many ended in each state."""
     if conn is None:
-        import aird.constants as constants
-
-        conn = getattr(constants, "DB_CONN", None)
+        conn = _shared_db()
         if conn is None:
             return {}
     ensure_schema(conn)
