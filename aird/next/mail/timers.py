@@ -25,17 +25,22 @@ Payloads::
     mail.send_later  {"accountId", "emailId", "identityId", "sendAt": ISO time,
                       "draftsMailboxId"?, "sentMailboxId"?}
 
-Send-later covers delays longer than Stalwart holds messages
-(``maxDelayedSend``, 30 days on 1.2.2; the client hands shorter delays to
-Stalwart itself with FUTURERELEASE): the timer may fire at any time before
-``sendAt``; the handler defers until the remaining delay fits, then submits with
-``HOLDUNTIL=sendAt`` so the exact time is Stalwart's job. Without FUTURERELEASE
-it waits for ``sendAt`` and sends then.
+Send-later covers delays longer than Stalwart holds messages (the client hands
+shorter delays to Stalwart itself with FUTURERELEASE): the timer may fire at any
+time before ``sendAt``; the handler defers until the remaining delay fits, then
+submits with ``HOLDUNTIL=sendAt`` so the exact time is Stalwart's job. Without
+FUTURERELEASE it waits for ``sendAt`` and sends then.
+
+How long Stalwart holds is the smaller of the session's ``maxDelayedSend`` and
+:data:`MAX_HOLD_S`: on 1.2.2 the session says 30 days but the SMTP queue refuses
+more than 7 (``forbiddenMailFrom`` "Requested release time exceeds maximum of
+…"). A refusal like that is read, remembered and turned into a deferral.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta, timezone
@@ -53,8 +58,15 @@ KINDS = ("mail.snooze", "mail.follow_up", "mail.send_later")
 MAX_EMAILS = 100
 #: Submit this long before the hold limit, so a slow queue still fits.
 HOLD_SAFETY_S = 600
+#: A timer that comes back this much early still submits (well inside HOLD_SAFETY_S).
+HOLD_SLACK_S = 60
 #: Closer than this to ``sendAt``, send without a hold.
 SEND_NOW_S = 30
+#: Stalwart's SMTP FUTURERELEASE limit by default (``maxDelayedSend`` can say more).
+MAX_HOLD_S = 7 * 86400
+_learned_hold_s: int | None = None
+_HOLD_SECONDS_RE = re.compile(r"exceeds maximum of (\d+) seconds")
+_HOLD_UNTIL_RE = re.compile(r"exceeds maximum of (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))")
 #: How long to wait when the person's mail password is missing or refused.
 CREDENTIAL_WAIT_S = 1800
 #: Give up on a timer this long past its time when it still cannot run.
@@ -78,7 +90,11 @@ class TimerDefer(Exception):
 
     @property
     def due_at_iso(self) -> str:
-        return _iso(self.due_at)
+        """Rounded up to the second, so the timer never comes back a fraction too early."""
+        due = self.due_at
+        if due.microsecond:
+            due = due.replace(microsecond=0) + timedelta(seconds=1)
+        return _iso(due)
 
 
 class TimerFailed(Exception):
@@ -348,7 +364,22 @@ async def _hold_limit(timer, cred: creds.Credential, account_id: str) -> int:
     limit = caps.get("maxDelayedSend")
     if "FUTURERELEASE" not in extensions or not isinstance(limit, int) or limit <= 0:
         return 0
-    return limit
+    return min(limit, MAX_HOLD_S if _learned_hold_s is None else _learned_hold_s)
+
+
+def _refused_hold(problem: Mapping[str, Any]) -> int | None:
+    """The hold Stalwart allows, when it refused ``HOLDUNTIL`` as too far ahead."""
+    if problem.get("type") != "forbiddenMailFrom":
+        return None
+    text = str(problem.get("description") or "")
+    if found := _HOLD_SECONDS_RE.search(text):
+        return int(found.group(1))
+    if found := _HOLD_UNTIL_RE.search(text):
+        try:
+            return max(0, int((parse_time(found.group(1)) - _now()).total_seconds()))
+        except ValueError:
+            return None
+    return None
 
 
 async def handle_send_later(timer: Mapping[str, Any]) -> None:
@@ -362,7 +393,7 @@ async def handle_send_later(timer: Mapping[str, Any]) -> None:
         limit = await _hold_limit(timer, cred, account_id)
         if limit <= 0:
             raise TimerDefer(send_at, "no FUTURERELEASE: send at the time")
-        if remaining > limit - HOLD_SAFETY_S:
+        if remaining > limit - HOLD_SAFETY_S + HOLD_SLACK_S:
             raise TimerDefer(send_at - timedelta(seconds=max(limit - HOLD_SAFETY_S, SEND_NOW_S)),
                              "too early for the mail server to hold it")
         hold = True
@@ -407,6 +438,14 @@ async def handle_send_later(timer: Mapping[str, Any]) -> None:
     ])
     result = _result(answer, "s")
     problem = (result.get("notCreated") or {}).get("send")
+    if problem and hold and (allowed := _refused_hold(problem)) is not None:
+        global _learned_hold_s
+        # Strictly less than what was just refused, so a clock difference cannot loop.
+        allowed = min(allowed, int(remaining) - 1)
+        _learned_hold_s = allowed
+        logger.info("mail.send_later: the mail server holds mail for at most %ss", allowed)
+        raise TimerDefer(send_at - timedelta(seconds=max(allowed - HOLD_SAFETY_S, SEND_NOW_S)),
+                         "the mail server cannot hold it that long")
     if problem:
         kind = str((problem or {}).get("type") or "notCreated")
         if kind in FINAL_SUBMISSION_ERRORS:
