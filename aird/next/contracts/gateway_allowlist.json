@@ -49,7 +49,7 @@
     "Mailbox/set": "onDestroyRemoveEmails must be absent or false; the app moves mail to Trash first.",
     "Email/import": "Only blobs uploaded through this gateway by the same person.",
     "Blob/copy": "fromAccountId and accountId must both be accounts in this person's session.",
-    "SieveScript/set": "onSuccessActivateScript must be absent. Only one Sieve script is active per account: activating a client script switches off Aird's mail rules (Stalwart's managed script) and the reverse. Rules go through x:MailRule."
+    "SieveScript/set": "onSuccessActivateScript must be absent, and onSuccessDeactivateScript absent or false. Only one Sieve script is active per account: activating a client script switches off Aird's mail rules (Stalwart's managed script), deactivating switches them off outright, and the reverse. Rules go through x:MailRule."
   },
   "alwaysRefused": {
     "$comment": "Never allowed, even if added above by mistake; tests check each one.",

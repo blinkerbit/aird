@@ -170,5 +170,6 @@ class PushActionTest(tornado.testing.AsyncHTTPTestCase):
         assert ZzAction.done == [("zz.archive", {"id": "m1"})]
         again = self.post(archive["token"])
         assert again.code == 410 and json.loads(again.body)["error"] == "gone"
+        checker("ApiError")(json.loads(again.body))
         assert self.post("short").code == 400
         assert self.post(archive["token"], user=None).code == 401

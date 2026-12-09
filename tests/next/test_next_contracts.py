@@ -56,7 +56,8 @@ def test_allowlist_follows_the_day_one_checks():
     unsupported = {"SieveScript/changes", "x:MailRule/changes", "x:BlockedSender/changes", "x:SafeSender/changes", "x:MaskedEmail/changes"}
     assert not unsupported & contracts.allowed_jmap_methods()
     # A client Sieve script and Aird's mail rules switch each other off.
-    assert "onSuccessActivateScript" in contracts.gateway_allowlist()["argumentGuards"]["SieveScript/set"]
+    guard = contracts.gateway_allowlist()["argumentGuards"]["SieveScript/set"]
+    assert "onSuccessActivateScript" in guard and "onSuccessDeactivateScript" in guard
 
 
 def test_allowlist_entries_are_well_formed():
