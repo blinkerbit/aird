@@ -9,6 +9,8 @@ include aird/static/favicon.ico
 include aird/static/favicon.svg
 include aird/static/manifest.webmanifest
 recursive-include aird/next/contracts *.json
+# The new web app, built from web/ by scripts/build-web.mjs.
+recursive-include aird/static/app *
 
 # Frontend build scripts: setup.py regenerates the git-ignored JS bundles at
 # build time, so sdists must ship the scripts (and the freshly built bundles,
@@ -17,6 +19,9 @@ include scripts/build_frontend.py
 include scripts/gen-core-shim.mjs
 include scripts/build-core.mjs
 include scripts/build-share.mjs
+include scripts/build-web.mjs
+include scripts/gen-web.mjs
+include scripts/web-sections.mjs
 
 # Native extension sources (built/published separately as aird-transfer;
 # shipped in the aird sdist so contributors can build from one tarball).

@@ -36,7 +36,7 @@ jobs:
       - name: Frontend tests and lint
         run: |
           python -m pip install "nox>=2024.4.15"
-          nox -s js quality
+          nox -s js quality web
 
   tests:
     name: tests

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build the generated frontend bundles served from ``aird/static``.
 
-Bundles (``aird-core.js``, ``share/app.js``) are build artifacts, not source:
+Bundles (``aird-core.js``, ``share/app.js``, and the new web app under
+``aird/static/app/`` built from ``web/``) are build artifacts, not source:
 they are git-ignored and regenerated here so that ``pip install .``,
 ``python -m build``, and the PyPI release all ship working assets without
 requiring committed bundles. Also runnable directly::
@@ -28,6 +29,7 @@ BUNDLES = (
     ("scripts/gen-core-shim.mjs", ROOT / "aird/static/js/core/shim.js"),
     ("scripts/build-core.mjs", ROOT / "aird/static/js/aird-core.js"),
     ("scripts/build-share.mjs", ROOT / "aird/static/js/share/app.js"),
+    ("scripts/build-web.mjs", ROOT / "aird/static/app/manifest.json"),
 )
 
 OUTPUTS = frozenset(output for _, output in BUNDLES)
@@ -36,7 +38,7 @@ OUTPUTS = frozenset(output for _, output in BUNDLES)
 def _newest_input_mtime() -> float:
     """Newest mtime of every file the bundles are built from."""
     newest = 0.0
-    js_roots = [ROOT / "aird/static/js", ROOT / "scripts", ROOT / "package.json"]
+    js_roots = [ROOT / "aird/static/js", ROOT / "scripts", ROOT / "package.json", ROOT / "web/src", ROOT / "src"]
     for base in js_roots:
         if base.is_file():
             newest = max(newest, base.stat().st_mtime)

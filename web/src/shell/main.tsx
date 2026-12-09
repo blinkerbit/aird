@@ -1,22 +1,232 @@
-// Entry point of the new web app. Placeholder until the foundation shell lands:
-// it proves the build, the section registry and translations work end to end.
-import { render } from 'preact';
+// Entry point of the new web app: reads what the server put on the page,
+// starts the data engine, loads who is signed in, and renders the frame with
+// the router. Each section's screens load as their own chunk on first visit.
+import { Component, render } from 'preact';
+import type { ComponentChildren, ComponentType } from 'preact';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import lazy, { ErrorBoundary } from 'preact-iso/lazy';
+import { LocationProvider, Route, Router, useLocation } from 'preact-iso/router';
+import type { RouteProps } from '@contracts/section';
+import { actionContext, actionsFor, createShortcuts, loadSectionActions, runAction, setLocation } from '@actions';
+import type { Binding } from '@actions';
+import { isEngineError, startEngine } from '@engine';
+import { DialogHost } from '@kit/dialog';
+import { EmptyState, ErrorState } from '@kit/states';
+import { Toaster, toast } from '@kit/toast';
 import { setLanguage, t } from '@lib/i18n';
-import { sections } from './sections.generated';
+import { readStored, writeStored } from '@lib/storage';
+import { closeCommandBar, commandBar, openCommandBar } from './command-state';
+import { AppFrame } from './frame';
+import { chatSocketTransport } from './live';
+import { startNotices } from './notices';
+import { startServiceWorker } from './pwa';
+import { loadSettings, registerSettings } from './settings';
+import { SHELL_ROUTES, bindRouter, boot, loadMe, mayUse, me, movedTo, readBoot, routerScope, sectionAt, sections } from './state';
 
-function App() {
-  return (
-    <main class="grid min-h-dvh place-items-center bg-base-100 text-base-content">
-      <div class="text-center">
-        <h1 class="text-2xl font-semibold">{t('core.app.name')}</h1>
-        <p class="text-base-content/70">{t('core.shell.sections', { count: sections.length })}</p>
-      </div>
-    </main>
+const RELOADED_KEY = 'shell.reloadedFor';
+
+/** A chunk of an older build is gone (we were updated): reload once to get the new one. */
+function reloadOnce(): boolean {
+  const build = boot.value.build;
+  if (readStored<string>(RELOADED_KEY, 'session') === build) return false;
+  writeStored(RELOADED_KEY, build, 'session');
+  globalThis.location.reload();
+  return true;
+}
+
+function ChunkFailed(_props: Readonly<Partial<RouteProps>>) {
+  return <ErrorState title={t('core.shell.chunkFailed')} body={t('core.shell.reload')} onRetry={() => globalThis.location.reload()} />;
+}
+
+/** A section screen that loads on first visit, and fails visibly instead of hanging. */
+function screen(load: () => Promise<{ default: ComponentType<RouteProps> }>): ComponentType<RouteProps> {
+  return lazy(() =>
+    load().catch(() => {
+      if (reloadOnce()) return new Promise<never>(() => undefined);
+      return { default: ChunkFailed };
+    }),
   );
 }
 
-const root = document.getElementById('app');
-if (root) {
-  void setLanguage(document.documentElement.lang || 'en');
-  render(<App />, root);
+/** Keeps a screen's crash inside the frame, with a way out (Try again, or going elsewhere). */
+class ScreenBoundary extends Component<{ path: string; children: ComponentChildren }, { failed: boolean }> {
+  override state = { failed: false };
+  override componentDidCatch(error: unknown) {
+    console.error(error);
+    this.setState({ failed: true });
+  }
+  override componentDidUpdate(previous: Readonly<{ path: string }>) {
+    if (previous.path !== this.props.path && this.state.failed) this.setState({ failed: false });
+  }
+  override render() {
+    return this.state.failed ? <ErrorState title={t('core.error.generic')} onRetry={() => this.setState({ failed: false })} /> : this.props.children;
+  }
 }
+
+function NotFound(_props: Readonly<Partial<RouteProps>>) {
+  return <EmptyState icon="circle-help" title={t('core.shell.notFound')} />;
+}
+
+/**
+ * Hands the router to navigate(), follows old URLs, tells actions where we
+ * are, and on entering another section names the page after it and moves
+ * focus to the screen (so screen readers start there).
+ */
+function RouterBridge() {
+  const { url, path, route } = useLocation();
+  const shown = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    bindRouter(route);
+    return () => bindRouter(null);
+  }, [route]);
+  useEffect(() => {
+    const moved = movedTo(url + globalThis.location.hash);
+    if (moved && moved !== url) route(moved, true);
+    const section = sectionAt(path);
+    setLocation(section?.id ?? '', path);
+    // Its keyboard shortcuts work from the first visit.
+    if (section) loadSectionActions(section).catch(() => undefined);
+    const id = section?.id ?? '';
+    if (shown.current !== id) {
+      document.title = section ? `${t(section.title)} · ${t('core.app.name')}` : t('core.app.name');
+      if (shown.current !== null) document.getElementById('main')?.focus({ preventScroll: true });
+      shown.current = id;
+    }
+  }, [url, path, route]);
+  return null;
+}
+
+function Screens({ children }: Readonly<{ children: ComponentChildren }>) {
+  const { path } = useLocation();
+  return <ScreenBoundary path={path}>{children}</ScreenBoundary>;
+}
+
+function modalOpen(): boolean {
+  return document.querySelector('dialog[open]') !== null;
+}
+
+/** The app's one key listener: Ctrl/⌘ K, then every action's shortcut. */
+function useShortcuts(): void {
+  useEffect(() => {
+    const shortcuts = createShortcuts({
+      bindings: (): Binding[] => [
+        { shortcut: 'mod+k', run: () => (commandBar.value.open ? closeCommandBar() : openCommandBar()) },
+        ...actionsFor(actionContext.value)
+          .filter((def) => def.shortcut)
+          .map((def) => ({ shortcut: def.shortcut, when: () => !modalOpen(), run: () => void runAction(def) })),
+      ],
+    });
+    const onKey = (event: KeyboardEvent) => {
+      shortcuts.handle(event);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
+}
+
+const loadCommandBar = () => import('./command-bar').then((module) => module.CommandBar);
+
+/** The command bar, loaded the first time it opens (and fetched early once the page is idle). */
+function CommandBarHost() {
+  const open = commandBar.value.open;
+  const [Bar, setBar] = useState<ComponentType | null>(null);
+  useEffect(() => {
+    const idle = globalThis.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 2000));
+    idle(() => {
+      void loadCommandBar().catch(() => undefined);
+    });
+  }, []);
+  useEffect(() => {
+    if (!open || Bar) return;
+    loadCommandBar().then(
+      (found) => setBar(() => found),
+      () => {
+        closeCommandBar();
+        toast({ message: t('core.shell.chunkFailed'), tone: 'error' });
+      },
+    );
+  }, [open, Bar]);
+  return Bar ? <Bar /> : null;
+}
+
+/** Parts of sections that run on every page (Chat's badge and call ring), once we know who may use what. */
+function AlwaysOn() {
+  const [parts, setParts] = useState<readonly ComponentType[]>([]);
+  const known = me.value !== null || !boot.value.user;
+  const wanted = known ? sections.value.filter((section) => section.alwaysOn && mayUse(section)) : [];
+  const key = wanted.map((section) => section.id).join(',');
+  useEffect(() => {
+    let live = true;
+    const loads = wanted.flatMap((section) => (section.alwaysOn ? [section.alwaysOn().then((module) => module.default, () => null)] : []));
+    void Promise.all(loads).then((found) => {
+      if (live) setParts(found.filter((part): part is ComponentType => part !== null));
+    });
+    return () => {
+      live = false;
+    };
+    // `key` names the sections.
+  }, [key]);
+  return (
+    <>
+      {parts.map((Part, at) => (
+        <Part key={at} />
+      ))}
+    </>
+  );
+}
+
+export function App() {
+  useShortcuts();
+  const routes = [
+    ...SHELL_ROUTES.map((route) => ({ key: `shell:${route.path}`, path: route.path, component: screen(route.load) })),
+    ...sections.value.flatMap((section) =>
+      section.routes.map((route) => ({ key: `${section.id}:${route.path}`, path: route.path, component: screen(route.load) })),
+    ),
+  ];
+  return (
+    <LocationProvider scope={routerScope.value}>
+      <RouterBridge />
+      <AppFrame>
+        <ErrorBoundary>
+          <Screens>
+            <Router>
+              {[...routes.map((route) => <Route key={route.key} path={route.path} component={route.component} />), <Route key="404" default component={NotFound} />]}
+            </Router>
+          </Screens>
+        </ErrorBoundary>
+      </AppFrame>
+      <CommandBarHost />
+      <AlwaysOn />
+      <Toaster />
+      <DialogHost />
+    </LocationProvider>
+  );
+}
+
+function bootFailed(error: unknown): void {
+  if (isEngineError(error) && error.code === 'auth_expired') {
+    globalThis.location.assign(`/login?next=${encodeURIComponent(globalThis.location.pathname + globalThis.location.search)}`);
+    return;
+  }
+  toast({ message: t('core.shell.meFailed'), tone: 'warning' });
+}
+
+export async function start(root: HTMLElement): Promise<void> {
+  const info = readBoot(root);
+  boot.value = info;
+  registerSettings(sections.value.flatMap((section) => section.settings ?? []));
+  await setLanguage(document.documentElement.lang || 'en');
+  if (info.user) {
+    const engine = startEngine({ user: info.user, workerUrl: info.workerUrl, transport: chatSocketTransport() });
+    loadMe(engine.http).catch(bootFailed);
+    loadSettings(engine.http).catch(() => undefined);
+    startNotices(engine);
+  }
+  render(<App />, root);
+  startServiceWorker();
+}
+
+const root = document.getElementById('app');
+if (root) void start(root);

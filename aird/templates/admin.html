@@ -187,6 +187,25 @@
         </div>
       </div>
 
+      {% from aird.next.flags import DESCRIPTIONS as next_flag_descriptions, LABELS as next_flag_labels %}
+      <div class="card bg-base-100 shadow-sm border border-base-300 aird-admin-card">
+        <div class="card-body">
+          <h2 class="card-title text-base">New web app <span class="badge badge-warning badge-sm">Preview</span></h2>
+          <p class="text-sm text-base-content/70 mt-1">Parts of the rebuilt web app. Off by default. With <strong>New web app pages</strong> on, choose which sections open in the new look, for everyone or per person, under <a href="/next" class="link">New look</a>.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+            {% for name, about in next_flag_descriptions.items() %}
+            <label class="label cursor-pointer justify-start items-start gap-3 border border-base-300 rounded-lg px-3 py-2 aird-row-interactive">
+              <input type="checkbox" name="{{ name }}" class="toggle toggle-primary toggle-sm mt-0.5" {% if features.get(name) %}checked{% end %}>
+              <span class="label-text whitespace-normal">{{ next_flag_labels.get(name, name) }}<span class="block text-xs text-base-content/60">{{ about }}</span></span>
+            </label>
+            {% end %}
+          </div>
+        </div>
+      </div>
+
+      {% from aird.next.core.health import admin_panel as next_health_panel %}
+      {% raw next_health_panel(handler) %}
+
       <!-- User management (shortcut) -->
       <div class="card bg-base-100 shadow-sm border border-base-300 aird-admin-card">
         <div class="card-body">
@@ -550,6 +569,40 @@
         });
       }
     })();
+  </script>
+  <script nonce="{{ csp_nonce }}">
+    // New web app health: Repair gives a flagged person a new service password.
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest && event.target.closest('[data-next-repair]');
+      if (!button || button.disabled) return;
+      var status = button.nextElementSibling;
+      var cookie = document.cookie.match(/(?:^|; )_xsrf=([^;]*)/);
+      var token = (globalThis.AirdCore && globalThis.AirdCore.getXSRFToken)
+        ? globalThis.AirdCore.getXSRFToken() : (cookie ? decodeURIComponent(cookie[1]) : '');
+      button.disabled = true;
+      button.className = 'btn btn-xs btn-outline';
+      button.innerHTML = '<span class="loading loading-spinner loading-xs"></span> Repairing';
+      if (status) status.textContent = '';
+      fetch(button.getAttribute('data-next-repair'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-XSRFToken': token },
+        body: JSON.stringify({ username: button.getAttribute('data-username') })
+      }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.detail || body.error || ('HTTP ' + response.status));
+        });
+      }).then(function () {
+        button.className = 'btn btn-xs btn-success';
+        button.textContent = 'Repaired';
+        if (status) { status.className = 'text-xs ml-2 text-success'; status.textContent = 'New service password set'; }
+      }).catch(function (error) {
+        button.disabled = false;
+        button.className = 'btn btn-xs btn-error btn-outline';
+        button.textContent = 'Try again';
+        if (status) { status.className = 'text-xs ml-2 text-error'; status.textContent = 'Not repaired: ' + error.message; }
+      });
+    });
   </script>
   <script src="{{ static_url('js/theme.js') }}"></script>
 </body>

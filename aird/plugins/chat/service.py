@@ -159,6 +159,11 @@ class ChatHub:
 
     def handle_bus_frame(self, frame: dict) -> None:
         op = frame.get("op")
+        if isinstance(op, str) and op.startswith("next_"):
+            from aird.next.core.socket import on_bus_frame
+
+            on_bus_frame(frame)
+            return
         if isinstance(op, str) and op.startswith("enhanced_"):
             from aird.plugins.chat.secret import on_bus_frame
 

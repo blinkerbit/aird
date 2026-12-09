@@ -325,6 +325,18 @@ class RootHandler(BaseHandler):
 
 
 class MainHandler(BaseHandler):
+    def shell_eligible(self) -> bool:
+        """Folders and file views may get the new web app; downloads and raw files never."""
+        if self.get_query_argument("download", None) is not None:
+            return False
+        if self.get_query_argument("mode", "view") != "view" or self.request.headers.get("Range"):
+            return False
+        path = self.path_args[0] if self.path_args else ""
+        abspath, confine = resolve_handler_rel(self, path)
+        if not abspath or not confine or not is_within_root(abspath, confine):
+            return False
+        return os.path.isdir(abspath) or os.path.isfile(abspath)
+
     def _render_directory_browse(self, path: str, abspath: str) -> None:
         decision = self.check_access("file.list", resource_path=path)
         if decision is not None and decision.is_deny:
@@ -707,7 +719,11 @@ class TaggedFilesHandler(BaseHandler):
 class NoCacheStaticFileHandler(tornado.web.StaticFileHandler):
     def set_extra_headers(self, path):
         version = self.get_query_argument("v", default="")
-        if version:
+        rel = (path or "").replace("\\", "/")
+        # The new web app's files carry their content hash in the name; only its
+        # manifest changes in place.
+        hashed_app_file = rel.startswith("app/") and not rel.startswith(("app/manifest", "app/manifests/"))
+        if version or hashed_app_file:
             self.set_header("Cache-Control", "public, max-age=31536000, immutable")
         else:
             self.set_header("Cache-Control", "no-cache, no-store, must-revalidate")

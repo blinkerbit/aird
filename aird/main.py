@@ -846,6 +846,33 @@ def _run_http_server(app, ssl_options, sockets, http_port: int) -> None:
 _BIND_RETRY_ATTEMPTS = 3
 
 
+def bind_address() -> str:
+    """Where to listen: AIRD_BIND_ADDRESS (for example 127.0.0.1 for staging and CI), or every interface."""
+    return os.environ.get("AIRD_BIND_ADDRESS", "").strip()
+
+
+def _prepare_database_before_fork() -> None:
+    """Create or upgrade the database once, before the workers fork.
+
+    Each worker runs init_db() again after the fork and finds nothing to do.
+    Without this, workers race on the same ALTER TABLE after an upgrade, and
+    the loser serves with no database. The connection is closed before any
+    fork: SQLite connections must not cross one.
+    """
+    try:
+        path = os.path.join(get_data_dir(), "aird.sqlite3")
+        conn = sqlite3.connect(path, timeout=30.0)
+        try:
+            init_db(conn)
+            from aird.next.register import ensure_schemas
+
+            ensure_schemas(conn)
+        finally:
+            conn.close()
+    except Exception:
+        logger.exception("Preparing the database before forking failed; each worker will try")
+
+
 def bind_ports(start: int) -> list[int]:
     """Ports to try. The next ports are used only when AIRD_PORT_RETRY=1."""
     if os.environ.get("AIRD_PORT_RETRY", "").strip() == "1":
@@ -865,13 +892,16 @@ def _log_bind_failure(exc: OSError, port: int) -> None:
 def _start_server(ssl_options, port: int, hostname: str, worker_count: int) -> None:
     proto = "https" if ssl_options else "http"
     ports = bind_ports(port)
+    address = bind_address()
+    shown = address or "0.0.0.0"
     for attempt, port in enumerate(ports):
         try:
-            sockets = tornado.netutil.bind_sockets(port, address="")
+            sockets = tornado.netutil.bind_sockets(port, address=address)
             if worker_count <= 1:
                 logger.info(
-                    "Serving %s on 0.0.0.0 port %d (single process) ...",
+                    "Serving %s on %s port %d (single process) ...",
                     proto.upper(),
+                    shown,
                     port,
                 )
                 _init_database()
@@ -881,8 +911,9 @@ def _start_server(ssl_options, port: int, hostname: str, worker_count: int) -> N
                 return
 
             logger.info(
-                "Serving %s on 0.0.0.0 port %d (%s) ...",
+                "Serving %s on %s port %d (%s) ...",
                 proto.upper(),
+                shown,
                 port,
                 describe_worker_layout(worker_count),
             )
@@ -892,6 +923,7 @@ def _start_server(ssl_options, port: int, hostname: str, worker_count: int) -> N
             )
             from aird.plugins.chat.hub_bus import production_addr, spawn_hub_process
 
+            _prepare_database_before_fork()
             spawn_hub_process(production_addr(port), sockets)
             tornado.process.fork_processes(worker_count)
             _init_database()
