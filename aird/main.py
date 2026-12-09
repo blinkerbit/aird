@@ -76,10 +76,13 @@ from aird.handlers.invite_signup_handlers import (
     InviteOtpVerifyHandler,
     InviteSignupHandler,
     ProfileAvatarHandler,
+    ProfileAvatarStyleHandler,
 )
+from aird.handlers.admin_mailbox_handlers import AdminMailboxesHandler
 from aird.handlers.invite_handlers import (
     AdminInvitesHandler,
     AuthentikEnrollWebhook,
+    AuthentikUsernameCheck,
 )
 from aird.handlers.admin_handlers import (
     AdminAuditHandler,
@@ -127,7 +130,9 @@ from aird.handlers.mail_handlers import (
     CalendarFeedHandler,
     HelpHandler,
     LibraryHandler,
+    ProfileAppPasswordHandler,
     ProfileMailHandler,
+    ProfileRecoveryEmailHandler,
     ResetPasswordHandler,
 )
 from aird.handlers.auth_handlers import (
@@ -298,6 +303,8 @@ def make_app(
         (r"/auth/mandatory-password", MandatoryPasswordHandler),
         (r"/profile", ProfileHandler),
         (r"/profile/mail", ProfileMailHandler),
+        (r"/profile/recovery-email", ProfileRecoveryEmailHandler),
+        (r"/profile/app-passwords", ProfileAppPasswordHandler),
         (r"/help", HelpHandler),
         (r"/reset-password", ResetPasswordHandler),
         (r"/library", LibraryHandler),
@@ -326,8 +333,11 @@ def make_app(
         (r"/api/invite/complete", InviteCompleteHandler),
         (r"/api/avatar/([^/]+)", AvatarHandler),
         (r"/api/profile/avatar", ProfileAvatarHandler),
+        (r"/api/profile/avatar/style", ProfileAvatarStyleHandler),
         (r"/admin/invites", AdminInvitesHandler),
+        (r"/admin/mailboxes", AdminMailboxesHandler),
         (r"/api/authentik/enrolled", AuthentikEnrollWebhook),
+        (r"/api/authentik/username", AuthentikUsernameCheck),
         (r"/admin/plugins", AdminPluginsHandler),
         (r"/admin/api/onedrive/device-start", AdminOneDriveDeviceStartHandler),
         (r"/admin/api/onedrive/device-poll", AdminOneDriveDevicePollHandler),

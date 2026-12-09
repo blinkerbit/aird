@@ -87,14 +87,14 @@
     <div class="card bg-base-100 shadow-sm border border-base-300 mb-4">
       <div class="card-body">
         <h2 class="font-semibold">Send invite link</h2>
-        <p class="text-sm text-base-content/60">One-time link, email code, then the person sets a password.</p>
+        <p class="text-sm text-base-content/60">We email a sign-up link. They choose a username and password, confirm this email with a code, and it becomes their recovery email for <em>Forgot password?</em></p>
         <form method="POST" action="/admin/users/invite" class="flex flex-wrap gap-3 items-end mt-2">
           {% raw xsrf_form_html() %}
           <input type="hidden" name="invite_action" value="send">
           <input type="email" name="invite_email" class="input input-bordered flex-1 min-w-[14rem]" required maxlength="320" placeholder="name@example.com">
           <label class="label cursor-pointer gap-2 justify-start">
             <input type="checkbox" name="invite_estate" class="checkbox checkbox-sm" checked>
-            <span class="label-text">MyAird estate (AirD + mail)</span>
+            <span class="label-text" title="Unticked: no storage limit is set and no mailbox is made">Full account: 10 GB storage and a mailbox</span>
           </label>
           <button type="submit" class="btn btn-primary">Send invite</button>
         </form>
@@ -115,12 +115,14 @@
               <td>{% if row.get('estate') %}yes{% else %}no{% end %}</td>
               <td>{{ escape(row.get('authentik_username') or '—') }}</td>
               <td>
-                {% if row['status'] in ('sent', 'opened', 'expired') %}
+                {% if row['status'] in ('sent', 'opened', 'otp_ok', 'expired') %}
                 <form method="POST" action="/admin/users/invite" class="inline">{% raw xsrf_form_html() %}
                   <input type="hidden" name="invite_action" value="resend">
                   <input type="hidden" name="invite_id" value="{{ row['id'] }}">
                   <button class="btn btn-ghost btn-xs" type="submit">Resend</button>
                 </form>
+                {% elif row['status'] == 'pending' %}
+                <a href="/admin/invites" class="btn btn-ghost btn-xs" title="Not sent yet. Approve or reject it on the Invites tab">Review</a>
                 {% end %}
               </td>
             </tr>

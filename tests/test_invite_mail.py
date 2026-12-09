@@ -88,7 +88,7 @@ def test_spoofed_header_does_not_create_a_user(conn):
     assert webhook_allowed("172.28.0.11", "Bearer wrong", "secret") is False
     assert (
         invite_url("https://dx6si.aiccloud.online", "aird-enrollment", "abc")
-        == "https://dx6si.aiccloud.online/if/flow/aird-enrollment/?itoken=abc"
+        == "https://dx6si.aiccloud.online/if/flow/aird-enrollment/?itoken=abc&next=%2Ffiles%2F"
     )
 
 
@@ -133,7 +133,8 @@ def test_webhook_creates_one_user_after_recheck(conn):
         }
     )
     assert provision_enrolled(conn, api, "ada") is None
-    assert provision_enrolled(conn, api, "ada") == "No open invite for that email"
+    # A second call finds the account already linked; Authentik treats it as done.
+    assert provision_enrolled(conn, api, "ada") == "That Authentik account is already linked to AirD"
     assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
     assert api.deleted == ["inv-1"]
     assert password_is_set({"is_active": True, "password_change_date": None}) is False

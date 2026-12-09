@@ -17,7 +17,7 @@ from aird.core.authentik_directory import (
     webhook_allowed,
 )
 from aird.core.directory_users import create_linked_user
-from aird.core.invite_provision import provision_enrolled
+from aird.core.invite_provision import DONE_ERRORS, provision_enrolled, username_available
 from aird.core.invite_send import dispatch_invite
 from aird.db.audit import log_audit
 from aird.db.invites import (
@@ -125,7 +125,13 @@ class AuthentikEnrollWebhook(BaseHandler):
             return
         error = provision_enrolled(conn, client, username)
         if error:
-            self.set_status(409)
+            done = error in DONE_ERRORS
+            if not done:
+                # Without this line a refused enrollment leaves no reason behind.
+                logger.warning("Enrollment of %r was not linked: %s", username[:80], error)
+            # 409 means "already done", which Authentik treats as success.
+            # Anything else makes Authentik tell the person to contact an admin.
+            self.set_status(409 if done else 422)
             self.write({"error": error})
             return
         log_audit(
@@ -136,6 +142,46 @@ class AuthentikEnrollWebhook(BaseHandler):
             ip=self.request.remote_ip,
         )
         self.set_status(204)
+
+
+class AuthentikUsernameCheck(BaseHandler):
+    """POST /api/authentik/username: may an invitee take this username?
+
+    Called by the Authentik enrollment prompt, with the webhook bearer token,
+    before the Authentik account exists.
+    """
+
+    def check_xsrf_cookie(self):
+        return
+
+    def post(self):
+        conn = self.db_conn
+        if conn is None:
+            self.set_status(503)
+            return
+        cfg = load_directory(conn)
+        if not webhook_allowed(
+            str(self.request.remote_ip or ""),
+            str(self.request.headers.get("Authorization") or ""),
+            cfg.get("webhook_token") or "",
+        ):
+            self.set_status(403)
+            return
+        try:
+            payload = json.loads(self.request.body.decode("utf-8") or "{}")
+        except (UnicodeError, ValueError):
+            payload = {}
+        username = ""
+        if isinstance(payload, dict):
+            username = str(payload.get("username") or "").strip()
+        try:
+            available = username_available(conn, username)
+        except Exception:
+            logger.warning("Username check failed", exc_info=True)
+            self.set_status(503)
+            self.write({"error": "Could not check that username"})
+            return
+        self.write({"available": bool(available)})
 
 
 def _save_settings(handler, conn) -> str | None:
@@ -162,7 +208,10 @@ def _approve(handler, conn) -> str | None:
         invite_id = int(handler.get_argument("invite_id", "0"))
     except ValueError:
         return "Invite not found"
-    invite = claim_pending(conn, invite_id)
+    # One mailbox per person by default: a nomination gets the full account
+    # unless the admin unticks it, like an invite sent from Admin > Users.
+    estate = handler.get_argument("estate", "off") == "on"
+    invite = claim_pending(conn, invite_id, estate=estate)
     if invite is None:
         return "That nomination is no longer pending"
     return _dispatch(handler, conn, invite, "invite_sent")
@@ -170,7 +219,7 @@ def _approve(handler, conn) -> str | None:
 
 def _direct(handler, conn) -> str | None:
     email = handler.get_argument("email", "")
-    invite = insert_direct(conn, email, _actor(handler))
+    invite = insert_direct(conn, email, _actor(handler), estate=True)
     if invite is None:
         return "That email is already invited or already has an account"
     return _dispatch(handler, conn, invite, "invite_sent")

@@ -7,7 +7,8 @@ from html import escape
 from aird.mail.settings import MAIL_QUOTA_BYTES, mail_domain
 from aird.services.email_service import public_base_url
 
-ESTATE_STORAGE_GB = 8
+ESTATE_STORAGE_GB = 10
+ESTATE_QUOTA_BYTES = ESTATE_STORAGE_GB * 1024 * 1024 * 1024
 AIR_DOMAIN = mail_domain()
 
 
@@ -77,13 +78,20 @@ def invite_letter(
             + (f"<p>Your estate includes:</p>{perks}" if estate else "")
             + f'<p><a class="btn" href="{escape(link)}">Create your account</a></p>'
             f'<p class="muted">{escape(link)}</p>'
+            "<p>You choose a username and a password, and confirm this email "
+            "address with a code. This address becomes your recovery email: "
+            "use <em>Forgot password?</em> on the sign-in page if you ever "
+            "need to set a new password.</p>"
             "<p>This link works once and expires in 72 hours.</p>"
         ),
     )
     text = (
         "You are invited to MyAird.\n\n"
         + (f"Your estate includes:\n{perks_t}\n" if estate else "")
-        + f"Open this link to create your account (once, 72 hours):\n{link}\n"
+        + f"Open this link to create your account (once, 72 hours):\n{link}\n\n"
+        "You choose a username and a password, and confirm this email address "
+        "with a code. This address becomes your recovery email: use "
+        "'Forgot password?' on the sign-in page if you ever need a new password.\n"
     )
     return subject, text, body_html
 

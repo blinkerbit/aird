@@ -16,7 +16,8 @@ def invite_url(public_base: str, slug: str, invite_pk: str) -> str:
     token = (invite_pk or "").strip()
     if not base or not flow or not token:
         raise DeliveryError("Invite link is incomplete")
-    return f"{base}/if/flow/{flow}/?itoken={token}"
+    # After sign-up Authentik signs the person in; send them into Aird.
+    return f"{base}/if/flow/{flow}/?itoken={token}&next=%2Ffiles%2F"
 
 
 def invite_body(link: str) -> str:
@@ -36,12 +37,16 @@ def submit_to_relay(
     recipient: str,
     subject: str,
     body: str,
+    *,
+    html_body: str | None = None,
 ) -> None:
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
     message["Subject"] = subject
     message.set_content(body)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
     try:
         with smtplib.SMTP("127.0.0.1", int(relay["port"]), timeout=30) as smtp:
             smtp.ehlo("aird")

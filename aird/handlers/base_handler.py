@@ -475,11 +475,28 @@ class CookieAuthStrategy:
         return _user_from_stored_session(handler, stored, session_id)
 
 
+def _token_access_allowed(handler: Any) -> bool:
+    """The server access token, and sessions it created, work here.
+
+    When Authentik is the only way in, only requests made on the server itself
+    may use them. Fails closed.
+    """
+    from aird.core.authentik_sso import local_login_allowed
+
+    try:
+        return local_login_allowed(_handler_db_conn(handler), getattr(handler, "request", None))
+    except Exception:
+        logger.warning("Could not read the Authentik sign-in settings", exc_info=True)
+        return False
+
+
 def _user_from_stored_session(handler: Any, stored: dict[str, Any], session_id: str) -> dict[str, Any] | None:
     """Map a session row to the same user dict cookie auth returns."""
     username = stored["username"]
     token_user = CookieAuthStrategy._token_user_from_username(handler, username)
     if token_user is not None:
+        if not _token_access_allowed(handler):
+            return None
         token_user = dict(token_user)
         token_user["_session_id"] = session_id
         return token_user
@@ -517,6 +534,8 @@ class BearerAuthStrategy:
         current_access_token = config_module.ACCESS_TOKEN
         if isinstance(current_access_token, str) and current_access_token:
             if verify_auth_secret(token, current_access_token):
+                if not _token_access_allowed(handler):
+                    return None
                 return {"username": "token_user", "role": "user"}
         from aird.db.sessions import get_session, touch_session
 
@@ -1174,6 +1193,7 @@ class BaseHandler(tornado.web.RequestHandler):
         namespace.setdefault("nav_search_path", "")
         namespace.setdefault("nav_title", "")
         namespace.setdefault("ldap_enabled", self.settings.get("ldap_server") is not None)
+        namespace.setdefault("sso_only", False)
         namespace["is_admin_user"] = self.is_admin_user()
         from aird.core.authentik_sso import password_change_url
 

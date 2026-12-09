@@ -49,9 +49,13 @@
                 <td>{{ escape(invite['nominated_by']) }}</td>
                 <td class="flex gap-2">
                   {% if invite['status'] == 'pending' %}
-                  <form method="POST">{% raw xsrf_form_html() %}
+                  <form method="POST" class="flex items-center gap-2">{% raw xsrf_form_html() %}
                     <input type="hidden" name="action" value="approve">
                     <input type="hidden" name="invite_id" value="{{ invite['id'] }}">
+                    <label class="label cursor-pointer gap-1 p-0" title="10 GB storage and a mailbox. Unticked: no storage limit is set and no mailbox is made">
+                      <input type="checkbox" name="estate" class="checkbox checkbox-xs" checked>
+                      <span class="label-text text-xs">Full account</span>
+                    </label>
                     <button class="btn btn-primary btn-xs" type="submit">Approve</button>
                   </form>
                   <form method="POST">{% raw xsrf_form_html() %}

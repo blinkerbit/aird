@@ -89,8 +89,9 @@ def _row_aird(row) -> dict:
 def list_aird_invites(conn: sqlite3.Connection) -> list[dict]:
     _expire_aird(conn)
     rows = conn.execute(
+        # All invites, whichever way they were delivered.
         _select_cols()
-        + "WHERE delivery = 'aird' ORDER BY id DESC LIMIT 200"
+        + "ORDER BY id DESC LIMIT 200"
     ).fetchall()
     return [_row_aird(row) for row in rows]
 
@@ -174,12 +175,13 @@ def otp_context(invite: dict) -> str:
 
 def store_otp(conn: sqlite3.Connection, invite_id: int, code: str) -> None:
     key = otp_context({"id": invite_id})
+    sent = stamp()
     with conn:
         conn.execute(
             "UPDATE invites SET otp_hash = ?, otp_expires = ?, otp_sent_at = ?, "
             "otp_attempts = 0, otp_send_count = otp_send_count + 1, updated_at = ? "
             "WHERE id = ? AND delivery = 'aird'",
-            (hash_code(key, code), expires_at(), stamp(), invite_id),
+            (hash_code(key, code), expires_at(), sent, sent, invite_id),
         )
 
 

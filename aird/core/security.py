@@ -230,6 +230,65 @@ def _peer_is_loopback(handler) -> bool:
     return peer in _LOOPBACK_HOSTS
 
 
+# A reverse proxy adds at least one of these. Their absence on a loopback
+# connection means a process on this machine, or an SSH tunnel to it.
+_FORWARDING_HEADER_NAMES = frozenset(
+    {
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "x-real-ip",
+        "forwarded",
+        "via",
+    }
+)
+
+
+def _raw_peer(request) -> str:
+    """The socket peer, even if X-Forwarded-* rewriting is switched on."""
+    connection = getattr(request, "connection", None)
+    context = getattr(connection, "context", None)
+    address = getattr(context, "address", None)
+    if isinstance(address, (tuple, list)) and address:
+        return str(address[0] or "")
+    peer = getattr(request, "remote_ip", None)
+    if peer:
+        return str(peer)
+    client = getattr(request, "client", None)
+    return str(getattr(client, "host", "") or "") if client is not None else ""
+
+
+def _is_loopback_host(host: str) -> bool:
+    import ipaddress
+
+    value = (host or "").strip()
+    if value.startswith("::ffff:"):
+        value = value[7:]
+    if value == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(value).is_loopback
+    except ValueError:
+        return False
+
+
+def is_server_local_request(request) -> bool:
+    """True when the request came from this machine, not through the proxy.
+
+    Used for the emergency admin sign-in when Authentik is the only way in.
+    """
+    if request is None or not _is_loopback_host(_raw_peer(request)):
+        return False
+    headers = getattr(request, "headers", None)
+    if headers is None:
+        return True
+    try:
+        names = {str(name).lower() for name in headers.keys()}
+    except Exception:
+        return False
+    return not (names & _FORWARDING_HEADER_NAMES)
+
+
 def effective_request_endpoint(handler) -> tuple[str, int, str]:
     """Public host, port, and scheme (http/https) for origin and WebAuthn RP."""
     headers = _request_headers(handler)

@@ -9,14 +9,14 @@ import re
 import tornado.web
 
 from aird.core.avatar import (
+    ensure_generated_avatar,
     etag_matches,
     file_etag,
     portrait_file,
     process_and_save,
     versioned_avatar_url,
 )
-from aird.core.invite_aird_send import send_aird_invite
-from aird.core.invite_signup import complete_signup
+from aird.core.invite_signup import clean_gender, complete_signup, signup_field_error
 from aird.core.security import validate_password
 from aird.db.audit import log_audit
 from aird.db.invites import valid_username
@@ -40,10 +40,25 @@ logger = logging.getLogger(__name__)
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
 
 
+RETIRED_INVITE_MSG = (
+    "This invite link has been replaced. Ask the person who invited you to send a new invite."
+)
+
+
+def _retired_api(handler: BaseHandler) -> None:
+    """Invites now go through Authentik; AIRD no longer takes sign-up passwords."""
+    handler.set_status(410)
+    handler.write({"error": RETIRED_INVITE_MSG})
+
+
 class InviteSignupHandler(BaseHandler):
-    """GET /invite/<token> — signup wizard shell."""
+    """GET /invite/<token> — retired AIRD-hosted sign-up; explains what to do instead."""
 
     def get(self, token: str):
+        self.set_status(410)
+        self.render("invite_signup.html", error=RETIRED_INVITE_MSG, invite=None, token="")
+
+    def _retired_wizard(self, token: str):
         conn = self.db_conn
         if conn is None:
             self.set_status(503)
@@ -76,6 +91,9 @@ class InviteOtpSendHandler(BaseHandler):
         return
 
     def post(self):
+        _retired_api(self)
+
+    def _retired_post(self):
         conn = self.db_conn
         if conn is None:
             self.set_status(503)
@@ -111,6 +129,9 @@ class InviteOtpVerifyHandler(BaseHandler):
         return
 
     def post(self):
+        _retired_api(self)
+
+    def _retired_post(self):
         conn = self.db_conn
         if conn is None:
             self.set_status(503)
@@ -153,6 +174,9 @@ class InviteCompleteHandler(BaseHandler):
         return
 
     def post(self):
+        _retired_api(self)
+
+    def _retired_post(self):
         conn = self.db_conn
         if conn is None:
             self.set_status(503)
@@ -170,8 +194,23 @@ class InviteCompleteHandler(BaseHandler):
             return
         username = str(body.get("username") or "").strip()
         password = str(body.get("password") or "")
+        confirm = str(body.get("password_confirm") or "")
         first = str(body.get("first_name") or "").strip()
         last = str(body.get("last_name") or "").strip()
+        gender = clean_gender(str(body.get("gender") or ""))
+        field_error = signup_field_error(
+            email=str(body.get("email") or ""),
+            invite_email=str(invite.get("email") or ""),
+            password=password,
+            password_confirm=confirm,
+            gender=str(body.get("gender") or ""),
+        )
+        if field_error:
+            self.set_status(400)
+            self.write({"error": field_error})
+            return
+        if gender is None:
+            gender = ""
         if not first or not last:
             self.set_status(400)
             self.write({"error": "Enter your first and last name"})
@@ -197,6 +236,7 @@ class InviteCompleteHandler(BaseHandler):
             self.set_status(400)
             self.write({"error": error})
             return
+        saved_photo = False
         avatar_b64 = body.get("avatar_base64")
         if isinstance(avatar_b64, str) and avatar_b64.startswith("data:"):
             try:
@@ -206,10 +246,20 @@ class InviteCompleteHandler(BaseHandler):
                 if "base64" in header and payload:
                     raw = base64.b64decode(payload, validate=True)
                     root = getattr(self.settings, "root_dir", None) or "."
-                    process_and_save(root, username, raw)
-                    _publish_portrait(self, {"username": username}, only_if_empty=False, root=root)
+                    if process_and_save(root, username, raw) is None:
+                        saved_photo = True
+                        _publish_portrait(self, {"username": username}, only_if_empty=False, root=root)
             except Exception:
                 logger.warning("Invite signup avatar was not saved", exc_info=True)
+        if not saved_photo:
+            try:
+                from aird.constants import ROOT_DIR
+
+                svg, created = ensure_generated_avatar(ROOT_DIR, username)
+                if created and svg is not None:
+                    _publish_portrait(self, {"username": username}, only_if_empty=True, root=ROOT_DIR)
+            except Exception:
+                logger.warning("Invite signup portrait was not created", exc_info=True)
         self.write({"ok": True, "username": username})
 
 
@@ -224,44 +274,30 @@ class AdminAirdInviteHandler(BaseHandler):
             return
         action = self.get_argument("invite_action", "")
         actor = str((self.current_user or {}).get("username") or "")
+        from aird.core.invite_send import invite_by_email, resend_invite
+
         if action == "send":
             email = self.get_argument("invite_email", "").strip()
             estate = self.get_argument("invite_estate", "off") == "on"
-            error = send_aird_invite(conn, email, actor, estate=estate)
+            error = invite_by_email(conn, email, actor, estate=estate)
             if error:
                 self.redirect(f"/admin/users?invite_error={tornado.escape.url_escape(error)}")
                 return
-            log_audit(conn, "aird_invite_sent", username=actor, details=email)
-        elif action == "resend":
-            from aird.db.invites_aird import get_aird_invite, rotate_token
-            from aird.email.invite_letters import invite_letter
-            from aird.email.budget import reserve, release
-
+            log_audit(conn, "invite_sent", username=actor, details=email)
+            self.redirect("/admin/users?invite_notice=" + tornado.escape.url_escape(f"Invite sent to {email}"))
+            return
+        if action == "resend":
             try:
                 invite_id = int(self.get_argument("invite_id", "0"))
             except ValueError:
-                self.redirect("/admin/users?invite_error=Invite%20not%20found")
+                invite_id = 0
+            error = resend_invite(conn, invite_id) if invite_id > 0 else "Invite not found"
+            if error:
+                self.redirect(f"/admin/users?invite_error={tornado.escape.url_escape(error)}")
                 return
-            invite = get_aird_invite(conn, invite_id)
-            if invite is None:
-                self.redirect("/admin/users?invite_error=Invite%20not%20found")
-                return
-            email = invite["email"]
-            if not reserve(conn, email, 1):
-                self.redirect("/admin/users?invite_error=Daily%20email%20limit%20reached")
-                return
-            token = rotate_token(conn, invite_id)
-            if not token:
-                release(conn, email, 1)
-                self.redirect("/admin/users?invite_error=Could%20not%20resend")
-                return
-            link = f"{public_base_url().rstrip('/')}/invite/{token}"
-            subject, text, html = invite_letter(link=link, estate=bool(invite.get("estate")))
-            if not send_system(email, subject, text, html_body=html):
-                release(conn, email, 1)
-                self.redirect("/admin/users?invite_error=Email%20was%20not%20sent")
-                return
-            log_audit(conn, "aird_invite_resent", username=actor, details=email)
+            log_audit(conn, "invite_resent", username=actor, details=f"id={invite_id}")
+            self.redirect("/admin/users?invite_notice=Invite%20sent%20again")
+            return
         self.redirect("/admin/users")
 
 
@@ -309,12 +345,31 @@ def _publish_portrait(handler: BaseHandler, user: dict, *, only_if_empty: bool, 
         logger.warning("Stalwart avatar contact was not updated", exc_info=True)
 
 
+def _initials_avatar(handler, user: dict, *, root=None, rewrite: bool = False):
+    """Write (or rewrite) this person's initials avatar. Returns (path, written)."""
+    from aird.constants import ROOT_DIR
+    from aird.core.avatar import (
+        AVATAR_COLORS,
+        color_index,
+        ensure_generated_avatar,
+        write_initials_avatar,
+    )
+
+    base = root or ROOT_DIR
+    username = str(user.get("username") or "")
+    name = str(user.get("display_name") or "") or username
+    color = AVATAR_COLORS[color_index(handler.db_conn, username)]
+    if rewrite:
+        return write_initials_avatar(base, username, name=name, color=color), True
+    return ensure_generated_avatar(base, username, name=name, color=color)
+
+
 class AvatarHandler(BaseHandler):
-    """GET /api/avatar/<username> — public profile photo."""
+    """GET /api/avatar/<username> — profile photo, or initials drawn here."""
 
     def get(self, username: str):
         from aird.constants import ROOT_DIR
-        from aird.core.avatar import avatar_path, ensure_generated_avatar, generated_avatar_path
+        from aird.core.avatar import avatar_path, generated_avatar_path, is_initials_avatar
         from aird.db.users import get_user_by_username
 
         jpeg = avatar_path(ROOT_DIR, username)
@@ -322,16 +377,16 @@ class AvatarHandler(BaseHandler):
             self._send_avatar(jpeg, "image/jpeg")
             return
         svg = generated_avatar_path(ROOT_DIR, username)
-        created = False
-        if not svg.is_file():
+        if not is_initials_avatar(svg):
+            # Missing, or a portrait from the old outside service: draw initials.
             user = get_user_by_username(self.db_conn, username) if self.db_conn is not None else None
             if not user:
                 self.set_status(404)
                 self.finish()
                 return
-            svg, created = ensure_generated_avatar(ROOT_DIR, str(user.get("username") or username))
+            svg, created = _initials_avatar(self, user)
             if created and svg is not None:
-                _publish_portrait(self, user, only_if_empty=True)
+                _publish_portrait(self, user, only_if_empty=False)
         if svg is None or not svg.is_file():
             self.set_status(404)
             self.finish()
@@ -364,6 +419,63 @@ def _avatar_crop(handler) -> tuple[float, float, float, float] | None:
     except (TypeError, ValueError):
         return ()
     return (x, y, w, h)
+
+
+class ProfileAvatarStyleHandler(BaseHandler):
+    """POST /api/profile/avatar/style: pick the initials colour, or remove the photo."""
+
+    @tornado.web.authenticated
+    def post(self):
+        from aird.constants import ROOT_DIR
+        from aird.core.avatar import AVATAR_COLORS, avatar_path, remove_photo, set_color_index
+
+        conn = self.db_conn
+        user = self.current_user if isinstance(self.current_user, dict) else None
+        if not user or conn is None:
+            self.set_status(401)
+            self.write({"error": "Sign in required"})
+            return
+        username = str(user.get("username") or "")
+        account = _account_for_avatar(conn, username) or {"username": username}
+        action = self.get_argument("action", "")
+        if action == "color":
+            try:
+                index = int(self.get_argument("color", ""))
+            except ValueError:
+                index = -1
+            if not 0 <= index < len(AVATAR_COLORS):
+                self.set_status(400)
+                self.write({"error": "Pick one of the colours shown"})
+                return
+            set_color_index(conn, username, index)
+            _initials_avatar(self, account, rewrite=True)
+        elif action == "remove_photo":
+            remove_photo(ROOT_DIR, username)
+            _initials_avatar(self, account)
+        else:
+            self.set_status(400)
+            self.write({"error": "Unknown request"})
+            return
+        if not avatar_path(ROOT_DIR, username).is_file():
+            # The initials are what people see now; tell Authentik and mail.
+            _publish_portrait(self, account, only_if_empty=False)
+        portrait = _current_portrait(username)
+        self.write(
+            {
+                "ok": True,
+                "url": portrait[0] if portrait else "",
+                "photo": avatar_path(ROOT_DIR, username).is_file(),
+            }
+        )
+
+
+def _account_for_avatar(conn, username: str) -> dict | None:
+    from aird.db.users import get_user_by_username
+
+    try:
+        return get_user_by_username(conn, username)
+    except Exception:
+        return None
 
 
 class ProfileAvatarHandler(BaseHandler):

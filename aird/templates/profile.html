@@ -53,7 +53,24 @@
               <input id="avatar-file" type="file" name="avatar" accept="image/jpeg,image/png,image/webp" class="file-input file-input-bordered file-input-sm">
             </form>
           </div>
-          <p id="avatar-upload-msg" class="text-sm hidden"></p>
+          <p id="avatar-upload-msg" class="text-sm hidden" role="status"></p>
+          <style>
+            .aird-swatch { width: 2rem; height: 2rem; border-radius: 9999px; border: 0; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
+            .aird-swatch:hover { transform: scale(1.12); box-shadow: 0 0 0 2px var(--color-base-100), 0 0 0 4px color-mix(in oklch, var(--color-base-content) 35%, transparent); }
+            .aird-swatch:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+            .aird-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--color-base-100), 0 0 0 4px var(--color-base-content); }
+            .aird-swatch[aria-busy="true"] { opacity: .55; cursor: progress; }
+          </style>
+          <div class="flex flex-wrap items-center gap-2" id="avatar-colors" role="radiogroup" aria-label="Colour behind your initials">
+            <span class="text-sm text-base-content/60 mr-1">No photo? Pick the colour behind your initials:</span>
+            {% for i, color in enumerate(avatar.get('colors') or []) %}
+            <button type="button" class="aird-swatch" style="background-color: {{ color }}" data-color-index="{{ i }}" role="radio" aria-checked="{% if i == avatar.get('index') %}true{% else %}false{% end %}" aria-label="Colour {{ i + 1 }}" title="Use this colour"></button>
+            {% end %}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="avatar-remove-photo" class="btn btn-ghost btn-xs{% if not avatar.get('has_photo') %} hidden{% end %}" title="Show your initials instead">Remove photo</button>
+            <span class="text-xs text-base-content/50">The same picture shows in Aird, on your sign-in account page and in mail.</span>
+          </div>
           <dialog id="avatar-crop" class="modal">
             <div class="modal-box max-w-lg">
               <h3 class="font-semibold text-lg">Crop photo</h3>
@@ -251,42 +268,56 @@
             <h3 class="font-semibold">Aird mail</h3>
             <p class="text-sm mt-1 font-mono">{{ escape(mail['address']) }}</p>
             <p class="text-sm text-base-content/60 mt-1">{{ escape(mail['quota_label']) }} storage. {{ mail['outbound_per_day'] }} outgoing messages a day. Incoming mail is not capped. Use this address in Thunderbird, Outlook, or Gmail.</p>
+            {% if mail.get('shared_mailboxes') %}
+            <div class="mt-3 rounded-lg border border-base-300 p-3">
+              <p class="text-sm font-semibold">Shared mailboxes you can use</p>
+              <ul class="text-sm mt-1 space-y-1">
+                {% for box in mail['shared_mailboxes'] %}
+                <li><span class="font-mono">{{ box['address'] }}</span>{% if box['name'] %} <span class="text-base-content/60">· {{ box['name'] }}</span>{% end %}</li>
+                {% end %}
+              </ul>
+              <p class="text-sm text-base-content/60 mt-2">An admin gave you these. In webmail they are under <strong>Shared</strong> in the sidebar: open one to read its mail, and pick it as From to send as it. In a mail app, keep signing in as {{ mail['login_name'] }} with your app password. They show up as the folder <code>Shared Folders/&lt;address&gt;</code>, and you can add the address as an identity to send as it.</p>
+            </div>
+            {% end %}
             <ul class="text-sm mt-3 space-y-1 font-mono">
               <li>IMAP {{ escape(mail['imap_host']) }}:{{ mail['imap_port'] }} SSL</li>
               <li>SMTP {{ escape(mail['smtp_host']) }}:{{ mail['smtp_port'] }} SSL</li>
               <li>CalDAV {{ escape(mail['caldav_url']) }}</li>
             </ul>
-            <p class="text-sm mt-3">Username in the mail client is the full address. The password is your Aird password.</p>
+            <p class="text-sm mt-3">In a mail app, the username is the full address above and the password is an app password from here. Your Aird password does not work there.</p>
+            {% if app_password_plain %}
+            <div class="alert alert-success mt-3" role="status">
+              <div class="w-full">
+                <p class="font-semibold">App password for {{ escape(app_password_label) }}</p>
+                <p class="text-sm mt-1">Copy it into the mail app now. It is shown only once.</p>
+                <pre class="bg-base-300/80 rounded-lg p-3 mt-2 text-sm font-mono whitespace-pre-wrap break-all select-all">{{ escape(app_password_plain) }}</pre>
+                <p class="text-sm mt-2 font-mono">Username {{ escape(mail['login_name']) }}<br>IMAP {{ escape(mail['imap_host']) }}:{{ mail['imap_port'] }} SSL<br>SMTP {{ escape(mail['smtp_host']) }}:{{ mail['smtp_port'] }} SSL</p>
+              </div>
+            </div>
+            {% end %}
+            {% if mail.get('has_mailbox') %}
+            <form method="POST" action="/profile/app-passwords" class="flex flex-wrap gap-2 items-end mt-3">
+              {% raw xsrf_form_html() %}
+              <input type="hidden" name="action" value="create">
+              <label class="form-control flex-1 min-w-[12rem]" for="app_password_label">
+                <span class="label-text font-semibold">New app password</span>
+                <input id="app_password_label" name="label" class="input input-bordered w-full" maxlength="60" required placeholder="Which device? For example, Phone">
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Create</button>
+            </form>
+            {% for item in mail.get('app_passwords') or [] %}
+            <form method="POST" action="/profile/app-passwords" class="flex items-center justify-between gap-3 mt-2 rounded-lg border border-base-300 px-3 py-2 hover:bg-base-200 transition-colors">
+              {% raw xsrf_form_html() %}
+              <input type="hidden" name="action" value="revoke">
+              <input type="hidden" name="id" value="{{ escape(item['id']) }}">
+              <span class="text-sm truncate">{{ escape(item['description'] or 'App password') }}{% if item.get('created') %} <span class="text-base-content/50">· {{ escape(item['created']) }}</span>{% end %}</span>
+              <button type="submit" class="btn btn-ghost btn-xs text-error" title="That app is signed out of mail">Revoke</button>
+            </form>
+            {% end %}
+            {% end %}
             {% if mail['feed_url'] %}
             <p class="text-sm mt-3">Subscribe in Google Calendar or Outlook to copy meetings and reminders:</p>
             <p class="text-sm font-mono break-all mt-1">{{ escape(mail['webcal_url']) }}</p>
-            {% end %}
-            <form method="POST" action="/profile/mail" class="space-y-3 mt-4">
-              {% raw xsrf_form_html() %}
-              <input type="hidden" name="action" value="backup_email">
-              <label class="form-control" for="backup_email">
-                <span class="label-text font-semibold">Backup email</span>
-                <input type="email" id="backup_email" name="backup_email" class="input input-bordered w-full" maxlength="320" required placeholder="name@example.com" value="{{ escape(mail['backup_email']) }}">
-              </label>
-              <p class="text-sm text-base-content/60">Must be outside {{ escape(mail['domain']) }}. We send a code before it can reset your password.
-                {% if mail['backup_verified'] %}Verified.{% elif mail['backup_pending'] %}Waiting for the code.{% end %}
-              </p>
-              <div class="flex justify-end">
-                <button type="submit" class="btn btn-primary btn-sm">Send code</button>
-              </div>
-            </form>
-            {% if mail['backup_pending'] %}
-            <form method="POST" action="/profile/mail" class="space-y-3 mt-3">
-              {% raw xsrf_form_html() %}
-              <input type="hidden" name="action" value="backup_verify">
-              <label class="form-control" for="backup_code">
-                <span class="label-text font-semibold">Code</span>
-                <input id="backup_code" name="code" class="input input-bordered w-full" inputmode="numeric" autocomplete="one-time-code" required>
-              </label>
-              <div class="flex justify-end">
-                <button type="submit" class="btn btn-outline btn-sm">Verify</button>
-              </div>
-            </form>
             {% end %}
             <form method="POST" action="/profile/mail" class="space-y-3 mt-4">
               {% raw xsrf_form_html() %}
@@ -318,13 +349,42 @@
 
         <div class="card bg-base-100 shadow-sm border border-base-300">
           <div class="card-body">
-            <h3 class="font-semibold">Email</h3>
+            <h3 class="font-semibold">Recovery email</h3>
             {% if account_email %}
             <p class="text-sm mt-1">{{ escape(account_email) }}</p>
-            <p class="text-sm text-base-content/60 mt-1">This email cannot be changed after it is set. Ask an admin to change it. Changing it yourself is planned for a later version of Aird.</p>
             {% else %}
-            <p class="text-sm text-base-content/60 mt-1">No email is stored on this account yet.</p>
+            <p class="text-sm mt-1 text-warning">Not set yet. Add one so <em>Forgot password?</em> can reach you.</p>
             {% end %}
+            <p class="text-sm text-base-content/60 mt-1"><em>Forgot password?</em> on the sign-in page sends its link to this address. Use one outside {{ escape(recovery['domain']) }}. We send a code to the new address before switching.</p>
+            {% if recovery.get('pending') %}
+            <form method="POST" action="/profile/recovery-email" class="space-y-3 mt-3">
+              {% raw xsrf_form_html() %}
+              <label class="form-control" for="recovery_code">
+                <span class="label-text font-semibold">Code sent to {{ escape(recovery['pending']) }}</span>
+                <input id="recovery_code" name="code" class="input input-bordered w-full" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
+              </label>
+              <div class="flex justify-end gap-2">
+                <button type="submit" name="action" value="cancel" formnovalidate class="btn btn-ghost btn-sm">Cancel</button>
+                <button type="submit" name="action" value="confirm" class="btn btn-primary btn-sm">Confirm</button>
+              </div>
+            </form>
+            {% else %}
+            <form method="POST" action="/profile/recovery-email" class="flex flex-wrap gap-2 items-end mt-3">
+              {% raw xsrf_form_html() %}
+              <input type="hidden" name="action" value="send">
+              <label class="form-control flex-1 min-w-[14rem]" for="recovery_email">
+                <span class="label-text font-semibold">{% if account_email %}New recovery email{% else %}Recovery email{% end %}</span>
+                <input type="email" id="recovery_email" name="email" class="input input-bordered w-full" maxlength="320" required placeholder="name@example.com" autocomplete="email">
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Send code</button>
+            </form>
+            {% end %}
+          </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-sm border border-base-300">
+          <div class="card-body">
+            <h3 class="font-semibold">Invite someone</h3>
             <form method="POST" class="space-y-3 mt-3">
               {% raw xsrf_form_html() %}
               <label class="form-control" for="nominate_email">
@@ -914,10 +974,68 @@
             img.src = img.src.split('?')[0] + stamp;
           });
           avatarMsg('Photo updated.', false);
+          const removeAfterUpload = document.getElementById('avatar-remove-photo');
+          if (removeAfterUpload) removeAfterUpload.classList.remove('hidden');
         } catch (err) {
           avatarMsg(err.message || 'Upload failed', true);
         } finally {
           button.disabled = false;
+        }
+      });
+    }
+    async function avatarStyle(params) {
+      const body = new FormData();
+      Object.keys(params).forEach(function (key) { body.append(key, params[key]); });
+      body.append('_xsrf', getXsrfToken());
+      const res = await fetch('/api/profile/avatar/style', {
+        method: 'POST',
+        body: body,
+        credentials: 'same-origin',
+        headers: { 'X-XSRFToken': getXsrfToken() },
+      });
+      const data = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(data.error || 'Not saved');
+      return data;
+    }
+    function refreshAvatars() {
+      const stamp = '?v=' + Date.now();
+      const preview = document.getElementById('avatar-preview');
+      if (preview) preview.src = preview.src.split('?')[0] + stamp;
+      document.querySelectorAll('.aird-nav-avatar img').forEach(function (img) {
+        img.src = img.src.split('?')[0] + stamp;
+      });
+    }
+    const swatches = document.querySelectorAll('#avatar-colors .aird-swatch');
+    swatches.forEach(function (swatch) {
+      swatch.addEventListener('click', async function () {
+        swatches.forEach(function (item) { item.setAttribute('aria-busy', 'true'); });
+        try {
+          const data = await avatarStyle({ action: 'color', color: swatch.dataset.colorIndex });
+          swatches.forEach(function (item) {
+            item.setAttribute('aria-checked', item === swatch ? 'true' : 'false');
+          });
+          refreshAvatars();
+          avatarMsg(data.photo ? 'Colour saved. It shows if you remove your photo.' : 'Colour saved.', false);
+        } catch (err) {
+          avatarMsg(err.message || 'Not saved', true);
+        } finally {
+          swatches.forEach(function (item) { item.removeAttribute('aria-busy'); });
+        }
+      });
+    });
+    const removePhoto = document.getElementById('avatar-remove-photo');
+    if (removePhoto) {
+      removePhoto.addEventListener('click', async function () {
+        removePhoto.disabled = true;
+        try {
+          await avatarStyle({ action: 'remove_photo' });
+          removePhoto.classList.add('hidden');
+          refreshAvatars();
+          avatarMsg('Photo removed. Your initials show now.', false);
+        } catch (err) {
+          avatarMsg(err.message || 'Not removed', true);
+        } finally {
+          removePhoto.disabled = false;
         }
       });
     }

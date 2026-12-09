@@ -467,6 +467,10 @@ class TestProfileHandlerExtended:
                 authentik_password_url=ANY,
                 account_email=ANY,
                 mail=ANY,
+                recovery=ANY,
+                avatar=ANY,
+                app_password_plain=ANY,
+                app_password_label=ANY,
             )
 
     def test_post_password_mismatch(self):
@@ -507,6 +511,10 @@ class TestProfileHandlerExtended:
                 authentik_password_url=ANY,
                 account_email=ANY,
                 mail=ANY,
+                recovery=ANY,
+                avatar=ANY,
+                app_password_plain=ANY,
+                app_password_label=ANY,
             )
 
 

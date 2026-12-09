@@ -269,13 +269,36 @@ class AuthentikClient:
         return None
 
     def email_confirmed(self, user_pk: int, email: str) -> bool:
+        """Did this person prove they own ``email``?
+
+        Authentik saves an email authenticator device only after the code sent
+        to that address was typed back, so a device for this user and address
+        is the proof. The API has no ``confirmed`` field, so checking for it
+        refused every enrollment. ``/authenticators/email/`` is the self-service
+        list: it ignores ``?user=`` and shows other people's devices only to a
+        superuser. So read the admin list and match user and address here.
+        """
         address = normalize_email(email)
-        payload = self._request(
-            "GET", f"/authenticators/email/?user={int(user_pk)}"
-        )
-        for item in _results(payload):
-            if bool(item.get("confirmed")) and normalize_email(str(item.get("email") or "")) == address:
-                return True
+        wanted = int(user_pk)
+        page = 1
+        for _ in range(_MAX_DEVICE_PAGES):
+            payload = self._request(
+                "GET",
+                f"/authenticators/admin/email/?ordering=pk&page_size=100&page={page}",
+            )
+            for item in _results(payload):
+                owner = item.get("user")
+                owner_pk = owner.get("pk") if isinstance(owner, dict) else owner
+                try:
+                    if int(owner_pk) != wanted:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                if normalize_email(str(item.get("email") or "")) == address:
+                    return True
+            page = _next_page(payload)
+            if not page:
+                return False
         return False
 
     def create_user(self, body: dict) -> dict:
@@ -349,6 +372,20 @@ def client_from_conn(conn) -> AuthentikClient:
     if not directory_enabled(conn):
         raise AuthentikError("Authentik is not configured")
     return AuthentikClient(cfg["base_url"], cfg["token"])
+
+
+_MAX_DEVICE_PAGES = 50
+
+
+def _next_page(payload: Any) -> int:
+    """Authentik gives the next page number, or 0 on the last page."""
+    pagination = payload.get("pagination") if isinstance(payload, dict) else None
+    if not isinstance(pagination, dict):
+        return 0
+    try:
+        return max(0, int(pagination.get("next") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _results(payload: Any) -> list[dict]:

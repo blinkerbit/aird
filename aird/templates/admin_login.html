@@ -85,6 +85,14 @@
         </div>
         {% end %}
 
+        {% if sso_only %}
+        <!-- Admins sign in with their Aird account like everyone else. -->
+        <div class="space-y-3">
+          <p class="text-center text-sm" style="opacity:0.7;">Admins sign in with their Aird account.</p>
+          <a href="/files/" class="btn btn-block btn-signin gap-2">Back to Aird</a>
+        </div>
+        {% else %}
+
         <!-- Tab switcher -->
         <div id="adm-tab-switcher" role="tablist" style="position:relative;display:flex;padding:4px;border-radius:14px;" class="bg-base-200">
           <div id="adm-tab-indicator" style="position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:10px;transition:left 0.25s cubic-bezier(0.4,0,0.2,1);pointer-events:none;z-index:0;box-shadow:0 1px 8px rgba(0,0,0,0.1);" class="bg-base-100"></div>
@@ -160,6 +168,7 @@
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
           </button>
         </form>
+        {% end %}{# end if sso_only #}
 
       </div>
     </div>
