@@ -56,6 +56,18 @@ def route_pattern(route: Any) -> str:
     return pattern.removesuffix("$")
 
 
+def ensure_schemas(conn: sqlite3.Connection) -> None:
+    """Every package's tables, once. ``main`` runs this before forking workers,
+    so the workers' own runs in :func:`register_next` find nothing to do."""
+    for module in discover():
+        if not hasattr(module, "ensure_schema"):
+            continue
+        try:
+            module.ensure_schema(conn)
+        except Exception:
+            logger.exception("aird.next.%s: ensure_schema failed", package_name(module))
+
+
 def register_next(routes: list, conn: sqlite3.Connection | None = None) -> list[str]:
     """Set up every package and append its routes after the existing ones.
 
