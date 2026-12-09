@@ -9,8 +9,9 @@ items:
     from: catalog 12. Offline, push and notifications
     sources:
       - B
-    status: todo
-    test: null
+    status: doing
+    test: "web/tests/engine/engine.test.ts"
+    note: "Engine outbox built: offline queue, signed-out hold, conflicts, retry. Mail, calendar and contacts adapters and offline drafts remain."
     detail: |-
       - Mail, calendar and contacts, with an outbox and a list of conflicts.
       - Offline drafts; a time window and size limits; clear. (B)
@@ -20,8 +21,9 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: doing
+    test: "tests/js/sw-next.test.js"
+    note: "Service worker caches app files and an offline copy of the page. Install, shortcuts, mailto and webcal handlers, share target and update prompt remain."
     detail: "install, app shortcuts, mailto and webcal handlers, share target, update prompt. (B, A:
       Aird is already a PWA.)"
   - id: shell.12.push-notifications
@@ -29,8 +31,9 @@ items:
     from: catalog 12. Offline, push and notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: doing
+    test: "tests/next/test_next_push.py, tests/js/sw-next.test.js"
+    note: "Push with up to two buttons (single-use tokens), shown once per device. Mail archive and mark-read buttons come with next/mail-server; Reply remains."
     detail: |-
       - Show the sender and subject, with Archive, Mark read and Reply actions.
       - Junk and muted folders are skipped; an Inbox-only option. (B)
@@ -67,8 +70,9 @@ items:
     sources:
       - New
       - A
-    status: todo
-    test: null
+    status: doing
+    test: "tests/next/test_next_socket.py, web/tests/engine/engine.test.ts"
+    note: "live_subscribe, live_state and notify on /ws/chat across workers; the engine follows them. The mail bridge comes with next/mail-server."
     detail: one connection per tab carries mail, calendar and chat changes, for every account. Bulwark
       polls shared accounts every 20 s. (New, A)
   - id: shell.15.mail-keys
@@ -140,8 +144,9 @@ items:
       - B
       - A
       - New
-    status: todo
-    test: null
+    status: doing
+    test: "web/tests/shell/shell.test.tsx"
+    note: "Command bar runs actions, goes places and opens search hits. Commands in plain words remain."
     detail: "every action and place, plus commands in plain words. (B; A: Aird has a basic palette; New)"
   - id: shell.16.standard
     title: Standard
@@ -294,6 +299,7 @@ items:
     sources:
       - New
       - A
-    status: todo
-    test: null
+    status: doing
+    test: "web/tests/shell/shell.test.tsx, tests/next/test_next_shell.py"
+    note: "One app with a manifest per section, served on old URLs per switch. The shared side panel remains."
     detail: ", with a shared side panel. (New, A)"
