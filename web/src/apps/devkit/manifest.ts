@@ -9,6 +9,7 @@ const manifest: SectionManifest = {
   plugin: null,
   staging: true,
   routes: [{ path: '/dev/kit', load: () => import('./DevkitScreen') }],
+  actions: async () => (await import('./actions')).default,
 };
 
 export default manifest;

@@ -129,6 +129,55 @@ await change.undo(); // cancels it if not sent yet (holdMs: undo send), else sen
   `FakeJmap`, a JMAP server in memory; `startTestTab()` with `fakeLocks()` and
   `fakeChannels()` gives a second tab sharing the cache.
 
+## Actions
+
+An action is written once, in the section's `actions()` module, and drives its
+button, menu entry, keyboard shortcut, swipe, bulk bar entry and command bar
+row (`@actions`):
+
+```tsx
+export const ARCHIVE: ActionDef = {
+  id: 'mail.archive', label: 'mail.archive', icon: 'archive', shortcut: 'e', bulk: true, swipe: true,
+  when: (ctx) => ctx.selection.length > 0,
+  run: async (ctx) => ({ message: t('mail.archived'), undo: () => change.undo() }),
+};
+setSelection(refs);                       // what the screen has selected or open
+const archive = useAction('mail.archive'); // null when it doesn't apply
+<Button busy={archive.running} onClick={archive.run}>{archive.label}</Button>
+```
+
+Shortcuts: `'e'`, `'#'`, `'shift+3'`, `'mod+enter'` (Cmd on Apple keyboards,
+Ctrl elsewhere), `'g i'` (one key, then the other). Single keys never fire
+while typing. `runAction` asks first when `confirm` is set, shows the action as
+busy, then a toast with Undo, or what went wrong.
+
+## Search queries
+
+One language everywhere (`@query`): `from:ana has:attachment -in:trash
+(subject:"q3 plan" OR tag:work) larger:5MB before:2026-01-31`. `parseQuery`
+gives a `QueryNode` tree (and positions, for editing); `printQuery` writes it
+back. A section compiles the tree for its backend (`QueryCompiler`) and passes
+`QueryInput` its fields (`commonFields([...], { is: { choices } })`) and a
+`suggest` function for people, tags and folders; the box shows filters as
+chips and suggests field names and values while typing.
+
+## Shell (`@shell`)
+
+The frame around every screen: a rail on tablets and desktops, a bottom bar on
+phones, offline and signed-out strips, the side panel, the account menu, the
+command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
+
+- `navigate(url)`: inside the app when it shows that page, else a page load
+  (sections switched off still use their old pages).
+- `openPanel({ key, title, render })` / `closePanel(key)`: beside the screen.
+- `useSetting(key)`, from the manifest's `settings` (`account` ones follow the
+  person through `/api/settings`; `device` ones stay in the browser).
+- `useMe()`, `setBadge(topic, count)`, `openCommandBar(text)`, `theme`.
+- `Panes` (`@kit/layout`) for list | item screens: one pane at a time on
+  phones, two on tablets, three with the aside on desktops.
+- A manifest's `alwaysOn()` component is mounted on every page for people who
+  may use the section (Chat's badge and call ring).
+
 ## Ownership and branches
 
 `web/OWNERS.json` says which session owns which files. A side session works on

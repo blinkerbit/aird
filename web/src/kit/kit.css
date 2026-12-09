@@ -256,6 +256,41 @@
     margin-inline-start: auto;
   }
 
+  /* ── Panes (list | item) ────────────────────────────────────────────── */
+  .kit-panes {
+    position: relative;
+    display: grid;
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kit-panes[data-layout='tablet'],
+  .kit-panes[data-layout='desktop'] {
+    grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr);
+  }
+  .kit-panes[data-layout='desktop'][data-aside] {
+    grid-template-columns: 15rem minmax(18rem, 26rem) minmax(0, 1fr);
+  }
+  .kit-panes-aside,
+  .kit-panes-list,
+  .kit-panes-detail {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+  }
+  .kit-panes-aside,
+  .kit-panes[data-layout='tablet'] > .kit-panes-list,
+  .kit-panes[data-layout='desktop'] > .kit-panes-list {
+    border-inline-end: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+  /* Phone with an item open: the list waits underneath, scroll kept. */
+  .kit-panes[data-layout='phone'][data-detail] > .kit-panes-list {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+  }
+
   /* ── Dialogs and sheets ─────────────────────────────────────────────── */
   .kit-dialog {
     width: calc(100vw - 2rem);

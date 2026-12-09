@@ -83,3 +83,18 @@
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 6%, transparent);
 }
+
+.devkit-code {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-field);
+  background: var(--color-base-200);
+  font-size: 0.8rem;
+  overflow-x: auto;
+}
+.devkit-panes {
+  height: 16rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box);
+  overflow: hidden;
+}
