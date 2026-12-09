@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aird Send — for the file Gmail will not attach</title>
+  <meta name="description" content="Gmail stops at 25 MB. Send a link instead. The other person downloads in the browser, with no account. The file deletes itself.">
+  <meta property="og:title" content="For the file Gmail will not attach">
+  <meta property="og:description" content="Keep Gmail. Send one link. They download with no account. The file deletes itself.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#f3efe6">
+  <style>
+    :root {
+      --paper: #f3efe6;
+      --ink: #1c1915;
+      --muted: #5e574c;
+      --line: #ddd6c8;
+      --indigo: #3f42c4;
+      --indigo-soft: #ecebfe;
+      --card: #fffdf8;
+      --warn: #8c2f12;
+      --warn-bg: #f8e6dc;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 18px/1.5 "Segoe UI", system-ui, sans-serif;
+    }
+    a { color: var(--indigo); }
+    .wrap { width: min(1080px, calc(100% - 32px)); margin: 0 auto; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 0 8px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.03em; }
+    .brand svg { width: 28px; height: 32px; }
+    .brand small { color: var(--muted); font-weight: 550; letter-spacing: 0; }
+    header a.quiet { color: var(--ink); text-decoration: none; font-size: 15px; }
+    h1 {
+      font-family: Georgia, "Iowan Old Style", Palatino, serif;
+      font-size: clamp(40px, 6vw, 68px);
+      line-height: 1.02;
+      font-weight: 500;
+      letter-spacing: -0.03em;
+      margin: 28px 0 16px;
+      max-width: 11em;
+    }
+    .lede { font-size: 21px; max-width: 38ch; margin: 0 0 28px; }
+    .hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 40px; align-items: end; padding-bottom: 56px; }
+    .mail {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: 0 20px 50px rgba(60, 40, 10, 0.06);
+      overflow: hidden;
+    }
+    .mail .bar { display: flex; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+    .mail .bar i { width: 9px; height: 9px; border-radius: 50%; background: #e4dccb; display: block; }
+    .row { display: flex; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+    .row b { color: var(--ink); font-weight: 600; min-width: 64px; }
+    .bodycopy { padding: 16px; font-size: 15px; }
+    .file {
+      display: flex; justify-content: space-between; gap: 12px; align-items: center;
+      margin-top: 14px; padding: 12px; border: 1px dashed #c8bfae; border-radius: 10px; font-size: 14px;
+    }
+    .file span { color: var(--muted); }
+    .warn {
+      margin: 14px 16px 16px; padding: 12px 14px; background: var(--warn-bg); color: var(--warn);
+      border-radius: 10px; font-size: 14px; line-height: 1.4;
+    }
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 8px 0 64px; }
+    .step { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 16px 18px; }
+    .step em { display: block; font-style: normal; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--indigo); margin-bottom: 8px; }
+    h2 {
+      font-family: Georgia, "Iowan Old Style", Palatino, serif;
+      font-size: clamp(28px, 4vw, 40px);
+      font-weight: 500;
+      letter-spacing: -0.03em;
+      margin: 0 0 10px;
+    }
+    .section { padding: 10px 0 64px; }
+    .intro { max-width: 46ch; color: var(--muted); margin: 0 0 22px; }
+    .cases { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; margin: 0; padding: 0; list-style: none; }
+    .cases li { padding: 14px 0; border-top: 1px solid var(--line); }
+    .cases strong { display: block; font-weight: 620; }
+    .cases span { color: var(--muted); font-size: 16px; }
+    .trust {
+      display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 28px;
+      background: var(--ink); color: #f6f1e6; border-radius: 18px; padding: 28px;
+    }
+    .trust h2 { color: inherit; }
+    .trust p { margin: 0 0 12px; color: #ddd4c4; }
+    .trust ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+    .trust li { background: #2a261f; border-radius: 12px; padding: 12px 14px; }
+    .trust li b { display: block; }
+    .limits { display: grid; grid-template-columns: minmax(0, 420px); gap: 12px; }
+    .limits article { border: 1px solid var(--line); border-radius: 14px; padding: 18px; background: var(--card); }
+    .limits .price { font-family: Georgia, serif; font-size: 32px; margin: 6px 0; }
+    .fine { color: var(--muted); font-size: 14px; }
+    footer { border-top: 1px solid var(--line); padding: 22px 0 40px; color: var(--muted); font-size: 14px; }
+    @media (max-width: 800px) {
+      .hero, .steps, .cases, .trust, .limits { grid-template-columns: 1fr; }
+      h1 { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 110" aria-hidden="true">
+          <path fill="#6d70f2" d="M22 28C22 14 34 8 48 8H62L88 34V78C88 94 74 102 58 102H42C28 102 18 90 18 76C14 82 12 88 16 96C10 88 10 74 16 62C18 48 20 36 22 28Z"/>
+          <path d="M62 8V28C62 31.3 64.7 34 68 34H88L62 8Z" fill="#d2d0fc"/>
+          <path d="M24 84C20 70 28 54 42 42C52 34 64 30 74 28" stroke="#fff" stroke-width="13" stroke-linecap="round" fill="none"/>
+          <path fill="#fff" d="M64 18L86 22L74 42Z"/>
+        </svg>
+        Aird <small>Send</small>
+      </div>
+      <a class="quiet" href="#limits">Limits</a>
+    </header>
+
+    <section class="hero">
+      <div>
+        <h1>For the file<br>Gmail will not attach.</h1>
+        <p class="lede">Keep Gmail. Send one link. They download it in the browser, with no account. Then the file deletes itself.</p>
+      </div>
+      <div class="mail" aria-hidden="true">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <div class="row"><b>To</b> anyone@gmail.com</div>
+        <div class="row"><b>Subject</b> sending this over</div>
+        <div class="bodycopy">
+          The file is in the link. It works on a phone. It is gone in two days.
+          <div class="file">sunday.mp4 <span>186 MB</span></div>
+        </div>
+        <div class="warn">Gmail stops at 25 MB. Drive then asks the other person for a Google account, and the file stays in your Drive.</div>
+      </div>
+    </section>
+
+    <div class="steps">
+      <div class="step"><em>1</em> You drop the file and get a link.</div>
+      <div class="step"><em>2</em> You paste that link in Gmail, WhatsApp, or anywhere else.</div>
+      <div class="step"><em>3</em> They tap it and download. No app, no sign-up. The file is deleted when the link expires.</div>
+    </div>
+
+    <section class="section">
+      <h2>Same wall, almost everyone.</h2>
+      <p class="intro">The people are different. The moment is the same: the file is bigger than mail, and a new Google account is the wrong price of sending it.</p>
+      <ul class="cases">
+        <li><strong>Family</strong><span>A video of the function. Parents will not set up Drive. They will open a link.</span></li>
+        <li><strong>College</strong><span>A submission, a recording, a folder of work that Gmail bounced back.</span></li>
+        <li><strong>A job</strong><span>A portfolio for someone whose office blocks Drive links.</span></li>
+        <li><strong>Any office</strong><span>Ten people, ten inboxes. One link, instead of ten copies of the same attachment.</span></li>
+        <li><strong>A phone</strong><span>Full-size photos. WhatsApp compresses them. Mail will not take them.</span></li>
+        <li><strong>Once</strong><span>An ID, a report, an offer. They need it today. You do not want it living in a drive forever.</span></li>
+      </ul>
+    </section>
+
+    <section class="section">
+      <div class="trust">
+        <div>
+          <h2>Gmail keeps the trust.</h2>
+          <p>Gmail holds your name, your mail, and years of it. That stays in Gmail. We do not ask you to move.</p>
+          <p>This link holds one file you chose, for a short time, so one person can download it. There is no new inbox to trust.</p>
+        </div>
+        <ol>
+          <li><b>Your account stays in Gmail.</b> The link is only for the file mail refused.</li>
+          <li><b>They do not sign up.</b> A browser is enough. Nothing is installed.</li>
+          <li><b>Expiry is the protection.</b> When the link ends, the file is deleted. A courier does not keep the letter.</li>
+          <li><b>For those hours, the file is on our server</b> so they can download it, the same way an attachment sits in mail until it is opened. Send what you would hand to a courier. Keep the rest in Gmail.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="limits">
+      <h2>Keep files in Google.</h2>
+      <p class="intro">Google One is 2 TB for ₹6,500 a year. That is where photos and work stay. This link is for one file the other person should get without a Google account, and that you want deleted.</p>
+      <div class="limits">
+        <article>
+          <div class="fine">The send</div>
+          <div class="price">Free</div>
+          <div>200 MB. The link lasts 24 hours, then the file is deleted.</div>
+        </article>
+      </div>
+    </section>
+
+    <footer>Aird Send. One file, one link, then it is deleted.</footer>
+  </div>
+</body>
+</html>
