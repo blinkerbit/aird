@@ -470,6 +470,46 @@ def http_ok(url: str) -> bool:
         return False
 
 
+BUNDLES = ("aird-core.js", "core/shim.js", "share/app.js")
+
+
+def ensure_bundles(kit: Kit) -> bool:
+    """Build the checkout's generated frontend bundles when missing or stale.
+
+    aird-core.js, core/shim.js and share/app.js are git-ignored build outputs
+    (scripts/build_frontend.py, like `npm run js:build`). Production has them; a
+    fresh worktree does not, and without them today's pages half-load (chat's
+    socket helper is undefined). True when something was built.
+    """
+    script = kit.checkout / "scripts" / "build_frontend.py"
+    if not script.is_file():
+        return False
+    outputs = [kit.checkout / "aird" / "static" / "js" / name for name in BUNDLES]
+    def digest(path: Path) -> str | None:  # contents, not mtimes: esbuild output is deterministic
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+    before = [digest(p) for p in outputs]
+    result = subprocess.run(["nice", "-n", "10", sys.executable, "-I", str(script)], cwd=kit.checkout,
+                            capture_output=True, text=True, timeout=300)
+    after = [digest(p) for p in outputs]
+    built = [name for name, old, new in zip(BUNDLES, before, after) if new is not None and new != old]
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        lines = [line.strip() for line in detail.splitlines()]
+        reason = next((line for line in lines if ": ERROR: " in line), None) \
+            or next((line for line in lines if "ERROR" in line or "missing" in line), lines[-1] if lines else "")
+        if after[0] is None or after[1] is None:  # aird-core.js and core/shim.js: every page needs them
+            fail(f"could not build {kit.checkout}'s frontend bundles ({', '.join(BUNDLES)}):\n{detail[-800:]}\n"
+                 f"Run this in the checkout first: nice -n 10 npm ci --ignore-scripts --prefer-offline")
+        missing = [name for name, digest_now in zip(BUNDLES, after) if digest_now is None]
+        log(f"WARNING: scripts/build_frontend.py failed: {reason}\n         "
+            + (f"{', '.join(missing)} is missing, so the pages that load it will not work" if missing
+               else "serving the bundles already there, which may be stale"))
+    if built:
+        log(f"built {', '.join(built)} in {kit.checkout}")
+    return bool(built)
+
+
 def stalwart_up() -> None:
     result = subprocess.run([str(KIT_DIR / "stalwart-up.sh")], capture_output=True, text=True)
     if result.returncode != 0:
@@ -508,6 +548,8 @@ def cmd_up(args) -> None:
         kit.write_configs(token)
         if args.reset:
             reset_checkout(kit)
+        if ensure_bundles(kit) and kit._pid("aird"):
+            kit._stop("aird")  # its pages were rendered without the bundles
         kit.start_aird(token)
         kit.start_fake_auth()
         kit.start_caddy()
