@@ -1,30 +1,34 @@
-"""The Stalwart mailbox a person opens in Bulwark.
+"""Each person's own mailbox: their row in the mailboxes table.
 
-An Aird username can differ from the Authentik login. Bulwark follows the
-Authentik login, so calendar copies and invite mail use that mailbox.
+The row is the record. An Aird username can differ from the address of the
+mailbox it owns (the first admin's Aird username is `test`, their mailbox is
+vis@...), so nothing works the address out from the username once a row exists.
+Extra mailboxes an admin assigns are in aird.mail.shared.
 """
 
 from __future__ import annotations
 
-from aird.db.users import get_user_by_username
 from aird.mail import store
-from aird.mail.address import mailbox_local
+from aird.mail.address import mailbox_address
+
+
+def own_mailbox(conn, username: str) -> dict | None:
+    if conn is None or not username:
+        return None
+    return store.mailbox_row(conn, username)
+
+
+def own_address(conn, username: str) -> str:
+    """The person's mailbox address, or the address they would get."""
+    try:
+        row = own_mailbox(conn, username)
+    except Exception:
+        row = None
+    if row and row.get("address"):
+        return str(row["address"])
+    return mailbox_address(username) or ""
 
 
 def delivery_mailbox(conn, username: str) -> dict | None:
-    user = get_user_by_username(conn, username) or {}
-    linked = str(user.get("authentik_username") or "").strip()
-    names: list[str] = []
-    if linked and mailbox_local(linked) and linked.casefold() != str(username or "").casefold():
-        names.append(linked)
-    if username:
-        names.append(username)
-    found = None
-    for name in names:
-        row = store.mailbox_row(conn, name)
-        if not row:
-            continue
-        found = row
-        if row.get("service_secret"):
-            return row
-    return found
+    """The mailbox Aird sends as and files calendar copies in: the person's own."""
+    return own_mailbox(conn, username)

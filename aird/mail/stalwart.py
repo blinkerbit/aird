@@ -142,7 +142,7 @@ class Stalwart:
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
             },
-            timeout=30,
+            timeout=getattr(self, "timeout", 30),
             verify=verify_tls,
         )
         response.raise_for_status()
@@ -171,34 +171,19 @@ class Stalwart:
                 return str(item.get("id") or "")
         raise StalwartError(f"Domain {wanted} is not on the mail server")
 
-    def accounts_for_username(self, username: str) -> list[tuple[str, str]]:
-        """Stalwart mailboxes whose name, description, or local-part is this Aird user."""
-        wanted = (username or "").strip().lower()
-        if not wanted:
-            return []
-        try:
-            ids = self._query_ids("x:Account/query", {})
-        except StalwartError:
-            return []
+    def list_accounts(self) -> list[dict]:
+        """Every account: people (User) and shared mailboxes (Group)."""
+        ids = self._query_ids("x:Account/query", {})
         if not ids:
             return []
         got = self.call("x:Account/get", {"ids": ids})
-        found: list[tuple[str, str]] = []
-        for item in got.get("list") or []:
-            if not isinstance(item, dict):
-                continue
-            email = str(item.get("emailAddress") or "").strip().lower()
-            name = str(item.get("name") or "").strip().lower()
-            description = str(item.get("description") or "").strip().lower()
-            local = email.split("@", 1)[0]
-            if wanted not in {name, description, local}:
-                continue
-            account_id = str(item.get("id") or "")
-            if account_id and email:
-                found.append((account_id, email))
-        return found
+        return [item for item in got.get("list") or [] if isinstance(item, dict)]
 
     def find_account(self, address: str) -> str | None:
+        """The personal mailbox (a User account) whose address this is.
+
+        Groups and aliases never match: they are not anyone's own mailbox.
+        """
         wanted = address.strip().lower()
         try:
             ids = self._query_ids("x:Account/query", {"filter": {"email": wanted}})
@@ -208,10 +193,81 @@ class Stalwart:
             return None
         got = self.call("x:Account/get", {"ids": ids})
         for item in got.get("list") or []:
+            if item.get("@type") not in (None, "User"):
+                continue
             email = str(item.get("emailAddress") or "").strip().lower()
             if email == wanted:
                 return str(item.get("id") or "") or None
         return None
+
+    def address_in_use(self, address: str) -> bool:
+        """True when any account, group, or alias already answers to this address."""
+        wanted = address.strip().lower()
+        if "@" not in wanted:
+            return False
+        local, domain = wanted.split("@", 1)
+        domain_ids: set[str] = set()
+        ids = self._query_ids("x:Domain/query", {})
+        domains = self.call("x:Domain/get", {"ids": ids}).get("list") or [] if ids else []
+        for item in domains:
+            if str(item.get("name") or "").strip().lower() == domain:
+                domain_ids.add(str(item.get("id") or ""))
+        for item in self.list_accounts():
+            if str(item.get("emailAddress") or "").strip().lower() == wanted:
+                return True
+            aliases = item.get("aliases") or {}
+            values = aliases.values() if isinstance(aliases, dict) else aliases
+            for alias in values:
+                if not isinstance(alias, dict):
+                    continue
+                if str(alias.get("name") or "").strip().lower() != local:
+                    continue
+                if str(alias.get("domainId") or "") in domain_ids:
+                    return True
+        return False
+
+    def create_group(self, local: str, domain_id: str, name: str) -> str:
+        """A shared mailbox. Members reach it with their own sign-in; it has none."""
+        created = self.call(
+            "x:Account/set",
+            {
+                "create": {
+                    "g1": {
+                        "@type": "Group",
+                        "name": local,
+                        "domainId": domain_id,
+                        "description": name or local,
+                        "roles": {"@type": "Default"},
+                        "permissions": {"@type": "Inherit"},
+                        "quotas": {"maxDiskQuota": MAIL_QUOTA_BYTES},
+                        "aliases": {},
+                    }
+                }
+            },
+        )
+        if created.get("notCreated"):
+            raise StalwartError("shared mailbox was not created")
+        group_id = str(((created.get("created") or {}).get("g1") or {}).get("id") or "")
+        if not group_id:
+            raise StalwartError("shared mailbox was not created")
+        return group_id
+
+    def set_group_member(self, account_id: str, group_id: str, member: bool) -> None:
+        """Add or remove one person. Membership lives on the person's account."""
+        if not account_id or not group_id:
+            raise StalwartError("mailbox was not found")
+        result = self.call(
+            "x:Account/set",
+            {"update": {account_id: {f"memberGroupIds/{group_id}": True if member else None}}},
+        )
+        if result.get("notUpdated") or account_id not in (result.get("updated") or {}):
+            raise StalwartError("mailbox access was not changed")
+
+    def destroy_group(self, group_id: str) -> None:
+        """Delete a shared mailbox and its mail. Members must be removed first."""
+        result = self.call("x:Account/set", {"destroy": [group_id]})
+        if result.get("notDestroyed") or group_id not in (result.get("destroyed") or []):
+            raise StalwartError("shared mailbox was not removed")
 
     def ensure_oidc_user(self, local: str, domain_id: str) -> str:
         address = f"{local}@{mail_domain()}"
@@ -270,10 +326,48 @@ class Stalwart:
             raise StalwartError("app password was not created")
         return secret
 
+    def list_app_passwords(self, account_id: str) -> list[dict]:
+        """Name and date of each app password. Never the secret."""
+        ids = self._query_ids("x:AppPassword/query", {"accountId": account_id})
+        if not ids:
+            return []
+        got = self.call("x:AppPassword/get", {"accountId": account_id, "ids": ids})
+        items = []
+        for item in got.get("list") or []:
+            password_id = str(item.get("id") or "")
+            if not password_id:
+                continue
+            created = str(item.get("createdAt") or item.get("created") or "")
+            items.append(
+                {
+                    "id": password_id,
+                    "description": str(item.get("description") or ""),
+                    "created": created[:10],
+                }
+            )
+        return items
+
+    def destroy_app_password(self, account_id: str, password_id: str) -> None:
+        result = self.call(
+            "x:AppPassword/set", {"accountId": account_id, "destroy": [password_id]}
+        )
+        if result.get("notDestroyed") or password_id not in (result.get("destroyed") or []):
+            raise StalwartError("app password was not removed")
+
     def destroy_account(self, account_id: str) -> None:
         if not account_id:
             return
         self.call("x:Account/set", {"destroy": [account_id]})
+
+    def set_password(self, account_id: str, password: str) -> bool:
+        """Change the password of one account. False when it has no password to change."""
+        if not account_id or not password:
+            return False
+        result = self.call(
+            "x:Account/set",
+            {"update": {account_id: {"credentials/0/secret": password}}},
+        )
+        return not result.get("notUpdated") and account_id in (result.get("updated") or {})
 
     def ensure_mail_clients(self) -> None:
         """Publish IMAP and SMTP for Outlook, and the autodiscover certificate names."""

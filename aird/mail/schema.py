@@ -63,6 +63,20 @@ CREATE TABLE IF NOT EXISTS library_tags (
     tag TEXT NOT NULL,
     PRIMARY KEY (username, item_key, tag)
 );
+CREATE TABLE IF NOT EXISTS shared_mailboxes (
+    address TEXT PRIMARY KEY,
+    stalwart_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shared_mailbox_members (
+    address TEXT NOT NULL,
+    username TEXT NOT NULL,
+    added_by TEXT NOT NULL DEFAULT '',
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (address, username)
+);
 """
 
 
