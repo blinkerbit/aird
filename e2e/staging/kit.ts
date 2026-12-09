@@ -13,7 +13,9 @@ export interface KitInfo {
   checkout: string;
   slot: number;
   base_url: string;
-  ports: { edge: number; aird: number; fake_authentik: number; dead_end: number };
+  /** The same edge over TLS and HTTP/2; its certificate is Caddy's internal CA, so set ignoreHTTPSErrors. */
+  base_url_tls: string;
+  ports: { edge: number; aird: number; fake_authentik: number; edge_tls: number; dead_end: number };
   mail_domain: string;
   shared_mailbox: string;
   stalwart: { http: string; smtp: string; submission_tls: string; imaps: string };
@@ -28,19 +30,22 @@ export const checkoutRoot = path.resolve(__dirname, '..', '..');
 
 const cacheRoot = process.env.AIRD_STAGING_CACHE ?? path.join(homedir(), '.cache', 'aird-next', 'staging');
 
-let cached: KitInfo | undefined;
+const cached = new Map<string, KitInfo>();
 
-export function kitInfo(): KitInfo {
-  if (cached) return cached;
-  const file = path.join(cacheRoot, path.basename(checkoutRoot), 'info.json');
+/** The kit of this checkout, or of another one (such as a baseline worktree) when given. */
+export function kitInfo(checkout: string = checkoutRoot): KitInfo {
+  const root = path.resolve(checkout);
+  const known = cached.get(root);
+  if (known) return known;
+  const file = path.join(cacheRoot, path.basename(root), 'info.json');
   if (!existsSync(file)) {
-    throw new Error(`No staging kit for ${checkoutRoot}: run scripts/staging/up.sh first (looked for ${file}).`);
+    throw new Error(`No staging kit for ${root}: run scripts/staging/up.sh ${root} first (looked for ${file}).`);
   }
   const info = JSON.parse(readFileSync(file, 'utf8')) as KitInfo;
-  if (path.resolve(info.checkout) !== checkoutRoot) {
-    throw new Error(`${file} belongs to ${info.checkout}, not ${checkoutRoot}; rename one of the checkouts.`);
+  if (path.resolve(info.checkout) !== root) {
+    throw new Error(`${file} belongs to ${info.checkout}, not ${root}; rename one of the checkouts.`);
   }
-  cached = info;
+  cached.set(root, info);
   return info;
 }
 

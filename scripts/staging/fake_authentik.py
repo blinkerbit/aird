@@ -51,6 +51,8 @@ class Config:
             raw = json.load(handle)
         self.host, self.port = raw["listen"]
         self.origin = raw["edge_origin"].rstrip("/")
+        # Every origin the edge answers on (plain HTTP, TLS, localhost); the first is the main one.
+        self.origins = [o.rstrip("/") for o in raw.get("edge_origins") or [self.origin]]
         self.key = raw["cookie_key"].encode()
         self.proxy_cookie = raw["proxy_cookie"]
         self.users: dict[str, dict] = raw["users"]
@@ -93,7 +95,7 @@ def _safe_target(value: str | None, fallback: str = "/") -> str:
     if target.startswith("/") and not target.startswith("//") and "\\" not in target:
         return target
     parts = urlsplit(target)
-    if f"{parts.scheme}://{parts.netloc}" == CFG.origin:
+    if f"{parts.scheme}://{parts.netloc}" in CFG.origins:
         return target
     return fallback
 
@@ -239,8 +241,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, b"")
         proto = self.headers.get("X-Forwarded-Proto") or "http"
         host = self.headers.get("X-Forwarded-Host") or urlsplit(CFG.origin).netloc
-        original = f"{proto}://{host}{uri}"
-        return self._redirect(f"{CFG.origin}{OUTPOST}/start?rd={quote(original, safe='')}")
+        edge = f"{proto}://{host}"
+        if edge not in CFG.origins:
+            edge = CFG.origin
+        original = f"{edge}{uri}"
+        return self._redirect(f"{edge}{OUTPOST}/start?rd={quote(original, safe='')}")
 
     def _start(self):
         target = _safe_target(self._query().get("rd"))
