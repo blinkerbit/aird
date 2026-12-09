@@ -18,18 +18,30 @@ HOSTS = ("https://myaird.com", "https://dx6si.aiccloud.online")
 ISSUER_HOST = "https://dx6si.aiccloud.online"
 MAIL_HOST = "https://mail.myaird.com"
 
+# Aird writes each person's own mailbox to the aird_mailbox attribute. Sign-in
+# opens that mailbox, so the Authentik username never picks or creates one.
 PROFILE_EXPR = """\
-local = (user.username or "user").split("@")[0]
-pic = ""
-attrs = user.attributes if user.attributes else {}
-if isinstance(attrs, dict):
-    pic = str(attrs.get("avatar") or "")
+attrs = user.attributes if isinstance(user.attributes, dict) else {}
+mailbox = str(attrs.get("aird_mailbox") or "").strip().lower()
+local = mailbox.split("@")[0] if mailbox else (user.username or "user").split("@")[0]
+pic = str(attrs.get("avatar") or "")
 return {
     "preferred_username": local,
     "name": user.name,
     "nickname": local,
     "picture": pic,
 }
+"""
+
+# Stalwart makes a mailbox for anyone who signs in, and Community edition cannot
+# turn that off. So the mail apps admit only people Aird gave a mailbox.
+GATE_NAME = "Aird mailbox required"
+GATE_EXPR = """\
+attrs = request.user.attributes if isinstance(request.user.attributes, dict) else {}
+if str(attrs.get("aird_mailbox") or "").strip():
+    return True
+ak_message("Mail is for people with an Aird mailbox. Ask an admin.")
+return False
 """
 
 
@@ -167,6 +179,27 @@ def ensure_app(name: str, slug: str, provider_pk: int) -> None:
     api("POST", "/api/v3/core/applications/", body)
 
 
+def ensure_mailbox_gate(slugs: tuple[str, ...] = ("bulwark", "stalwart-admin")) -> None:
+    """Bind the aird_mailbox policy to the mail apps; every binding must pass."""
+    existing = _find("/api/v3/policies/expression/", GATE_NAME)
+    body = {"name": GATE_NAME, "expression": GATE_EXPR, "execution_logging": False}
+    if existing:
+        api("PATCH", f"/api/v3/policies/expression/{existing['pk']}/", body)
+        policy_pk = existing["pk"]
+    else:
+        policy_pk = api("POST", "/api/v3/policies/expression/", body)["pk"]
+    for slug in slugs:
+        app = api("GET", f"/api/v3/core/applications/{slug}/")
+        bindings = api("GET", f"/api/v3/policies/bindings/?target={app['pk']}&page_size=100")
+        if not any(row.get("policy") == policy_pk for row in bindings.get("results") or []):
+            api(
+                "POST",
+                "/api/v3/policies/bindings/",
+                {"policy": policy_pk, "target": app["pk"], "order": 10, "enabled": True, "timeout": 30},
+            )
+        api("PATCH", f"/api/v3/core/applications/{slug}/", {"policy_engine_mode": "all"})
+
+
 def main() -> None:
     profile = ensure_scope()
     scopes = _scope_pks(profile)
@@ -196,6 +229,7 @@ def main() -> None:
         bulwark_secret = ""
     ensure_app("Bulwark", "bulwark", bulwark["pk"])
     ensure_app("Stalwart admin", "stalwart-admin", admin["pk"])
+    ensure_mailbox_gate()
     session = secrets.token_urlsafe(32)
     lines = [
         f"OAUTH_CLIENT_ID={bulwark.get('client_id') or bulwark_id}",

@@ -11,8 +11,8 @@ from aird.core.user_storage import is_meta_rel
 from aird.db.shares import is_share_expired, list_shares_accessible_to_user
 from aird.db.users import get_user_by_username
 from aird.email.resolve import looks_like_email
-from aird.mail.address import mailbox_address
 from aird.mail.files import size_label
+from aird.mail.identity import own_address
 from aird.mail.otp import new_code
 from aird.mail.send import send_system
 from aird.mail.settings import mail_domain, mail_secret, support_address, system_address
@@ -222,7 +222,7 @@ def group_received(library: dict) -> dict:
 
 def library_for(conn, owner: str, viewer: str, is_admin: bool) -> dict:
     del viewer, is_admin
-    address = mailbox_address(owner) or ""
+    address = own_address(conn, owner)
     items = _chat_items(conn, owner) + _share_items(conn, owner) + _mail_files(conn, owner, address)
     items.sort(key=lambda item: item["when"], reverse=True)
     truncated = len(items) > _LIBRARY_CAP

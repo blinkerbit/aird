@@ -1,7 +1,8 @@
-"""Create myaird.com mailboxes for active Authentik users in the aird group.
+"""Retired. It created myaird.com mailboxes for Authentik users in the aird group.
 
-Delivery does not create a mailbox. This sync does, before the person signs in.
-Re-running leaves existing mailboxes unchanged.
+Only Aird creates mailboxes now (README, "Who gets a mailbox"). This sync made
+one for any Authentik user in those groups, such as akadmin, outside Aird's
+record. aird-mail-sync.timer is disabled, and running this only exits.
 """
 
 from __future__ import annotations
@@ -156,4 +157,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit("Retired: only Aird creates mailboxes. See deploy/stalwart/README.md.")

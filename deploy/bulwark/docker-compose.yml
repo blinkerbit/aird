@@ -14,6 +14,7 @@ services:
       PORT: "3000"
       OAUTH_ENABLED: "true"
       OAUTH_ONLY: "true"
+      OAUTH_PASSWORD_FALLBACK_ENABLED: "true"
       OAUTH_SCOPES: "openid profile email urn:stalwart:oauth:scope:full"
       OAUTH_POST_LOGOUT_REDIRECT_URI: "https://myaird.com/webmail/en/login"
       APP_NAME: "Aird Mail"
@@ -29,8 +30,9 @@ services:
       LOGIN_LOGO_DARK_URL: /webmail/branding/aird/logo-icon.png
       LOGIN_COMPANY_NAME: ""
       DOMAIN_BRANDING: '[{"host":"myaird.com","appName":"Aird Mail","appShortName":"Aird Mail","loginCompanyName":"","faviconUrl":"/webmail/branding/aird/favicon.png","pwaIconUrl":"/webmail/branding/aird/pwa-512.png","pwaThemeColor":"#585bea","appLogoLightUrl":"/webmail/branding/aird/logo-icon.png","appLogoDarkUrl":"/webmail/branding/aird/logo-icon.png","loginLogoLightUrl":"/webmail/branding/aird/logo-icon.png","loginLogoDarkUrl":"/webmail/branding/aird/logo-icon.png"},{"host":"dx6si.aiccloud.online","appName":"Aird Mail","appShortName":"Aird Mail","loginCompanyName":"","faviconUrl":"/webmail/branding/aird/favicon.png","pwaIconUrl":"/webmail/branding/aird/pwa-512.png","pwaThemeColor":"#585bea","appLogoLightUrl":"/webmail/branding/aird/logo-icon.png","appLogoDarkUrl":"/webmail/branding/aird/logo-icon.png","loginLogoLightUrl":"/webmail/branding/aird/logo-icon.png","loginLogoDarkUrl":"/webmail/branding/aird/logo-icon.png"}]'
-    extra_hosts:
-      - "mail.myaird.com:host-gateway"
+    networks:
+      - default
+      - stalwart
     ports:
       - "127.0.0.1:13080:3000"
     volumes:
@@ -39,3 +41,8 @@ services:
 
 volumes:
   bulwark-data:
+
+networks:
+  stalwart:
+    external: true
+    name: stalwart_default

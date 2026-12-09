@@ -15,13 +15,13 @@ from aird.handlers.base_handler import BaseHandler
 from aird.mail.actions import (
     add_calendar_copy,
     apply_library_tag,
-    begin_backup,
     confirm_reset,
     library_for,
     remove_calendar_copy,
     request_reset,
-    verify_backup,
 )
+from aird.core.recovery_email import cancel_change, finish_change, start_change
+from aird.mail import app_passwords
 from aird.mail.calendar import feed_ics
 from aird.mail.profile import profile_context
 from aird.mail.settings import support_address
@@ -56,7 +56,18 @@ class HelpHandler(BaseHandler):
 
 
 class ResetPasswordHandler(BaseHandler):
+    def _authentik_owns_passwords(self) -> bool:
+        """When Authentik is the only way in, send people to its password page."""
+        from aird.core.authentik_sso import authentik_only, password_change_url
+
+        if not authentik_only(self.db_conn):
+            return False
+        self.redirect(password_change_url(self.db_conn) or "/login")
+        return True
+
     def get(self):
+        if self._authentik_owns_passwords():
+            return
         if not _mail_on():
             self.set_status(404)
             self.finish("Not found")
@@ -64,6 +75,8 @@ class ResetPasswordHandler(BaseHandler):
         self.render("reset_password.html", notice="", error="")
 
     def post(self):
+        if self._authentik_owns_passwords():
+            return
         if not _mail_on():
             self.set_status(404)
             self.finish("Not found")
@@ -194,6 +207,93 @@ class CalendarFeedHandler(BaseHandler):
         self.finish(body)
 
 
+RECOVERY_CODE_SENT = "Code sent. Enter it below to confirm the new recovery email."
+RECOVERY_CHANGED = "Recovery email changed. Forgot password? now sends its link there."
+
+
+def _profile_user_and_db(handler):
+    user = handler.current_user if isinstance(handler.current_user, dict) else None
+    conn = _as_db(handler.db_conn)
+    if user is None or conn is None:
+        handler.redirect("/profile")
+        return None, None
+    return user, conn
+
+
+class ProfileRecoveryEmailHandler(BaseHandler):
+    """POST /profile/recovery-email: send a code, confirm it, or cancel."""
+
+    @tornado.web.authenticated
+    def post(self):
+        user, conn = _profile_user_and_db(self)
+        if user is None:
+            return
+        username = str(user.get("username") or "")
+        action = self.get_argument("action", "")
+        error = None
+        success = None
+        if action == "send":
+            error = start_change(conn, username, self.get_argument("email", ""))
+            success = None if error else RECOVERY_CODE_SENT
+        elif action == "confirm":
+            error = finish_change(conn, username, self.get_argument("code", ""))
+            success = None if error else RECOVERY_CHANGED
+        elif action == "cancel":
+            cancel_change(conn, username)
+            success = "Change cancelled. Your recovery email is the same as before."
+        else:
+            error = "Unknown request."
+        if error:
+            self.set_status(400)
+        _profile_render(self, user, error=error, success=success)
+
+
+class ProfileAppPasswordHandler(BaseHandler):
+    """POST /profile/app-passwords: make one for a mail app, or revoke one."""
+
+    @tornado.web.authenticated
+    def post(self):
+        if not _mail_on():
+            self.set_status(404)
+            self.finish("Not found")
+            return
+        user, conn = _profile_user_and_db(self)
+        if user is None:
+            return
+        username = str(user.get("username") or "")
+        action = self.get_argument("action", "")
+        if action == "create":
+            label = app_passwords.clean_label(self.get_argument("label", ""))
+            secret, error = app_passwords.create_for(conn, username, label)
+            if error:
+                self.set_status(400)
+                _profile_render(self, user, error=error)
+                return
+            # The secret is in this page only; keep it out of every cache.
+            self.set_header("Cache-Control", "no-store")
+            _profile_render(
+                self,
+                user,
+                success=f"App password made for {label}.",
+                app_password_plain=secret,
+                app_password_label=label,
+            )
+            return
+        if action == "revoke":
+            error = app_passwords.revoke_for(conn, username, self.get_argument("id", ""))
+            if error:
+                self.set_status(400)
+            _profile_render(
+                self,
+                user,
+                error=error,
+                success=None if error else "App password revoked. That app is signed out of mail.",
+            )
+            return
+        self.set_status(400)
+        _profile_render(self, user, error="Unknown request.")
+
+
 class ProfileMailHandler(BaseHandler):
     @tornado.web.authenticated
     def post(self):
@@ -211,11 +311,12 @@ class ProfileMailHandler(BaseHandler):
         error = None
         success = None
         if action == "backup_email":
-            error = begin_backup(conn, username, self.get_argument("backup_email", ""))
-            success = None if error else "Code sent. Enter it to verify this backup email."
+            # The backup email is the recovery email now; one flow for both.
+            error = start_change(conn, username, self.get_argument("backup_email", ""))
+            success = None if error else RECOVERY_CODE_SENT
         elif action == "backup_verify":
-            error = verify_backup(conn, username, self.get_argument("code", ""))
-            success = None if error else "Backup email verified."
+            error = finish_change(conn, username, self.get_argument("code", ""))
+            success = None if error else RECOVERY_CHANGED
         elif action == "calendar_copy":
             error = add_calendar_copy(
                 conn,

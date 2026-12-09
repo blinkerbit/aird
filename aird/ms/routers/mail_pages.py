@@ -152,6 +152,10 @@ async def profile_mail(request: Request):
         user_plugins=user_facing_plugins(username, conn),
         account_email="",
         mail=profile_context(conn, username),
+        recovery={"pending": "", "domain": ""},
+        avatar={"colors": (), "index": 0, "has_photo": False},
+        app_password_plain=None,
+        app_password_label="",
     )
 
 

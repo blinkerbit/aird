@@ -22,6 +22,10 @@ services:
     volumes:
       - stalwart-etc:/etc/stalwart
       - stalwart-data:/var/lib/stalwart
+    networks:
+      default:
+        aliases:
+          - mail.myaird.com
 
 volumes:
   stalwart-etc:

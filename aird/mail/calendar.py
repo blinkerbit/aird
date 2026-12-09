@@ -270,5 +270,7 @@ def _push_connections(conn, event: dict, delete: bool = False) -> None:
 
 
 def feed_ics(conn, username: str) -> str:
-    address = mailbox_address(username) or username
+    from aird.mail.identity import own_address
+
+    address = own_address(conn, username) or username
     return render_ics(store.events_for_user(conn, username), address)
