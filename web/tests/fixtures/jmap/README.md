@@ -30,7 +30,7 @@ Each `<name>.json` file holds one exchange:
 ```
 
 - **Request body.** `bodyText` takes the place of `body` for an upload.
-- **Response body.** A download stores the bytes in `bodyFile` (next to the JSON), with their `sha256`.
+- **Response body.** A download keeps its bytes inline in `bodyBase64`, with their `sha256`. They are not in a file beside the JSON, because the repo's `.gitignore` drops `*.pdf` and `*.bin`.
 - **Headers.** Only these response headers are kept: `content-type`, `content-disposition`, `content-length` (downloads), `retry-after`, `cache-control` and `x-content-type-options`.
 - **XSRF token.** `x-xsrftoken: <the _xsrf cookie>` marks where the token goes; its value is never stored.
 
@@ -64,7 +64,7 @@ first run, so tests should not depend on them.
 | `changes-cannot-calculate.json` | `cannotCalculateChanges` for a state the server never issued. The client should start again with `*/get`. |
 | `method-error.json` | Four method errors inside one 200 response: `unsupportedSort`, `unsupportedFilter`, `invalidArguments` and `accountNotFound`. |
 | `upload.json` | `POST /api/mail/upload/A-ana/` and its blob. |
-| `download.json` (+ `download-q3-plan.pdf`) | An attachment download. The gateway always sends `application/octet-stream` with `Content-Disposition: attachment`. |
+| `download.json` | An attachment download. The gateway always sends `application/octet-stream` with `Content-Disposition: attachment`. |
 | `gateway-forbidden-method.json` | 403 `urn:aird:gateway:forbiddenMethod`, for a method not on the allowlist. |
 | `gateway-xsrf-stale.json` | 403 `{"error": "xsrf_stale"}` for a write without `X-XSRFToken`. |
 | `concurrency-limit.json` | Stalwart's own limit, passed through: HTTP 400 `urn:ietf:params:jmap:error:limit` (`maxConcurrentRequests`), with no `Retry-After`. |
