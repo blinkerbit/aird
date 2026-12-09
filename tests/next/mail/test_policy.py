@@ -138,6 +138,31 @@ def test_mailbox_set_allows_the_safe_forms(args):
     run([["Mailbox/set", {"accountId": "a1", **args}, "c"]])
 
 
+@pytest.mark.parametrize("args", [
+    {"onSuccessActivateScript": "s1"},
+    {"onSuccessActivateScript": "#new"},
+    {"onSuccessActivateScript": None},
+    {"#onSuccessActivateScript": {"resultOf": "q", "name": "SieveScript/query", "path": "/ids/0"}},
+    {"onSuccessDeactivateScript": True},
+    {"onSuccessDeactivateScript": "yes"},
+    {"#onSuccessDeactivateScript": {"resultOf": "x", "name": "y", "path": "/z"}},
+])
+def test_sieve_script_set_may_not_switch_scripts_on_or_off(args):
+    # Either one switches off Aird's mail rules (Stalwart's "managed" script).
+    refusal = refused([["SieveScript/set", {"accountId": "a1", "create": {"new": {"name": "f", "blobId": "b1"}},
+                                            **args}, "c"]])
+    assert refusal.type == "urn:aird:gateway:forbiddenArgument" and refusal.method == "SieveScript/set"
+
+
+@pytest.mark.parametrize("args", [
+    {"create": {"new": {"name": "f", "blobId": "b1"}}},
+    {"update": {"s1": {"name": "renamed"}}, "onSuccessDeactivateScript": False},
+    {"destroy": ["s1"], "onSuccessDeactivateScript": None},
+])
+def test_sieve_script_set_allows_scripts_that_stay_inactive(args):
+    run([["SieveScript/set", {"accountId": "a1", **args}, "c"]])
+
+
 def test_email_import_needs_a_blob_this_person_uploaded():
     spec = {"accountId": "a1", "emails": {"e1": {"blobId": "B7", "mailboxIds": {"m": True}}}}
     refusal = refused([["Email/import", spec, "c"]])
