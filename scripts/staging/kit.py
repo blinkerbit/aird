@@ -6,6 +6,7 @@
     status [<checkout>]                          what runs where
     info [<checkout>]                            the non-secret facts as JSON (for tests)
     prove-no-outbound [<checkout>]               show remote mail goes nowhere (exit 0 = proven)
+    record-jmap-fixtures [<checkout>] [--out D]  record web/tests/fixtures/jmap/ as ana
 
 up.sh, down.sh and seed.sh call this. Per checkout it runs:
 
@@ -582,6 +583,20 @@ def cmd_prove_no_outbound(args) -> None:
     sys.exit(prove_no_outbound.main(kit))
 
 
+def cmd_record_jmap_fixtures(args) -> None:
+    import record_jmap_fixtures
+
+    kit = kit_for(args.checkout, assign=False)
+    out = Path(args.out).resolve() if args.out else KIT_DIR.parent.parent / "web/tests/fixtures/jmap"
+    with locked(f"kit-{kit.name}"):
+        try:
+            index = record_jmap_fixtures.record(kit, out)
+        except record_jmap_fixtures.RecordError as exc:
+            fail(f"recording failed: {exc}")
+    log(f"recorded {len(index['fixtures'])} fixtures via {index['recordedVia']} "
+        f"(checkout {index['checkoutCommit']}) into {out}")
+
+
 def print_summary(kit: Kit) -> None:
     state = kit.running()
     log(f"{kit.checkout} -> {kit.base_url}  (slot {kit.slot})")
@@ -613,6 +628,10 @@ def main() -> None:
         cmd = sub.add_parser(name)
         cmd.add_argument("checkout", nargs="?")
         cmd.set_defaults(func=func)
+    record = sub.add_parser("record-jmap-fixtures")
+    record.add_argument("checkout", nargs="?")
+    record.add_argument("--out", help="default: web/tests/fixtures/jmap in the kit's own checkout")
+    record.set_defaults(func=cmd_record_jmap_fixtures)
     args = parser.parse_args()
     args.func(args)
 
