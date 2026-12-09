@@ -70,6 +70,8 @@ setup(
         "static/css/**/*.css",
         "static/js/*.js",
         "static/js/**/*.js",
+        "static/app/*",
+        "static/app/**/*",
         "static/img/*",
         "static/img/**/*",
         "static/favicon.*",

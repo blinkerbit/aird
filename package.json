@@ -73,6 +73,7 @@
     "idb": "^8.0.4",
     "json-schema-to-typescript": "^16.0.0",
     "livekit-client": "^2.23.0",
+    "lucide": "^1.79.0",
     "pdfjs-dist": "^6.5.438",
     "playwright": "^1.64.0",
     "postal-mime": "^4.2.1",

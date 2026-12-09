@@ -29,3 +29,75 @@ def test_start_server_reports_bind_failure_without_advancing(monkeypatch):
     with pytest.raises(OSError):
         _start_server(None, 8000, "localhost", 1)
     assert calls == [(8000, "")]
+
+
+def test_bind_address_defaults_to_every_interface(monkeypatch):
+    from aird.main import bind_address
+
+    monkeypatch.delenv("AIRD_BIND_ADDRESS", raising=False)
+    assert bind_address() == ""
+    monkeypatch.setenv("AIRD_BIND_ADDRESS", " 127.0.0.1 ")
+    assert bind_address() == "127.0.0.1"
+
+
+def test_start_server_binds_the_configured_address(monkeypatch):
+    calls = []
+
+    def bind(port, address=""):
+        calls.append((port, address))
+        raise OSError("address already in use")
+
+    monkeypatch.delenv("AIRD_PORT_RETRY", raising=False)
+    monkeypatch.setenv("AIRD_BIND_ADDRESS", "127.0.0.1")
+    monkeypatch.setattr("aird.main.tornado.netutil.bind_sockets", bind)
+    with pytest.raises(OSError):
+        _start_server(None, 8000, "localhost", 1)
+    assert calls == [(8000, "127.0.0.1")]
+
+
+class _Forked(Exception):
+    pass
+
+
+def test_workers_fork_only_after_the_database_is_prepared(monkeypatch):
+    order = []
+
+    def fork(count):
+        order.append(("fork", count))
+        raise _Forked
+
+    monkeypatch.setattr("aird.main.tornado.netutil.bind_sockets", lambda port, address="": ["socket"])
+    monkeypatch.setattr("aird.main._prepare_database_before_fork", lambda: order.append("prepare"))
+    monkeypatch.setattr("aird.plugins.chat.hub_bus.production_addr", lambda port: ("127.0.0.1", 0))
+    monkeypatch.setattr("aird.plugins.chat.hub_bus.spawn_hub_process", lambda addr, sockets: order.append("hub"))
+    monkeypatch.setattr("aird.main.tornado.process.fork_processes", fork)
+    with pytest.raises(_Forked):
+        _start_server(None, 8000, "localhost", 4)
+    assert order == ["prepare", "hub", ("fork", 4)]
+
+
+def test_prepare_database_before_fork_builds_every_schema_and_closes(monkeypatch, tmp_path):
+    import sqlite3
+
+    from aird import main
+
+    monkeypatch.setattr(main, "get_data_dir", lambda: str(tmp_path))
+    main._prepare_database_before_fork()
+    conn = sqlite3.connect(tmp_path / "aird.sqlite3")
+    try:
+        names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    finally:
+        conn.close()
+    assert {"users", "next_ui_section", "next_settings", "next_timers"} <= names
+    main._prepare_database_before_fork()  # a second run finds nothing to do
+
+
+def test_prepare_database_before_fork_never_raises(monkeypatch, caplog):
+    from aird import main
+
+    def broken():
+        raise OSError("no data dir")
+
+    monkeypatch.setattr(main, "get_data_dir", broken)
+    main._prepare_database_before_fork()
+    assert "each worker will try" in caplog.text
