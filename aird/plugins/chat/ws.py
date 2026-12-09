@@ -24,12 +24,22 @@ from aird.plugins.chat.notify import (
     dispatch_e2e_need_key,
 )
 from aird.plugins.chat.sanitize import sanitize_chat_html
-from aird.plugins.chat.secret import get_enhanced_secure_hub, grace_seconds
+from aird.plugins.chat.secret import (
+    RoomGone,
+    forget_held,
+    forget_held_room,
+    get_enhanced_secure_hub,
+    grace_seconds,
+    held_frames,
+    resume_held,
+)
 from aird.plugins.chat.service import get_chat_hub
 from aird.utils.util import WebSocketConnectionManager
 
 logger = logging.getLogger(__name__)
 _ENHANCED_MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{12,80}$")
+# Presence only has to stay fresher than the 60 s window the grace check reads.
+_PRESENCE_TICK_SEC = 15.0
 
 
 def _query_available(handler) -> bool:
@@ -43,31 +53,19 @@ def msg_is_heartbeat(message) -> bool:
     return message.strip().startswith('{"type":"ping"') or message.strip().startswith('{"type": "ping"')
 
 
-def _deliver_enhanced(conn, username: str, payload: dict) -> bool:
-    """Push one enhanced frame to a local socket. False means keep it queued."""
-    if conn is None or not username:
-        return False
-    uid = chat_db.resolve_user_id(conn, username)
-    if uid is None or not get_chat_hub().is_online(uid):
-        return False
-    # Prefer a socket on this worker; remote-only presence would drop the frame.
-    if username not in get_chat_hub().local_usernames():
-        return False
-    get_chat_hub().send_to_user(uid, payload)
-    return True
-
-
 def flush_enhanced(conn) -> None:
+    """Mark this worker's users present and drop held messages past their time.
+
+    This used to poll a shared SQLite outbox every 50 ms. Nothing writes to that
+    outbox, and the polling cost two write transactions per tick in every worker.
+    """
+    held_frames().sweep()
     hub = get_enhanced_secure_hub()
     if conn is None or not hub.shares_state():
         return
     names = get_chat_hub().local_usernames()
-    if not names:
-        return
-    hub.touch_presence(names)
-    for username, payload in hub.take_outbox(names):
-        if not _deliver_enhanced(conn, username, payload):
-            hub.enqueue(username, payload)
+    if names:
+        hub.touch_presence(names)
 
 
 def _ensure_enhanced_pump(app) -> None:
@@ -80,10 +78,10 @@ def _ensure_enhanced_pump(app) -> None:
         try:
             flush_enhanced(app.settings.get("db_conn"))
         except Exception:
-            logger.debug("enhanced secure delivery failed", exc_info=True)
-        io.call_later(0.05, tick)
+            logger.debug("enhanced secure presence failed", exc_info=True)
+        io.call_later(_PRESENCE_TICK_SEC, tick)
 
-    io.call_later(0.05, tick)
+    io.call_later(_PRESENCE_TICK_SEC, tick)
 
 
 class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandler):
@@ -198,6 +196,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             ended = hub.drop_user(username)
             conn = app.settings.get("db_conn")
             for room_id, peer in ended:
+                forget_held_room(room_id)
                 self._emit_enhanced(conn, peer, {
                     "type": "enhanced_ended",
                     "room_id": room_id,
@@ -394,8 +393,27 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             return
         dispatch_e2e_need_key(self._username, conversation_id, self._user_id)
 
-    def _enhanced_error(self, message: str) -> None:
-        self.write_message(json.dumps({"type": "enhanced_error", "message": message}))
+    def _enhanced_error(
+        self,
+        message: str,
+        *,
+        room_id: str = "",
+        message_id: str = "",
+        code: str = "",
+    ) -> None:
+        """Errors name the room and message they belong to.
+
+        Clients fail only that message, or drop only that room (code "gone"),
+        instead of every send that is in flight.
+        """
+        note = {"type": "enhanced_error", "message": message}
+        if room_id:
+            note["room_id"] = room_id
+        if message_id:
+            note["message_id"] = message_id
+        if code:
+            note["code"] = code
+        self.write_message(json.dumps(note))
 
     def _push_named(self, conn, username: str, payload: dict) -> bool:
         if conn is None or not username:
@@ -482,6 +500,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         }))
         if view["ready"]:
             self._publish_enhanced_secure(conn, view)
+            self._resume_held(view["room_id"], session_id)
             return
         uid = chat_db.resolve_user_id(conn, peer)
         if uid is None:
@@ -509,11 +528,15 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             )
             # Allow same-user refresh/reconnect to take over the tab session.
             hub.bind_session(room_id, self._username, session_id, replace=True)
+        except RoomGone as exc:
+            self._enhanced_error(str(exc), room_id=room_id, code="gone")
+            return
         except ValueError as exc:
-            self._enhanced_error(str(exc))
+            self._enhanced_error(str(exc), room_id=room_id)
             return
         if view["ready"]:
             self._publish_enhanced_secure(conn, view)
+            self._resume_held(room_id, session_id)
             return
         peer = view["peer"] if self._username == view["host"] else view["host"]
         self.write_message(json.dumps({
@@ -546,27 +569,52 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                     "sig": data.get("sig"),
                 })
 
+    def _resume_held(self, room_id: str, session_id: str | None) -> None:
+        """This tab just (re)joined: send what arrived while it was away."""
+        if self._user_id is None or not self._username:
+            return
+        try:
+            resume_held(room_id, self._username, self._user_id, session_id)
+        except Exception:
+            logger.debug("enhanced held resend failed", exc_info=True)
+
     def _handle_enhanced_msg(self, conn, data: dict) -> None:
         room_id = str(data.get("room_id") or "")
         message_id = str(data.get("message_id") or "")
         if not _ENHANCED_MESSAGE_ID_RE.fullmatch(message_id):
-            self._enhanced_error("Invalid Enhanced Secure Chat message")
+            self._enhanced_error("Invalid Enhanced Secure Chat message", room_id=room_id)
             return
         try:
             peer, blob = get_enhanced_secure_hub().relay(
                 self._username, room_id, data
             )
+        except RoomGone as exc:
+            self._enhanced_error(
+                str(exc), room_id=room_id, message_id=message_id, code="gone"
+            )
+            return
         except ValueError as exc:
-            self._enhanced_error(str(exc))
+            self._enhanced_error(str(exc), room_id=room_id, message_id=message_id)
             return
         hub = get_enhanced_secure_hub()
-        peer_online = self._user_online(conn, peer) or (
-            hub.shares_state() and hub.recently_online(peer, window=600)
-        )
-        if not peer_online:
-            self._enhanced_error("Both people need to be online")
-            return
-        hub.touch_presence({self._username, peer})
+        # Chat text asks to be held: it waits here until their tab confirms it.
+        # File parts and call setup are live only; they have their own resume.
+        hold = bool(data.get("hold"))
+        if not hold:
+            peer_online = self._user_online(conn, peer) or (
+                hub.shares_state() and hub.recently_online(peer, window=600)
+            )
+            if not peer_online:
+                self._enhanced_error(
+                    "Both people need to be online",
+                    room_id=room_id,
+                    message_id=message_id,
+                    code="offline",
+                )
+                return
+        # Only the sender is known to be here. Marking the peer present would
+        # keep a room alive after they left.
+        hub.touch_presence({self._username})
         from_device = str(data.get("device_id") or "")[:80]
         from_session = str(data.get("session_id") or "")[:80]
         out = {
@@ -581,8 +629,16 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             out["device_id"] = from_device
         if from_session:
             out["session_id"] = from_session
+        if hold and not held_frames().hold(room_id, message_id, peer, out):
+            self._enhanced_error(
+                f"Too many messages are waiting for {peer}. Send more when they are back.",
+                room_id=room_id,
+                message_id=message_id,
+                code="full",
+            )
+            return
         self._emit_enhanced(conn, peer, out)
-        # Relay accept only — clients must wait for peer decrypted/part-ack for real delivery.
+        # The server has the message. Delivered and Seen come from their tab.
         self.write_message(
             json.dumps(
                 {
@@ -590,6 +646,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                     "room_id": room_id,
                     "message_id": message_id,
                     "status": "delivered",
+                    "held": hold,
                 }
             )
         )
@@ -606,6 +663,9 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             peer = get_enhanced_secure_hub().peer_for(self._username, room_id)
         except ValueError:
             return
+        if status in {"decrypted", "seen"}:
+            # Their tab has it. No worker needs to keep a copy any longer.
+            forget_held(room_id, message_id, self._username)
         note = {
             "type": "enhanced_receipt",
             "room_id": room_id,
@@ -675,6 +735,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         view = get_enhanced_secure_hub().close(self._username, room_id)
         if view is None:
             return
+        forget_held_room(room_id)
         other = view["peer"] if self._username == view["host"] else view["host"]
         note = {"type": "enhanced_ended", "room_id": room_id, "reason": "closed"}
         self.write_message(json.dumps(note))

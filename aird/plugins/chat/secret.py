@@ -1,13 +1,17 @@
 """Enhanced Secure Chats.
 
-A room relays ciphertext and acknowledgements only while both people are
-connected. Private keys never reach this process. Workers share the waiting
-room so the other person can accept; message contents are not stored.
+A room relays ciphertext and acknowledgements between two browser tabs.
+Private keys never reach this process. Workers share the waiting room so the
+other person can accept. Message contents never touch the disk: a relayed
+message waits in the sending worker's memory until the other tab confirms it,
+so a phone that sleeps or switches networks for a moment still gets it. That
+memory is dropped when the room ends.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import sqlite3
@@ -17,11 +21,23 @@ from dataclasses import dataclass, field
 
 from aird.plugins.chat.e2e import _MAX_ENHANCED_CT_CHARS, parse_e2e_payload, validate_public_jwk
 
+logger = logging.getLogger(__name__)
+
 # PWA/mobile often background the tab for several minutes with a half-open socket.
 # Keep rooms alive long enough for wake + rejoin before tearing them down.
 _GRACE_SEC = 600
 _WAIT_SEC = 15 * 60
 _PRESENCE_WINDOW = 60.0
+
+# Messages waiting for the other tab, per room, in one worker's memory.
+_HOLD_MAX_FRAMES = 200
+_HOLD_MAX_BYTES = 8 * 1024 * 1024
+# A held message never outlives the room's offline grace by much.
+_HOLD_TTL_SEC = _GRACE_SEC + 120
+
+
+class RoomGone(ValueError):
+    """The room ended, or this user is not in it."""
 
 
 @dataclass
@@ -265,7 +281,7 @@ class EnhancedSecureHub:
         with self._lock:
             room = self._rooms.get(room_id)
             if room is None or not room.has(username):
-                raise ValueError("Enhanced Secure Chat is not available")
+                raise RoomGone("This Enhanced Secure Chat has ended")
             room.pubs[username] = pub
             room.sigs[username] = signature
             return _view(room)
@@ -274,18 +290,19 @@ class EnhancedSecureHub:
         blob = parse_e2e_payload(payload, max_ct_chars=_MAX_ENHANCED_CT_CHARS)
         if self._db_path:
             return self._peer_shared(username, room_id)[0], blob
-        with self._lock:
-            room = self._rooms.get(room_id)
-            if room is None or not room.has(username) or not room.ready():
-                raise ValueError("Enhanced Secure Chat is not open")
-            return room.other(username), blob
+        return self._peer_local(username, room_id), blob
 
     def peer_for(self, username: str, room_id: str) -> str:
         if self._db_path:
             return self._peer_shared(username, room_id)[0]
+        return self._peer_local(username, room_id)
+
+    def _peer_local(self, username: str, room_id: str) -> str:
         with self._lock:
             room = self._rooms.get(room_id)
-            if room is None or not room.has(username) or not room.ready():
+            if room is None or not room.has(username):
+                raise RoomGone("This Enhanced Secure Chat has ended")
+            if not room.ready():
                 raise ValueError("Enhanced Secure Chat is not open")
             return room.other(username)
 
@@ -361,7 +378,7 @@ class EnhancedSecureHub:
             db = self._db()
             row = db.execute("SELECT * FROM rooms WHERE room_id=?", (room_id,)).fetchone()
             if row is None or username not in (row["host"], row["peer"]):
-                raise ValueError("Enhanced Secure Chat is not available")
+                raise RoomGone("This Enhanced Secure Chat has ended")
             column = "host_epk" if username == row["host"] else "peer_epk"
             db.execute(
                 f"UPDATE rooms SET {column}=? WHERE room_id=?",
@@ -377,7 +394,7 @@ class EnhancedSecureHub:
                 "SELECT * FROM rooms WHERE room_id=?", (room_id,)
             ).fetchone()
             if row is None or username not in (row["host"], row["peer"]):
-                raise ValueError("Enhanced Secure Chat is not open")
+                raise RoomGone("This Enhanced Secure Chat has ended")
             view = self._row_view(row)
             if not view["ready"]:
                 raise ValueError("Enhanced Secure Chat is not open")
@@ -455,3 +472,176 @@ def get_enhanced_secure_hub() -> EnhancedSecureHub:
 
 def grace_seconds() -> int:
     return _GRACE_SEC
+
+
+class HeldFrames:
+    """Relayed ciphertext waiting for the other tab, in this worker's memory only.
+
+    A frame is dropped when that tab confirms it, when the room ends, or after
+    _HOLD_TTL_SEC. Nothing here is written to disk.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        # room_id -> message_id -> (to_user, frame, expires_at, size)
+        self._rooms: dict[str, dict[str, tuple[str, dict, float, int]]] = {}
+
+    def hold(
+        self,
+        room_id: str,
+        message_id: str,
+        to_user: str,
+        frame: dict,
+        *,
+        now: float | None = None,
+    ) -> bool:
+        """Keep a frame for to_user. False when the room's allowance is used up."""
+        if not room_id or not message_id or not to_user:
+            return False
+        now = time.monotonic() if now is None else now
+        size = len(str(frame.get("ct") or "")) + len(str(frame.get("iv") or ""))
+        with self._lock:
+            self._sweep_locked(now)
+            bag = self._rooms.setdefault(room_id, {})
+            if message_id in bag:
+                return True
+            used = sum(item[3] for item in bag.values())
+            if len(bag) >= _HOLD_MAX_FRAMES or used + size > _HOLD_MAX_BYTES:
+                if not bag:
+                    self._rooms.pop(room_id, None)
+                return False
+            bag[message_id] = (to_user, dict(frame), now + _HOLD_TTL_SEC, size)
+            return True
+
+    def waiting_for(self, room_id: str, to_user: str, *, now: float | None = None) -> list[dict]:
+        """Frames still waiting for to_user, oldest first."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._sweep_locked(now)
+            bag = self._rooms.get(room_id) or {}
+            return [dict(item[1]) for item in bag.values() if item[0] == to_user]
+
+    def forget(self, room_id: str, message_id: str, by_user: str | None = None) -> bool:
+        """Drop one frame. by_user, when given, must be the frame's recipient."""
+        with self._lock:
+            bag = self._rooms.get(room_id)
+            item = bag.get(message_id) if bag else None
+            if item is None or (by_user and item[0] != by_user):
+                return False
+            del bag[message_id]
+            if not bag:
+                self._rooms.pop(room_id, None)
+            return True
+
+    def forget_room(self, room_id: str) -> None:
+        with self._lock:
+            self._rooms.pop(room_id, None)
+
+    def count(self) -> int:
+        with self._lock:
+            return sum(len(bag) for bag in self._rooms.values())
+
+    def sweep(self, now: float | None = None) -> None:
+        with self._lock:
+            self._sweep_locked(time.monotonic() if now is None else now)
+
+    def _sweep_locked(self, now: float) -> None:
+        for room_id in tuple(self._rooms):
+            bag = self._rooms[room_id]
+            for message_id in [mid for mid, item in bag.items() if item[2] <= now]:
+                del bag[message_id]
+            if not bag:
+                del self._rooms[room_id]
+
+
+_held = HeldFrames()
+
+
+def held_frames() -> HeldFrames:
+    return _held
+
+
+def _publish(frame: dict) -> None:
+    try:
+        from aird.plugins.chat.hub_bus import publish
+
+        publish(frame)
+    except Exception:
+        logger.debug("enhanced hold event not published", exc_info=True)
+
+
+def _send_held_local(
+    room_id: str, username: str, user_id: int, session_id: str | None
+) -> int:
+    frames = _held.waiting_for(room_id, username)
+    if not frames:
+        return 0
+    from aird.plugins.chat.service import get_chat_hub
+
+    hub = get_chat_hub()
+    for frame in frames:
+        out = dict(frame)
+        if session_id:
+            out["to_session"] = session_id
+        else:
+            out.pop("to_session", None)
+        hub.send_to_user(int(user_id), out)
+    return len(frames)
+
+
+def resume_held(
+    room_id: str, username: str, user_id: int, session_id: str | None
+) -> int:
+    """Send a tab that just (re)joined every message still waiting for it.
+
+    Each worker holds what its own sockets sent, so the others are asked too.
+    """
+    sent = _send_held_local(room_id, username, user_id, session_id)
+    _publish({
+        "op": "enhanced_resume",
+        "room_id": room_id,
+        "user": username,
+        "user_id": int(user_id),
+        "session_id": session_id or "",
+    })
+    return sent
+
+
+def forget_held(room_id: str, message_id: str, by_user: str) -> None:
+    """The recipient's tab confirmed this message, so no worker keeps it."""
+    _held.forget(room_id, message_id, by_user)
+    _publish({
+        "op": "enhanced_forget",
+        "room_id": room_id,
+        "message_id": message_id,
+        "user": by_user,
+    })
+
+
+def forget_held_room(room_id: str) -> None:
+    _held.forget_room(room_id)
+    _publish({"op": "enhanced_forget_room", "room_id": room_id})
+
+
+def on_bus_frame(frame: dict) -> None:
+    """Hold events from other workers. They never carry message contents."""
+    op = frame.get("op")
+    room_id = str(frame.get("room_id") or "")
+    if not room_id:
+        return
+    if op == "enhanced_forget":
+        by_user = str(frame.get("user") or "")
+        if by_user:
+            _held.forget(room_id, str(frame.get("message_id") or ""), by_user)
+    elif op == "enhanced_forget_room":
+        _held.forget_room(room_id)
+    elif op == "enhanced_resume":
+        try:
+            user_id = int(frame.get("user_id"))
+        except (TypeError, ValueError):
+            return
+        username = str(frame.get("user") or "")
+        if username:
+            _send_held_local(
+                room_id, username, user_id, str(frame.get("session_id") or "") or None
+            )

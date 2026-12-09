@@ -303,6 +303,11 @@ def _worker_loop(addr, on_frame, on_connect) -> None:
 
 _PENDING_MAX = 500
 _PENDING_AGE = 20.0
+# Frames worth resending after a short hub outage: deliveries, and the
+# Enhanced Secure Chat events that resend or drop held messages.
+_QUEUED_OPS = frozenset(
+    {"deliver", "enhanced_resume", "enhanced_forget", "enhanced_forget_room"}
+)
 _pending: list[tuple[float, bytes]] = []
 
 
@@ -341,7 +346,7 @@ def publish(frame: dict) -> bool:
             except OSError:
                 logger.debug("chat hub publish failed", exc_info=True)
         # Link is down. Keep the frame and resend when the worker reconnects.
-        if frame.get("op") == "deliver":
+        if frame.get("op") in _QUEUED_OPS:
             _pending.append((time.monotonic(), packet))
             if len(_pending) > _PENDING_MAX:
                 del _pending[: len(_pending) - _PENDING_MAX]
