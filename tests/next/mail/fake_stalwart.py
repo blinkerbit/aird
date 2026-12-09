@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import tornado.web
@@ -254,6 +255,12 @@ class JmapWorld:
         self.accounts: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail_methods: dict[str, dict[str, Any]] = {}
+        #: Like Stalwart's SMTP FUTURERELEASE limit: refuse HOLDUNTIL further ahead.
+        self.max_hold_s: int | None = None
+        self.hold_refusal = "Server rejected MAIL-FROM: 501 5.5.4 Requested release time exceeds maximum of {until}."
+        #: A SetError every EmailSubmission/set create gets, when set.
+        self.submission_refusal: dict[str, Any] | None = None
+        self.clock = lambda: datetime.now(timezone.utc)
 
     def account(self, account_id: str) -> dict[str, Any]:
         return self.accounts.setdefault(account_id, {
@@ -376,6 +383,16 @@ class JmapWorld:
                 if spec.get("emailId") not in acc["emails"]:
                     not_created[creation_id] = {"type": "invalidProperties", "properties": ["emailId"]}
                     continue
+                if self.submission_refusal is not None:
+                    not_created[creation_id] = dict(self.submission_refusal)
+                    continue
+                hold = (((spec.get("envelope") or {}).get("mailFrom") or {}).get("parameters") or {}).get("HOLDUNTIL")
+                if hold and self.max_hold_s is not None:
+                    latest = self.clock() + timedelta(seconds=self.max_hold_s)
+                    if datetime.fromisoformat(hold.replace("Z", "+00:00")) > latest:
+                        not_created[creation_id] = {"type": "forbiddenMailFrom", "description": self.hold_refusal.format(
+                            until=latest.strftime("%Y-%m-%dT%H:%M:%SZ"), seconds=self.max_hold_s)}
+                        continue
                 sub_id = f"S{len(acc['submissions']) + 1}"
                 acc["submissions"][sub_id] = {"id": sub_id, "undoStatus": "pending", **spec}
                 created[creation_id] = {"id": sub_id, "undoStatus": "pending"}

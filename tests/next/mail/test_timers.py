@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 import pytest
 
@@ -63,6 +64,7 @@ async def world(conn, stalwart, flags_on, monkeypatch):
     next_live.set_transport(lambda username, payload: found.notes.append(payload))
     monkeypatch.setattr(timers, "_deliver", lambda **kw: found.pushes.append(kw))
     found.fake = stalwart
+    monkeypatch.setattr(timers, "_learned_hold_s", None)
     yield found
     next_live.set_transport(None)
 
@@ -159,14 +161,48 @@ async def test_send_later_defers_until_the_server_can_hold_it(world):
                                                          "sendAt": iso(send_at)}))
     assert row["state"] == "pending" and row["attempts"] == 0
     due = timers.parse_time(row["dueAt"])
-    expected = send_at - timedelta(seconds=2592000 - timers.HOLD_SAFETY_S)
+    # The session says 30 days, but Stalwart's SMTP queue holds at most 7.
+    expected = send_at - timedelta(seconds=timers.MAX_HOLD_S - timers.HOLD_SAFETY_S)
     assert abs((due - expected).total_seconds()) <= 1
     assert world.account("g")["submissions"] == {}
 
 
+@pytest.mark.parametrize("refusal", [
+    "Server rejected MAIL-FROM: 501 5.5.4 Requested release time exceeds maximum of {until}.",
+    "Server rejected MAIL-FROM: 501 5.5.4 Requested hold time exceeds maximum of {seconds} seconds.",
+])
+async def test_send_later_learns_a_shorter_hold_limit(world, refusal):
+    _draft(world)
+    world.max_hold_s, world.hold_refusal = 2 * 86400, refusal
+    send_at = now() + timedelta(days=5)
+    queue = FakeQueue()
+    row = await queue.run(queue.add("mail.send_later", {"accountId": "g", "emailId": "D1", "identityId": "I1",
+                                                         "sendAt": iso(send_at)}))
+    assert row["state"] == "pending" and row["attempts"] == 0, row.get("lastError")
+    assert world.account("g")["submissions"] == {}
+    assert abs(timers._learned_hold_s - 2 * 86400) <= 2
+    due = timers.parse_time(row["dueAt"])
+    assert abs((due - (send_at - timedelta(seconds=2 * 86400 - timers.HOLD_SAFETY_S))).total_seconds()) <= 2
+    # When it is due again, the hold fits.
+    world.clock = lambda: due
+    with mock.patch.object(timers, "_now", return_value=due):
+        row = await queue.run(row)
+    assert row["state"] == "done" and len(world.account("g")["submissions"]) == 1
+
+
+async def test_a_forbidden_mail_from_that_is_not_about_time_fails(world):
+    _draft(world)
+    world.submission_refusal = {"type": "forbiddenMailFrom", "description": "not one of your addresses"}
+    queue = FakeQueue()
+    row = await queue.run(queue.add("mail.send_later", {"accountId": "g", "emailId": "D1", "identityId": "I1",
+                                                         "sendAt": iso(now() + timedelta(days=2))}))
+    assert row["state"] == "failed" and "forbiddenMailFrom" in row["lastError"]
+    assert timers._learned_hold_s is None
+
+
 async def test_send_later_submits_with_holduntil_once(world):
     _draft(world)
-    send_at = now() + timedelta(days=20)
+    send_at = now() + timedelta(days=5)
     queue = FakeQueue()
     row = queue.add("mail.send_later", {"accountId": "g", "emailId": "D1", "identityId": "I1", "sendAt": iso(send_at)})
     assert (await queue.run(row))["state"] == "done"
