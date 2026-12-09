@@ -13,7 +13,7 @@
 //   '@engine/testing'  tests only.
 //   lib          lib, contracts; only lib/legacy may import '@legacy/*'.
 //   contracts    contracts only.
-//   actions, query  themselves, contracts, lib, '@engine'.
+//   actions, query  themselves, kit, contracts, lib, '@engine'.
 //   shell        anything except section internals; only the generated
 //                registry imports apps/<id>/manifest.
 //
@@ -105,8 +105,8 @@ function check(fromRel, target) {
       return tArea === 'contracts' ? null : 'Contracts may import only contracts.';
     case 'actions':
     case 'query':
-      if (same || ['contracts', 'lib'].includes(tArea) || t === 'engine/index') return null;
-      return `${area} may import only itself, contracts, lib and '@engine'.`;
+      if (same || ['kit', 'contracts', 'lib'].includes(tArea) || t === 'engine/index') return null;
+      return `${area} may import only itself, kit, contracts, lib and '@engine'.`;
     case 'shell':
       if (tArea === 'apps' || tArea === 'public') {
         return fromRel === 'shell/sections.generated.ts' && /^apps\/[^/]+\/manifest$/.test(t)
