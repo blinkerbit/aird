@@ -529,6 +529,230 @@
         "maxConcurrentUpload": { "type": "integer", "minimum": 1 },
         "requestsPerMinute": { "type": "integer", "minimum": 1 }
       }
+    },
+    "MailId": {
+      "title": "MailId",
+      "description": "A JMAP id: account, email, mailbox, blob.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,255}$"
+    },
+    "MailFileAttached": {
+      "title": "MailFileAttached",
+      "description": "201 from POST /api/mail/files/attach {accountId, path}: a file from Files uploaded to the person's mail account, ready for Email/set attachments.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "blobId", "type", "size", "name"],
+      "properties": {
+        "accountId": {"$ref": "#/definitions/MailId"},
+        "blobId": {"$ref": "#/definitions/MailId"},
+        "type": {"type": "string", "minLength": 1, "maxLength": 255},
+        "size": {"type": "integer", "minimum": 0},
+        "name": {"type": "string", "minLength": 1, "maxLength": 255}
+      }
+    },
+    "MailFileSaved": {
+      "title": "MailFileSaved",
+      "description": "201 from POST /api/mail/files/save {accountId, blobId, name, folder?}: where the attachment landed in Files. A taken name gets ' (1)', ' (2)' ...; folder defaults to 'Mail attachments'.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "name", "size"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "name": {"type": "string", "minLength": 1, "maxLength": 255},
+        "size": {"type": "integer", "minimum": 0}
+      }
+    },
+    "MailImagesSigned": {
+      "title": "MailImagesSigned",
+      "description": "POST /api/mail/img/sign {urls: [..200]}: each remote image URL mapped to its same-origin proxy path (signed, bound to the person, valid about 7 days), or null when it cannot be proxied.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["urls"],
+      "properties": {
+        "urls": {
+          "type": "object",
+          "maxProperties": 200,
+          "additionalProperties": {
+            "oneOf": [
+              {"type": "string", "pattern": "^/api/mail/img/[A-Za-z0-9_-]{8,6000}\\.[A-Za-z0-9_-]{16,64}$"},
+              {"type": "null"}
+            ]
+          }
+        }
+      }
+    },
+    "MailUnsubscribe": {
+      "title": "MailUnsubscribe",
+      "description": "POST /api/mail/unsubscribe {accountId, emailId}: done with an RFC 8058 one-click POST (only for DKIM-signed List-Unsubscribe headers), or what the person can do by hand and why not.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["done", "method", "status"],
+          "properties": {
+            "done": {"const": true},
+            "method": {"const": "oneClick"},
+            "status": {"type": "integer", "minimum": 100, "maximum": 599}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["done", "method", "reason"],
+          "properties": {
+            "done": {"const": false},
+            "method": {"const": "manual"},
+            "url": {"type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://", "maxLength": 8192},
+            "mailto": {"type": "string", "pattern": "^[Mm][Aa][Ii][Ll][Tt][Oo]:", "maxLength": 8192},
+            "reason": {"type": "string", "pattern": "^(no_unsubscribe_header|no_one_click|not_signed|one_click_failed: .{1,200})$"}
+          }
+        }
+      ]
+    },
+    "MailLinkHop": {
+      "title": "MailLinkHop",
+      "description": "One step of a link check: the status it answered, or why it could not be reached.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url", "status"],
+          "properties": {
+            "url": {"type": "string", "minLength": 1, "maxLength": 8192},
+            "status": {"type": "integer", "minimum": 100, "maximum": 599}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url", "error"],
+          "properties": {
+            "url": {"type": "string", "minLength": 1, "maxLength": 8192},
+            "error": {"type": "string", "pattern": "^[a-z][a-z_]{0,63}$"}
+          }
+        }
+      ]
+    },
+    "MailLinkCheck": {
+      "title": "MailLinkCheck",
+      "description": "POST /api/mail/links/check {url}: where a link really goes, followed through the safe fetcher (at most 10 redirects).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "final", "hops"],
+      "properties": {
+        "url": {"type": "string", "minLength": 1, "maxLength": 8192},
+        "final": {"type": "string", "minLength": 1, "maxLength": 8192},
+        "status": {"type": "integer", "minimum": 100, "maximum": 599},
+        "hops": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"$ref": "#/definitions/MailLinkHop"}}
+      }
+    },
+    "MailActDone": {
+      "title": "MailActDone",
+      "description": "POST /api/mail/act {token} (a PushAction button): the action was carried out.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "action"],
+      "properties": {
+        "ok": {"const": true},
+        "action": {"enum": ["archive", "read"]}
+      }
+    },
+    "MailHealth": {
+      "title": "MailHealth",
+      "description": "GET /api/mail/health (admins only; also the mail package's health() for the admin page). Never contains a secret.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "flags", "stalwart", "gateway", "live", "flaggedAccounts", "recentEvents"],
+      "properties": {
+        "at": {"type": "number"},
+        "flags": {"type": "object", "additionalProperties": {"type": "boolean"}},
+        "stalwart": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["configured", "url", "allowed", "staging"],
+          "properties": {
+            "configured": {"type": "boolean"},
+            "url": {"type": "string", "maxLength": 512},
+            "allowed": {"type": "boolean"},
+            "staging": {"type": "boolean"}
+          }
+        },
+        "gateway": {
+          "description": "Counters of this worker since it started.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["since", "requests", "refusals", "upstreamErrors", "lastError"],
+          "properties": {
+            "since": {"type": "number"},
+            "requests": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+            "refusals": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+            "upstreamErrors": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+            "lastError": {
+              "oneOf": [
+                {"type": "null"},
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["at", "type", "detail"],
+                  "properties": {"at": {"type": "number"}, "type": {"type": "string"}, "detail": {"type": "string"}}
+                }
+              ]
+            }
+          }
+        },
+        "live": {
+          "description": "The live bridge's last saved snapshot (streams by state, per-person state, errors).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["snapshot", "updatedAt"],
+          "properties": {
+            "snapshot": {"type": ["object", "null"]},
+            "updatedAt": {"type": ["number", "null"]}
+          }
+        },
+        "flaggedAccounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["username", "reason", "source", "flaggedAt", "recoveredAt"],
+            "properties": {
+              "username": {"type": "string"},
+              "reason": {"type": "string"},
+              "source": {"type": "string"},
+              "flaggedAt": {"type": "number"},
+              "recoveredAt": {"type": ["number", "null"]}
+            }
+          }
+        },
+        "recentEvents": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at", "source", "username", "kind", "detail"],
+            "properties": {
+              "at": {"type": "number"},
+              "source": {"type": "string"},
+              "username": {"type": "string"},
+              "kind": {"type": "string"},
+              "detail": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "MailHealthRepaired": {
+      "title": "MailHealthRepaired",
+      "description": "POST /api/mail/health/repair {username} (admins only): the person has a new Aird service password and the flag is cleared.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "username"],
+      "properties": {
+        "ok": {"const": true},
+        "username": {"type": "string", "minLength": 1, "maxLength": 128}
+      }
     }
   }
 }
