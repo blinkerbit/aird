@@ -4,11 +4,21 @@ import { expect, test } from '@playwright/test';
 import { signIn, xsrfToken } from './auth';
 import { kitInfo, stagingBaseURL } from './kit';
 
+const baseURL = stagingBaseURL();
+// The kit's TLS edge (base_url_tls) has a certificate from Caddy's internal CA.
+const tls = baseURL.startsWith('https:');
+
 // Full Chromium in new headless mode, not Playwright's default headless shell. The
 // shell stops a page's service worker about 100 ms after each start, so the fetches
 // it was handling fail with net::ERR_FAILED: today's /chat list then stays empty in
 // about 5 of 6 loads. Chrome keeps an idle worker for 30 s, and so does this build.
-test.use({ baseURL: stagingBaseURL(), channel: 'chromium' });
+test.use({
+  baseURL,
+  channel: 'chromium',
+  // Over TLS: the switch lets Chrome register the service worker, and
+  // ignoreHTTPSErrors covers Playwright's own API requests.
+  ...(tls ? { ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } } : {}),
+});
 
 test('ana sees her seeded files', async ({ page }) => {
   await signIn(page, 'ana', '/files/');
@@ -63,7 +73,8 @@ test('ana reads seeded mail through Aird', async ({ page }) => {
 test('the edge ignores forged identity headers', async ({ browser }) => {
   // Signed in as ana, a request that claims to be ben must still be ana.
   const context = await browser.newContext({
-    baseURL: stagingBaseURL(),
+    baseURL,
+    ignoreHTTPSErrors: tls,
     extraHTTPHeaders: { 'X-authentik-username': 'ben', 'X-Aird-Authentik-Secret': 'guessed' },
   });
   const page = await context.newPage();
