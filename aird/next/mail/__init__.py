@@ -21,9 +21,9 @@ from typing import Any
 
 
 def routes() -> list:
-    from aird.next.mail import gateway
+    from aird.next.mail import gateway, push_actions
 
-    return [*gateway.routes()]
+    return [*gateway.routes(), *push_actions.routes()]
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -33,11 +33,15 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 
 def jobs() -> list:
-    return []
+    from aird.next.mail import live
+
+    return live.jobs()
 
 
 def live_areas() -> list:
-    return []
+    from aird.next.mail import live
+
+    return live.live_areas()
 
 
 def timer_handlers() -> dict[str, Any]:
