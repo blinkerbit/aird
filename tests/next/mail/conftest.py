@@ -1,0 +1,180 @@
+"""Shared fixtures for the mail server tests: an Aird database, a fake Stalwart, the gateway."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+import pytest
+import tornado.web
+from tornado.httpclient import AsyncHTTPClient
+from tornado.httpserver import HTTPServer
+from tornado.simple_httpclient import SimpleAsyncHTTPClient
+from tornado.testing import bind_unused_port
+
+from aird.next import contracts, flags
+from aird.next.mail import creds, gateway, policy, upstream
+from aird.next.mail import db as mail_db
+from tests.next.mail.fake_stalwart import FakeStalwart
+
+try:
+    import fastjsonschema
+
+    VALIDATORS = {
+        name: fastjsonschema.compile(contracts.definition(name))
+        for name in ("ApiError", "GatewayError", "GatewayLimits", "LiveState", "Notify", "PushPayloadV2",
+                     "Timer")
+    }
+except ImportError:  # schema checks run where fastjsonschema is installed (scripts/pytest-next.sh)
+    VALIDATORS = {}
+
+MAIL_SECRET = "test-mail-secret-0123456789abcdef"
+XSRF = "0123456789abcdef0123456789abcdef"
+
+
+def check(name: str, data: Any) -> Any:
+    """Validate *data* against wire-schema definition *name* (when fastjsonschema is present)."""
+    validator = VALIDATORS.get(name)
+    if validator is not None:
+        validator(data)
+    return data
+
+
+@pytest.fixture
+def conn(monkeypatch):
+    from aird.db import init_db
+
+    monkeypatch.setenv("AIRD_MAIL_SECRET", MAIL_SECRET)
+    monkeypatch.delenv("AIRD_STAGING", raising=False)
+    monkeypatch.delenv("AIRD_STALWART_TOKEN", raising=False)
+    monkeypatch.delenv("AIRD_STALWART_URL", raising=False)
+    connection = sqlite3.connect(":memory:")
+    init_db(connection)
+    mail_db.set_conn(connection)
+    upstream.sessions._items.clear()
+    creds._create_failed_at.clear()
+    creds._local_locks.clear()
+    gateway._uploads_active.clear()
+    monkeypatch.setattr(gateway, "limiter", policy.RateLimiter(policy.OUR_LIMITS["requestsPerMinute"]))
+    yield connection
+    mail_db.set_conn(None)
+    upstream.sessions._items.clear()
+    connection.close()
+
+
+@pytest.fixture
+async def stalwart(conn, monkeypatch):
+    fake = FakeStalwart()
+    fake.start()
+    monkeypatch.setenv("AIRD_STALWART_URL", fake.url)
+    # The process-wide client belongs to one event loop; each test has its own.
+    client = SimpleAsyncHTTPClient(force_instance=True, max_clients=64, max_body_size=1 << 40)
+    upstream.set_http_client(client)
+    yield fake
+    upstream.set_http_client(None)
+    client.close()
+    fake.stop()
+
+
+def add_person(conn, fake: FakeStalwart | None, username: str, *, account: str, secret: str = "s3cret-app-pass",
+               shared: dict[str, str] | None = None, store_secret: bool = True) -> str:
+    """A person with an Aird user row, a mailbox row and (optionally) a Stalwart login."""
+    from aird.mail import store
+
+    conn.execute(
+        "INSERT OR IGNORE INTO users (username, password_hash, role, active, created_at) VALUES (?, '', 'user', 1, '')",
+        (username,),
+    )
+    conn.commit()
+    login = f"{username}@mailserver.test"
+    store.save_mailbox(conn, username, login, account, secret if store_secret else "")
+    if fake is not None:
+        fake.add_user(login, secret, account, shared)
+    return login
+
+
+class _TestAuth:
+    """Signed in as the X-Test-User header."""
+
+    def get_current_user(self):
+        name = self.request.headers.get("X-Test-User")
+        if not name:
+            return None
+        return {"username": name, "role": "user", "must_change_password": False}
+
+
+def with_test_auth(routes: list) -> list:
+    out = []
+    for item in routes:
+        pattern, handler, *rest = item
+        out.append((pattern, type(handler.__name__, (_TestAuth, handler), {}), *rest))
+    return out
+
+
+class Server:
+    """A running Tornado app plus a client that speaks to it as a signed-in person."""
+
+    def __init__(self, routes: list, conn: sqlite3.Connection, **settings: Any) -> None:
+        self.app = tornado.web.Application(
+            with_test_auth(routes), cookie_secret="test-secret", xsrf_cookies=True, db_conn=conn, **settings
+        )
+        sock, self.port = bind_unused_port()
+        self.server = HTTPServer(self.app, max_buffer_size=200 * 1024 * 1024)
+        self.server.add_sockets([sock])
+        self.client = AsyncHTTPClient(force_instance=True, max_body_size=1 << 40)
+
+    def url(self, path: str) -> str:
+        return f"http://127.0.0.1:{self.port}{path}"
+
+    async def call(self, path: str, method: str = "GET", body: Any = None, *, user: str | None = "ana",
+                   headers: dict[str, str] | None = None, xsrf: bool = True, **kwargs: Any):
+        send = {"Accept": "application/json", **(headers or {})}
+        if user:
+            send["X-Test-User"] = user
+        if xsrf and method not in ("GET", "HEAD"):
+            send["Cookie"] = f"_xsrf={XSRF}"
+            send["X-XSRFToken"] = XSRF
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body)
+            send.setdefault("Content-Type", "application/json")
+        response = await self.client.fetch(
+            self.url(path), method=method, body=body, headers=send, raise_error=False, follow_redirects=False,
+            allow_nonstandard_methods=True, request_timeout=60, **kwargs,
+        )
+        return response, self.check_body(response)
+
+    @staticmethod
+    def check_body(response) -> Any:
+        ctype = response.headers.get("Content-Type", "")
+        if not response.body or not ("json" in ctype):
+            return None
+        data = json.loads(response.body)
+        if response.code >= 400 and isinstance(data, dict):
+            if str(data.get("type", "")).startswith("urn:aird:gateway:"):
+                assert ctype.startswith("application/problem+json")
+                check("GatewayError", data)
+                assert data["status"] == response.code
+            elif "error" in data:
+                check("ApiError", data)
+        return data
+
+    def close(self) -> None:
+        self.client.close()
+        self.server.stop()
+
+
+@pytest.fixture
+def flags_on(monkeypatch):
+    on = {flags.MAIL_GATEWAY, flags.MAIL_LIVE, flags.NEXT_TIMERS, flags.IMAGE_PROXY}
+    monkeypatch.setattr(flags, "enabled", lambda name: name in on)
+    return on
+
+
+@pytest.fixture
+async def gw(conn, stalwart, flags_on):
+    server = Server(gateway.routes(), conn)
+    server.fake = stalwart
+    server.conn = conn
+    yield server
+    server.close()
