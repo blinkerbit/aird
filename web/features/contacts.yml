@@ -1,0 +1,147 @@
+# Features owned by "contacts", from the mail/calendar feature catalog.
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+# Sources: S Stalwart, B Bulwark (checklist only, never its code), A Aird, New.
+section: contacts
+items:
+  - id: contacts.8.address-books
+    title: Address books
+    from: catalog 8. Contacts
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: create, rename, set default, share (read, read & write, manager), delete. (B, S)
+  - id: contacts.8.list
+    title: List
+    from: catalog 8. Contacts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: >-
+      - A–Z groups; sort by first or last name. (B)
+
+      - Stalwart sorts only by date, so names are sorted in the client.
+
+      - Search; filters for company, title, location, domain, birthday month, and has email, phone
+      or photo. (B)
+  - id: contacts.8.bulk-actions
+    title: Bulk actions
+    from: catalog 8. Contacts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: email, add to group, new group, move, merge, export, delete. (B)
+  - id: contacts.8.contact-details
+    title: Contact details
+    from: catalog 8. Contacts
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: >-
+      - Email, call, edit, print.
+
+      - Every JSContact field: emails, phones, addresses in country order, online accounts,
+      organisations, anniversaries with ages, pronouns, languages, notes, groups, calendar links,
+      related people, keys. (B, S)
+  - id: contacts.8.activity
+    title: Activity
+    from: catalog 8. Contacts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: recent mail with this person and upcoming events. (B)
+  - id: contacts.8.editor
+    title: Editor
+    from: catalog 8. Contacts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - Person or organisation; name parts; phone labels.
+      - Organisation autocomplete; address layout by country.
+      - Fields the form doesn't show are kept. (B)
+  - id: contacts.8.photos
+    title: Photos
+    from: catalog 8. Contacts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: upload, resize, cache. (B)
+  - id: contacts.8.groups
+    title: Groups
+    from: catalog 8. Contacts
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: members; email the whole group. (B, S)
+  - id: contacts.8.categories
+    title: Categories
+    from: catalog 8. Contacts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: rename, or delete with undo. (B)
+  - id: contacts.8.directory
+    title: Directory
+    from: catalog 8. Contacts
+    sources:
+      - A
+    status: todo
+    test: null
+    detail: Aird's users. Stalwart's directory lookup is off by default. (A)
+  - id: contacts.8.duplicates
+    title: Duplicates
+    from: catalog 8. Contacts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: found and merged, with a preview and undo. (B)
+  - id: contacts.8.import
+    title: Import
+    from: catalog 8. Contacts
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - vCard 2.1, 3.0 and 4.0, including Apple and Android variants.
+      - CSV with Google and Outlook columns, or a manual mapping.
+      - Duplicates are skipped or updated. (B)
+  - id: contacts.8.export
+    title: Export
+    from: catalog 8. Contacts
+    sources: []
+    status: todo
+    test: null
+    detail: vCard (B); CSV, which Bulwark lacks (New).
+  - id: contacts.8.trusted-senders
+    title: Trusted senders
+    from: catalog 8. Contacts
+    sources:
+      - B
+      - S
+    status: todo
+    test: null
+    detail: book, which drives "load images" and spam trust. Stalwart already trusts senders who are in
+      your contacts. (B, S)
+  - id: contacts.8.person-page-across-apps
+    title: Person page across apps
+    from: catalog 8. Contacts
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: mail, meetings, files, chats, bookings, and the person's local time. (New)

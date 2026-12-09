@@ -1,0 +1,92 @@
+"""The wire schema and the gateway allowlist: the server's half of the contract."""
+
+from __future__ import annotations
+
+import pytest
+
+from aird.next import contracts, live
+
+fastjsonschema = pytest.importorskip("fastjsonschema")
+
+_validators: dict[str, object] = {}
+
+
+def validate(name: str, value: object) -> None:
+    if name not in _validators:
+        _validators[name] = fastjsonschema.compile(contracts.definition(name))
+    _validators[name](value)  # raises JsonSchemaException
+
+
+def test_every_definition_compiles():
+    for name in contracts.wire_schema()["definitions"]:
+        validate_fn = fastjsonschema.compile(contracts.definition(name))
+        assert callable(validate_fn)
+
+
+def test_unknown_definition_is_an_error():
+    with pytest.raises(KeyError):
+        contracts.definition("NoSuchThing")
+
+
+REFUSED_PREFIXES = (
+    "PushSubscription/",
+    "x:Account/",
+    "x:Domain/",
+    "x:AppPassword/",
+    "x:ApiKey/",
+    "x:Passkey/",
+    "x:OAuthGrant/",
+    "x:PublicKey/",
+    "x:SystemSettings/",
+)
+
+
+def test_allowlist_never_lets_account_control_through():
+    allowed = contracts.allowed_jmap_methods()
+    assert "Email/get" in allowed and "Core/echo" in allowed
+    assert "Principal/set" not in allowed
+    assert not [m for m in allowed if m.startswith(REFUSED_PREFIXES)]
+    data = contracts.gateway_allowlist()
+    overlap = set(data["allowed"]) & set(data["alwaysRefused"]["methods"])
+    assert not overlap, f"allowed and refused at once: {sorted(overlap)}"
+
+
+def test_allowlist_entries_are_well_formed():
+    import re
+
+    shape = re.compile(r"^(x:)?[A-Z][A-Za-z]+/[a-z][A-Za-z]+$")
+    data = contracts.gateway_allowlist()
+    bad = [m for m in data["allowed"] if not shape.match(m)]
+    assert not bad
+    assert len(set(data["allowed"])) == len(data["allowed"]), "duplicate methods"
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    messages: list[tuple[str, dict]] = []
+    monkeypatch.setattr(live, "_transport", lambda user, payload: messages.append((user, payload)))
+    return messages
+
+
+def test_live_messages_match_the_schema(sent):
+    assert live.publish_state("ana", "mail:a1", {"Email": "s1", "Mailbox": "s2"}, account_id="a1")
+    assert live.publish_presence(
+        "ana", "mail:a1", user={"username": "ben", "name": "Ben"}, state="replying",
+        ref={"kind": "mail.thread", "id": "T1"},
+    )
+    nid = live.notify("ana", kind="mail.new", title="Ben", body="Lunch?", url="/mail?thread=T1")
+    assert [user for user, _ in sent] == ["ana", "ana", "ana"]
+    validate("LiveState", sent[0][1])
+    validate("LivePresence", sent[1][1])
+    validate("Notify", sent[2][1])
+    assert sent[2][1]["notifyId"] == nid
+
+
+def test_samples_of_client_messages_match_the_schema():
+    validate("LiveSubscribe", {"type": "live_subscribe", "topics": ["mail:a1", "settings"]})
+    validate(
+        "LivePresenceSend",
+        {"type": "live_presence", "topic": "mail:a1", "state": "viewing"},
+    )
+    with pytest.raises(fastjsonschema.JsonSchemaException):
+        validate("LiveSubscribe", {"type": "live_subscribe", "topics": ["Not A Topic"]})

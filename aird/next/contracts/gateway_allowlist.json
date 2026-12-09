@@ -1,0 +1,69 @@
+{
+  "$comment": "JMAP methods the Aird mail gateway (/api/mail/jmap) forwards to Stalwart as the signed-in person. Everything else is refused with urn:aird:gateway:forbiddenMethod. The person's Stalwart credential can do more than this (change the password, manage app passwords, API keys, passkeys and OAuth grants), so the list is the guard: those go through Aird's own endpoints. Change only through the foundation session, with a test for each addition.",
+  "version": 1,
+  "allowed": [
+    "Core/echo",
+
+    "Mailbox/get", "Mailbox/changes", "Mailbox/query", "Mailbox/queryChanges", "Mailbox/set",
+    "Thread/get", "Thread/changes",
+    "Email/get", "Email/changes", "Email/query", "Email/queryChanges", "Email/set",
+    "Email/copy", "Email/import", "Email/parse",
+    "SearchSnippet/get",
+    "Identity/get", "Identity/changes", "Identity/set",
+    "EmailSubmission/get", "EmailSubmission/changes", "EmailSubmission/query",
+    "EmailSubmission/queryChanges", "EmailSubmission/set",
+    "VacationResponse/get", "VacationResponse/set",
+    "SieveScript/get", "SieveScript/changes", "SieveScript/query", "SieveScript/set",
+    "SieveScript/validate",
+    "Quota/get", "Quota/changes", "Quota/query", "Quota/queryChanges",
+    "Blob/get", "Blob/lookup", "Blob/copy", "Blob/upload",
+
+    "AddressBook/get", "AddressBook/changes", "AddressBook/set",
+    "ContactCard/get", "ContactCard/changes", "ContactCard/query", "ContactCard/queryChanges",
+    "ContactCard/set", "ContactCard/copy",
+
+    "Calendar/get", "Calendar/changes", "Calendar/set",
+    "CalendarEvent/get", "CalendarEvent/changes", "CalendarEvent/query",
+    "CalendarEvent/queryChanges", "CalendarEvent/set", "CalendarEvent/copy", "CalendarEvent/parse",
+    "CalendarEventNotification/get", "CalendarEventNotification/changes",
+    "CalendarEventNotification/query", "CalendarEventNotification/queryChanges",
+    "CalendarEventNotification/set",
+    "ParticipantIdentity/get", "ParticipantIdentity/changes", "ParticipantIdentity/set",
+    "Principal/get", "Principal/changes", "Principal/query", "Principal/getAvailability",
+    "ShareNotification/get", "ShareNotification/changes", "ShareNotification/query",
+    "ShareNotification/set",
+
+    "x:MailRule/get", "x:MailRule/changes", "x:MailRule/query", "x:MailRule/set",
+    "x:BlockedSender/get", "x:BlockedSender/changes", "x:BlockedSender/query", "x:BlockedSender/set",
+    "x:SafeSender/get", "x:SafeSender/changes", "x:SafeSender/query", "x:SafeSender/set",
+    "x:MaskedEmail/get", "x:MaskedEmail/changes", "x:MaskedEmail/query", "x:MaskedEmail/set",
+    "x:CalendarSettings/get", "x:CalendarSettings/set"
+  ],
+  "pendingDayOneCheck": {
+    "$comment": "Allowed above, but the mail-server session must first confirm the person's own credential reaches them on Stalwart 1.2.2; drop any that need the admin token.",
+    "methods": [
+      "x:MailRule/*", "x:BlockedSender/*", "x:SafeSender/*", "x:MaskedEmail/*", "x:CalendarSettings/*"
+    ]
+  },
+  "argumentGuards": {
+    "Mailbox/set": "onDestroyRemoveEmails must be absent or false; the app moves mail to Trash first.",
+    "Email/import": "Only blobs uploaded through this gateway by the same person.",
+    "Blob/copy": "fromAccountId and accountId must both be accounts in this person's session."
+  },
+  "alwaysRefused": {
+    "$comment": "Never allowed, even if added above by mistake; tests check each one.",
+    "methods": [
+      "PushSubscription/get", "PushSubscription/set",
+      "Principal/set",
+      "x:Account/get", "x:Account/set", "x:Account/query",
+      "x:Domain/get", "x:Domain/set", "x:Domain/query",
+      "x:AppPassword/get", "x:AppPassword/set", "x:AppPassword/query",
+      "x:ApiKey/get", "x:ApiKey/set", "x:ApiKey/query",
+      "x:Passkey/get", "x:Passkey/set",
+      "x:OAuthGrant/get", "x:OAuthGrant/set",
+      "x:PublicKey/get", "x:PublicKey/set",
+      "x:AccountSettings/set",
+      "x:SystemSettings/get", "x:SystemSettings/set"
+    ]
+  }
+}

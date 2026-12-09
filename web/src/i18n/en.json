@@ -1,0 +1,11 @@
+{
+  "app.name": "Aird",
+  "shell.loading": "Loading…",
+  "shell.sections": "{count} sections ready",
+  "shell.offline": "You're offline. Changes will be sent when you're back.",
+  "shell.reload": "Aird was updated. Reload to get the new version.",
+  "action.undo": "Undo",
+  "action.retry": "Try again",
+  "action.close": "Close",
+  "error.generic": "Something went wrong."
+}

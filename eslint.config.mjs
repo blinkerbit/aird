@@ -1,5 +1,137 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import globals from "globals";
 import sonarjs from "eslint-plugin-sonarjs";
+import tseslint from "typescript-eslint";
+import airdWeb from "./scripts/eslint-plugin-aird-web.mjs";
+
+// ---------------------------------------------------------------------------
+// New web app (web/): strict TypeScript plus the rules in web/README.md.
+// ---------------------------------------------------------------------------
+const webDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "web");
+const webFiles = ["web/src/**/*.{ts,tsx}", "web/tests/**/*.{ts,tsx}"];
+
+/** Syntax banned in web/. Each group can be lifted for one folder below. */
+const webBans = {
+  html: [
+    {
+      selector: "AssignmentExpression[left.property.name=/^(innerHTML|outerHTML)$/]",
+      message: "No innerHTML. Render with Preact; mail HTML goes through lib/sanitize.",
+    },
+    {
+      selector: "CallExpression[callee.property.name='insertAdjacentHTML']",
+      message: "No insertAdjacentHTML. Render with Preact.",
+    },
+    {
+      selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+      message: "Only lib/sanitize may inject HTML.",
+    },
+  ],
+  dateInputs: [
+    {
+      selector: "JSXAttribute[name.name='type'][value.value=/^(date|time|datetime-local|month|week)$/]",
+      message: "Use the kit date/time picker, not a native date input.",
+    },
+  ],
+  hex: [
+    {
+      selector: "Literal[value=/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/]",
+      message: "Use theme tokens (Tailwind/daisyUI classes or CSS variables), not hex colours.",
+    },
+  ],
+  animate: [
+    {
+      selector: "CallExpression[callee.property.name='animate']",
+      message: "Use kit/motion for animation.",
+    },
+  ],
+  socket: [
+    {
+      selector: "NewExpression[callee.name=/^(WebSocket|EventSource)$/]",
+      message: "Only the engine opens sockets.",
+    },
+  ],
+};
+const webSyntax = (...lifted) => [
+  "error",
+  ...Object.entries(webBans)
+    .filter(([group]) => !lifted.includes(group))
+    .flatMap(([, entries]) => entries),
+];
+
+const webConfigs = [
+  ...tseslint.configs.recommendedTypeChecked.map((config) => ({ ...config, files: webFiles })),
+  { ...sonarjs.configs.recommended, files: webFiles },
+  {
+    files: webFiles,
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: webDir },
+      globals: { ...globals.browser, ...globals.es2021 },
+    },
+    plugins: { "aird-web": airdWeb },
+    rules: {
+      "aird-web/boundaries": "error",
+      "no-restricted-syntax": webSyntax(),
+      "no-restricted-globals": [
+        "error",
+        { name: "fetch", message: "Use the engine (engine/http), not fetch." },
+        { name: "indexedDB", message: "Only engine/ and lib/storage touch IndexedDB." },
+        { name: "localStorage", message: "Use lib/storage." },
+        { name: "sessionStorage", message: "Use lib/storage." },
+        { name: "alert", message: "Use the kit dialog or a toast." },
+        { name: "confirm", message: "Use the kit dialog." },
+        { name: "prompt", message: "Use the kit dialog." },
+      ],
+      "no-restricted-properties": [
+        "error",
+        { object: "document", property: "cookie", message: "Only engine/ reads cookies." },
+        { object: "window", property: "localStorage", message: "Use lib/storage." },
+        { object: "window", property: "sessionStorage", message: "Use lib/storage." },
+        { object: "window", property: "indexedDB", message: "Only engine/ and lib/storage touch IndexedDB." },
+        { object: "window", property: "fetch", message: "Use the engine (engine/http)." },
+        { object: "globalThis", property: "fetch", message: "Use the engine (engine/http)." },
+      ],
+      "@typescript-eslint/consistent-type-imports": "error",
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+      "no-console": ["error", { allow: ["warn", "error"] }],
+    },
+  },
+  {
+    files: ["web/src/engine/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-globals": "off",
+      "no-restricted-properties": "off",
+      "no-restricted-syntax": webSyntax("socket"),
+    },
+  },
+  {
+    files: ["web/src/lib/storage/**/*.{ts,tsx}"],
+    rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
+  },
+  {
+    files: ["web/src/lib/sanitize/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": webSyntax("html") },
+  },
+  {
+    files: ["web/src/kit/motion/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": webSyntax("animate") },
+  },
+  {
+    files: ["web/src/kit/tokens/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": webSyntax("hex") },
+  },
+  {
+    files: ["web/tests/**/*.{ts,tsx}", "web/src/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-globals": "off",
+      "no-restricted-properties": "off",
+      "no-restricted-syntax": "off",
+    },
+  },
+];
 
 /** ES-module sources under static/js; everything else is a classic script. */
 export default [
@@ -11,6 +143,10 @@ export default [
       "aird/static/js/share/app.js",
       "aird/static/js/browse/app.bundle.js",
       "aird/static/js/pages/dist/**",
+      "aird/static/app/**",
+      "web/src/**/*.generated.ts",
+      "test-results/**",
+      "playwright-report/**",
     ],
   },
   {
@@ -162,4 +298,5 @@ export default [
       "sonarjs/void-use": "warn",
     },
   },
+  ...webConfigs,
 ];

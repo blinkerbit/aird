@@ -1,0 +1,196 @@
+# Features owned by "profile", from the mail/calendar feature catalog.
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+# Sources: S Stalwart, B Bulwark (checklist only, never its code), A Aird, New.
+section: profile
+items:
+  - id: profile.10.password-change-and-totp
+    title: Password change and TOTP.
+    from: catalog 10. Security and privacy
+    sources:
+      - S
+      - B
+    status: todo
+    test: null
+    detail: Sign-in is Authentik's job in Aird; decide what to show here. (S, B)
+  - id: profile.10.app-passwords
+    title: App passwords
+    from: catalog 10. Security and privacy
+    sources:
+      - S
+      - A
+    status: todo
+    test: null
+    detail: "with a name, expiry and IP limits; Stalwart allows 5. (S, A: Aird already has app passwords.)"
+  - id: profile.10.passkeys
+    title: Passkeys
+    from: catalog 10. Security and privacy
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: ", **API keys**, and **connected apps** with revoke (x:OAuthGrant). (S)"
+  - id: profile.10.masked-addresses
+    title: Masked addresses
+    from: catalog 10. Security and privacy
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: create, label, expire or turn off, 5 per person by default. (S; new for Aird)
+  - id: profile.10.encryption-at-rest
+    title: Encryption at rest
+    from: catalog 10. Security and privacy
+    sources:
+      - S
+    status: todo
+    test: null
+    detail: with your public key (PGP or S/MIME). Drafts and Sent are not encrypted, and reading needs
+      your private key in the browser. (S; later)
+  - id: profile.10.app-lock
+    title: App lock
+    from: catalog 10. Security and privacy
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: |-
+      - PIN or passkey; locks when idle.
+      - Forgetting the PIN wipes the local data. (B)
+  - id: profile.10.no-third-party-mode
+    title: No-third-party mode
+    from: catalog 10. Security and privacy
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: (B)
+  - id: profile.10.tracker-blocking
+    title: Tracker blocking
+    from: catalog 10. Security and privacy
+    sources:
+      - New
+    status: todo
+    test: null
+    detail: |-
+      - Remote images are off by default. (B)
+      - A count of blocked trackers. (New)
+  - id: profile.10.link-checks
+    title: Link checks
+    from: catalog 10. Security and privacy
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: and look-alike warnings. (B)
+  - id: profile.10.sender-checks
+    title: Sender checks
+    from: catalog 10. Security and privacy
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: use only our own Stalwart's results. (B)
+  - id: profile.10.phishing-report
+    title: Phishing report
+    from: catalog 10. Security and privacy
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: (B)
+  - id: profile.10.sign-out
+    title: Sign-out
+    from: catalog 10. Security and privacy
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: clears local data. (B)
+  - id: profile.10.session-timeouts
+    title: Session timeouts
+    from: catalog 10. Security and privacy
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: by policy. (B, A)
+  - id: profile.10.device-rules
+    title: Device rules
+    from: catalog 10. Security and privacy
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: such as no download, no print, or a watermark. (B; admin, later)
+  - id: profile.10.recover-deleted-items
+    title: Recover deleted items
+    from: catalog 10. Security and privacy
+    sources:
+      - S
+      - A
+    status: todo
+    test: null
+    detail: "is Enterprise-only in Stalwart. In Aird, Trash keeps mail for 30 days with Restore. (S:
+      Enterprise; A)"
+  - id: profile.14.every-setting-bulwark-has
+    title: Every setting Bulwark has
+    from: catalog 14. Settings
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: >-
+      , grouped the same way:
+
+      - Account: name, addresses, default account, combined inbox.
+
+      - Privacy: images, receipts, favicons.
+
+      - Notifications.
+
+      - General: language, date format, 12/24 h, time zone, week start.
+
+      - Offline.
+
+      - Appearance: theme, density, layout, toolbar.
+
+      - Accessibility.
+
+      - Message list, reading, writing.
+
+      - Folders and tags, filters, out of office.
+
+      - Calendar: default length, organiser identity, invitations from mail, visible hours, working
+      days, week numbers, birthdays, tasks.
+
+      - Contacts: sort by last name, show directory.
+
+      - Backup and import. (B)
+  - id: profile.14.how-settings-behave
+    title: How settings behave
+    from: catalog 14. Settings
+    sources:
+      - B
+    status: todo
+    test: null
+    detail: synced across devices, searchable, each with its own link; advanced ones behind a switch. (B)
+  - id: profile.14.storage
+    title: Storage
+    from: catalog 14. Settings
+    sources:
+      - A
+    status: todo
+    test: null
+    detail: Aird's database, so settings work for every app. A few could be mirrored to Stalwart
+      metadata if a phone app needs them. (A)
+  - id: profile.14.organisation-defaults-and-locked-settings
+    title: Organisation defaults and locked settings
+    from: catalog 14. Settings
+    sources:
+      - B
+      - A
+    status: todo
+    test: null
+    detail: ", set in Aird admin. (B, A)"

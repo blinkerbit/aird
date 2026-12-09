@@ -22,6 +22,11 @@ PLUGIN_ONEDRIVE_BROWSER = "onedrive_browser"
 PLUGIN_POLLS = "polls"
 PLUGIN_LISTS = "lists"
 PLUGIN_MEET = "meet"
+# New web app sections (aird/next); listed only while the next_shell flag is on.
+PLUGIN_MAIL = "mail"
+PLUGIN_CALENDAR = "calendar"
+PLUGIN_CONTACTS = "contacts"
+PLUGIN_BOOKING = "booking"
 
 # Missing row: keep existing plugins usable when their flag is on.
 _DEFAULT_SCOPE = {
@@ -33,6 +38,10 @@ _DEFAULT_SCOPE = {
     PLUGIN_POLLS: SCOPE_ALL,
     PLUGIN_LISTS: SCOPE_ALL,
     PLUGIN_MEET: SCOPE_ALL,
+    PLUGIN_MAIL: SCOPE_ALL,
+    PLUGIN_CALENDAR: SCOPE_ALL,
+    PLUGIN_CONTACTS: SCOPE_ALL,
+    PLUGIN_BOOKING: SCOPE_ALL,
 }
 
 
@@ -112,6 +121,24 @@ def catalog() -> list[dict]:
             "audience": "user",
             "href": "/meet",
         },
+    ] + _next_catalog()
+
+
+def _next_catalog() -> list[dict]:
+    """Sections of the new web app. Hidden everywhere until next_shell is on."""
+    from aird.next import flags
+
+    if not flags.enabled(flags.NEXT_SHELL):
+        return []
+    sections = (
+        (PLUGIN_MAIL, "Mail", flags.MAIL_CLIENT, "/mail"),
+        (PLUGIN_CALENDAR, "Calendar", flags.CALENDAR, "/calendar"),
+        (PLUGIN_CONTACTS, "Contacts", flags.CONTACTS, "/contacts"),
+        (PLUGIN_BOOKING, "Booking pages", flags.BOOKING, "/booking"),
+    )
+    return [
+        {"id": pid, "label": label, "flag": flag, "available": True, "audience": "user", "href": href}
+        for pid, label, flag, href in sections
     ]
 
 

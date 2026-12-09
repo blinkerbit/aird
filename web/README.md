@@ -1,0 +1,126 @@
+# Aird's new web app
+
+This folder is the rebuilt Aird frontend: Preact, Signals and strict TypeScript,
+built with esbuild and styled with the same Tailwind v4 and daisyUI themes as the
+old UI. It replaces every section (Chat, Files, Lists, Meet, Polls, Share, Tags,
+Search, Profile, Admin, Help) and adds Mail, Calendar, Contacts and Booking, which
+replace Bulwark at `/webmail`.
+
+The old UI keeps running and stays the default. Each section moves over on its
+own, through a per-person switch (`ui_next`), and can be switched back on its own.
+
+## Layout
+
+| Folder | What it holds |
+| --- | --- |
+| `src/contracts/` | Types everyone agrees on. `wire.generated.ts` is generated from `aird/next/contracts/wire.schema.json`. |
+| `src/kit/` | Shared components (buttons, menus, dialogs, pickers, virtual list, states). |
+| `src/engine/` | The data engine: worker, cache, JMAP and Aird clients, outbox, live updates. The only code that talks to the network or storage. |
+| `src/actions/`, `src/query/` | One definition per action; the one query language. |
+| `src/shell/` | Router, layouts, side panel, toasts, settings, translations. Sections use `@shell` only. |
+| `src/lib/` | Small shared helpers. `lib/legacy/` wraps the kept engines in `aird/static/js/`. |
+| `src/styles/` | `app.css` (imports `src/themes.css`, shared with the old UI) and `tokens.css`. |
+| `src/apps/<id>/` | One section: `manifest.ts`, screens, `i18n/en.json`, `<id>.css`, tests. |
+| `src/public/<id>/` | Small entry points for pages guests open (booking, P2P, list previews). |
+| `features/<id>.yml` | Every feature a section owes, its status and the test that proves it. |
+| `tests/` | Shared unit tests. Section tests sit next to the section. |
+
+Generated files (`*.generated.ts`, `*.generated.css`) are git-ignored and rebuilt by
+every `web:*` command. Never edit them; a section never edits a shared registry.
+
+## Commands
+
+```bash
+npm run web:check                          # types, lint, ownership, unit tests: run before every commit
+npm run web:build                          # production build into aird/static/app/ (size limits enforced)
+npm run web:watch                          # rebuild on change
+npm run web:new-section -- <id> --path /<url> --plugin <plugin-id>
+npm run web:e2e                            # Playwright against a staging Aird (never production)
+scripts/pytest-next.sh                     # Python tests for aird/next (add paths to run others)
+```
+
+Run builds and tests with `nice`: the server also runs production.
+
+## Rules
+
+Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.config.mjs`).
+
+1. **Imports.** A section imports its own folder, `@kit`, `@contracts/*`, `@lib/*`,
+   and the public entries `@engine`, `@actions`, `@query`, `@shell`. Never another
+   section, never engine or shell internals, never `aird/static/js` directly.
+   Sections share through contracts, actions and search providers.
+2. **Network and storage.** Only `engine/` uses `fetch`, WebSocket, IndexedDB and
+   cookies; only `lib/storage` uses localStorage. Sections ask the engine.
+3. **HTML.** No `innerHTML` or `dangerouslySetInnerHTML`. Mail HTML is cleaned with
+   DOMPurify in `lib/sanitize` and shown in a sandboxed frame without scripts.
+4. **Look and feel.** Theme tokens only, no hex colours. Kit date and time pickers,
+   no native date inputs. Motion from `kit/motion`, honouring reduced motion.
+   Every interactive element shows hover, press, focus, loading, success, error
+   and disabled states: every action, hover included, gets visible feedback.
+5. **Words.** Every visible string goes through `t('<section>.<key>')`, with
+   English in `i18n/en.json`.
+6. **URLs.** Old URLs keep working: `/chat`, `/files/…`, `/lists?id=…`, `/polls?id=…`,
+   public share links and the rest. A section maps its old forms in `legacyUrls`.
+7. **Kept engines.** Chat crypto and key backup, Secure Chat, LiveKit calls,
+   transfers, P2P, OneDrive sign-in and lists sync stay in `aird/static/js/` and keep
+   their behaviour and wire formats. Changes to them are small additive hooks, and
+   the golden tests recorded from `main` must keep passing.
+8. **Browser storage names never change** (people's keys and unsent edits live
+   there): IndexedDB `aird-chat-e2e`, `aird-enhanced-media`, `aird-list-blocks`,
+   `aird-onedrive-fe`, `aird-transfer`; localStorage `aird.chat.*`, `aird.call.*`,
+   `aird.onedriveFe.*`, `aird-enhanced-device-id`, `aird-list-actor`; sessionStorage
+   `aird-enhanced-session-id`, `aird-enhanced-secure-v2`, `aird-identity-pin:*`,
+   `share_token_<sid>`, `airdShareCreatePrefill`; also `aird-enhanced-alive`,
+   `aird-lists-meta`, `aird-silenced-calls` and the `aird_theme` cookie.
+9. **Bulwark is AGPL.** The feature catalog says what to build. Never read, copy or
+   adapt Bulwark's code.
+10. **Size.** Initial JS at most 70 KB gzipped; each section at most 150 KB before
+    its lazy parts (editor, pdf.js, LiveKit). `web/budgets.json` holds the limits.
+
+## Sections
+
+`npm run web:new-section -- <id>` writes the standard shape. The manifest
+(`src/contracts/section.ts`) declares routes (each screen loads lazily), old URLs,
+the nav entry, actions, the search provider, settings and live topics. The build
+collects every manifest, so a new section appears without editing shared files.
+
+## Ownership and branches
+
+`web/OWNERS.json` says which session owns which files. A side session works on
+branch `next/<owner>` (or sets `AIRD_OWNER=<owner>`) and may change only its own
+files; `npm run web:ownership` checks this and is part of `web:check`. Anything
+unlisted belongs to the foundation session: ask it for changes to shared files
+(`package.json`, configs, contracts, kit, engine, shell, `aird/main.py`, `ws.py`, …).
+
+Finished branches are merged into `aird-next` in merge windows, each with a report
+(ownership check, `web:check`, pytest, an e2e smoke run, feature coverage) and the
+user's OK. Nothing is pushed, merged into `main` or deployed without the user's OK.
+
+## Server side (`aird/next/`)
+
+Packages under `aird/next/<name>/` plug in through hooks in their `__init__.py`:
+`routes()`, `ensure_schema(conn)`, `jobs()`, `live_areas()` (see `aird/next/__init__.py`).
+Every part is behind a flag that is off by default (`aird/next/flags.py`).
+
+* JSON endpoints subclass `aird.next.core.http.NextJsonHandler`: signed-out callers
+  get `401 {"error": "auth_required"}` (never a redirect), a flag that is off gives
+  `404 {"error": "disabled"}`, writes need the `X-XSRFToken` header, and every
+  error body matches `ApiError` in the wire schema.
+* Live updates go through `aird.next.live` (`publish_state`, `publish_presence`,
+  `notify`) on the existing `/ws/chat` socket.
+* Worker-0 jobs are `aird.next.jobs.Job`s. Anything that talks to Stalwart sets
+  `uses_stalwart=True` and calls `aird.next.core.staging.stalwart_allowed()` first.
+* Server replies are tested against `aird/next/contracts/wire.schema.json`
+  (`tests/next/`, using fastjsonschema).
+* The JMAP gateway forwards only the methods in
+  `aird/next/contracts/gateway_allowlist.json`.
+
+## Staging
+
+Never test against production. `scripts/staging/stalwart-up.sh` starts a
+throwaway Stalwart (same image as production) on `127.0.0.1:28080`, with admin
+credentials in `~/.config/aird-next/staging/admin.env` (mode 600, never printed).
+A staging Aird runs from a worktree with `AIRD_STAGING=1`, its own data folder,
+and both `AIRD_STALWART_URL` and `AIRD_STALWART_TOKEN` set explicitly (to the
+staging Stalwart, or blank). Ports 28000–28999 are for staging. Docker runs as
+`sudo -n docker`, and only on names starting `aird-staging-`. One e2e run at a time.

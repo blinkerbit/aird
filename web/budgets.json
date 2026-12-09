@@ -1,0 +1,9 @@
+{
+  "$comment": "Gzipped JS limits checked by scripts/build-web.mjs. 'section' counts a section's lazy chunk plus what it imports statically beyond the initial app; libraries a section loads later with import() (editor, pdf.js, LiveKit) are not counted.",
+  "gzipBytes": {
+    "initial": 71680,
+    "section": 153600,
+    "worker": 102400,
+    "public": 61440
+  }
+}

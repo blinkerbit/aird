@@ -1,0 +1,429 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://myaird.com/contracts/wire.schema.json",
+  "title": "AirdNextWire",
+  "description": "Wire formats shared by the Python server (aird/next) and the web app (web/src). Types for TypeScript are generated into web/src/contracts/wire.generated.ts; pytest validates server replies against these definitions. Change only through the foundation session.",
+  "definitions": {
+    "PersonRef": {
+      "title": "PersonRef",
+      "description": "A person, by Aird username and/or email address. At least one of the two is set; readers check, since JSON Schema cannot say it without breaking the generated type.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "username": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "name": { "type": "string", "maxLength": 256 },
+        "avatarUrl": { "type": "string", "maxLength": 2048 }
+      }
+    },
+    "TagColor": {
+      "title": "TagColor",
+      "description": "Tag colours are theme token names, never hex values.",
+      "type": "string",
+      "enum": [
+        "neutral", "red", "orange", "amber", "yellow", "lime", "green", "teal",
+        "cyan", "blue", "indigo", "violet", "purple", "pink", "rose"
+      ]
+    },
+    "TagRef": {
+      "title": "TagRef",
+      "description": "One tag from Aird's single tag set (user tags), usable on any item. Mail stores it as a JMAP keyword.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "color"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "color": { "$ref": "#/definitions/TagColor" },
+        "scope": { "type": "string", "enum": ["personal", "shared"] },
+        "jmapKeyword": {
+          "type": "string",
+          "pattern": "^\\$?[A-Za-z0-9_.-]{1,64}$",
+          "description": "The keyword this tag has on mail, when it differs from the id."
+        }
+      }
+    },
+    "EntityKind": {
+      "title": "EntityKind",
+      "type": "string",
+      "enum": [
+        "mail.email", "mail.thread", "mail.mailbox", "mail.identity",
+        "calendar.event", "calendar.calendar", "contacts.card", "contacts.book",
+        "chat.conversation", "chat.message",
+        "files.path", "share.link",
+        "lists.list", "lists.item", "polls.poll", "meet.room",
+        "booking.page", "booking.booking", "tags.tag", "person"
+      ]
+    },
+    "EntityRef": {
+      "title": "EntityRef",
+      "description": "A pointer to any item in any section: used for links, drags, tags, search hits and notifications.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "$ref": "#/definitions/EntityKind" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "accountId": { "type": "string", "maxLength": 256 },
+        "title": { "type": "string", "maxLength": 512 },
+        "url": { "type": "string", "pattern": "^/", "maxLength": 4096 }
+      }
+    },
+    "DragPayload": {
+      "title": "DragPayload",
+      "description": "Data carried by a drag between sections, as MIME type application/x-aird-entities+json.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "source", "effect", "items"],
+      "properties": {
+        "v": { "const": 1 },
+        "source": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "effect": { "type": "string", "enum": ["copy", "move", "link"] },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5000,
+          "items": { "$ref": "#/definitions/EntityRef" }
+        }
+      }
+    },
+    "LiveTopic": {
+      "title": "LiveTopic",
+      "description": "<area>[:<scope>], for example mail:<accountId>, lists:<listId>, settings.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(:[A-Za-z0-9_.@:-]{1,200})?$"
+    },
+    "LiveSubscribe": {
+      "title": "LiveSubscribe",
+      "description": "Client to server on /ws/chat: replace this socket's live topics. Old clients never send it, so they never get live_* frames.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "topics"],
+      "properties": {
+        "type": { "const": "live_subscribe" },
+        "topics": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/LiveTopic" }
+        }
+      }
+    },
+    "LiveState": {
+      "title": "LiveState",
+      "description": "Server to client: these object types changed; fetch changes since your state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "topic", "changed", "at"],
+      "properties": {
+        "type": { "const": "live_state" },
+        "topic": { "$ref": "#/definitions/LiveTopic" },
+        "accountId": { "type": "string", "maxLength": 256 },
+        "changed": {
+          "type": "object",
+          "description": "Object type (Email, Mailbox, CalendarEvent, List, …) to its new state string.",
+          "additionalProperties": { "type": "string", "maxLength": 256 }
+        },
+        "at": { "type": "number", "description": "Server time in milliseconds since the epoch." }
+      }
+    },
+    "PresenceState": {
+      "title": "PresenceState",
+      "type": "string",
+      "enum": ["viewing", "replying", "idle"]
+    },
+    "LivePresenceSend": {
+      "title": "LivePresenceSend",
+      "description": "Client to server: what I am doing on an item (for \"someone is replying\").",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "topic", "state"],
+      "properties": {
+        "type": { "const": "live_presence" },
+        "topic": { "$ref": "#/definitions/LiveTopic" },
+        "state": { "$ref": "#/definitions/PresenceState" },
+        "ref": { "$ref": "#/definitions/EntityRef" }
+      }
+    },
+    "LivePresence": {
+      "title": "LivePresence",
+      "description": "Server to client: someone else's presence on an item.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "topic", "user", "state", "at"],
+      "properties": {
+        "type": { "const": "live_presence" },
+        "topic": { "$ref": "#/definitions/LiveTopic" },
+        "user": { "$ref": "#/definitions/PersonRef" },
+        "state": { "$ref": "#/definitions/PresenceState" },
+        "ref": { "$ref": "#/definitions/EntityRef" },
+        "at": { "type": "number" }
+      }
+    },
+    "NotifyKind": {
+      "title": "NotifyKind",
+      "type": "string",
+      "pattern": "^[a-z]+(\\.[a-z_]+)+$",
+      "description": "Area and event, for example mail.new, calendar.alert, booking.new."
+    },
+    "Notify": {
+      "title": "Notify",
+      "description": "Server to client on /ws/chat: a notification for the new UI. Chat keeps its own chat_notify frames.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "notifyId", "kind", "title", "at"],
+      "properties": {
+        "type": { "const": "notify" },
+        "notifyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "$ref": "#/definitions/NotifyKind" },
+        "title": { "type": "string", "maxLength": 256 },
+        "body": { "type": "string", "maxLength": 1024 },
+        "url": { "type": "string", "pattern": "^/", "maxLength": 2048 },
+        "tag": { "type": "string", "maxLength": 128 },
+        "entity": { "$ref": "#/definitions/EntityRef" },
+        "at": { "type": "number" }
+      }
+    },
+    "PushAction": {
+      "title": "PushAction",
+      "description": "A notification button. The service worker POSTs the token to the endpoint; tokens are single-use and signed because the worker cannot send an XSRF token.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "endpoint", "token"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+        "title": { "type": "string", "maxLength": 64 },
+        "endpoint": { "type": "string", "pattern": "^/api/", "maxLength": 512 },
+        "token": { "type": "string", "minLength": 16, "maxLength": 1024 }
+      }
+    },
+    "PushPayloadV2": {
+      "title": "PushPayloadV2",
+      "description": "Web push body for the new UI. The service worker shows it without section-specific code. Payloads without v keep the old chat/call format.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "notifyId", "kind", "title", "url"],
+      "properties": {
+        "v": { "const": 2 },
+        "notifyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "$ref": "#/definitions/NotifyKind" },
+        "title": { "type": "string", "maxLength": 256 },
+        "body": { "type": "string", "maxLength": 1024 },
+        "url": { "type": "string", "pattern": "^/", "maxLength": 2048 },
+        "tag": { "type": "string", "maxLength": 128 },
+        "badge": { "type": "integer", "minimum": 0 },
+        "actions": {
+          "type": "array",
+          "maxItems": 2,
+          "items": { "$ref": "#/definitions/PushAction" }
+        }
+      }
+    },
+    "SectionSwitch": {
+      "title": "SectionSwitch",
+      "description": "Per-user new-UI switches: section id to 1 (new UI) or 0 (old UI).",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "type": "integer", "enum": [0, 1] }
+    },
+    "Me": {
+      "title": "Me",
+      "description": "GET /api/me: who is signed in and what they may use.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user", "plugins", "flags", "mail", "uiNext", "build"],
+      "properties": {
+        "user": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["username", "displayName", "avatarUrl", "isAdmin"],
+          "properties": {
+            "username": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "displayName": { "type": "string", "maxLength": 256 },
+            "email": { "type": "string", "maxLength": 320 },
+            "avatarUrl": { "type": "string", "maxLength": 2048 },
+            "isAdmin": { "type": "boolean" }
+          }
+        },
+        "plugins": {
+          "type": "object",
+          "description": "Plugin id to whether this person may use it now (global flag and assignment).",
+          "additionalProperties": { "type": "boolean" }
+        },
+        "flags": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" }
+        },
+        "mail": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["primary", "shared"],
+          "properties": {
+            "primary": { "type": ["string", "null"], "maxLength": 320 },
+            "shared": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["address"],
+                "properties": {
+                  "address": { "type": "string", "maxLength": 320 },
+                  "name": { "type": "string", "maxLength": 256 }
+                }
+              }
+            }
+          }
+        },
+        "uiNext": { "$ref": "#/definitions/SectionSwitch" },
+        "build": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "SettingKey": {
+      "title": "SettingKey",
+      "description": "<section>.<name>, for example mail.density or shell.theme.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$",
+      "maxLength": 96
+    },
+    "SettingItem": {
+      "title": "SettingItem",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value", "version", "updatedAt"],
+      "properties": {
+        "key": { "$ref": "#/definitions/SettingKey" },
+        "value": { "description": "Any JSON value, at most 64 KB serialised." },
+        "version": { "type": "integer", "minimum": 1 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "SettingsList": {
+      "title": "SettingsList",
+      "description": "GET /api/settings[?prefix=mail.]",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/definitions/SettingItem" } }
+      }
+    },
+    "SettingPut": {
+      "title": "SettingPut",
+      "description": "PUT /api/settings/<key>. version is the version you last saw (0 when you expect none); a stale version gets 409 with SettingConflict.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "version"],
+      "properties": {
+        "value": {},
+        "version": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SettingConflict": {
+      "title": "SettingConflict",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error", "current"],
+      "properties": {
+        "error": { "const": "conflict" },
+        "current": {
+          "oneOf": [{ "$ref": "#/definitions/SettingItem" }, { "type": "null" }]
+        }
+      }
+    },
+    "TimerKind": {
+      "title": "TimerKind",
+      "type": "string",
+      "enum": [
+        "mail.snooze", "mail.follow_up", "mail.send_later",
+        "booking.reminder", "calendar.feed_refresh"
+      ]
+    },
+    "TimerState": {
+      "title": "TimerState",
+      "type": "string",
+      "enum": ["pending", "running", "done", "failed", "cancelled"]
+    },
+    "Timer": {
+      "title": "Timer",
+      "description": "One row of the server's timer queue. Worker 0 claims due rows; the job for the kind does the work.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "owner", "dueAt", "payload", "state", "attempts"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "kind": { "$ref": "#/definitions/TimerKind" },
+        "owner": { "type": "string", "maxLength": 128 },
+        "dueAt": { "type": "string", "maxLength": 40 },
+        "payload": { "type": "object", "additionalProperties": true },
+        "state": { "$ref": "#/definitions/TimerState" },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "lastError": { "type": "string", "maxLength": 1024 }
+      }
+    },
+    "ApiErrorCode": {
+      "title": "ApiErrorCode",
+      "type": "string",
+      "enum": [
+        "auth_required", "xsrf_stale", "forbidden", "not_found", "conflict",
+        "rate_limited", "too_large", "bad_request", "unavailable", "disabled", "internal"
+      ]
+    },
+    "ApiError": {
+      "title": "ApiError",
+      "description": "Error body of every new JSON API. Signed-out requests get 401 auth_required, never a redirect.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": { "$ref": "#/definitions/ApiErrorCode" },
+        "detail": { "type": "string", "maxLength": 1024 },
+        "retryAfter": { "type": "number", "minimum": 0 }
+      }
+    },
+    "GatewayError": {
+      "title": "GatewayError",
+      "description": "Error body of /api/mail/jmap when the gateway itself refuses (JMAP method errors stay inside methodResponses).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "status", "detail"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "urn:aird:gateway:forbiddenMethod",
+            "urn:aird:gateway:forbiddenArgument",
+            "urn:aird:gateway:tooLarge",
+            "urn:aird:gateway:rateLimited",
+            "urn:aird:gateway:noMailbox",
+            "urn:aird:gateway:credentialMissing",
+            "urn:aird:gateway:credentialRejected",
+            "urn:aird:gateway:upstreamUnavailable",
+            "urn:aird:gateway:disabled"
+          ]
+        },
+        "status": { "type": "integer" },
+        "detail": { "type": "string", "maxLength": 1024 },
+        "method": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "GatewayLimits": {
+      "title": "GatewayLimits",
+      "description": "Limits the gateway enforces, at or below Stalwart's own (read from its session).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maxCallsInRequest", "maxObjectsInGet", "maxObjectsInSet",
+        "maxSizeRequest", "maxSizeUpload", "maxConcurrentUpload", "requestsPerMinute"
+      ],
+      "properties": {
+        "maxCallsInRequest": { "type": "integer", "minimum": 1 },
+        "maxObjectsInGet": { "type": "integer", "minimum": 1 },
+        "maxObjectsInSet": { "type": "integer", "minimum": 1 },
+        "maxSizeRequest": { "type": "integer", "minimum": 1 },
+        "maxSizeUpload": { "type": "integer", "minimum": 1 },
+        "maxConcurrentUpload": { "type": "integer", "minimum": 1 },
+        "requestsPerMinute": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}
