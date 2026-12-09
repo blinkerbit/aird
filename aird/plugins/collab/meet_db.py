@@ -1,4 +1,10 @@
-"""Meet rooms (48h TTL)."""
+"""Meet rooms (48h TTL).
+
+A room made for a scheduled meeting (a booking) carries ``starts_at`` and
+``ends_at``. It stays valid until ``MEET_TTL_HOURS`` after the meeting ends,
+however far ahead it was booked, and whoever scheduled it owns its calendar
+event, so the mailbox calendar copy made for ad-hoc rooms is skipped.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +30,9 @@ CREATE TABLE IF NOT EXISTS meets (
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     ended_at TEXT,
-    session_started_at TEXT
+    session_started_at TEXT,
+    starts_at TEXT,
+    ends_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_meets_slug ON meets(slug);
 CREATE TABLE IF NOT EXISTS meet_participants (
@@ -35,8 +43,43 @@ CREATE TABLE IF NOT EXISTS meet_participants (
 """
 
 
+SCHEDULE_COLUMNS = ("starts_at", "ends_at")
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def ensure_schedule_columns(conn: sqlite3.Connection) -> None:
+    """Add ``starts_at`` and ``ends_at`` to an older ``meets`` table. Safe to repeat."""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(meets)")}
+    if not cols:
+        return
+    for name in SCHEDULE_COLUMNS:
+        if name in cols:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE meets ADD COLUMN {name} TEXT")
+        except sqlite3.OperationalError as exc:  # another worker added it first
+            if "duplicate column" not in str(exc).lower():
+                raise
+
+
+def _cell(row: sqlite3.Row, key: str):
+    try:
+        return row[key] if key in row.keys() else None
+    except (AttributeError, TypeError):
+        return None
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def scheduled_expiry(ends_at: datetime, now: datetime | None = None) -> datetime:
+    """When a room for a meeting ending at *ends_at* stops being valid."""
+    current = now or _now()
+    return max(current, _aware(ends_at)) + timedelta(hours=MEET_TTL_HOURS)
 
 
 def _iso(dt: datetime) -> str:
@@ -129,18 +172,37 @@ def create_meet(
     visibility: str,
     participants: list[str] | None = None,
     slug: str | None = None,
+    starts_at: datetime | None = None,
+    ends_at: datetime | None = None,
 ) -> dict:
+    """Create a room. With *starts_at* and *ends_at* it is a scheduled room (see module docstring)."""
+    if (starts_at is None) != (ends_at is None):
+        raise ValueError("starts_at and ends_at go together")
     meet_id = _new_id()
     slug = unique_slug(conn, "meets", title, slug)
     now = _now()
     expires = now + timedelta(hours=MEET_TTL_HOURS)
     vis = normalize_visibility(visibility)
     room = f"aird-meet-{meet_id}"
-    conn.execute(
-        "INSERT INTO meets (id, slug, organizer, title, visibility, livekit_room, created_at, expires_at) "
-        "VALUES (?,?,?,?,?,?,?,?)",
-        (meet_id, slug, organizer, title.strip(), vis, room, _iso(now), _iso(expires)),
-    )
+    if starts_at is not None and ends_at is not None:
+        if _aware(ends_at) <= _aware(starts_at):
+            raise ValueError("ends_at must be after starts_at")
+        ensure_schedule_columns(conn)
+        expires = max(expires, scheduled_expiry(ends_at, now))
+        conn.execute(
+            "INSERT INTO meets (id, slug, organizer, title, visibility, livekit_room, created_at, expires_at, "
+            "starts_at, ends_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (
+                meet_id, slug, organizer, title.strip(), vis, room, _iso(now), _iso(expires),
+                _iso(_aware(starts_at)), _iso(_aware(ends_at)),
+            ),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO meets (id, slug, organizer, title, visibility, livekit_room, created_at, expires_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (meet_id, slug, organizer, title.strip(), vis, room, _iso(now), _iso(expires)),
+        )
     if vis == "private":
         names = {organizer}
         for p in participants or []:
@@ -212,7 +274,51 @@ def end_meet(conn: sqlite3.Connection, meet_id: str, username: str) -> bool:
     return True
 
 
+def schedule_meet(
+    conn: sqlite3.Connection,
+    meet_id: str,
+    username: str,
+    *,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> dict | None:
+    """Move a scheduled room to a new time (a rescheduled booking). Organizer only.
+
+    The room becomes valid until ``MEET_TTL_HOURS`` after the new end, and an
+    ended room is opened again. Returns the room, or None when not allowed.
+    """
+    if _aware(ends_at) <= _aware(starts_at):
+        raise ValueError("ends_at must be after starts_at")
+    ensure_schedule_columns(conn)
+    row = conn.execute("SELECT organizer FROM meets WHERE id = ?", (meet_id,)).fetchone()
+    if not row or row["organizer"] != username:
+        return None
+    conn.execute(
+        "UPDATE meets SET starts_at = ?, ends_at = ?, expires_at = ?, ended_at = NULL, "
+        "session_started_at = NULL WHERE id = ?",
+        (_iso(_aware(starts_at)), _iso(_aware(ends_at)), _iso(scheduled_expiry(ends_at)), meet_id),
+    )
+    conn.commit()
+    return get_meet(conn, meet_id)
+
+
+def is_scheduled(row: sqlite3.Row | dict | None) -> bool:
+    if row is None:
+        return False
+    if isinstance(row, dict):
+        return bool(row.get("starts_at"))
+    return bool(_cell(row, "starts_at"))
+
+
 def _sync_meet_calendar(conn, meet_id: str) -> None:
+    # Scheduled rooms: whoever scheduled the meeting put it in the calendar at
+    # the right time; the bridge would add a copy at the creation time.
+    try:
+        row = conn.execute("SELECT * FROM meets WHERE id = ?", (meet_id,)).fetchone()
+    except sqlite3.Error:
+        row = None
+    if is_scheduled(row):
+        return
     try:
         from aird.mail.bridge import on_meet
 
@@ -314,6 +420,8 @@ def _meet_row(row: sqlite3.Row) -> dict:
         "created_at": row["created_at"],
         "expires_at": row["expires_at"],
         "ended_at": row["ended_at"],
+        "starts_at": _cell(row, "starts_at"),
+        "ends_at": _cell(row, "ends_at"),
         "live": live,
         "join_path": f"/meet/{row['slug']}",
     }
