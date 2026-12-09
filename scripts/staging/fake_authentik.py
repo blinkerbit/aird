@@ -8,8 +8,11 @@ outpost does:
 * signed in and in the ``aird`` group: 200 with the ``X-authentik-*`` headers
   (username, name, email, groups, uid, ...), which Caddy copies onto the request
   to Aird;
+* otherwise, on an unauthenticated path (the provider's regexps, matched against
+  the decoded path): 200 without user headers, so Aird sees a guest. That
+  includes people outside ``aird``: Authentik never gives them a session for
+  the application;
 * signed in but not in ``aird``: 403 (Authentik's "permission denied");
-* not signed in, on an unauthenticated path: 200 without user headers;
 * not signed in: 302 to ``/outpost.goauthentik.io/start?rd=<original URL>``
   (401 for XMLHttpRequest, as the outpost does).
 
@@ -36,7 +39,7 @@ import sys
 import time
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 SESSION_COOKIE = "authentik_session"
 SESSION_MAX_AGE = 7 * 24 * 3600
@@ -230,13 +233,14 @@ class Handler(BaseHTTPRequestHandler):
     def _auth(self):
         username = _verify(self._cookie(CFG.proxy_cookie))
         uri = self.headers.get("X-Forwarded-Uri") or "/"
-        if username:
-            if CFG.required_group not in _groups(CFG.users[username]):
-                return self._page("Permission denied", f"<p>{html.escape(username)} may not open Aird.</p>", status=403)
+        if username and CFG.required_group in _groups(CFG.users[username]):
             return self._send(200, b"", headers=_user_headers(username))
-        request_path = urlsplit(uri).path
+        # Authentik matches the path as Go's url.Parse gives it: percent-decoded.
+        request_path = unquote(urlsplit(uri).path)
         if any(p.search(request_path) for p in CFG.open_paths):
             return self._send(200, b"")
+        if username:
+            return self._page("Permission denied", f"<p>{html.escape(username)} may not open Aird.</p>", status=403)
         if (self.headers.get("X-Requested-With") or "").lower() == "xmlhttprequest":
             return self._send(401, b"")
         proto = self.headers.get("X-Forwarded-Proto") or "http"
