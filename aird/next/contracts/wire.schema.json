@@ -753,6 +753,32 @@
         "ok": {"const": true},
         "username": {"type": "string", "minLength": 1, "maxLength": 128}
       }
+    },
+    "MailNotifySettings": {
+      "title": "MailNotifySettings",
+      "description": "Setting mail.notifications: how new mail and calendar alerts reach the person. Absent fields keep their defaults (all on, inbox only).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "description": "false: no mail notices at all, in the tab or pushed." },
+        "push": { "type": "boolean", "description": "false: notices in open tabs only, no pushes." },
+        "inboxOnly": { "type": "boolean", "description": "false: every folder except junk, trash, sent, drafts and archive." },
+        "mutedAccounts": { "type": "array", "maxItems": 500, "uniqueItems": true, "items": { "$ref": "#/definitions/MailId" } },
+        "mutedMailboxes": { "type": "array", "maxItems": 500, "uniqueItems": true, "items": { "$ref": "#/definitions/MailId" } },
+        "calendarAlerts": { "type": "boolean", "description": "false: no calendar reminders." }
+      }
+    },
+    "QuietHours": {
+      "title": "QuietHours",
+      "description": "Setting notify.quiet_hours, shared by every section: no pushes between start and end (in-tab notices still show). null or start == end means off. end before start runs past midnight.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "end": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "timeZone": { "type": "string", "minLength": 1, "maxLength": 64, "description": "IANA zone; the server's UTC when absent." }
+      }
     }
   }
 }
