@@ -68,6 +68,15 @@ class Section:
 
 
 @dataclass(frozen=True)
+class PublicEntry:
+    """A page for people who are not signed in (web/src/public/<id>/main.tsx)."""
+
+    id: str
+    js: str
+    preload: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Build:
     id: str
     app_js: str
@@ -75,9 +84,13 @@ class Build:
     preload: tuple[str, ...]
     worker_js: str | None
     sections: tuple[Section, ...]
+    public: tuple[PublicEntry, ...] = ()
 
     def section(self, section_id: str) -> Section | None:
         return next((s for s in self.sections if s.id == section_id), None)
+
+    def public_entry(self, entry_id: str) -> PublicEntry | None:
+        return next((e for e in self.public if e.id == entry_id), None)
 
     def section_for(self, path: str) -> Section | None:
         return next((s for s in self.sections if s.answers(path)), None)
@@ -114,10 +127,16 @@ def route_matches(pattern: str, path: str) -> bool:
 
 
 def _parse_build(data: dict[str, Any]) -> Build | None:
-    app = (data.get("entries") or {}).get("app")
+    entries = data.get("entries") or {}
+    app = entries.get("app")
     if not isinstance(app, dict) or not app.get("js"):
         return None
-    worker = (data.get("entries") or {}).get("worker") or {}
+    worker = entries.get("worker") or {}
+    public = []
+    for name, entry in sorted(entries.items()):
+        pid = name[len("public-"):] if isinstance(name, str) and name.startswith("public-") else ""
+        if SECTION_ID_RE.match(pid) and isinstance(entry, dict) and entry.get("js"):
+            public.append(PublicEntry(id=pid, js=str(entry["js"]), preload=tuple(str(p) for p in entry.get("preload") or ())))
     sections = []
     for item in data.get("sections") or []:
         sid = str(item.get("id") or "")
@@ -139,6 +158,7 @@ def _parse_build(data: dict[str, Any]) -> Build | None:
         preload=tuple(str(p) for p in app.get("preload") or ()),
         worker_js=worker.get("js") or None,
         sections=tuple(sections),
+        public=tuple(public),
     )
 
 
