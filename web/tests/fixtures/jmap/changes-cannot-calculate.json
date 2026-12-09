@@ -1,0 +1,66 @@
+{
+  "name": "changes-cannot-calculate",
+  "description": "A state this server never issued (as when a cache outlives a server reset): start again with */get.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Email/changes",
+          {
+            "accountId": "A-ana",
+            "sinceState": "st-never-issued"
+          },
+          "e"
+        ],
+        [
+          "Mailbox/changes",
+          {
+            "accountId": "A-ana",
+            "sinceState": "st-never-issued"
+          },
+          "m"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "methodResponses": [
+        [
+          "error",
+          {
+            "type": "cannotCalculateChanges",
+            "description": "The server cannot calculate the changes between the old and new states."
+          },
+          "e"
+        ],
+        [
+          "error",
+          {
+            "type": "cannotCalculateChanges",
+            "description": "The server cannot calculate the changes between the old and new states."
+          },
+          "m"
+        ]
+      ],
+      "sessionState": "st-2"
+    }
+  }
+}

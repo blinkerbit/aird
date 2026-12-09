@@ -1,0 +1,109 @@
+{
+  "name": "changes",
+  "description": "What changed since the states before email-set: the email, and the inbox's counts.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Mailbox/changes",
+          {
+            "accountId": "A-ana",
+            "sinceState": "st-3"
+          },
+          "m"
+        ],
+        [
+          "Email/changes",
+          {
+            "accountId": "A-ana",
+            "sinceState": "st-3"
+          },
+          "e"
+        ],
+        [
+          "Thread/changes",
+          {
+            "accountId": "A-ana",
+            "sinceState": "st-4"
+          },
+          "t"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "methodResponses": [
+        [
+          "Mailbox/changes",
+          {
+            "accountId": "A-ana",
+            "oldState": "st-3",
+            "newState": "st-5",
+            "hasMoreChanges": false,
+            "created": [],
+            "updated": [
+              "M-inbox"
+            ],
+            "destroyed": [],
+            "updatedProperties": [
+              "totalEmails",
+              "unreadEmails",
+              "totalThreads",
+              "unreadThreads"
+            ]
+          },
+          "m"
+        ],
+        [
+          "Email/changes",
+          {
+            "accountId": "A-ana",
+            "oldState": "st-3",
+            "newState": "st-5",
+            "hasMoreChanges": false,
+            "created": [],
+            "updated": [
+              "E-design-review-invite"
+            ],
+            "destroyed": [],
+            "updatedProperties": null
+          },
+          "e"
+        ],
+        [
+          "Thread/changes",
+          {
+            "accountId": "A-ana",
+            "oldState": "st-4",
+            "newState": "st-4",
+            "hasMoreChanges": false,
+            "created": [],
+            "updated": [],
+            "destroyed": [],
+            "updatedProperties": null
+          },
+          "t"
+        ]
+      ],
+      "sessionState": "st-2"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "upload",
+  "description": "Upload a small text file (44 bytes) to ana's account.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/upload/A-ana/",
+    "headers": {
+      "content-type": "text/plain",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "bodyText": "Fake staging upload: notes for the Q3 plan.\n"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "content-length": "122",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "accountId": "A-ana",
+      "blobId": "B-upload-notes",
+      "type": "text/plain",
+      "size": 44
+    }
+  }
+}

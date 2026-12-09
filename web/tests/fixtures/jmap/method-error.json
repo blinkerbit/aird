@@ -1,0 +1,103 @@
+{
+  "name": "method-error",
+  "description": "Method errors inside a 200 response; each call fails on its own: unsupportedSort, unsupportedFilter, invalidArguments (a malformed state) and accountNotFound.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Email/query",
+          {
+            "accountId": "A-ana",
+            "sort": [
+              {
+                "property": "notASortProperty"
+              }
+            ]
+          },
+          "s"
+        ],
+        [
+          "Email/query",
+          {
+            "accountId": "A-ana",
+            "filter": {
+              "notAFilter": true
+            }
+          },
+          "f"
+        ],
+        [
+          "Email/changes",
+          {
+            "accountId": "A-ana",
+            "sinceState": "st-malformed"
+          },
+          "c"
+        ],
+        [
+          "Mailbox/get",
+          {
+            "accountId": "A-unknown"
+          },
+          "a"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "methodResponses": [
+        [
+          "error",
+          {
+            "type": "unsupportedSort",
+            "description": "notASortProperty"
+          },
+          "s"
+        ],
+        [
+          "error",
+          {
+            "type": "unsupportedFilter",
+            "description": "notAFilter"
+          },
+          "f"
+        ],
+        [
+          "error",
+          {
+            "type": "invalidArguments",
+            "description": "invalid JMAP State at line 1 column 313"
+          },
+          "c"
+        ],
+        [
+          "error",
+          {
+            "type": "accountNotFound",
+            "description": "The accountId does not correspond to a valid account"
+          },
+          "a"
+        ]
+      ],
+      "sessionState": "st-2"
+    }
+  }
+}

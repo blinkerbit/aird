@@ -1,0 +1,926 @@
+{
+  "what": "Speed baseline of today's UI on a phone: first load and section switch of /files/, /chat and /lists, with JS and CSS transfer sizes.",
+  "measuredAt": "2026-12-09T13:53:25.632Z",
+  "target": {
+    "checkout": "/home/vis/aird-next-baseline",
+    "commit": "714a43c",
+    "branch": "main (detached, clean)"
+  },
+  "benchCommit": "58f4030",
+  "summary": {
+    "files": {
+      "firstLoadReadyMs": 2746,
+      "firstLoadFcpMs": 2502,
+      "switchReadyMs": 1102,
+      "firstLoadJsKB": 154.1,
+      "firstLoadJsRequests": 61,
+      "firstLoadCssKB": 52.1,
+      "switchJsKB": 0,
+      "switchCssKB": 0
+    },
+    "chat": {
+      "firstLoadReadyMs": 7040,
+      "firstLoadFcpMs": 2915,
+      "switchReadyMs": 2139,
+      "firstLoadJsKB": 214.4,
+      "firstLoadJsRequests": 44,
+      "firstLoadCssKB": 74.2,
+      "switchJsKB": 0,
+      "switchCssKB": 0
+    },
+    "lists": {
+      "firstLoadReadyMs": 5879,
+      "firstLoadFcpMs": 2376,
+      "switchReadyMs": 1741,
+      "firstLoadJsKB": 120.7,
+      "firstLoadJsRequests": 40,
+      "firstLoadCssKB": 62.4,
+      "switchJsKB": 0,
+      "switchCssKB": 0
+    }
+  },
+  "method": {
+    "runs": 5,
+    "statistic": "median of the runs, with min and max; times in ms, sizes in bytes (KB = 1024 bytes in the summary)",
+    "browser": "Chromium 159.0.8154.6 (Playwright 'chromium' channel: the full browser in new headless mode, not the headless shell, which stops service workers after ~100 ms)",
+    "device": "Pixel 7: 412×839 CSS px, DPR 2.625, touch, Android Chrome user agent",
+    "cpu": "4× slowdown (CDP Emulation.setCPUThrottlingRate) on the page and on its service worker",
+    "network": "DevTools \"Slow 4G\": 562.5 ms latency per request, 180,000 B/s (1.44 Mbit/s) down, 84,375 B/s (675 kbit/s) up, on the page and on its service worker (a second DevTools connection attaches to each worker target)",
+    "edge": "the staging kit's edge over TLS and HTTP/2 (https://127.0.0.1:28633): Caddy with gzip and a fake Authentik forward_auth in front of Aird; production is HTTP/2 or HTTP/3 through Cloudflare. The certificate is unverified (--ignore-certificate-errors).",
+    "user": "ana (seeded), signed in before measuring: each profile starts with the Authentik and Aird cookies only",
+    "firstLoad": "a fresh browser profile per sample (empty HTTP cache, no service worker, no storage) navigates straight to the section; the service worker installs during this load, as on a first visit",
+    "switch": "one profile per run opens /files/, makes one unmeasured round files -> chat -> lists -> files, then measures the next round; links are tapped where the phone header shows them (Files, Chat), Lists is opened by URL because it sits in a menu. Each switch is a full page load; the service worker fetches the document from the network",
+    "ready": "ms from navigation start until the section's seeded content is visible: a MutationObserver checks each animation frame",
+    "metrics": "ttfb = responseStart, fcp = first-contentful-paint, lcp = last largest-contentful-paint candidate, ready as above, domContentLoaded and load from Navigation Timing; sampled 2000 ms after the load event",
+    "bytes": "network bytes (CDP encodedDataLength: compressed body plus headers) of every request the page made, counted where it was fetched: by the page, or by the service worker on its behalf; cache hits count 0. serviceWorkerBackground = worker fetches the page did not ask for (cache warming)",
+    "workerThrottleCheckMs": [
+      620,
+      626,
+      649,
+      632,
+      630
+    ]
+  },
+  "results": {
+    "files": {
+      "path": "/files/",
+      "ready": ".file-name \"Documents\"",
+      "firstLoad": {
+        "trigger": "goto",
+        "controlledByServiceWorkerAfterLoad": "5 of 5",
+        "readyMs": {
+          "median": 2746,
+          "min": 2675,
+          "max": 3120
+        },
+        "readyFromTriggerMs": {
+          "median": 2754,
+          "min": 2682,
+          "max": 3138
+        },
+        "ttfbMs": {
+          "median": 584,
+          "min": 571,
+          "max": 622
+        },
+        "fcpMs": {
+          "median": 2502,
+          "min": 2404,
+          "max": 2611
+        },
+        "lcpMs": {
+          "median": 3913,
+          "min": 3577,
+          "max": 4576
+        },
+        "domContentLoadedMs": {
+          "median": 5202,
+          "min": 4993,
+          "max": 5866
+        },
+        "loadMs": {
+          "median": 5248,
+          "min": 5027,
+          "max": 5928
+        },
+        "protocols": {
+          "h2": 79
+        },
+        "js": {
+          "requests": {
+            "median": 61,
+            "min": 61,
+            "max": 61
+          },
+          "bytes": {
+            "median": 157821,
+            "min": 157539,
+            "max": 157950
+          },
+          "servedBy": {
+            "network": 58,
+            "worker": 3,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "css": {
+          "requests": {
+            "median": 2,
+            "min": 2,
+            "max": 2
+          },
+          "bytes": {
+            "median": 53389,
+            "min": 53362,
+            "max": 55196
+          },
+          "servedBy": {
+            "network": 2,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "html": {
+          "requests": {
+            "median": 1,
+            "min": 1,
+            "max": 1
+          },
+          "bytes": {
+            "median": 29146,
+            "min": 29139,
+            "max": 29150
+          },
+          "servedBy": {
+            "network": 1,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "allRequests": {
+          "requests": {
+            "median": 80,
+            "min": 79,
+            "max": 80
+          },
+          "bytes": {
+            "median": 415497,
+            "min": 415347,
+            "max": 417156
+          },
+          "servedBy": {
+            "network": 75,
+            "worker": 5,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "serviceWorkerBackground": {
+          "requests": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        }
+      },
+      "switch": {
+        "trigger": "tap",
+        "controlledByServiceWorkerAfterLoad": "5 of 5",
+        "readyMs": {
+          "median": 1102,
+          "min": 1044,
+          "max": 1354
+        },
+        "readyFromTriggerMs": {
+          "median": 1270,
+          "min": 1217,
+          "max": 1545
+        },
+        "ttfbMs": {
+          "median": 750,
+          "min": 745,
+          "max": 759
+        },
+        "fcpMs": {
+          "median": 1080,
+          "min": 978,
+          "max": 1258
+        },
+        "lcpMs": {
+          "median": 1080,
+          "min": 978,
+          "max": 1258
+        },
+        "domContentLoadedMs": {
+          "median": 1324,
+          "min": 1302,
+          "max": 2625
+        },
+        "loadMs": {
+          "median": 1360,
+          "min": 1337,
+          "max": 2648
+        },
+        "protocols": {
+          "h2": 12
+        },
+        "js": {
+          "requests": {
+            "median": 61,
+            "min": 61,
+            "max": 61
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 61
+          }
+        },
+        "css": {
+          "requests": {
+            "median": 2,
+            "min": 2,
+            "max": 2
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 2
+          }
+        },
+        "html": {
+          "requests": {
+            "median": 1,
+            "min": 1,
+            "max": 1
+          },
+          "bytes": {
+            "median": 28789,
+            "min": 28788,
+            "max": 28883
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 1,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "allRequests": {
+          "requests": {
+            "median": 79,
+            "min": 79,
+            "max": 79
+          },
+          "bytes": {
+            "median": 78508,
+            "min": 78313,
+            "max": 78674
+          },
+          "servedBy": {
+            "network": 9,
+            "worker": 3,
+            "workerCache": 0,
+            "browserCache": 67
+          }
+        },
+        "serviceWorkerBackground": {
+          "requests": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        }
+      }
+    },
+    "chat": {
+      "path": "/chat",
+      "ready": ".chat-conv-name \"Q3 planning\"",
+      "firstLoad": {
+        "trigger": "goto",
+        "controlledByServiceWorkerAfterLoad": "5 of 5",
+        "readyMs": {
+          "median": 7040,
+          "min": 6952,
+          "max": 7414
+        },
+        "readyFromTriggerMs": {
+          "median": 7069,
+          "min": 6955,
+          "max": 7417
+        },
+        "ttfbMs": {
+          "median": 581,
+          "min": 570,
+          "max": 604
+        },
+        "fcpMs": {
+          "median": 2915,
+          "min": 2858,
+          "max": 2945
+        },
+        "lcpMs": {
+          "median": 7150,
+          "min": 7050,
+          "max": 7529
+        },
+        "domContentLoadedMs": {
+          "median": 6348,
+          "min": 6306,
+          "max": 6479
+        },
+        "loadMs": {
+          "median": 6392,
+          "min": 6337,
+          "max": 6523
+        },
+        "protocols": {
+          "h2": 67
+        },
+        "js": {
+          "requests": {
+            "median": 44,
+            "min": 44,
+            "max": 44
+          },
+          "bytes": {
+            "median": 219596,
+            "min": 219507,
+            "max": 219601
+          },
+          "servedBy": {
+            "network": 33,
+            "worker": 11,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "css": {
+          "requests": {
+            "median": 3,
+            "min": 3,
+            "max": 3
+          },
+          "bytes": {
+            "median": 75930,
+            "min": 75849,
+            "max": 77815
+          },
+          "servedBy": {
+            "network": 3,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "html": {
+          "requests": {
+            "median": 1,
+            "min": 1,
+            "max": 1
+          },
+          "bytes": {
+            "median": 26973,
+            "min": 26968,
+            "max": 26979
+          },
+          "servedBy": {
+            "network": 1,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "allRequests": {
+          "requests": {
+            "median": 67,
+            "min": 67,
+            "max": 67
+          },
+          "bytes": {
+            "median": 469092,
+            "min": 468987,
+            "max": 470898
+          },
+          "servedBy": {
+            "network": 54,
+            "worker": 13,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "serviceWorkerBackground": {
+          "requests": {
+            "median": 0,
+            "min": 0,
+            "max": 1
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 134
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        }
+      },
+      "switch": {
+        "trigger": "tap",
+        "controlledByServiceWorkerAfterLoad": "5 of 5",
+        "readyMs": {
+          "median": 2139,
+          "min": 1816,
+          "max": 2537
+        },
+        "readyFromTriggerMs": {
+          "median": 2291,
+          "min": 2033,
+          "max": 2973
+        },
+        "ttfbMs": {
+          "median": 735,
+          "min": 723,
+          "max": 744
+        },
+        "fcpMs": {
+          "median": 1004,
+          "min": 943,
+          "max": 1319
+        },
+        "lcpMs": {
+          "median": 2164,
+          "min": 1826,
+          "max": 2575
+        },
+        "domContentLoadedMs": {
+          "median": 1537,
+          "min": 1212,
+          "max": 1898
+        },
+        "loadMs": {
+          "median": 1566,
+          "min": 1218,
+          "max": 1909
+        },
+        "protocols": {
+          "h2": 15
+        },
+        "js": {
+          "requests": {
+            "median": 44,
+            "min": 44,
+            "max": 44
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 44
+          }
+        },
+        "css": {
+          "requests": {
+            "median": 3,
+            "min": 3,
+            "max": 3
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 3
+          }
+        },
+        "html": {
+          "requests": {
+            "median": 1,
+            "min": 1,
+            "max": 1
+          },
+          "bytes": {
+            "median": 26688,
+            "min": 26652,
+            "max": 26852
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 1,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "allRequests": {
+          "requests": {
+            "median": 67,
+            "min": 67,
+            "max": 67
+          },
+          "bytes": {
+            "median": 77280,
+            "min": 77068,
+            "max": 77364
+          },
+          "servedBy": {
+            "network": 12,
+            "worker": 3,
+            "workerCache": 0,
+            "browserCache": 52
+          }
+        },
+        "serviceWorkerBackground": {
+          "requests": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        }
+      }
+    },
+    "lists": {
+      "path": "/lists",
+      "ready": ".ub-list-open \"Groceries\"",
+      "firstLoad": {
+        "trigger": "goto",
+        "controlledByServiceWorkerAfterLoad": "5 of 5",
+        "readyMs": {
+          "median": 5879,
+          "min": 5715,
+          "max": 6333
+        },
+        "readyFromTriggerMs": {
+          "median": 5886,
+          "min": 5723,
+          "max": 6346
+        },
+        "ttfbMs": {
+          "median": 579,
+          "min": 573,
+          "max": 585
+        },
+        "fcpMs": {
+          "median": 2376,
+          "min": 2357,
+          "max": 2592
+        },
+        "lcpMs": {
+          "median": 5917,
+          "min": 5759,
+          "max": 6417
+        },
+        "domContentLoadedMs": {
+          "median": 5301,
+          "min": 5115,
+          "max": 5717
+        },
+        "loadMs": {
+          "median": 5330,
+          "min": 5148,
+          "max": 5760
+        },
+        "protocols": {
+          "h2": 56
+        },
+        "js": {
+          "requests": {
+            "median": 40,
+            "min": 40,
+            "max": 40
+          },
+          "bytes": {
+            "median": 123627,
+            "min": 123590,
+            "max": 123710
+          },
+          "servedBy": {
+            "network": 30,
+            "worker": 10,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "css": {
+          "requests": {
+            "median": 2,
+            "min": 2,
+            "max": 2
+          },
+          "bytes": {
+            "median": 63858,
+            "min": 63837,
+            "max": 63879
+          },
+          "servedBy": {
+            "network": 2,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "html": {
+          "requests": {
+            "median": 1,
+            "min": 1,
+            "max": 1
+          },
+          "bytes": {
+            "median": 23047,
+            "min": 23045,
+            "max": 23052
+          },
+          "servedBy": {
+            "network": 1,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "allRequests": {
+          "requests": {
+            "median": 57,
+            "min": 57,
+            "max": 57
+          },
+          "bytes": {
+            "median": 355509,
+            "min": 355457,
+            "max": 355633
+          },
+          "servedBy": {
+            "network": 45,
+            "worker": 12,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "serviceWorkerBackground": {
+          "requests": {
+            "median": 0,
+            "min": 0,
+            "max": 1
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 134
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        }
+      },
+      "switch": {
+        "trigger": "goto",
+        "controlledByServiceWorkerAfterLoad": "5 of 5",
+        "readyMs": {
+          "median": 1741,
+          "min": 1645,
+          "max": 1998
+        },
+        "readyFromTriggerMs": {
+          "median": 1821,
+          "min": 1749,
+          "max": 2096
+        },
+        "ttfbMs": {
+          "median": 710,
+          "min": 704,
+          "max": 734
+        },
+        "fcpMs": {
+          "median": 976,
+          "min": 868,
+          "max": 1055
+        },
+        "lcpMs": {
+          "median": 1753,
+          "min": 1656,
+          "max": 2018
+        },
+        "domContentLoadedMs": {
+          "median": 1132,
+          "min": 1057,
+          "max": 1379
+        },
+        "loadMs": {
+          "median": 1150,
+          "min": 1065,
+          "max": 1408
+        },
+        "protocols": {
+          "h2": 12
+        },
+        "js": {
+          "requests": {
+            "median": 40,
+            "min": 40,
+            "max": 40
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 40
+          }
+        },
+        "css": {
+          "requests": {
+            "median": 2,
+            "min": 2,
+            "max": 2
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 2
+          }
+        },
+        "html": {
+          "requests": {
+            "median": 1,
+            "min": 1,
+            "max": 1
+          },
+          "bytes": {
+            "median": 22707,
+            "min": 22683,
+            "max": 22758
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 1,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        },
+        "allRequests": {
+          "requests": {
+            "median": 56,
+            "min": 56,
+            "max": 56
+          },
+          "bytes": {
+            "median": 72943,
+            "min": 72851,
+            "max": 72980
+          },
+          "servedBy": {
+            "network": 9,
+            "worker": 3,
+            "workerCache": 0,
+            "browserCache": 44
+          }
+        },
+        "serviceWorkerBackground": {
+          "requests": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "bytes": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "servedBy": {
+            "network": 0,
+            "worker": 0,
+            "workerCache": 0,
+            "browserCache": 0
+          }
+        }
+      }
+    }
+  },
+  "readyMsPerRun": {
+    "files": {
+      "firstLoad": [
+        2675,
+        2703,
+        2746,
+        3120,
+        2771
+      ],
+      "switch": [
+        1044,
+        1354,
+        1314,
+        1059,
+        1102
+      ]
+    },
+    "chat": {
+      "firstLoad": [
+        7040,
+        6952,
+        7414,
+        7118,
+        7027
+      ],
+      "switch": [
+        1816,
+        2537,
+        2275,
+        1845,
+        2139
+      ]
+    },
+    "lists": {
+      "firstLoad": [
+        5715,
+        5879,
+        6333,
+        5905,
+        5772
+      ],
+      "switch": [
+        1741,
+        1998,
+        1731,
+        1645,
+        1744
+      ]
+    }
+  },
+  "notes": [
+    "The target's generated bundles (aird-core.js, core/shim.js) were built from its own sources by scripts/build_frontend.py. share/app.js cannot be built on main (aird/static/js/share/src/create-users.js:71 redeclares `label`); none of these pages load it.",
+    "npm ci fails on main (package.json and package-lock.json are out of sync), so the target got only esbuild from the bench's checkout, the same version (0.28.2) its package.json asks for.",
+    "In staging, /api/chat/call-ring answers 503 (LiveKit is off); the chat page polls it a few times.",
+    "On switches, every script and stylesheet came from the browser's memory cache (servedBy.browserCache) and never reached the service worker. In a new renderer process that cache is empty, and the worker would fetch them again from the network: it fetches hashed scripts and stylesheets with cache: 'reload' (networkFirstAsset in aird/static/js/sw.js)."
+  ]
+}

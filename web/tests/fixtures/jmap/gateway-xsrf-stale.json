@@ -1,0 +1,39 @@
+{
+  "name": "gateway-xsrf-stale",
+  "description": "A write without the X-XSRFToken header: 403 xsrf_stale.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Core/echo",
+          {
+            "hello": "staging"
+          },
+          "0"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "content-length": "22",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "error": "xsrf_stale"
+    }
+  }
+}
