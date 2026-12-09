@@ -45,7 +45,9 @@ def live_areas() -> list:
 
 
 def timer_handlers() -> dict[str, Any]:
-    return {}
+    from aird.next.mail import timers
+
+    return timers.timer_handlers()
 
 
 def health(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
