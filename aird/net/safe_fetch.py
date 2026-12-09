@@ -447,7 +447,7 @@ class SafeFetcher:
 
         def on_header(line: str) -> None:
             name, _, value = line.partition(":")
-            if name.strip().lower() == "content-length":
+            if name.strip().lower() == "content-length" and method != "HEAD":  # HEAD has no body
                 try:
                     declared = int(value.strip())
                 except ValueError:
