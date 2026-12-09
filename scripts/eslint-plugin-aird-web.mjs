@@ -3,9 +3,14 @@
 //   apps/<id>    its own folder, kit, contracts, lib, '@engine', '@actions',
 //                '@query', '@shell'. Never another section, engine or shell
 //                internals, or the kept engines in aird/static/js.
+//   apps/<id>/source.ts and apps/<id>/source/**  (data sources, run in the
+//                engine worker) only '@engine/source', contracts, lib (not
+//                lib/legacy) and the section's own source files; no Preact.
 //   public/<id>  its own folder, kit, contracts, lib, '@engine'.
 //   kit          kit, contracts, lib.
-//   engine       engine, contracts, lib.
+//   engine       engine, contracts, lib; only the generated source registry
+//                imports apps/<id>/source.
+//   '@engine/testing'  tests only.
 //   lib          lib, contracts; only lib/legacy may import '@legacy/*'.
 //   contracts    contracts only.
 //   actions, query  themselves, contracts, lib, '@engine'.
@@ -54,6 +59,19 @@ function stripExt(p) {
   return p.replace(/\.(tsx?|jsx?|json|css)$/, '');
 }
 
+/** A section's data source module (path without extension). */
+const isSourceModule = (p) => /^apps\/[^/]+\/source(\/|$)/.test(p);
+const isTest = (p) => /\.test\.tsx?$/.test(p);
+
+function checkSource(fromRel, t) {
+  const [, sub] = fromRel.split('/');
+  const [tArea, tSub] = t.split('/');
+  if (tArea === 'apps' && tSub === sub && isSourceModule(t)) return null;
+  if (t === 'engine/source' || tArea === 'contracts') return null;
+  if (tArea === 'lib' && !t.startsWith('lib/legacy/')) return null;
+  return "Data sources run in the engine worker: import only '@engine/source', contracts, lib and the section's own source files.";
+}
+
 function check(fromRel, target) {
   const [area, sub] = fromRel.split('/');
   const t = stripExt(target);
@@ -63,6 +81,10 @@ function check(fromRel, target) {
   if (tArea === '@legacy' && !fromRel.startsWith('lib/legacy/')) {
     return 'Kept engines in aird/static/js are used only through typed wrappers in lib/legacy.';
   }
+  if (/^engine\/testing(\/|$)/.test(t) && !fromRel.startsWith('engine/testing/') && !isTest(fromRel)) {
+    return "Only tests import '@engine/testing'.";
+  }
+  if (isSourceModule(stripExt(fromRel))) return checkSource(fromRel, t);
   switch (area) {
     case 'apps':
     case 'public': {
@@ -75,6 +97,7 @@ function check(fromRel, target) {
     case 'kit':
       return ['kit', 'contracts', 'lib'].includes(tArea) ? null : 'The kit may import only kit, contracts and lib.';
     case 'engine':
+      if (fromRel === 'engine/sources.generated.ts' && /^apps\/[^/]+\/source$/.test(t)) return null;
       return ['engine', 'contracts', 'lib'].includes(tArea) ? null : 'The engine may import only engine, contracts and lib.';
     case 'lib':
       return ['lib', 'contracts', '@legacy'].includes(tArea) ? null : 'lib may import only lib and contracts.';
@@ -105,8 +128,13 @@ const boundaries = {
   create(context) {
     const fromRel = srcRelative(context.filename ?? context.getFilename());
     if (!fromRel) return {};
+    const inSource = isSourceModule(stripExt(fromRel));
     const visit = (node, source) => {
       if (!source || source.type !== 'Literal' || typeof source.value !== 'string') return;
+      if (inSource && /^(preact|@preact\/)/.test(source.value)) {
+        context.report({ node: source, message: 'Data sources run in the engine worker: no Preact or signals.' });
+        return;
+      }
       const target = resolveTarget(fromRel, source.value);
       if (!target) return;
       const problem = check(fromRel, target);
