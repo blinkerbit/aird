@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS booking_bookings (
     manage_nonce TEXT NOT NULL,
     confirm_nonce TEXT,
     reschedule_count INTEGER NOT NULL DEFAULT 0,
+    reminded_sequence INTEGER,
+    reminded_minutes INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     confirmed_at TEXT,
@@ -120,9 +122,20 @@ CREATE TABLE IF NOT EXISTS booking_rate (
 """
 
 
+#: Columns added after a table was first made: (table, column, declaration).
+ADDED_COLUMNS = (
+    ("booking_bookings", "reminded_sequence", "INTEGER"),
+    ("booking_bookings", "reminded_minutes", "INTEGER"),
+)
+
+
 def ensure_schema(conn: sqlite3.Connection) -> None:
     """Create booking's tables (``CREATE TABLE IF NOT EXISTS``), and Meet's schedule columns."""
     conn.executescript(SCHEMA)
+    for table, column, declaration in ADDED_COLUMNS:
+        have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
     from aird.plugins.collab import meet_db
 
     meet_db.ensure_schedule_columns(conn)

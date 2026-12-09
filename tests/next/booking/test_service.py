@@ -597,20 +597,74 @@ async def test_reminders(world, conn, page):
     world.mailer.sent.clear()
     await service.handle_reminder(timer)
     assert world.mailer.sent == []
-    await service.handle_reminder(world.timers.as_wire(f"booking:{view['id']}:1:60"))
-    assert world.mailer.kinds() == ["guest.reminder"]
 
-    # Failing to send raises, so the queue can retry.
+    # Failing to send raises, so the queue retries; the retry sends it.
+    moved = world.timers.as_wire(f"booking:{view['id']}:1:60")
     world.mailer.ok = False
     with pytest.raises(RuntimeError):
-        await service.handle_reminder(world.timers.as_wire(f"booking:{view['id']}:1:60"))
+        await service.handle_reminder(moved)
     world.mailer.ok = True
+    await service.handle_reminder(moved)
+    assert world.mailer.kinds() == ["guest.reminder"]
+    await service.handle_reminder({**moved, "owner": "someone-else"})
     await service.cancel_by_guest(token_of(view), {}, ip=IP)
     world.mailer.sent.clear()
     await service.handle_reminder(world.timers.as_wire(f"booking:{view['id']}:1:60"))
     await service.handle_reminder({"payload": {"bookingId": "bk_missing"}})
     await service.handle_reminder({"payload": None})
     assert world.mailer.sent == []
+
+
+async def test_a_reminder_goes_out_once_even_if_the_queue_runs_it_again(world, page):
+    _, view = await book()
+    timer = world.timers.as_wire(f"booking:{view['id']}:0:60")
+    world.clock.now = parse_iso(THU_0900) - timedelta(hours=1)
+    world.mailer.sent.clear()
+    await service.handle_reminder(timer)
+    await service.handle_reminder(timer)  # a restart put it back in the queue
+    assert world.mailer.kinds() == ["guest.reminder"]
+    assert "in 1 hour" in world.mailer.last("guest.reminder").subject
+
+
+async def test_late_reminders_say_how_soon_the_meeting_really_is(world, page):
+    _, view = await book()
+    day, hour = (world.timers.as_wire(f"booking:{view['id']}:0:{minutes}") for minutes in (1440, 60))
+    world.mailer.sent.clear()
+    world.clock.now = parse_iso(THU_0900) - timedelta(hours=24)
+    await service.handle_reminder(day)
+    assert "in 24 hours" in world.mailer.last("guest.reminder").subject
+    world.clock.now = parse_iso(THU_0900) - timedelta(minutes=40)  # retried for a while
+    await service.handle_reminder(hour)
+    assert "in 40 minutes" in world.mailer.last("guest.reminder").subject
+    assert world.mailer.kinds() == ["guest.reminder", "guest.reminder"]
+
+
+async def test_a_day_before_reminder_run_hours_late_gives_way_to_the_hour_before(world, page):
+    _, view = await book()
+    day, hour = (world.timers.as_wire(f"booking:{view['id']}:0:{minutes}") for minutes in (1440, 60))
+    world.mailer.sent.clear()
+    world.clock.now = parse_iso(THU_0900) - timedelta(hours=3)  # the queue was paused
+    await service.handle_reminder(day)
+    assert world.mailer.sent == []
+    world.clock.now = parse_iso(THU_0900) - timedelta(hours=1)
+    await service.handle_reminder(hour)
+    await service.handle_reminder(day)  # once a closer one went out, this one never does
+    assert world.mailer.kinds() == ["guest.reminder"]
+
+
+def test_older_bookings_tables_get_the_reminder_columns(tmp_path):
+    import sqlite3
+
+    from aird.next.booking import db
+
+    conn = sqlite3.connect(tmp_path / "old.db")
+    old = db.SCHEMA.replace("    reminded_sequence INTEGER,\n    reminded_minutes INTEGER,\n", "")
+    assert old != db.SCHEMA
+    conn.executescript(old)
+    db.ensure_schema(conn)
+    db.ensure_schema(conn)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(booking_bookings)")}
+    assert {"reminded_sequence", "reminded_minutes"} <= columns
 
 
 async def test_no_reminder_too_close_to_the_meeting(world, page):

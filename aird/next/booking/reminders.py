@@ -7,8 +7,11 @@ new timers, so a stale timer finds a different sequence and does nothing. A
 cancelled booking's timers likewise do nothing, so nothing ever has to be
 removed from the queue.
 
-The queue calls the handler from :func:`timer_handlers` with a ``Timer`` (wire
-schema) on worker 0. A failed send raises, so the queue can retry it.
+The queue (flag ``next_timers``) calls the handler from :func:`timer_handlers`
+with a ``Timer`` (wire schema) on worker 0. A failed send raises, so the queue
+retries it with backoff. Because a timer can run late or twice, the handler
+says how far off the meeting really is, skips a reminder so late that the next
+one is better, and records what it sent so each goes out once.
 """
 
 from __future__ import annotations
@@ -54,6 +57,11 @@ class FoundationTimers:
                 logger.warning("booking reminders are off: the timer queue (aird.next.core.timers) is not installed")
             return
         add(kind=kind, owner=owner, due_at=due_at, payload=payload, key=key)
+
+
+def followed(minutes_before: int) -> bool:
+    """Whether a reminder closer to the start comes after the one *minutes_before* it."""
+    return any(other < minutes_before for other in OFFSETS)
 
 
 def plan(booking_id: str, host: str, start: datetime, sequence: int, now: datetime) -> list[dict[str, Any]]:
