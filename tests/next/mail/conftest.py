@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import tornado.web
@@ -18,13 +21,37 @@ from aird.next.mail import creds, gateway, policy, upstream
 from aird.next.mail import db as mail_db
 from tests.next.mail.fake_stalwart import FakeStalwart
 
+#: Definitions proposed for the wire contract (see wire_proposed.json), checked like the real ones.
+PROPOSED = json.loads((Path(__file__).parent / "wire_proposed.json").read_text())["definitions"]
+
+#: Every 2xx JSON reply of these endpoints is checked against the definition.
+SUCCESS_SCHEMAS = [
+    (re.compile(r"^/api/mail/files/attach$"), "MailFileAttached"),
+    (re.compile(r"^/api/mail/files/save$"), "MailFileSaved"),
+    (re.compile(r"^/api/mail/img/sign$"), "MailImagesSigned"),
+    (re.compile(r"^/api/mail/unsubscribe$"), "MailUnsubscribe"),
+    (re.compile(r"^/api/mail/links/check$"), "MailLinkCheck"),
+    (re.compile(r"^/api/mail/act$"), "MailActDone"),
+    (re.compile(r"^/api/mail/health$"), "MailHealth"),
+    (re.compile(r"^/api/mail/health/repair$"), "MailHealthRepaired"),
+]
+
+
+def _definition(name: str) -> dict:
+    schema = contracts.wire_schema()
+    clash = set(PROPOSED) & set(schema["definitions"])
+    assert not clash or all(schema["definitions"][n] == PROPOSED[n] for n in clash), clash
+    return {"$schema": schema["$schema"], "definitions": {**schema["definitions"], **PROPOSED},
+            "$ref": f"#/definitions/{name}"}
+
+
 try:
     import fastjsonschema
 
     VALIDATORS = {
-        name: fastjsonschema.compile(contracts.definition(name))
+        name: fastjsonschema.compile(_definition(name))
         for name in ("ApiError", "GatewayError", "GatewayLimits", "LiveState", "Notify", "PushPayloadV2",
-                     "Timer")
+                     "Timer", *PROPOSED)
     }
 except ImportError:  # schema checks run where fastjsonschema is installed (scripts/pytest-next.sh)
     VALIDATORS = {}
@@ -143,14 +170,19 @@ class Server:
             self.url(path), method=method, body=body, headers=send, raise_error=False, follow_redirects=False,
             allow_nonstandard_methods=True, request_timeout=60, **kwargs,
         )
-        return response, self.check_body(response)
+        return response, self.check_body(response, path)
 
     @staticmethod
-    def check_body(response) -> Any:
+    def check_body(response, path: str = "") -> Any:
         ctype = response.headers.get("Content-Type", "")
         if not response.body or not ("json" in ctype):
             return None
         data = json.loads(response.body)
+        if 200 <= response.code < 300:
+            route = urlsplit(path).path
+            for pattern, name in SUCCESS_SCHEMAS:
+                if pattern.match(route):
+                    check(name, data)
         if response.code >= 400 and isinstance(data, dict):
             if str(data.get("type", "")).startswith("urn:aird:gateway:"):
                 assert ctype.startswith("application/problem+json")
