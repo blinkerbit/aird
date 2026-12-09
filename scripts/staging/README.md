@@ -37,12 +37,19 @@ Sign in as a seeded person by opening
 3. **Aird from the checkout.**
    - It runs `~/aird/.venv/bin/python -m aird` with that venv read-only.
      The working directory and `PYTHONPATH` are the checkout, so the checkout's code wins.
-   - Settings: `-mu`, 4 workers, loopback only, `AIRD_STAGING=1`.
+   - Settings: `-mu`, 4 workers, `AIRD_STAGING=1` and `AIRD_BIND_ADDRESS=127.0.0.1`.
+   - The launcher, `aird_launch.py`, refuses a checkout whose Aird ignores
+     `AIRD_BIND_ADDRESS`, because it would listen on every interface. That covers
+     `main` today and branches cut before aird-next `60e5053`: merge aird-next first.
    - It has its own HOME, data and root under the state folder.
-   - The database is created before the workers fork, which avoids Aird's init race.
    - LiveKit, Klipy and Brevo keys are blank, so `/api/chat/call-ring` answers 503.
 4. **Fake Authentik outpost** on edge+2. It signs in any seeded person and
-   refuses `eve`, who is not in the `aird` group.
+   refuses `eve`, who is not in the `aird` group. Like the live provider's
+   "Unauthenticated Paths", it lets anyone through on public paths, with no
+   identity headers, so Aird sees a guest. The list is `UNAUTHENTICATED_PATHS` in
+   `kit.py`: today's public routes, plus booking's guest pages (`^/book/`) and
+   public API (`^/api/book/`). Booking's owner API, `/api/book/my/`, still needs
+   sign-in.
 5. **Edge.** A Caddy container named `aird-staging-caddy-<checkout>`, in host
    network mode, bound to loopback. It mirrors the live edge:
    - `forward_auth` to the fake outpost on every Aird route;
@@ -76,11 +83,12 @@ All of them take an optional checkout path (default: this checkout).
 
 Run them under `nice -n 10 ionice -c3`. The server also runs production.
 
-**Feature flags.** Set `AIRD_STAGING_FLAGS="mail_gateway=1,other=0"` on `up.sh --seed`
+**Feature flags.** Set `AIRD_STAGING_FLAGS="booking=1,mail_gateway=1,other=0"` on `up.sh --seed`
 or on `seed.sh`. The seed writes the flags into the checkout's Aird database, on top
 of the production-like defaults in `seed.py`, and the variable is also passed to
 Aird's environment. A plain `up.sh` after the first seed keeps whatever flags the
-database already has.
+database already has. Booking and the mail gateway are off by default; booking
+then answers 404 `{"error":"disabled"}`.
 
 ## Ports
 
@@ -118,7 +126,7 @@ The running container may still publish 28143 and 28587 from an older script.
   - `adam` (Adam Admin, the admin)
 
   Their addresses are `<name>@s<slot>.staging.test`. `team@…` is a shared mailbox.
-- **Outsider.** `eve` can sign in to the fake Authentik but is not in the `aird` group, so the edge refuses her.
+- **Outsider.** `eve` can sign in to the fake Authentik but is not in the `aird` group, so the edge refuses her. On public paths she is a guest.
 - **Mail.**
   - a Q3 planning thread with PDF and Word attachments;
   - an invitation with RSVP;
@@ -146,22 +154,23 @@ Playwright helpers live in `e2e/staging/`:
 - **`auth.ts`:** `signIn(page, 'ana', '/files/')`, `signInRequest`, `signOut` and `xsrfToken`.
 - **`reseed.ts`:** `reseed({ reset })` runs `seed.sh` for this checkout.
 - **`smoke.spec.ts`:** checks that `/files/` and `/chat` load, mail can be read
-  through Aird (when the checkout has the gateway), forged identity headers are
-  ignored, and outsiders are refused.
+  through Aird (when the gateway flag is on), forged identity headers are
+  ignored, outsiders are refused, and guests reach booking's pages and public
+  API but not its owner API.
 
 ```bash
 nice -n 10 ionice -c3 npx playwright test -c e2e/playwright.config.ts staging/smoke.spec.ts
 ```
 
-The shared config's `baseURL` is 28600 (slot 0). Specs in other slots should use
-`test.use({ baseURL: stagingBaseURL() })`, or the run should set
-`AIRD_E2E_BASE_URL`. One Playwright run at a time: the global setup holds a lock.
+The shared config (`e2e/playwright.config.ts`) runs against this checkout's kit:
+its `baseURL` is `stagingBaseURL()`, and `AIRD_E2E_BASE_URL` overrides it. One
+Playwright run at a time: the global setup holds a lock.
 
 **Use full Chromium (`channel: 'chromium'`), not Playwright's default headless shell.**
-The shell stops a page's service worker about 100 ms after each start. The
-fetches the worker was handling then fail with `net::ERR_FAILED`, and today's
-`/chat` list stays empty in about 5 of 6 loads. Full Chromium keeps the worker
-for 30 s idle, like Chrome. `smoke.spec.ts` sets the channel itself.
+The shared config does. The shell stops a page's service worker about 100 ms
+after each start. The fetches the worker was handling then fail with
+`net::ERR_FAILED`, and today's `/chat` list stays empty in about 5 of 6 loads.
+Full Chromium keeps the worker for 30 s idle, like Chrome.
 
 **On the TLS edge,** launch Chromium with `--ignore-certificate-errors`. Without
 that switch Chrome will not register a service worker over an unverified
@@ -235,7 +244,9 @@ How to read the table:
   - Sizes are gzip as sent, headers included, with KB = 1024 bytes.
 - **Switches** downloaded no JS or CSS: Chrome's memory cache served all of it.
 
-To measure again, use a clean worktree of `main`:
+To measure again, use a clean worktree of `main`. **The kit refuses `main` at
+`714a43c`:** that Aird ignores `AIRD_BIND_ADDRESS` and would listen on every
+interface. So these steps work again once `main` has it (aird-next `60e5053`):
 
 ```bash
 git -C /home/vis/aird-next worktree add --detach /home/vis/aird-next-baseline main
@@ -256,6 +267,8 @@ Only esbuild is copied, because `npm ci` fails on `main` today: its
 - **Not staged.** `/livekit` and `/webmail` (Bulwark) answer 404, and
   `/api/chat/call-ring` answers 503.
 - **Fake outpost.** It has no Authentik flows, MFA or enrollment. It signs in seeded people only.
+- **Unauthenticated paths.** The kit's list comes from the repo and the booking
+  plan, not from the live provider, which was never read.
 - **Shared Stalwart.** Other sessions use the same Stalwart. The mail-server
   session owns `mailserver.test`; never wipe the shared Stalwart without asking.
 
@@ -269,58 +282,55 @@ Only esbuild is copied, because `npm ci` fails on `main` today: its
 
 ## Findings from building the kit
 
-These are notes for the foundation session, from building the kit on 2026-12-09.
-Each item says what to change and where. None of the changes are in files the
-staging kit owns, so the kit only works around them.
+Notes for the foundation session. None of these files belong to the staging kit.
 
-### Changes the foundation should make
+### Open
 
-1. **Playwright config (`e2e/playwright.config.ts`).**
-   - **Base URL.** Take `baseURL` from `stagingBaseURL()` in `e2e/staging/kit.ts`.
-     It falls back to `AIRD_E2E_BASE_URL`, then to 28600 when no kit is up. Today,
-     every checkout except `~/aird-next` (slot 0) must set `AIRD_E2E_BASE_URL` or
-     its own `test.use`.
-   - **Browser.** Use `channel: 'chromium'` in both projects. Playwright's default
-     headless shell stops a page's service worker about 100 ms after each start,
-     which fails the fetches it holds (`net::ERR_FAILED`).
-     - In 6 loads of today's `/chat` with the service worker on, the list showed
-       once with the shell (17 worker stops) and 6 times with full Chromium (none).
-     - The full browser is already in the cache (`chromium-1255`).
-   - **Reseed (optional).** The global setup could call `reseed()` from
-     `e2e/staging/reseed.ts`.
-2. **Bind address in `aird/main.py`.** Aird binds every interface (`address=""`).
-   The kit's launcher (`scripts/staging/aird_launch.py`) patches it to loopback
-   before starting Aird. An `AIRD_BIND_ADDRESS` setting (or a flag) would let staging
-   and CI drop that patch.
-3. **Database init race in `aird/main.py` (a real bug).**
-   - What happens: `fork_processes(4)` runs first, then each worker calls
-     `_init_database()`. On a fresh database, or after a migration adds a column,
-     workers race on the same `ALTER TABLE`. The loser logs `duplicate column
-     name: share_type` and then `DB_CONN set to None`, and keeps serving with no
-     database.
-   - What it looks like: logins fail at random.
-   - Fix: run the init once before forking. Failing that, make a worker exit or retry
-     instead of serving without a database.
-   - The kit works around it by creating the database before the fork.
-4. **Frontend build on `main`.**
-   - **The share bundle.** `aird/static/js/share/src/create-users.js:71`
-     redeclares `label`, so `share/app.js` cannot be built (esbuild error). Commit
-     `837f8d5` ("name change restrictions", 2026-11-03) added the second `label`.
-     Production still serves a `share/app.js` built on 2026-10-14. That is before
-     this file's changes of 2026-10-18 and 2026-11-03, so the `/share` page in
-     production lacks both, and any rebuild fails.
-   - **The lockfile.** `npm ci` fails on `main`: `package.json` and
-     `package-lock.json` are out of sync. Five packages are missing from the lock:
-     `@livekit/krisp-noise-filter`, `@livekit/track-processors`, `@mediapipe/tasks-vision`,
-     and the `dom-mediacapture-transform` and `dom-webcodecs` types.
-5. **Generated bundles in worktrees.** `aird-core.js`, `core/shim.js` and
+1. **Guest paths on the live edge, at go-live.** The live Authentik provider's
+   "Unauthenticated Paths" need booking's two lines from `UNAUTHENTICATED_PATHS`
+   in `kit.py`:
+
+   ```text
+   ^/book/
+   ^/api/book/(?:$|[^m]|m(?:$|[^y])|my(?:$|[^/]))
+   ```
+
+   - **Why the second line looks like that.** Authentik matches Go regexps, which
+     have no lookahead, against the percent-decoded path. So the line spells out
+     every continuation of `/api/book/` except `my/`.
+   - **Check `/static/` there.** Booking's guest page loads its scripts and styles
+     from `/static/app/`. The kit lets `^/static/` through, copying
+     `deploy/Caddyfile`, but nobody has read the live provider's list. If
+     `/static/` is not on it, guests get the page without its scripts and styles.
+   - **Aird stays the guard.** The edge only decides whom it sends to sign-in.
+     What these lines let through reaches Aird with no identity, so Aird must
+     keep refusing guests on `/api/book/my/*` itself, as it does today.
+2. **The bulk TCP port ignores `AIRD_BIND_ADDRESS`.** With `AIRD_BULK_PORT` set,
+   `aird/core/bulk/tcp_server.py` listens on every interface. The kit never sets it.
+3. **Frontend build on `main`.** `share/app.js` cannot be built
+   (`create-users.js:71` redeclares `label`, since `837f8d5`), so production still
+   serves one built on 2026-10-14. `npm ci` fails because `package.json` and the
+   lockfile are out of sync. Both are fixed on `fix-share-bundle` (`0dd4074`),
+   which waits for the user.
+4. **Generated bundles in worktrees.** `aird-core.js`, `core/shim.js` and
    `share/app.js` are git-ignored build outputs, so a fresh worktree has none.
    Without `aird-core.js`, today's pages half-load: chat's
-   `createReconnectingSocket` is undefined. `up.sh` builds them now. Anything else
+   `createReconnectingSocket` is undefined. `up.sh` builds them. Anything else
    that serves a worktree needs to do the same.
-6. **`.gitignore` drops every `*.pdf` and `*.bin` in the repo.** So the JMAP
-   download fixture keeps its body inline as base64. Fixture folders may want an
-   exception.
+5. **`.gitignore` drops every `*.pdf`, `*.bin` and `*.md`,** except `README.md` and a
+   few folders. So the JMAP download fixture keeps its body inline as base64, and
+   these notes live in this README.
+6. **Reseed (optional).** The global setup could call `reseed()` from
+   `e2e/staging/reseed.ts`.
+
+### Done on aird-next
+
+- Playwright takes `baseURL` from `stagingBaseURL()` and runs full Chromium
+  (`60e5053`, `417ed4c`).
+- Aird reads `AIRD_BIND_ADDRESS` (`60e5053`). The kit sets it and has dropped its bind patch.
+- Aird prepares the database before its workers fork (`60e5053`). The kit has
+  dropped its own pre-init; two fresh starts on aird-next logged no race.
+- The JMAP client waits out Stalwart's `maxConcurrentRequests` error (`af40644`).
 
 ### Facts other sessions should know
 
@@ -336,7 +346,7 @@ staging kit owns, so the kit only works around them.
   gateway on `next/mail-server` at `4da33b3`. They include:
   - the gateway's own 429, with `Retry-After`;
   - Stalwart's `maxConcurrentRequests` error, which the gateway passes through
-    unchanged as HTTP 400 with no `Retry-After`, a case the client must handle;
+    unchanged as HTTP 400 with no `Retry-After` (the JMAP client waits it out since `af40644`);
   - `cannotCalculateChanges`, which needs a state from the future, `szzzzzzz`.
     A malformed state gives `invalidArguments` instead.
   - Stalwart also ignores unknown properties in `Email/get` instead of failing.
