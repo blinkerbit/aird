@@ -24,7 +24,7 @@ People sign in, keep their own files, and work with everyone else in the same ho
 
 **Files.** Browse, upload, download, rename, move, copy, edit text, and download a folder as a zip. Large files move as parallel HTTP range requests, written in place on disk. Super Search looks through names and file contents, with live progress. Shares are token links, public or private, static or a live folder.
 
-**Chat.** Direct messages and groups, with read receipts, replies, reactions, and pins. Attach a file, a voice note, or a GIF. GIF search uses GIPHY when `GIPHY_API_KEY` is set; a GIF from the device still uploads without it. Conversation text is encrypted on the device. Enhanced Secure Chat is stricter: it exists only while both people are in that browser tab, and closing the tab drops it.
+**Chat.** Direct messages and groups, with read receipts, replies, reactions, and pins. Attach a file, a voice note, or a GIF. GIF search uses KLIPY when `KLIPY_API_KEY` is set; a GIF from the device still uploads without it. Conversation text is encrypted on the device. Enhanced Secure Chat is stricter: it exists only while both people are in that browser tab, and closing the tab drops it.
 
 **Calls.** Voice and video start from a chat. Aird checks membership and rings the other person. Audio and video go through a LiveKit server you run next to Aird, not through the Python process. See [docs/calls.md](docs/calls.md).
 
@@ -86,7 +86,7 @@ Put TLS on Caddy or nginx in front of Aird. Set the proxy body limit to at least
 | Piece | What to set |
 |---|---|
 | Chat | `pip install "aird[chat]"`, then Admin → Direct messages |
-| GIFs | `GIPHY_API_KEY` on the Aird process |
+| GIFs | `KLIPY_API_KEY` on the Aird process |
 | Calls | LiveKit URL, API key, and secret. Admin → Voice & video. [docs/calls.md](docs/calls.md) |
 | Mail | Stalwart next to Aird. [deploy/stalwart/README.md](deploy/stalwart/README.md) |
 | Lists, polls, meetings | Admin feature flags |

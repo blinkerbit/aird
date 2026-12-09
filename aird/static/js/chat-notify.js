@@ -378,6 +378,9 @@ import { setAppIconBadge } from './core/app-badge.js';
       if (data.type === 'aird-call-action') {
         globalThis.dispatchEvent(new CustomEvent('aird-call-action', { detail: data }));
       }
+      if (data.type === 'aird-call-settled') {
+        globalThis.dispatchEvent(new CustomEvent('aird-call-settled', { detail: data }));
+      }
     });
     const pullRing = async () => {
       if (document.visibilityState === 'hidden') return;

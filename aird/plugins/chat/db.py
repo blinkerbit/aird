@@ -25,7 +25,7 @@ from aird.plugins.chat.e2e import (
     parse_e2e_payload,
     parse_wrap,
 )
-from aird.plugins.chat.giphy import sanitize_stored
+from aird.plugins.chat.klipy import sanitize_stored
 from aird.plugins.chat.sanitize import plain_preview
 
 logger = logging.getLogger(__name__)
@@ -99,18 +99,19 @@ def _loads(raw: str | None) -> dict:
         return {}
 
 
-def _keep_giphy(meta: dict) -> None:
-    stored = sanitize_stored(meta.get("giphy"))
+def _keep_klipy(meta: dict) -> None:
+    meta.pop("giphy", None)
+    stored = sanitize_stored(meta.get("klipy"))
     if stored:
-        meta["giphy"] = stored
+        meta["klipy"] = stored
     else:
-        meta.pop("giphy", None)
+        meta.pop("klipy", None)
 
 
 def _meta_name(meta: dict) -> str:
-    giphy = meta.get("giphy") if isinstance(meta, dict) else None
-    if isinstance(giphy, dict) and giphy.get("id"):
-        title = str(giphy.get("title") or "").strip()
+    klipy = meta.get("klipy") if isinstance(meta, dict) else None
+    if isinstance(klipy, dict) and klipy.get("id"):
+        title = str(klipy.get("title") or "").strip()
         return title or "GIF"
     names = [str(a.get("original_name") or "") for a in attachment_entries(meta)]
     names = [n for n in names if n]
@@ -370,6 +371,73 @@ def create_dm_conversation(central: sqlite3.Connection, user_a_id: int, user_b_i
             handle.close()
 
 
+def meet_conversation_id(meet_id: str) -> str:
+    """Stable chat id for a meeting, so the room is the same for everyone."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"aird-meet:{meet_id}"))
+
+
+def ensure_meet_conversation(
+    central: sqlite3.Connection,
+    *,
+    meet_id: str,
+    title: str,
+    usernames: list[str],
+) -> str:
+    """Open the meeting's chat, creating it when none exists, and add these people."""
+    meet_id = str(meet_id or "").strip()
+    if not meet_id:
+        raise ValueError("Meeting id required")
+    names = []
+    seen: set[str] = set()
+    for raw in usernames:
+        rec = user_record(central, str(raw or ""))
+        if rec is None or rec["username"] in seen:
+            continue
+        seen.add(rec["username"])
+        maybe_migrate_user(central, rec["username"])
+        names.append(rec)
+    if not names:
+        raise ValueError("No members")
+    conv_id = meet_conversation_id(meet_id)
+    now = _now_iso()
+    existing = get_conversation(names[0]["username"], conv_id)
+    have = {m["username"] for m in (existing or {}).get("members") or []}
+    members = [
+        {
+            "username": n["username"],
+            "user_id": n["id"],
+            "joined_at": now,
+            "accepted": 1,
+        }
+        for n in names
+        if n["username"] not in have
+    ]
+    if existing and not members:
+        return conv_id
+    if existing:
+        members = list(existing["members"]) + members
+    clean_title = (title or "").strip()[:80] or "Meeting"
+
+    def write(box, _m):
+        _write_conversation(
+            box, conv_id=conv_id, kind="group", title=clean_title, now=now, members=members
+        )
+
+    _fanout_members(members, write)
+    return conv_id
+
+
+def delete_meet_conversation(
+    central: sqlite3.Connection, actor: str, meet_id: str
+) -> bool:
+    """Remove the chat created for a meeting. Missing chats are left alone."""
+    conv_id = meet_conversation_id(meet_id)
+    if get_conversation(actor, conv_id) is None:
+        return False
+    delete_conversation(actor, conv_id, central)
+    return True
+
+
 def create_group_conversation(
     central: sqlite3.Connection,
     *,
@@ -591,11 +659,11 @@ def _conversation_list_preview(
         return preview, last_type, last_e2e
     last_type = last[2]
     meta = _loads(last[4])
-    _keep_giphy(meta)
+    _keep_klipy(meta)
     if is_e2e_meta(meta):
         preview = ENCRYPTED_PREVIEW
         last_e2e = meta.get("e2e")
-    elif isinstance(meta.get("giphy"), dict):
+    elif isinstance(meta.get("klipy"), dict):
         preview = "Sent a GIF"
     elif last[2] == "text" or last[2] == "missed":
         preview = plain_preview(last[3] or "")
@@ -625,7 +693,7 @@ def _insert_message_fields(
     member_names: list[str],
 ) -> tuple[str, dict, list[str], str]:
     meta = dict(metadata or {})
-    _keep_giphy(meta)
+    _keep_klipy(meta)
     if is_e2e_meta(meta):
         meta["e2e"] = parse_e2e_payload(meta.get("e2e"))
         mentions = _filter_mentions(meta.get("mentions") or [], set(member_names))
@@ -795,7 +863,7 @@ def _message_created(conn: sqlite3.Connection, message_id: str) -> str | None:
 
 def _row_to_message(row, *, reactions: list[dict] | None = None) -> dict:
     meta = _loads(row[6] if len(row) > 6 else None)
-    _keep_giphy(meta)
+    _keep_klipy(meta)
     # row: id, conversation_id, sender_username, sender_id, msg_type, body, metadata_json,
     #      reply_to_id, edited_at, created_at
     msg = {
@@ -861,8 +929,11 @@ def _list_message_rows(
 ) -> list:
     if after_id:
         ts = _message_created(conn, after_id)
-        if ts is not None:
-            return conn.execute(
+        # Unknown cursor must not fall through to "latest page" — that re-fed
+        # ciphertext into the open thread and wiped decrypted bubbles on wake.
+        if ts is None:
+            return []
+        return conn.execute(
             f"""
             {_MSG_SELECT}
             WHERE conversation_id = ? AND (created_at > ? OR (created_at = ? AND id > ?))

@@ -4,13 +4,13 @@
  */
 import { apiFetch } from './core/http.js';
 import { escapeHtml } from './core/dom-safe.js';
-import { giphyMediaUrl, giphyPage } from './giphy-url.js';
+import { klipyMediaUrl, klipyPage } from './klipy-url.js';
 import { armGif } from './gif-run.js';
 
 const DESKTOP_MQ = '(min-width: 1024px)';
 const MAX_WINDOWS = 3;
 const STATE_KEY = 'aird.chat.dock';
-const STYLE_VER = '3';
+const STYLE_VER = '4';
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif', 'svg']);
 
 /** @typedef {{ id: string, title: string, collapsed: boolean }} DockWin */
@@ -27,6 +27,8 @@ const msgCache = new Map();
 const convCache = new Map();
 /** @type {Set<string>} */
 const loading = new Set();
+/** @type {Set<string>} */
+const panes = new Set();
 
 export function canUseDock() {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -38,12 +40,16 @@ export function getOpenIds() {
 }
 
 export function isOpen(convId) {
-  return windows.some((w) => w.id === String(convId));
+  const id = String(convId);
+  return panes.has(id) || windows.some((w) => w.id === id);
 }
 
 export function viewing(convId) {
-  if (!convId || !canUseDock() || document.hidden) return false;
-  const win = windows.find((w) => w.id === String(convId));
+  if (!convId || document.hidden) return false;
+  const id = String(convId);
+  if (panes.has(id)) return true;
+  if (!canUseDock()) return false;
+  const win = windows.find((w) => w.id === id);
   return Boolean(win && !win.collapsed);
 }
 
@@ -124,6 +130,7 @@ function ensureStyles() {
     .chat-dock-list-row span{display:block;font-size:.75rem;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:14rem}
     .chat-dock-empty{padding:1rem;font-size:.85rem;opacity:.65;text-align:center}
     .chat-dock-window{width:min(20.5rem,calc(100vw - 2rem));height:min(28rem,70vh);display:flex;flex-direction:column;border-radius:1rem 1rem .35rem .35rem;overflow:hidden;background:var(--color-base-100,#fff);color:var(--color-base-content,#111);border:1px solid color-mix(in oklch,var(--color-base-300,#d4d4d8) 85%,var(--color-base-content,#111));box-shadow:0 18px 48px rgba(0,0,0,.22)}
+    .chat-dock-window.is-pane{width:100%;height:100%;min-height:0;flex:1;border:0;border-radius:0;box-shadow:none}
     .chat-dock-window.is-collapsed{width:auto;height:auto;border-radius:999px;flex-direction:row;align-items:center}
     .chat-dock-window.is-collapsed .chat-dock-body,
     .chat-dock-window.is-collapsed .chat-dock-composer,
@@ -246,18 +253,18 @@ function isDockImageAtt(att, msg) {
   return IMAGE_EXTS.has(ext);
 }
 
-function dockGiphyHtml(msg) {
-  const raw = msg?.metadata?.giphy;
-  const url = giphyMediaUrl(raw?.url);
+function dockKlipyHtml(msg) {
+  const raw = msg?.metadata?.klipy;
+  const url = klipyMediaUrl(raw?.url);
   if (!url) return '';
-  const page = giphyPage(raw.page, raw.id);
+  const page = klipyPage(raw.page, raw.id);
   const title = String(raw.title || 'GIF');
   return `<a class="chat-dock-att-img" href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(title)}"><img src="${escapeHtml(url)}" alt="${escapeHtml(title)}" crossorigin="anonymous" decoding="async"></a>`;
 }
 
 function dockAttachmentHtml(msg) {
-  const giphy = dockGiphyHtml(msg);
-  if (giphy) return `<div class="chat-dock-att-stack">${giphy}</div>`;
+  const klipy = dockKlipyHtml(msg);
+  if (klipy) return `<div class="chat-dock-att-stack">${klipy}</div>`;
   const atts = msgAttachments(msg);
   const typesWithFile = msg.msg_type === 'file' || msg.msg_type === 'gif' || msg.msg_type === 'image';
   if (!atts.length && typesWithFile) {
@@ -279,16 +286,23 @@ function dockAttachmentHtml(msg) {
   return `<div class="chat-dock-att-stack">${parts.join('')}</div>`;
 }
 
+function threadBodies(convId) {
+  const sel = `.chat-dock-window[data-conv="${CSS.escape(convId)}"] .chat-dock-body`;
+  return [...document.querySelectorAll(sel)];
+}
+
 function paintMessages(convId) {
-  const body = root?.querySelector(`.chat-dock-window[data-conv="${CSS.escape(convId)}"] .chat-dock-body`);
-  if (!body) return;
+  const bodies = threadBodies(convId);
+  if (!bodies.length) return;
   const msgs = msgCache.get(convId) || [];
   const me = meName();
   if (!msgs.length) {
-    body.innerHTML = '<div class="chat-dock-msg chat-dock-msg--meta">No messages yet</div>';
+    bodies.forEach((node) => {
+      node.innerHTML = '<div class="chat-dock-msg chat-dock-msg--meta">No messages yet</div>';
+    });
     return;
   }
-  body.innerHTML = msgs.map((m) => {
+  const html = msgs.map((m) => {
     const mine = String(m.sender_username || '') === me;
     const cls = mine ? 'chat-dock-msg--mine' : 'chat-dock-msg--theirs';
     const att = dockAttachmentHtml(m);
@@ -298,13 +312,16 @@ function paintMessages(convId) {
     const sep = bodyHtml && att ? '<br>' : '';
     return `<div class="chat-dock-msg ${cls}">${bodyHtml}${sep}${att}</div>`;
   }).join('');
-  body.querySelectorAll('img').forEach((img) => {
-    const src = img.getAttribute('src') || '';
-    const name = (img.getAttribute('alt') || '').toLowerCase();
-    if (!/giphy\.com/i.test(src) && !name.endsWith('.gif')) return;
-    armGif(img, { controls: true, autoplay: false });
+  bodies.forEach((node) => {
+    node.innerHTML = html;
+    node.querySelectorAll('img').forEach((img) => {
+      const src = img.getAttribute('src') || '';
+      const name = (img.getAttribute('alt') || '').toLowerCase();
+      if (!/klipy\.com/i.test(src) && !name.endsWith('.gif')) return;
+      armGif(img, { controls: true, autoplay: false });
+    });
+    node.scrollTop = node.scrollHeight;
   });
-  body.scrollTop = body.scrollHeight;
 }
 
 function markRead(convId, msg) {
@@ -340,13 +357,14 @@ async function loadThread(convId) {
       prepared.push(await decryptMsg(convId, m));
     }
     msgCache.set(convId, prepared);
+    render();
     paintMessages(convId);
     const last = [...prepared].reverse().find((m) => !m._e2e || m._ok);
     if (last) markRead(convId, last);
-    render();
   } catch (err) {
-    const body = root?.querySelector(`.chat-dock-window[data-conv="${CSS.escape(convId)}"] .chat-dock-body`);
-    if (body) body.innerHTML = `<div class="chat-dock-msg chat-dock-msg--meta">${escapeHtml(err.message || 'Could not load')}</div>`;
+    threadBodies(convId).forEach((node) => {
+      node.innerHTML = `<div class="chat-dock-msg chat-dock-msg--meta">${escapeHtml(err.message || 'Could not load')}</div>`;
+    });
   } finally {
     loading.delete(convId);
   }
@@ -394,19 +412,20 @@ async function loadList() {
 function windowMarkup(win) {
   const collapsed = win.collapsed ? ' is-collapsed' : '';
   const title = escapeHtml(win.title || 'Chat');
-  return `<section class="chat-dock-window${collapsed}" data-conv="${escapeHtml(win.id)}" data-collapsed="${win.collapsed ? '1' : '0'}">
+  const pane = Boolean(win.pane);
+  return `<section class="chat-dock-window${collapsed}${pane ? ' is-pane' : ''}" data-conv="${escapeHtml(win.id)}" data-collapsed="${win.collapsed ? '1' : '0'}">
     <header class="chat-dock-head">
       <div class="chat-dock-peer"><div class="chat-dock-peer-title">${title}</div></div>
       <div class="chat-dock-head-actions">
         <a class="chat-dock-icon" href="/chat?c=${encodeURIComponent(win.id)}" title="Open full chat" aria-label="Open full chat">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
         </a>
-        <button type="button" class="chat-dock-icon chat-dock-collapse" data-act="collapse" title="Minimize" aria-label="Minimize">
+        ${pane ? '' : `<button type="button" class="chat-dock-icon chat-dock-collapse" data-act="collapse" title="Minimize" aria-label="Minimize">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/></svg>
         </button>
         <button type="button" class="chat-dock-icon" data-act="close" title="Close" aria-label="Close">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-        </button>
+        </button>`}
       </div>
     </header>
     <div class="chat-dock-body" role="log" aria-live="polite"></div>
@@ -433,7 +452,7 @@ function launcherMarkup() {
 
 function wireWindow(el, win) {
   const head = el.querySelector('.chat-dock-head');
-  head?.addEventListener('click', (event) => {
+  if (!win.pane) head?.addEventListener('click', (event) => {
     if (event.target.closest('a, button')) return;
     if (win.collapsed) {
       win.collapsed = false;
@@ -636,7 +655,7 @@ export function getPeerTitle(convId) {
 }
 
 function onWs(data) {
-  if (!data?.type || !canUseDock()) return;
+  if (!data?.type || (!canUseDock() && !panes.size)) return;
   if (data.type === 'chat_message' && data.message?.conversation_id) {
     const cid = data.message.conversation_id;
     if (!isOpen(cid)) return;
@@ -650,7 +669,7 @@ function onWs(data) {
       msgCache.set(cid, next);
       paintMessages(cid);
       const win = windows.find((w) => w.id === cid);
-      if (win && !win.collapsed) markRead(cid, prepared);
+      if ((win && !win.collapsed) || panes.has(cid)) markRead(cid, prepared);
     })();
   } else if (data.type === 'chat_group' && data.conversation_id) {
     const cached = convCache.get(data.conversation_id);
@@ -666,9 +685,26 @@ function onWs(data) {
     render();
   } else if (data.type === 'chat_message_deleted' && data.conversation_id && isOpen(data.conversation_id)) {
     void loadThread(data.conversation_id);
-  } else if ((data.type === 'chat_wake' || data.type === 'chat_ws_open') && windows.length) {
-    windows.filter((w) => !w.collapsed).forEach((w) => void loadThread(w.id));
+  } else if (data.type === 'chat_wake' || data.type === 'chat_ws_open') {
+    if (canUseDock()) windows.filter((w) => !w.collapsed).forEach((w) => void loadThread(w.id));
+    panes.forEach((id) => void loadThread(id));
   }
+}
+
+export function mountPane(host, convId, title = 'Chat') {
+  const id = String(convId || '').trim();
+  if (!host || !id) return false;
+  if (!bootOnce) boot();
+  host.innerHTML = windowMarkup({ id, title: title || 'Chat', collapsed: false, pane: true });
+  [...panes].forEach((existing) => {
+    const sel = `.chat-dock-window.is-pane[data-conv="${CSS.escape(existing)}"]`;
+    if (!document.querySelector(sel)) panes.delete(existing);
+  });
+  panes.add(id);
+  const el = host.querySelector('.chat-dock-window');
+  if (el) wireWindow(el, { id, title: title || 'Chat', collapsed: false, pane: true });
+  void loadThread(id);
+  return true;
 }
 
 function onMqChange() {
@@ -708,6 +744,7 @@ const apiSurface = {
   isOpen,
   getOpenIds,
   getPeerTitle,
+  mountPane,
   boot,
 };
 

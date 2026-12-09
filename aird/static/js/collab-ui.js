@@ -486,13 +486,21 @@ export function mountMeet(root, meet, { me, onChange, onDelete, readOnly = false
       ${mine && meet.live ? '<button type="button" class="btn btn-ghost btn-sm" data-act="end">End</button>' : ''}
     </div>
     <p class="collab-hint break-all">${esc(link)}</p>`;
+  const chatId = String(meet.conversation_id || '');
   root.innerHTML = `
+    <div class="${chatId ? 'meet-summary' : ''}">
     <h2 class="text-lg font-bold">${esc(meet.title)}</h2>
     <div class="collab-chips">
       <span class="collab-chip">${visibilityChip(meet.visibility)}</span>
       <span class="collab-chip">${meet.live ? expiresLabel(meet.expires_at) : 'Ended'}</span>
     </div>
-    ${actions}`;
+    ${actions}
+    </div>
+    ${chatId ? '<div class="meet-chat"></div>' : ''}`;
+  if (chatId) {
+    const host = root.querySelector('.meet-chat');
+    globalThis.AirdChatDock?.mountPane?.(host, chatId, meet.title || 'Meeting');
+  }
   root.querySelector('[data-act="copy"]')?.addEventListener('click', () => navigator.clipboard?.writeText(link));
   root.querySelector('[data-act="edit"]')?.addEventListener('click', async () => {
     const draft = await meetDialog(meet);

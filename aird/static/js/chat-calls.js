@@ -6,7 +6,11 @@ let room = null;
 let livekit = null;
 let activeMode = 'audio';
 let incoming = null;
-let ringTimer = null;
+let ringVibrateTimer = 0;
+let ringAudio = null;
+let ringWanted = '';
+let ringUnlocked = false;
+const ringUrls = {};
 let ringAudioCtx = null;
 let busyTimer = null;
 let endHoldTimer = 0;
@@ -32,6 +36,10 @@ let audioRoute = 'headset';
 let routeGen = 0;
 let routeTimers = [];
 let routeToastTimer = 0;
+let callChatId = '';
+let callChatTimer = 0;
+let callChatOpen = false;
+let callDockGen = 0;
 
 function meName() {
   return ctx?.me || globalThis.__AIRD_CHAT_USER__ || '';
@@ -39,11 +47,11 @@ function meName() {
 
 function ensureCallStyles() {
   const existing = document.getElementById('chatCallStyles');
-  if (existing?.dataset.version === '23') return;
+  if (existing?.dataset.version === '31') return;
   existing?.remove();
   const style = document.createElement('style');
   style.id = 'chatCallStyles';
-  style.dataset.version = '23';
+  style.dataset.version = '31';
   style.textContent = `
     .chat-call-btn.btn{min-height:2rem;height:2rem;width:2rem;padding:0}
     .chat-call-btn svg{width:16px;height:16px}
@@ -51,13 +59,17 @@ function ensureCallStyles() {
     .chat-call-pagebar{position:fixed;top:0;left:0;right:0;z-index:2147483001;display:flex !important;align-items:center;justify-content:space-between;gap:.75rem;padding:calc(.65rem + env(safe-area-inset-top,0)) calc(.8rem + env(safe-area-inset-right,0)) .65rem calc(.8rem + env(safe-area-inset-left,0));background:#111827;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.28)}
     .chat-call-pagebar p{margin:0;font-weight:700;font-size:.95rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .chat-call-pagebar div{display:flex;gap:.45rem;flex-shrink:0;align-items:flex-end}
-    .chat-call-overlay.hidden,.chat-call-incoming.hidden,.chat-call-pagebar.hidden,.chat-call-minimized.hidden,.chat-call-device-menu.hidden,.chat-call-inchat.hidden,.chat-call-react.hidden,.chat-call-reconnect.hidden{display:none !important}
+    .chat-call-overlay.hidden,.chat-call-incoming.hidden,.chat-call-pagebar.hidden,.chat-call-minimized.hidden,.chat-call-device-menu.hidden,.chat-call-inchat.hidden,.chat-call-react.hidden,.chat-call-reconnect.hidden,.chat-call-chat.hidden{display:none !important}
+    .chat-call-incoming--ringing .chat-call-modal-card{animation:chat-call-ringbox 1s ease-in-out infinite}
+    .chat-call-overlay.is-ringing .chat-call-status{opacity:1;animation:chat-call-ringbox 1.1s ease-in-out infinite}
+    @keyframes chat-call-ringbox{50%{transform:scale(1.035);box-shadow:0 0 0 8px rgba(255,255,255,.28)}}
     .chat-call-inchat{display:flex !important;align-items:center;justify-content:space-between;gap:.75rem;margin:.65rem .75rem 0;padding:.9rem 1rem;border-radius:.9rem;background:#111827;color:#fff;position:relative;z-index:6}
     .chat-call-inchat p{margin:0;font-weight:700}
     .chat-call-inchat div{display:flex;gap:.45rem;flex-shrink:0;align-items:flex-end}
     .chat-call-modal-card{width:min(22rem,92vw);padding:1.15rem;border-radius:1.1rem;background:var(--color-base-100,#fff);text-align:center;box-shadow:0 18px 48px rgba(0,0,0,.32)}
     .chat-call-modal-actions{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-end;gap:1rem;margin-top:.95rem}
-    .chat-call-overlay{position:fixed;inset:0;z-index:95;display:flex !important;flex-direction:column !important;align-items:stretch !important;justify-content:flex-start !important;width:100% !important;height:100% !important;background:#0c0c10 !important;color:#fff}
+    .chat-call-overlay{position:fixed;inset:0;z-index:95;display:flex !important;flex-direction:row !important;align-items:stretch !important;justify-content:flex-start !important;width:100% !important;height:100% !important;background:#0c0c10 !important;color:#fff}
+    .chat-call-main{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;height:100%}
     .chat-call-overlay.is-ending{align-items:center !important;justify-content:center !important}
     .chat-call-overlay.is-ending .chat-call-stage,
     .chat-call-overlay.is-ending .chat-call-controls,
@@ -66,7 +78,8 @@ function ensureCallStyles() {
     .chat-call-overlay.is-ending #chatCallDeviceMenu,
     .chat-call-overlay.is-ending #chatCallReconnect,
     .chat-call-overlay.is-ending #chatCallFloats,
-    .chat-call-overlay.is-ending #chatCallReactBar{display:none !important}
+    .chat-call-overlay.is-ending #chatCallReactBar,
+    .chat-call-overlay.is-ending #chatCallChat{display:none !important}
     .chat-call-overlay.is-ending .chat-call-top{width:100%;justify-content:center;padding:1.5rem}
     .chat-call-overlay.is-ending .chat-call-status{opacity:1;font-size:1.45rem;font-weight:750;text-align:center;letter-spacing:-.02em}
     .chat-call-top{display:flex;align-items:center;justify-content:space-between;gap:.75rem;width:100%;padding:.7rem .8rem;padding-top:calc(.7rem + env(safe-area-inset-top,0));position:relative;z-index:4}
@@ -92,6 +105,12 @@ function ensureCallStyles() {
     @media (orientation: landscape) and (max-width: 1023px){
       .chat-call-tile--local{width:min(30vh,12rem);aspect-ratio:16/9}
     }
+    .chat-call-overlay.is-device-portrait .chat-call-tile--local{width:min(34vw,9.75rem);aspect-ratio:9/16}
+    .chat-call-overlay.is-device-landscape .chat-call-tile--local{width:min(30vh,12rem);aspect-ratio:16/9}
+    .chat-call-overlay.is-device-portrait .chat-call-tile--local.is-pip-collapsed,
+    .chat-call-overlay.is-device-landscape .chat-call-tile--local.is-pip-collapsed{width:1.75rem;height:1.75rem;aspect-ratio:auto}
+    .chat-call-overlay.is-device-portrait .chat-call-tile--local video{object-fit:cover;object-position:center}
+    .chat-call-overlay.is-device-landscape .chat-call-tile--local video{object-fit:cover;object-position:center}
     .chat-call-pipmin{position:absolute;top:.4rem;right:.4rem;z-index:4;width:1.75rem;height:1.75rem;padding:0;border:0;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
     .chat-call-pipmin svg{width:1rem;height:1rem}
     .chat-call-pipmin .icon-show{display:none}
@@ -126,6 +145,12 @@ function ensureCallStyles() {
     .chat-call-tile.is-muted .chat-call-mute{display:inline-flex}
     .chat-call-face .chat-call-mute{width:1.35rem;height:1.35rem}
     .chat-call-ctrl{appearance:none;box-sizing:border-box;width:3.25rem;min-width:3.25rem;margin:0;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.28rem;font:inherit;line-height:1;flex:0 0 auto}
+    .chat-call-ctrl .chat-call-ctrl-icon,.chat-call-iconbtn,.chat-call-react button{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease,background .12s ease}
+    .chat-call-ctrl.is-down .chat-call-ctrl-icon,.chat-call-iconbtn.is-down,.chat-call-react button.is-down{transform:scale(.86);filter:brightness(1.45)}
+    .chat-call-ctrl.is-ack .chat-call-ctrl-icon,.chat-call-iconbtn.is-ack,.chat-call-react button.is-ack{box-shadow:0 0 0 3px #fff}
+    .chat-call-ctrl.is-busy{pointer-events:none}
+    .chat-call-ctrl.is-busy .chat-call-ctrl-icon{animation:chat-call-busy .7s ease infinite}
+    @keyframes chat-call-busy{50%{transform:scale(.88);opacity:.55}}
     .chat-call-ctrl.hidden{display:none !important}
     .chat-call-ctrl-icon{width:2.75rem;height:2.75rem;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.16);color:#fff;flex:0 0 auto}
     .chat-call-ctrl-icon svg{width:1.2rem;height:1.2rem;display:block}
@@ -142,7 +167,7 @@ function ensureCallStyles() {
     .chat-call-minimized-pulse{width:.55rem;height:.55rem;border-radius:50%;background:#4ade80;flex-shrink:0}
     @keyframes chat-call-pulse{50%{opacity:.35}}
     .chat-call-overlay:not(.is-minimized) #chatCallExpandBtn{display:none !important}
-    .chat-call-overlay.is-minimized{inset:auto !important;z-index:96;touch-action:none;user-select:none;cursor:grab;border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 36px rgba(0,0,0,.42)}
+    .chat-call-overlay.is-minimized{position:fixed !important;inset:auto !important;top:4.75rem !important;right:1rem !important;left:auto !important;bottom:auto !important;width:min(17.5rem,calc(100vw - 2rem)) !important;height:min(11.5rem,calc(100vh - 8rem)) !important;max-width:calc(100vw - 2rem) !important;max-height:calc(100vh - 8rem) !important;z-index:2147483000;touch-action:none;user-select:none;cursor:grab;border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 36px rgba(0,0,0,.42)}
     .chat-call-overlay.is-minimized.is-dragging{cursor:grabbing}
     .chat-call-overlay.is-minimized .chat-call-mini-lead{display:inline-flex}
     .chat-call-overlay.is-minimized.is-live .chat-call-minimized-pulse{animation:chat-call-pulse 1s ease infinite}
@@ -155,6 +180,8 @@ function ensureCallStyles() {
     .chat-call-overlay.is-minimized #chatCallHandBtn,
     .chat-call-overlay.is-minimized #chatCallReactBtn,
     .chat-call-overlay.is-minimized #chatCallReactBar,
+    .chat-call-overlay.is-minimized #chatCallChat,
+    .chat-call-overlay.is-minimized #chatCallChatBtn,
     .chat-call-overlay.is-minimized .chat-call-ctrl-label,
     .chat-call-overlay.is-minimized .chat-call-pipmin,
     .chat-call-overlay.is-minimized .chat-call-caption{display:none !important}
@@ -162,6 +189,8 @@ function ensureCallStyles() {
     .chat-call-overlay.is-minimized .chat-call-ctrl-icon{width:2.15rem;height:2.15rem}
     .chat-call-overlay.is-minimized .chat-call-ctrl-icon svg{width:1rem;height:1rem}
     .chat-call-overlay.is-minimized.is-audio-mini{flex-direction:row !important;align-items:center !important;justify-content:space-between !important;gap:.6rem;width:auto !important;min-width:min(17.5rem,calc(100vw - 1.25rem));max-width:min(24rem,calc(100vw - 1.25rem));height:auto !important;padding:.42rem .5rem .42rem .75rem;border-radius:999px;background:#151823 !important}
+    .chat-call-overlay.is-minimized .chat-call-main{width:100%;height:100%}
+    .chat-call-overlay.is-minimized.is-audio-mini .chat-call-main{flex-direction:row;align-items:center;justify-content:space-between;gap:.6rem;width:auto;height:auto}
     .chat-call-overlay.is-minimized.is-audio-mini .chat-call-stage,
     .chat-call-overlay.is-minimized.is-audio-mini #chatCallCamBtn{display:none !important}
     .chat-call-overlay.is-minimized.is-audio-mini .chat-call-top{flex:1;min-width:0;width:auto;padding:0;gap:.45rem;justify-content:flex-start}
@@ -211,6 +240,15 @@ function ensureCallStyles() {
     .chat-call-react{position:absolute;left:50%;bottom:4.8rem;transform:translateX(-50%);z-index:7;display:flex;gap:.2rem;padding:.3rem;border-radius:999px;background:#1b1b22}
     .chat-call-react button{width:2.1rem;height:2.1rem;border:0;border-radius:999px;background:transparent;color:#fff;font-size:1.15rem;cursor:pointer}
     .chat-call-floats{position:absolute;left:0;right:0;bottom:6rem;z-index:8;pointer-events:none}
+    .chat-call-chat{display:none;flex-direction:column;flex:0 0 min(26rem,42vw);width:min(26rem,42vw);height:100%;min-width:0;min-height:0;background:var(--color-base-100,#fff);color:var(--color-base-content,#111);border-left:1px solid var(--chat-line,rgba(0,0,0,.12));overflow:hidden}
+    .chat-call-overlay.is-chat-open .chat-call-chat{display:flex}
+    .chat-call-chat header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;height:3.2rem;padding:0 .7rem;font-weight:700;border-bottom:1px solid var(--chat-line,rgba(0,0,0,.1));background:color-mix(in oklch,var(--color-base-200,#eee) 55%,var(--color-base-100,#fff))}
+    .chat-call-chat .chat-call-iconbtn{background:transparent;color:inherit}
+    .chat-call-thread{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+    .chat-call-thread .chat-thread-body{flex:1;min-height:0;background:var(--color-base-100,#fff)}
+    @media (max-width: 700px){
+      .chat-call-chat{flex-basis:min(18.5rem,48vw);width:min(18.5rem,48vw)}
+    }
     .chat-call-float{position:absolute;left:50%;font-size:1.7rem;animation:chat-call-pop 1.3s ease forwards}
     @keyframes chat-call-pop{to{transform:translate(-50%,-2.4rem);opacity:0}}
   `;
@@ -237,6 +275,7 @@ const OPEN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const SCREEN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
 const HAND_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="m18 8 1.5 1.5A8 8 0 0 1 12 22h-1c-3 0-4.6-1.2-5.8-2.7L3 16"/></svg>';
 const REACT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>';
+const CHAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 const REACTIONS = ['👍', '👏', '😂', '❤️', '🎉'];
 
 function callCtrlButton(id, label, icon, className, attrs) {
@@ -265,6 +304,41 @@ function escapeHtml(value) {
   }[ch]));
 }
 
+function ackControl(btn) {
+  if (!btn) return;
+  btn.classList.remove('is-down');
+  btn.classList.add('is-ack');
+  setTimeout(() => btn.classList.remove('is-ack'), 240);
+}
+
+async function withControlFeedback(btn, work) {
+  if (btn?.classList.contains('is-busy')) return;
+  btn?.classList.add('is-busy');
+  btn?.setAttribute('aria-busy', 'true');
+  try {
+    await work();
+    ackControl(btn);
+  } catch (err) {
+    if (err?.message) setStatus(String(err.message));
+  } finally {
+    btn?.classList.remove('is-busy');
+    btn?.removeAttribute('aria-busy');
+  }
+}
+
+function bindControlPress(root) {
+  const hit = (event) => event.target.closest('.chat-call-ctrl, .chat-call-iconbtn, .chat-call-react button, .chat-call-chat button');
+  root.addEventListener('pointerdown', (event) => {
+    const btn = hit(event);
+    if (!btn || btn.classList.contains('is-busy')) return;
+    btn.classList.add('is-down');
+  });
+  const release = () => root.querySelectorAll('.is-down').forEach((btn) => btn.classList.remove('is-down'));
+  root.addEventListener('pointerup', release);
+  root.addEventListener('pointercancel', release);
+  root.addEventListener('pointerleave', release);
+}
+
 function tileMarkup(which, name) {
   const safe = escapeHtml(name);
   const mute = muteIcon();
@@ -289,7 +363,7 @@ function tileMarkup(which, name) {
 }
 
 const GRIP_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="3.5" r="1.2"/><circle cx="11" cy="3.5" r="1.2"/><circle cx="5" cy="8" r="1.2"/><circle cx="11" cy="8" r="1.2"/><circle cx="5" cy="12.5" r="1.2"/><circle cx="11" cy="12.5" r="1.2"/></svg>';
-const MINI_POS_KEY = 'aird.call.miniPos';
+const MINI_POS_KEY = 'aird.call.miniPos.v3';
 
 export function stageLayoutFlags(sources, pinned) {
   const list = Array.isArray(sources) ? sources.filter(Boolean) : [];
@@ -357,22 +431,47 @@ function writeSavedMiniPos(pos) {
   } catch { /* private mode */ }
 }
 
-function placeMinimizedOverlay(overlay) {
-  if (!overlay || !callMinimized) return;
+function pinMiniCall(overlay, pos) {
+  overlay.style.setProperty('right', 'auto', 'important');
+  overlay.style.setProperty('bottom', 'auto', 'important');
+  overlay.style.setProperty('left', `${pos.left}px`, 'important');
+  overlay.style.setProperty('top', `${pos.top}px`, 'important');
+}
+
+function clearMiniCallPin(overlay) {
+  if (!overlay) return;
+  overlay.style.removeProperty('left');
+  overlay.style.removeProperty('top');
+  overlay.style.removeProperty('right');
+  overlay.style.removeProperty('bottom');
+}
+
+function miniBoxSize(overlay) {
   const { width: vw, height: vh } = viewportBounds();
   const rect = overlay.getBoundingClientRect();
-  const w = rect.width || (activeMode === 'video' ? 272 : 288);
-  const h = rect.height || (activeMode === 'video' ? 184 : 52);
+  const video = overlay.classList.contains('is-video-mini') || activeMode === 'video';
+  let w = rect.width;
+  let h = rect.height;
+  if (!w || w > vw * 0.85) w = video ? 280 : 288;
+  if (!h || h > vh * 0.85) h = video ? 184 : 56;
+  return {
+    w: Math.min(w, Math.max(120, vw - 20)),
+    h: Math.min(h, Math.max(48, vh - 20)),
+    vw,
+    vh,
+  };
+}
+
+function placeMinimizedOverlay(overlay) {
+  if (!overlay || !callMinimized || overlay.classList.contains('is-dragging')) return;
+  const { w, h, vw, vh } = miniBoxSize(overlay);
   const saved = readSavedMiniPos();
   const dockWin = document.querySelector('#airdChatDock .chat-dock-window:not(.hidden)');
   const dockRect = dockWin ? dockWin.getBoundingClientRect() : null;
   const pos = saved
     ? clampMiniCallPosition(saved, w, h, vw, vh, 10)
     : defaultMiniCallPosition(w, h, vw, vh, dockRect);
-  const left = `${pos.left}px`;
-  const top = `${pos.top}px`;
-  if (overlay.style.left !== left) overlay.style.left = left;
-  if (overlay.style.top !== top) overlay.style.top = top;
+  pinMiniCall(overlay, pos);
 }
 
 function bindMiniResizeWatch() {
@@ -381,7 +480,8 @@ function bindMiniResizeWatch() {
   const reflow = () => {
     if (!callMinimized) return;
     const overlay = document.getElementById('chatCallOverlay');
-    if (overlay) placeMinimizedOverlay(overlay);
+    if (!overlay || overlay.classList.contains('is-dragging')) return;
+    placeMinimizedOverlay(overlay);
   };
   globalThis.addEventListener('resize', reflow);
   globalThis.visualViewport?.addEventListener('resize', reflow);
@@ -393,7 +493,7 @@ function wireMinimizedOverlayDrag(overlay) {
   overlay.addEventListener('pointerdown', (event) => {
     if (!callMinimized) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (event.target.closest('button, select, input, label, a')) return;
+    if (event.target.closest('button, select, input, label, a, textarea')) return;
     const rect = overlay.getBoundingClientRect();
     drag = {
       id: event.pointerId,
@@ -403,6 +503,7 @@ function wireMinimizedOverlayDrag(overlay) {
       baseTop: rect.top,
       moved: false,
     };
+    try { overlay.setPointerCapture(event.pointerId); } catch { /* ignore */ }
   });
   overlay.addEventListener('pointermove', (event) => {
     if (!drag || drag.id !== event.pointerId || !callMinimized) return;
@@ -412,7 +513,6 @@ function wireMinimizedOverlayDrag(overlay) {
     if (!drag.moved) {
       drag.moved = true;
       overlay.classList.add('is-dragging');
-      try { overlay.setPointerCapture(event.pointerId); } catch { /* ignore */ }
     }
     const { width: vw, height: vh } = viewportBounds();
     const pos = clampMiniCallPosition(
@@ -423,19 +523,20 @@ function wireMinimizedOverlayDrag(overlay) {
       vh,
       10,
     );
-    overlay.style.left = `${pos.left}px`;
-    overlay.style.top = `${pos.top}px`;
+    pinMiniCall(overlay, pos);
   });
   const finishDrag = (event) => {
     if (!drag || drag.id !== event.pointerId) return;
     const wasMoved = drag.moved;
-    drag = null;
-    overlay.classList.remove('is-dragging');
     if (wasMoved) {
       suppressClickUntil = Date.now() + 250;
       const rect = overlay.getBoundingClientRect();
-      writeSavedMiniPos({ left: Math.round(rect.left), top: Math.round(rect.top) });
+      const pos = { left: Math.round(rect.left), top: Math.round(rect.top) };
+      writeSavedMiniPos(pos);
+      pinMiniCall(overlay, pos);
     }
+    drag = null;
+    overlay.classList.remove('is-dragging');
   };
   overlay.addEventListener('pointerup', finishDrag);
   overlay.addEventListener('pointercancel', finishDrag);
@@ -503,12 +604,16 @@ function liveOverlay() {
 
 function ensureOverlay() {
   const existing = liveOverlay();
-  if (existing && existing.dataset.version === '16') return existing;
+  if (existing && existing.dataset.version === '18') {
+    syncDeviceCallOrientation();
+    return existing;
+  }
   existing?.remove();
   const el = document.createElement('div');
   el.id = 'chatCallOverlay';
   el.className = 'chat-call-overlay hidden';
   el.innerHTML = `
+    <div class="chat-call-main">
     <header class="chat-call-top">
       <span class="chat-call-mini-lead" aria-hidden="true">
         <span class="chat-call-mini-grip">${GRIP_ICON}</span>
@@ -585,30 +690,26 @@ function ensureOverlay() {
         ${callCtrlButton('chatCallShareBtn', 'Share', SCREEN_ICON, '', 'aria-pressed="false" aria-label="Share screen"')}
         ${callCtrlButton('chatCallHandBtn', 'Hand', HAND_ICON, '', 'aria-pressed="false" aria-label="Raise hand"')}
         ${callCtrlButton('chatCallReactBtn', 'React', REACT_ICON, '', 'aria-label="Reactions"')}
+        ${callCtrlButton('chatCallChatBtn', 'Chat', CHAT_ICON, '', 'aria-pressed="false" aria-label="Chat"')}
         ${callCtrlButton('chatCallHearBtn', 'Sound', SPEAKER_ICON, 'hidden', 'aria-label="Speaker"')}
         ${callCtrlButton('chatCallExpandBtn', 'Open', OPEN_ICON, '', 'title="Expand call" aria-label="Expand call"')}
       </div>
       ${callCtrlButton('chatCallHangupBtn', 'End', HANGUP_ICON, 'chat-call-ctrl--danger', 'aria-label="End call"')}
-    </div>`;
-  el.dataset.version = '16';
+    </div>
+    </div>
+    <aside id="chatCallChat" class="chat-call-chat" hidden>
+      <header><span id="chatCallChatTitle">Chat</span><button type="button" id="chatCallChatClose" class="chat-call-iconbtn" aria-label="Close chat">×</button></header>
+      <div id="chatCallThread" class="chat-call-thread"></div>
+    </aside>`;
+  el.dataset.version = '18';
   document.body.appendChild(el);
   el.querySelector('#chatCallHangupBtn')?.addEventListener('click', () => { void hangUp(); });
   wireSelfPreview(el);
   wireMinimizedOverlayDrag(el);
   bindMiniResizeWatch();
-  el.addEventListener('enterpictureinpicture', (event) => {
-    event.stopPropagation();
-    const node = event.target;
-    if (node && node.disablePictureInPicture !== true) node.disablePictureInPicture = true;
-    closeNativePictureInPicture();
-  }, true);
   el.querySelector('#chatCallMinimizeBtn')?.addEventListener('click', () => {
     closeDeviceMenu();
-    if (window.AndroidHost && typeof window.AndroidHost.enterPipMode === 'function') {
-      window.AndroidHost.enterPipMode();
-      return;
-    }
-    setCallMinimized(true);
+    void enterCallPip();
   });
   el.querySelector('#chatCallExpandBtn')?.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -634,16 +735,34 @@ function ensureOverlay() {
     document.getElementById('chatCallReactBar')?.classList.add('hidden');
     closeDeviceMenu();
   });
-  el.querySelector('#chatCallRouteBtn')?.addEventListener('click', () => {
-    void switchAudioRoute(audioRoute === 'speaker' ? 'headset' : 'speaker');
+  bindControlPress(el);
+  el.querySelector('#chatCallRouteBtn')?.addEventListener('click', (event) => {
+    void withControlFeedback(event.currentTarget, () => switchAudioRoute(audioRoute === 'speaker' ? 'headset' : 'speaker'));
   });
-  el.querySelector('#chatCallHearBtn')?.addEventListener('click', () => { void enableCallSound(); });
-  el.querySelector('#chatCallModeBtn')?.addEventListener('click', () => {
-    void setCallMode(activeMode === 'video' ? 'audio' : 'video');
+  el.querySelector('#chatCallHearBtn')?.addEventListener('click', (event) => {
+    void withControlFeedback(event.currentTarget, () => enableCallSound());
   });
-  el.querySelector('#chatCallCamBtn')?.addEventListener('click', () => { void toggleCamera(); });
-  el.querySelector('#chatCallShareBtn')?.addEventListener('click', () => { void toggleScreenShare(); });
-  el.querySelector('#chatCallHandBtn')?.addEventListener('click', () => { void toggleHand(); });
+  el.querySelector('#chatCallModeBtn')?.addEventListener('click', (event) => {
+    void withControlFeedback(event.currentTarget, () => setCallMode(activeMode === 'video' ? 'audio' : 'video'));
+  });
+  el.querySelector('#chatCallCamBtn')?.addEventListener('click', (event) => {
+    void withControlFeedback(event.currentTarget, () => toggleCamera());
+  });
+  el.querySelector('#chatCallShareBtn')?.addEventListener('click', (event) => {
+    void withControlFeedback(event.currentTarget, () => toggleScreenShare());
+  });
+  el.querySelector('#chatCallHandBtn')?.addEventListener('click', (event) => {
+    void withControlFeedback(event.currentTarget, () => toggleHand());
+  });
+  el.querySelector('#chatCallChatBtn')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    ackControl(event.currentTarget);
+    void openCallChat();
+  });
+  el.querySelector('#chatCallChatClose')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setCallChatOpen(false);
+  });
   el.querySelector('#chatCallReactBtn')?.addEventListener('click', (event) => {
     event.stopPropagation();
     document.getElementById('chatCallReactBar')?.classList.toggle('hidden');
@@ -664,7 +783,9 @@ function ensureOverlay() {
     tile.classList.toggle('is-pinned', next);
     layoutStage();
   });
-  el.querySelector('#chatCallMuteBtn')?.addEventListener('click', () => { void toggleMute(); });
+  el.querySelector('#chatCallMuteBtn')?.addEventListener('click', (event) => {
+    void withControlFeedback(event.currentTarget, () => toggleMute());
+  });
   el.querySelector('#chatCallFitBtn')?.addEventListener('click', () => {
     applyVideoFit(videoFit === 'fit' ? 'fill' : 'fit');
   });
@@ -706,6 +827,7 @@ function ensureOverlay() {
     void applyCallEffects();
   });
   paintFxControls();
+  syncDeviceCallOrientation();
   return el;
 }
 
@@ -738,20 +860,37 @@ function renderCallStatus() {
   else el.textContent = `${rawCallStatus || 'On a call'} · ${peer}`;
 }
 
-function closeNativePictureInPicture() {
-  const open = document.pictureInPictureElement;
-  if (open && typeof document.exitPictureInPicture === 'function') {
+function syncCallPip() {}
+
+function closeCallPip() {
+  const shown = document.pictureInPictureElement;
+  if (shown && typeof document.exitPictureInPicture === 'function') {
     document.exitPictureInPicture().catch(() => {});
   }
-  try { globalThis.documentPictureInPicture?.window?.close(); } catch { /* already closed */ }
+  document.getElementById('chatCallOverlay')?.classList.remove('is-pip-away');
+}
+
+async function enterCallPip() {
+  if (window.AndroidHost && typeof window.AndroidHost.enterPipMode === 'function') {
+    try {
+      window.AndroidHost.enterPipMode();
+      return;
+    } catch { /* shrink on the page instead */ }
+  }
+  setCallMinimized(true);
 }
 
 function lockCallVideo(node) {
   if (!node) return;
-  node.disablePictureInPicture = true;
-  node.setAttribute('disablepictureinpicture', '');
   node.setAttribute('playsinline', '');
   node.controls = false;
+  if (node.dataset.pipHook === '1') return;
+  node.dataset.pipHook = '1';
+  node.addEventListener('leavepictureinpicture', () => {
+    if (phase === 'idle' || !callMinimized) return;
+    const overlay = document.getElementById('chatCallOverlay');
+    if (overlay) placeMinimizedOverlay(overlay);
+  });
 }
 
 function clearFittedVideoSizes(overlay) {
@@ -785,8 +924,7 @@ function updateMinimizedState() {
   if (!callMinimized) {
     overlay.classList.remove('is-minimized', 'is-video-mini', 'is-audio-mini', 'is-live', 'is-dragging', 'is-self-only');
     overlay.querySelectorAll('.is-mini-primary').forEach((tile) => tile.classList.remove('is-mini-primary'));
-    overlay.style.removeProperty('left');
-    overlay.style.removeProperty('top');
+    clearMiniCallPin(overlay);
     renderCallStatus();
     return;
   }
@@ -816,7 +954,6 @@ function setCallMinimized(minimized) {
   overlay.classList.remove('hidden');
   updateMinimizedState();
   if (callMinimized) {
-    closeNativePictureInPicture();
     overlay.querySelectorAll('video').forEach(lockCallVideo);
     clearFittedVideoSizes(overlay);
     placeMinimizedOverlay(overlay);
@@ -829,6 +966,7 @@ function setCallMinimized(minimized) {
       overlay.querySelectorAll('video').forEach(layoutFittedVideo);
     });
   }
+  applyCallChatDock();
 }
 
 function bindIncomingClick(root) {
@@ -1075,47 +1213,131 @@ function hasVisual() {
   return Boolean(document.querySelector('#chatCallRemoteGrid video, #chatCallLocalTile video'));
 }
 
-function playBeep(freq, when, duration, volume) {
-  if (!ringAudioCtx) return;
-  const osc = ringAudioCtx.createOscillator();
-  const gain = ringAudioCtx.createGain();
-  osc.type = 'sine';
-  osc.frequency.value = freq;
-  gain.gain.setValueAtTime(volume, when);
-  gain.gain.exponentialRampToValueAtTime(0.001, when + duration);
-  osc.connect(gain);
-  gain.connect(ringAudioCtx.destination);
-  osc.start(when);
-  osc.stop(when + duration);
+function wavBlob(samples, rate) {
+  const dataSize = samples.length * 2;
+  const buf = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buf);
+  const write = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  write(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  write(8, 'WAVE');
+  write(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, 'data');
+  view.setUint32(40, dataSize, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i += 1, offset += 2) {
+    const sample = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+function ringUrl(kind) {
+  if (ringUrls[kind]) return ringUrls[kind];
+  const rate = 22050;
+  const ringback = kind === 'ringback';
+  const tone = ringback ? 1.15 : 0.42;
+  const gap = 0.18;
+  const tail = ringback ? 2.4 : 1.5;
+  const bursts = ringback ? 1 : 2;
+  const total = bursts * tone + (bursts - 1) * gap + tail;
+  const count = Math.floor(rate * total);
+  const samples = new Float32Array(count);
+  for (let burst = 0; burst < bursts; burst += 1) {
+    const start = Math.floor(rate * burst * (tone + gap));
+    const end = Math.floor(rate * (burst * (tone + gap) + tone));
+    for (let i = start; i < end && i < count; i += 1) {
+      const t = i / rate;
+      const edge = Math.min(1, (i - start) / 180, (end - i) / 180);
+      samples[i] = (Math.sin(2 * Math.PI * 440 * t) + Math.sin(2 * Math.PI * 480 * t)) * 0.45 * edge;
+    }
+  }
+  ringUrls[kind] = URL.createObjectURL(wavBlob(samples, rate));
+  return ringUrls[kind];
+}
+
+function ringElement() {
+  if (ringAudio) return ringAudio;
+  ringAudio = document.createElement('audio');
+  ringAudio.id = 'chatCallRingtone';
+  ringAudio.setAttribute('playsinline', '');
+  ringAudio.preload = 'auto';
+  ringAudio.loop = true;
+  ringAudio.volume = 1;
+  document.body.appendChild(ringAudio);
+  return ringAudio;
+}
+
+function playRing() {
+  if (!ringWanted) return;
+  const el = ringElement();
+  const src = ringUrl(ringWanted);
+  if (el.getAttribute('src') !== src) el.src = src;
+  const attempt = el.play();
+  attempt?.catch?.(() => {});
+}
+
+function unlockRingAudio() {
+  primeAudio();
+  if (ringWanted) {
+    playRing();
+    ringUnlocked = true;
+    return;
+  }
+  if (ringUnlocked) return;
+  ringUnlocked = true;
+  const el = ringElement();
+  if (!el.src) el.src = ringUrl('incoming');
+  const attempt = el.play();
+  const settle = () => {
+    if (ringWanted) return;
+    el.pause();
+    try { el.currentTime = 0; } catch { /* not ready */ }
+  };
+  if (attempt?.then) attempt.then(settle).catch(() => { ringUnlocked = false; });
+  else settle();
+}
+
+function bindRingUnlock() {
+  if (globalThis.__AIRD_RING_UNLOCK__) return;
+  globalThis.__AIRD_RING_UNLOCK__ = true;
+  const kick = () => { unlockRingAudio(); };
+  document.addEventListener('pointerdown', kick, true);
+  document.addEventListener('keydown', kick, true);
 }
 
 function startRing(kind) {
   stopRing();
   primeAudio();
-  const ringback = kind === 'ringback';
-  try {
-    if (!ringback) navigator.vibrate?.([280, 120, 280, 120, 280]);
-  } catch { /* unsupported */ }
-  document.getElementById('chatCallIncoming')?.classList.toggle('chat-call-incoming--ringing', !ringback);
-  const burst = () => {
-    if (!ringAudioCtx) return;
-    const t = ringAudioCtx.currentTime;
-    if (ringback) {
-      playBeep(440, t, 0.35, 0.22);
-      playBeep(480, t, 0.35, 0.16);
-      playBeep(440, t + 0.45, 0.35, 0.22);
-      playBeep(480, t + 0.45, 0.35, 0.16);
-    } else {
-      playBeep(520, t, 0.18, 0.2);
-    }
-  };
-  burst();
-  ringTimer = setInterval(burst, ringback ? 2800 : 850);
+  ringWanted = kind === 'ringback' ? 'ringback' : 'incoming';
+  document.getElementById('chatCallOverlay')?.classList.toggle('is-ringing', ringWanted === 'ringback');
+  document.getElementById('chatCallIncoming')?.classList.toggle('chat-call-incoming--ringing', ringWanted === 'incoming');
+  playRing();
+  if (ringWanted !== 'incoming') return;
+  const pulse = () => { try { navigator.vibrate?.([420, 180, 420, 900]); } catch { /* unsupported */ } };
+  pulse();
+  ringVibrateTimer = setInterval(pulse, 2000);
 }
 
 function stopRing() {
-  clearInterval(ringTimer);
-  ringTimer = null;
+  ringWanted = '';
+  clearInterval(ringVibrateTimer);
+  ringVibrateTimer = 0;
+  try { navigator.vibrate?.(0); } catch { /* unsupported */ }
+  if (ringAudio) {
+    ringAudio.pause();
+    try { ringAudio.currentTime = 0; } catch { /* not ready */ }
+  }
+  document.getElementById('chatCallOverlay')?.classList.remove('is-ringing');
   document.getElementById('chatCallIncoming')?.classList.remove('chat-call-incoming--ringing');
 }
 
@@ -1206,6 +1428,7 @@ function clearLocalVideo() {
   const tile = document.getElementById('chatCallLocalTile');
   tile?.querySelectorAll('video').forEach((node) => node.remove());
   tile?.classList.remove('has-video');
+  syncCallPip();
 }
 
 let modeSwitching = false;
@@ -1337,7 +1560,7 @@ function shownProfile() {
 
 function pictureHint(profile) {
   const kbps = Math.round(profile.maxBitrate / 1000);
-  const layers = profile.codec === 'vp9' || profile.codec === 'av1' ? 'SVC' : 'Simulcast';
+  const layers = profile.codec === 'vp9' || profile.codec === 'av1' ? 'SVC' : (profile.codec === 'h264' ? 'one layer' : 'Simulcast');
   return `${profile.showHeight || profile.height}p · ${profile.maxFramerate} fps · ${String(profile.codec).toUpperCase()} · ${layers} · ${kbps} kbps`;
 }
 
@@ -1354,11 +1577,21 @@ function captureIsPortrait() {
   }
 }
 
+function handheldCall() {
+  if (isPhone()) return true;
+  try {
+    if (globalThis.matchMedia('(max-width: 1023px)').matches) return true;
+    return globalThis.matchMedia('(pointer: coarse)').matches && captureIsPortrait();
+  } catch {
+    return globalThis.innerWidth <= 1023;
+  }
+}
+
 function videoCaptureOptions(profile, cameraId) {
   let width = profile.width;
   let height = profile.height;
-  // Phone PWAs in portrait still request landscape unless we swap.
-  if ((isPhone() || globalThis.matchMedia('(max-width: 1023px)').matches) && captureIsPortrait() && width > height) {
+  // Phone cameras stay landscape unless the request itself is portrait.
+  if (handheldCall() && captureIsPortrait() && width > height) {
     width = profile.height;
     height = profile.width;
   }
@@ -1369,21 +1602,82 @@ function videoCaptureOptions(profile, cameraId) {
   };
 }
 
+let capturePortrait = null;
+let orientAligning = false;
+let orientPending = false;
+let orientForceUsed = false;
+
+function syncDeviceCallOrientation() {
+  const overlay = document.getElementById('chatCallOverlay');
+  const handheld = handheldCall();
+  const portrait = captureIsPortrait();
+  overlay?.classList.toggle('is-device-portrait', handheld && portrait);
+  overlay?.classList.toggle('is-device-landscape', handheld && !portrait);
+  const tile = document.getElementById('chatCallLocalTile');
+  if (!tile || !handheld) return;
+  tile.style.removeProperty('aspect-ratio');
+  tile.style.removeProperty('width');
+}
+
 function syncLocalSelfAspect(node) {
+  syncDeviceCallOrientation();
+  if (handheldCall()) return;
   const tile = document.getElementById('chatCallLocalTile');
   if (!tile || tile.classList.contains('is-pip-collapsed')) return;
   const vw = node?.videoWidth || 0;
   const vh = node?.videoHeight || 0;
-  if (vw > 0 && vh > 0) {
-    const next = `${vw} / ${vh}`;
-    if (tile.style.aspectRatio !== next) tile.style.aspectRatio = next;
-    const portrait = vh > vw;
-    tile.style.width = portrait ? 'min(34vw, 9.75rem)' : '';
+  if (vw > 0 && vh > 0) tile.style.aspectRatio = `${vw} / ${vh}`;
+}
+
+function localFrameMatchesDevice(node) {
+  if (!handheldCall()) return true;
+  const vw = node?.videoWidth || 0;
+  const vh = node?.videoHeight || 0;
+  if (!vw || !vh || vw === vh) return true;
+  return (vh > vw) === captureIsPortrait();
+}
+
+async function realignCameraOrientation(force = false) {
+  const portrait = captureIsPortrait();
+  if (capturePortrait !== null && capturePortrait !== portrait) orientForceUsed = false;
+  syncDeviceCallOrientation();
+  if (!handheldCall()) return;
+  const tracks = [];
+  room?.localParticipant?.videoTrackPublications?.forEach((pub) => {
+    if (pub.source === 'screen_share' || !pub.track?.restartTrack) return;
+    if (pub.kind === 'video' || pub.track.kind === 'video') tracks.push(pub.track);
+  });
+  if (!tracks.length) {
+    previewTracks.forEach((track) => {
+      if (track.kind === 'video' && track.restartTrack) tracks.push(track);
+    });
+  }
+  if (!tracks.length) {
+    capturePortrait = portrait;
     return;
   }
-  if (captureIsPortrait() && (isPhone() || globalThis.matchMedia('(max-width: 1023px)').matches)) {
-    tile.style.aspectRatio = '9 / 16';
-    tile.style.width = 'min(34vw, 9.75rem)';
+  if (!force && capturePortrait === portrait) return;
+  if (force && orientForceUsed) return;
+  if (orientAligning) {
+    orientPending = true;
+    return;
+  }
+  orientAligning = true;
+  if (force) orientForceUsed = true;
+  const cameraId = document.getElementById('chatCallCamSelect')?.value || preferredDeviceId('videoinput');
+  const capture = videoCaptureOptions(activeVideoProfile(), cameraId);
+  try {
+    await Promise.all(tracks.map((track) => track.restartTrack(capture)));
+    capturePortrait = portrait;
+  } catch {
+    /* keep the current camera */
+  } finally {
+    orientAligning = false;
+    syncLocalSelfAspect(document.querySelector('#chatCallLocalTile video'));
+    if (orientPending) {
+      orientPending = false;
+      void realignCameraOrientation(false);
+    }
   }
 }
 
@@ -1394,11 +1688,13 @@ function videoPublishOptions(profile) {
   };
   const codec = profile.codec || 'vp8';
   const svc = codec === 'vp9' || codec === 'av1';
+  // H.264 simulcast never keyframes the high layers, so the subscriber
+  // times out, the peer connection drops, and the call stays on Reconnecting.
   return {
-    simulcast: !svc,
+    simulcast: codec !== 'h264' && !svc,
     videoCodec: codec,
     ...(svc ? { scalabilityMode: 'L3T3_KEY' } : {}),
-    backupCodec: { codec: codec === 'h264' ? 'vp8' : 'h264' },
+    ...(codec === 'h264' ? {} : { backupCodec: { codec: 'h264' } }),
     degradationPreference: profile.degradation || 'balanced',
     videoEncoding: encoding,
   };
@@ -1428,6 +1724,7 @@ async function publishCamera(live, profile) {
     }
   }
   markCameraMotion(live);
+  capturePortrait = captureIsPortrait();
   live.localParticipant.videoTrackPublications.forEach((pub) => {
     if (pub.source === 'screen_share') return;
     if (pub.track) attachVideoTrack(pub.track, live.localParticipant);
@@ -1848,6 +2145,7 @@ async function openPreview(mode) {
     tracks = await createLocalTracks({ audio, video: videoCaptureOptions(profile) });
   }
   previewTracks = tracks;
+  capturePortrait = captureIsPortrait();
   tracks.filter((track) => track.kind === 'video').forEach((track) => {
     attachVideoTrack(track, { isLocal: true });
   });
@@ -2079,8 +2377,7 @@ function presentCallEnd(message, rank = 1) {
   callMinimized = false;
   const overlay = ensureOverlay();
   overlay.classList.remove('hidden', 'is-minimized', 'is-video-mini', 'is-audio-mini', 'is-dragging');
-  overlay.style.removeProperty('left');
-  overlay.style.removeProperty('top');
+  clearMiniCallPin(overlay);
   overlay.classList.add('is-ending');
   closeDeviceMenu();
   setStatus(message);
@@ -2324,19 +2621,26 @@ function attachVideoTrack(track, participant) {
   markTileHasVideo(tile, node);
   tile.classList.remove('is-paused');
   if (localCamera) syncLocalSelfAspect(node);
+  const realignLocal = () => {
+    if (localCamera) syncLocalSelfAspect(node);
+  };
   node.onloadeddata = () => {
     markTileHasVideo(tile, node);
-    if (localCamera) syncLocalSelfAspect(node);
+    realignLocal();
     if (!callMinimized) layoutFittedVideo(node);
   };
   node.onplaying = () => {
     markTileHasVideo(tile, node);
-    if (localCamera) syncLocalSelfAspect(node);
+    realignLocal();
   };
-  node.onresize = null;
-  if (node.readyState >= 2 && !callMinimized) layoutFittedVideo(node);
+  node.onresize = localCamera ? realignLocal : null;
+  if (node.readyState >= 2) {
+    realignLocal();
+    if (!callMinimized) layoutFittedVideo(node);
+  }
   if (callMinimized) syncMiniTiles(document.getElementById('chatCallOverlay') || tile.closest('#chatCallOverlay'));
   watchVideoFrames(node, track, participant);
+  syncCallPip();
   void node.play?.().catch(() => { syncHearButton(); });
 }
 
@@ -2643,6 +2947,136 @@ async function finishJoinedRoom(current) {
   scheduleCallEffects();
 }
 
+function callChatConversationId() {
+  return callChatId || activeCallConvId || '';
+}
+
+let callChatNamesFor = '';
+let callChatNames = null;
+let chatRefreshGen = 0;
+
+function callApi(path, opts = {}) {
+  const api = ctx?.api;
+  if (!api) throw new Error('Chat is not available for this call');
+  if (opts.body == null) return api(path, opts);
+  const stringifies = /JSON\.stringify\(body\)/.test(Function.prototype.toString.call(api));
+  let body = opts.body;
+  if (stringifies && typeof body === 'string') {
+    try { body = JSON.parse(body); } catch { /* already an encoded payload */ }
+  } else if (!stringifies && typeof body !== 'string') {
+    body = JSON.stringify(body);
+  }
+  return api(path, { ...opts, body });
+}
+
+function plainCallChat(html) {
+  const node = document.createElement('div');
+  node.innerHTML = String(html || '');
+  return (node.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+async function callChatMembers(convId) {
+  if (callChatNames && callChatNamesFor === convId) return callChatNames;
+  const active = ctx?.getActiveConv?.();
+  let names = active?.id === convId
+    ? (active.members || []).map((member) => member.username).filter(Boolean)
+    : [];
+  if (!names.length) {
+    try {
+      const data = await callApi('/api/chat/conversations');
+      const found = (data.conversations || []).find((conv) => conv.id === convId);
+      names = (found?.members || []).map((member) => member.username).filter(Boolean);
+    } catch { /* key may already be on this device */ }
+  }
+  if (names.length) {
+    callChatNamesFor = convId;
+    callChatNames = names;
+  }
+  return names;
+}
+
+async function ensureCallE2e(convId) {
+  const E2E = globalThis.AirdChatE2E;
+  const me = meName();
+  if (!E2E || !me || !ctx?.api) return null;
+  if (!E2E.ready()) await E2E.init(me, callApi);
+  const names = await callChatMembers(convId);
+  try { await E2E.ensureConversation(callApi, convId, names); } catch { /* local key still works */ }
+  return E2E.ready() ? E2E : null;
+}
+
+async function callChatText(convId, msg) {
+  const blob = msg?.metadata?.e2e;
+  if (msg?.e2e || blob) {
+    const E2E = await ensureCallE2e(convId);
+    if (!E2E || !blob) return 'Encrypted message';
+    try {
+      const plain = await E2E.decrypt(convId, blob);
+      const html = E2E.sanitizeHtml ? E2E.sanitizeHtml(plain) : plain;
+      return plainCallChat(html) || 'Encrypted message';
+    } catch {
+      return 'Encrypted message';
+    }
+  }
+  if (msg?.msg_type === 'gif') return 'GIF';
+  if (msg?.msg_type && msg.msg_type !== 'text') return 'Attachment';
+  return plainCallChat(msg?.body || '');
+}
+
+function stopCallChat() {
+  clearInterval(callChatTimer);
+  callChatTimer = 0;
+  callChatId = '';
+  callChatNamesFor = '';
+  callChatNames = null;
+  chatRefreshGen += 1;
+  setCallChatOpen(false);
+}
+
+function setCallChatOpen(open) {
+  callChatOpen = Boolean(open);
+  applyCallChatDock();
+}
+
+function applyCallChatDock() {
+  const panel = document.getElementById('chatCallChat');
+  const btn = document.getElementById('chatCallChatBtn');
+  const overlay = document.getElementById('chatCallOverlay');
+  const show = callChatOpen && !callMinimized;
+  panel?.classList.toggle('hidden', !show);
+  if (show) panel?.removeAttribute('hidden');
+  else panel?.setAttribute('hidden', '');
+  overlay?.classList.toggle('is-chat-open', show);
+  btn?.setAttribute('aria-pressed', callChatOpen ? 'true' : 'false');
+  if (show) void dockCallThread();
+  else releaseCallThread();
+}
+
+async function dockCallThread() {
+  const host = document.getElementById('chatCallThread');
+  const id = callChatConversationId();
+  const gen = ++callDockGen;
+  const title = document.getElementById('chatCallChatTitle');
+  if (title) title.textContent = ctx?.getConvPeerName?.(id) || 'Chat';
+  if (!host || !id || !ctx?.mountCallChat) return;
+  const ok = await ctx.mountCallChat(host, id);
+  if (gen !== callDockGen || !ok) return;
+  host.querySelector('#chatEditor')?.focus();
+}
+
+function releaseCallThread() {
+  callDockGen += 1;
+  ctx?.releaseCallChat?.();
+}
+
+function toggleCallChat() {
+  setCallChatOpen(!callChatOpen);
+}
+
+async function openCallChat() {
+  setCallChatOpen(!callChatOpen);
+}
+
 async function startCall(mode, permission, targets, explicitConvId = '') {
   if (phase === 'outgoing' || phase === 'joining' || phase === 'live') return;
   const convId = explicitConvId || ctx?.getActiveConvId?.();
@@ -2650,6 +3084,7 @@ async function startCall(mode, permission, targets, explicitConvId = '') {
   if (phase === 'incoming') declineIncoming();
   phase = 'outgoing';
   callMinimized = false;
+  callChatId = '';
   activeCallConvId = convId;
   activeMode = mode === 'video' ? 'video' : 'audio';
   notifyAndroidCall(true, activeMode);
@@ -2708,6 +3143,7 @@ async function endLocal(message, notify, rank = 1) {
   endedCall = { id: endingId || '', conv: convId || '', until: Date.now() + 4000 };
   const was = phase;
   phase = 'idle';
+  closeCallPip();
   callId = '';
   activeCallConvId = '';
   clearBusyTimer();
@@ -2728,6 +3164,7 @@ async function endLocal(message, notify, rank = 1) {
   stopMeters();
   clearVideos();
   clearRemoteAudio();
+  stopCallChat();
   if (message) presentCallEnd(message, rank);
   if (current) void current.disconnect().catch(() => {});
 }
@@ -2736,15 +3173,24 @@ async function hangUp() {
   await endLocal('', true);
 }
 
+function paintMuteButton(muted) {
+  const btn = document.getElementById('chatCallMuteBtn');
+  if (!btn) return;
+  paintCallCtrl(btn, muted ? 'Unmute' : 'Mute', muted ? MIC_OFF_ICON : MIC_ICON);
+  btn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+  btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+}
+
 async function toggleMute() {
   const live = room;
   if (!live?.localParticipant) return;
   const enabled = live.localParticipant.isMicrophoneEnabled;
-  await live.localParticipant.setMicrophoneEnabled(!enabled);
-  const btn = document.getElementById('chatCallMuteBtn');
-  if (btn) {
-    paintCallCtrl(btn, enabled ? 'Unmute' : 'Mute', enabled ? MIC_OFF_ICON : MIC_ICON);
-    btn.setAttribute('aria-label', enabled ? 'Unmute' : 'Mute');
+  paintMuteButton(enabled);
+  try {
+    await live.localParticipant.setMicrophoneEnabled(!enabled);
+  } catch (err) {
+    paintMuteButton(!enabled);
+    throw err;
   }
   paintSpeaking();
 }
@@ -2878,21 +3324,30 @@ async function toggleScreenShare() {
   if (callMinimized) updateMinimizedState();
 }
 
+function paintCameraButton(on) {
+  const btn = document.getElementById('chatCallCamBtn');
+  if (!btn) return;
+  paintCallCtrl(btn, 'Camera', on ? CAM_ICON : CAM_OFF_ICON);
+  btn.setAttribute('aria-label', on ? 'Camera off' : 'Camera on');
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
 async function toggleCamera() {
   const live = room;
   if (!live?.localParticipant) return;
   const enabled = live.localParticipant.isCameraEnabled;
-  if (enabled) {
-    await live.localParticipant.setCameraEnabled(false);
-  } else {
-    await publishCamera(live, activeVideoProfile());
-    scheduleCallEffects();
-  }
-  const btn = document.getElementById('chatCallCamBtn');
-  if (btn) {
-    const on = !enabled;
-    paintCallCtrl(btn, 'Camera', on ? CAM_ICON : CAM_OFF_ICON);
-    btn.setAttribute('aria-label', on ? 'Camera off' : 'Camera on');
+  paintCameraButton(!enabled);
+  try {
+    if (enabled) {
+      clearLocalVideo();
+      await live.localParticipant.setCameraEnabled(false);
+    } else {
+      await publishCamera(live, activeVideoProfile());
+      scheduleCallEffects();
+    }
+  } catch (err) {
+    paintCameraButton(enabled);
+    throw err;
   }
 }
 
@@ -2982,6 +3437,42 @@ function showIncoming(payload) {
   }
 }
 
+function claimCallJoin(id) {
+  const key = 'aird.call.join';
+  const token = `${Date.now()}:${Math.random()}`;
+  try {
+    const prev = JSON.parse(localStorage.getItem(key) || 'null');
+    if (prev && prev.id === id && Date.now() - Number(prev.at) < 15000) return false;
+    localStorage.setItem(key, JSON.stringify({ id, at: Date.now(), token }));
+    return JSON.parse(localStorage.getItem(key) || 'null')?.token === token;
+  } catch {
+    return true;
+  }
+}
+
+function releaseCallJoin(id) {
+  try {
+    const prev = JSON.parse(localStorage.getItem('aird.call.join') || 'null');
+    if (prev && prev.id === id) localStorage.removeItem('aird.call.join');
+  } catch { /* private mode */ }
+}
+
+function settleCallElsewhere(payload) {
+  const id = String(payload?.call_id || '');
+  if (!id) return;
+  if (phase === 'live' || phase === 'joining' || phase === 'outgoing') return;
+  if (callId && callId !== id && incoming?.call_id !== id) return;
+  stopRing();
+  silenceCall(id);
+  incoming = null;
+  phase = 'idle';
+  callId = '';
+  activeCallConvId = '';
+  globalThis.__AIRD_PENDING_CALL__ = null;
+  globalThis.__AIRD_HIDE_CALL_POPUP__?.();
+  hideIncoming();
+}
+
 async function acceptIncoming(permission) {
   const payload = incoming;
   if (!payload || phase === 'joining' || phase === 'live' || phase === 'outgoing') return;
@@ -3018,6 +3509,15 @@ async function acceptIncoming(permission) {
     ) {
       await ctx.openConversation(convId);
     }
+    if (payload.call_id && !claimCallJoin(payload.call_id)) {
+      phase = 'idle';
+      callId = '';
+      activeCallConvId = '';
+      stopRing();
+      hideIncoming();
+      showOverlay(false);
+      return;
+    }
     const data = await ctx.api(`/api/chat/conversations/${convId}/call`, {
       method: 'POST',
       body: JSON.stringify({ mode, invite: false, call_id: callId }),
@@ -3033,6 +3533,7 @@ async function acceptIncoming(permission) {
   } catch (err) {
     const blocked = err?.name === 'NotAllowedError' || /not allowed|permission|denied/i.test(String(err?.message || ''));
     if (phase === 'joining' && blocked && payload) {
+      if (payload.call_id) releaseCallJoin(payload.call_id);
       phase = 'incoming';
       incoming = payload;
       callId = payload.call_id || callId;
@@ -3045,6 +3546,7 @@ async function acceptIncoming(permission) {
       showOverlay(false);
       return;
     }
+    if (payload?.call_id) releaseCallJoin(payload.call_id);
     if (phase === 'joining') await endLocal(String(err?.message || 'Could not join'), true);
   }
 }
@@ -3180,6 +3682,7 @@ export function initCalls(options) {
   };
   globalThis.__AIRD_REJECT_CALL__ = (payload) => { onNotificationAction('decline', payload); };
   ensureCallStyles();
+  bindRingUnlock();
   ensureOverlay();
   ensureIncomingBar();
   if (!globalThis.__AIRD_CALL_DEVICE_LISTENER__) {
@@ -3192,6 +3695,7 @@ export function initCalls(options) {
     globalThis.__AIRD_CALL_VISIBILITY_LISTENER__ = true;
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
+      if (ringWanted) playRing();
       const pending = globalThis.__AIRD_PENDING_CALL__;
       if (pending?.type === 'call_invite' && (phase === 'idle' || phase === 'incoming')) showIncoming(pending);
       if (room) {
@@ -3199,12 +3703,16 @@ export function initCalls(options) {
         refreshVisibleVideos();
       }
     });
-    const syncOrientation = () => {
-      const local = document.querySelector('#chatCallLocalTile video');
-      if (local) syncLocalSelfAspect(local);
+    let orientTimer = 0;
+    const syncOrientation = () => { syncDeviceCallOrientation(); };
+    const realignOnTurn = () => {
+      syncDeviceCallOrientation();
+      clearTimeout(orientTimer);
+      orientTimer = setTimeout(() => { void realignCameraOrientation(false); }, 250);
     };
-    globalThis.addEventListener('orientationchange', syncOrientation);
-    globalThis.matchMedia('(orientation: portrait)')?.addEventListener?.('change', syncOrientation);
+    globalThis.addEventListener('orientationchange', realignOnTurn);
+    globalThis.matchMedia('(orientation: portrait)')?.addEventListener?.('change', realignOnTurn);
+    globalThis.visualViewport?.addEventListener('resize', syncOrientation);
     globalThis.__AIRD_SHOW_CALL__ = showIncoming;
   }
   if (!wsBound) {
@@ -3217,6 +3725,9 @@ export function initCalls(options) {
       const action = e.detail?.action;
       const payload = e.detail?.payload;
       if (action && payload) onNotificationAction(action, payload);
+    });
+    globalThis.addEventListener('aird-call-settled', (e) => {
+      settleCallElsewhere(e.detail?.payload);
     });
   }
   bindHeaderButtons();
@@ -3236,6 +3747,7 @@ const CALL_VIDEO_ICON = '<svg class="hdr-ico" xmlns="http://www.w3.org/2000/svg"
 export async function joinStandaloneCall(session, { title } = {}) {
   phase = 'live';
   activeCallConvId = '';
+  callChatId = String(session?.conversation_id || '');
   waitingForAnswer = false;
   activeMode = session?.mode === 'video' ? 'video' : 'audio';
   showOverlay(true);
