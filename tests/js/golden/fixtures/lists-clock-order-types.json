@@ -1,0 +1,176 @@
+{
+  "ticks": [
+    "1796803200000:000000",
+    "1796803200000:000001",
+    "1796803200005:000000",
+    "1796803260005:000005",
+    "1796803260005:000006",
+    "1796803260005:000007",
+    "1796803320005:000000",
+    "1796803320005:000001"
+  ],
+  "parsed": [
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      1,
+      10
+    ],
+    [
+      2,
+      0
+    ]
+  ],
+  "compared": [
+    0,
+    0,
+    -1,
+    -1,
+    -1,
+    -1,
+    0,
+    0,
+    -1,
+    -1,
+    -1,
+    -1,
+    1,
+    1,
+    0,
+    0,
+    -1,
+    -1,
+    1,
+    1,
+    0,
+    0,
+    -1,
+    -1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    -1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0
+  ],
+  "orders": [
+    "1#0005a4",
+    "2#726910",
+    "1.5#4fc8da",
+    "1.25#0b8f0b",
+    "3#dc45c4",
+    "0.1000000000000001#6896cc",
+    "1#847a46"
+  ],
+  "blockTypes": [
+    "checkbox",
+    "checkbox",
+    "checkbox",
+    "bullet",
+    "paragraph",
+    "paragraph",
+    "paragraph",
+    "checkbox",
+    "checkbox",
+    "checkbox"
+  ],
+  "paragraphFallback": "paragraph",
+  "normalized": [
+    {
+      "id": "7",
+      "listId": "L9",
+      "type": "paragraph",
+      "content": "old",
+      "order": "3#a",
+      "depth": 5,
+      "isChecked": true,
+      "isCollapsed": true,
+      "tags": [
+        "a"
+      ],
+      "members": [],
+      "eventCount": 2,
+      "canEdit": false,
+      "createdAt": 1796803320005,
+      "updatedAt": 1796803320005,
+      "version": 4
+    },
+    {
+      "id": "b2",
+      "listId": "L2",
+      "type": "bullet",
+      "content": "",
+      "order": "",
+      "depth": 0,
+      "isChecked": false,
+      "isCollapsed": false,
+      "tags": [],
+      "members": [
+        "ana",
+        "bo"
+      ],
+      "eventCount": 0,
+      "canEdit": true,
+      "createdAt": 5,
+      "updatedAt": 6,
+      "version": 1
+    },
+    {
+      "id": "",
+      "listId": "L3",
+      "type": "checkbox",
+      "content": "",
+      "order": "",
+      "depth": 0,
+      "isChecked": false,
+      "isCollapsed": false,
+      "tags": [],
+      "members": [],
+      "eventCount": 0,
+      "canEdit": true,
+      "createdAt": 1796803320005,
+      "updatedAt": 1796803320005,
+      "version": 1
+    }
+  ],
+  "fromApi": [
+    {
+      "id": "x",
+      "listId": "L4",
+      "type": "checkbox",
+      "content": "hi",
+      "order": "",
+      "depth": 0,
+      "isChecked": false,
+      "isCollapsed": false,
+      "tags": [],
+      "members": [],
+      "eventCount": 0,
+      "canEdit": true,
+      "createdAt": 1796803320005,
+      "updatedAt": 1796803320005,
+      "version": 1
+    }
+  ],
+  "fromNothing": []
+}

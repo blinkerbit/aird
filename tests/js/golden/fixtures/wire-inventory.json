@@ -1,0 +1,621 @@
+{
+  "chat-ws.js": {
+    "sends": {
+      "chat_wake": [
+        "reason",
+        "type"
+      ],
+      "chat_ws_close": [
+        "type"
+      ],
+      "chat_ws_open": [
+        "type"
+      ],
+      "ping": [
+        "type"
+      ]
+    },
+    "handles": [
+      "aird-chat-push",
+      "chat_ws_open",
+      "pong"
+    ],
+    "constants": [],
+    "storage": []
+  },
+  "chat-e2e.js": {
+    "sends": {
+      "chat_e2e_need_key": [
+        "conversation_id",
+        "type"
+      ]
+    },
+    "handles": [
+      "chat_e2e_need_key"
+    ],
+    "constants": [
+      "*.*",
+      "aird-chat-e2e-v1"
+    ],
+    "storage": [
+      "aird.chat.e2e.backupAt",
+      "indexedDB:aird-chat-e2e"
+    ]
+  },
+  "chat-secret.js": {
+    "sends": {
+      "dc_frag": [
+        "b",
+        "i",
+        "id",
+        "n",
+        "type"
+      ],
+      "enhanced_close": [
+        "room_id",
+        "type"
+      ],
+      "enhanced_invite": [
+        "...",
+        "peer",
+        "type"
+      ],
+      "enhanced_join": [
+        "...",
+        "epk",
+        "room_id",
+        "sig",
+        "type"
+      ],
+      "enhanced_msg": [
+        "...",
+        "ct",
+        "from",
+        "iv",
+        "message_id",
+        "room_id",
+        "type",
+        "v"
+      ],
+      "enhanced_part_ack": [
+        "...",
+        "bid",
+        "part",
+        "room_id",
+        "type"
+      ],
+      "enhanced_receipt": [
+        "...",
+        "message_id",
+        "room_id",
+        "status",
+        "type"
+      ],
+      "session_hello": [
+        "...",
+        "type"
+      ]
+    },
+    "handles": [
+      "chat_ws_open",
+      "dc_frag",
+      "enhanced_ended",
+      "enhanced_error",
+      "enhanced_msg",
+      "enhanced_open",
+      "enhanced_part_ack",
+      "enhanced_receipt",
+      "enhanced_request",
+      "enhanced_room",
+      "enhanced_typing",
+      "error"
+    ],
+    "constants": [
+      "aird-enhanced-secure-chat-v1"
+    ],
+    "storage": [
+      "aird-enhanced-alive",
+      "aird-enhanced-secure-v2",
+      "aird-enhanced-session-id",
+      "aird-identity-pin:*",
+      "indexedDB:aird-enhanced-media"
+    ]
+  },
+  "chat-calls.js": {
+    "sends": {
+      "aird-call-clear": [
+        "call_id",
+        "conversation_id",
+        "type"
+      ],
+      "aird-calls-ready": [
+        "type"
+      ],
+      "call_invite": [
+        "...",
+        "call_id",
+        "conversation_id",
+        "from",
+        "mode",
+        "type"
+      ]
+    },
+    "handles": [
+      "call_accept",
+      "call_answered",
+      "call_decline",
+      "call_end",
+      "call_invite",
+      "call_missed",
+      "call_mode"
+    ],
+    "constants": [],
+    "storage": [
+      "aird-call-video-fit",
+      "aird-silenced-calls",
+      "aird.call.background",
+      "aird.call.join",
+      "aird.call.miniPos.v3",
+      "aird.call.noise",
+      "aird.call.picture"
+    ]
+  },
+  "chat-key-backup.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": [
+      "aird.chat.e2e.backupAt",
+      "aird.chat.e2e.onedriveMap",
+      "aird.chat.e2e.onedrivePath"
+    ]
+  },
+  "chat-notify.js": {
+    "sends": {
+      "aird-call-clear": [
+        "type"
+      ],
+      "aird-call-peek": [
+        "type"
+      ],
+      "aird-notify-shown": [
+        "notify_id",
+        "type"
+      ],
+      "aird-viewing-chat": [
+        "conversation_id",
+        "type"
+      ],
+      "call_decline": [
+        "call_id",
+        "conversation_id",
+        "type"
+      ],
+      "call_end": [
+        "...",
+        "type"
+      ],
+      "call_invite": [
+        "...",
+        "from",
+        "type"
+      ]
+    },
+    "handles": [
+      "aird-call-action",
+      "aird-call-end",
+      "aird-call-invite",
+      "aird-call-settled",
+      "call_accept",
+      "call_answered",
+      "call_decline",
+      "call_end",
+      "call_invite",
+      "call_missed",
+      "chat_message",
+      "chat_message_deleted",
+      "chat_notify",
+      "chat_request",
+      "chat_wake",
+      "chat_ws_open",
+      "enhanced_request"
+    ],
+    "constants": [],
+    "storage": [
+      "aird-enhanced-notified",
+      "aird-silenced-calls"
+    ]
+  },
+  "chat-dock.js": {
+    "sends": {
+      "chat_read": [
+        "conversation_id",
+        "decrypted",
+        "message_id",
+        "type"
+      ],
+      "chat_send": [
+        "conversation_id",
+        "e2e",
+        "mentions",
+        "type"
+      ]
+    },
+    "handles": [
+      "chat_group",
+      "chat_message",
+      "chat_message_deleted",
+      "chat_wake",
+      "chat_ws_open"
+    ],
+    "constants": [],
+    "storage": [
+      "aird.chat.dock"
+    ]
+  },
+  "core/ws.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "core/chat-crypto.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "pages/chat.js": {
+    "sends": {
+      "chat_read": [
+        "conversation_id",
+        "decrypted",
+        "message_id",
+        "type"
+      ],
+      "chat_send": [
+        "body",
+        "conversation_id",
+        "e2e",
+        "mentions",
+        "reply_to_id",
+        "type"
+      ],
+      "chat_typing": [
+        "conversation_id",
+        "type"
+      ],
+      "enhanced_typing": [
+        "room_id",
+        "type"
+      ],
+      "gif": [
+        "klipy_id",
+        "type"
+      ],
+      "insert": [
+        "type"
+      ],
+      "react": [
+        "id",
+        "type"
+      ]
+    },
+    "handles": [
+      "chat_wake",
+      "chat_ws_close",
+      "chat_ws_open",
+      "insert",
+      "react"
+    ],
+    "constants": [],
+    "storage": [
+      "aird-chat-enter-to-send"
+    ]
+  },
+  "pages/p2p-page.js": {
+    "sends": {
+      "answer": [
+        "sdp",
+        "type"
+      ],
+      "create_room": [
+        "allow_anonymous",
+        "file_info",
+        "type"
+      ],
+      "end": [
+        "type"
+      ],
+      "file_list": [
+        "files",
+        "type"
+      ],
+      "ice_candidate": [
+        "candidate",
+        "type"
+      ],
+      "join_room": [
+        "room_id",
+        "type"
+      ],
+      "leave_room": [
+        "type"
+      ],
+      "offer": [
+        "sdp",
+        "type"
+      ],
+      "request_file": [
+        "id",
+        "type"
+      ],
+      "restart_connection": [
+        "type"
+      ],
+      "start": [
+        "id",
+        "mime",
+        "name",
+        "size",
+        "type"
+      ]
+    },
+    "handles": [
+      "end",
+      "file_list",
+      "request_file",
+      "start"
+    ],
+    "constants": [],
+    "storage": []
+  },
+  "pages/meet.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "pages/meet-join.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "pwa.js": {
+    "sends": {
+      "aird-clear-pages": [
+        "type"
+      ],
+      "aird-skip-waiting": [
+        "type"
+      ],
+      "aird-warm": [
+        "build",
+        "files",
+        "fonts",
+        "prune",
+        "type",
+        "urls"
+      ]
+    },
+    "handles": [
+      "aird-navigate"
+    ],
+    "constants": [],
+    "storage": [
+      "aird.chat.browserNotify",
+      "aird.swReload"
+    ]
+  },
+  "sw.js": {
+    "sends": {
+      "aird-call-action": [
+        "action",
+        "payload",
+        "type"
+      ],
+      "aird-call-end": [
+        "payload",
+        "type"
+      ],
+      "aird-call-invite": [
+        "payload",
+        "type"
+      ],
+      "aird-call-settled": [
+        "action",
+        "payload",
+        "type"
+      ],
+      "aird-chat-push": [
+        "conversation_id",
+        "message_id",
+        "type"
+      ],
+      "aird-navigate": [
+        "type",
+        "url"
+      ],
+      "aird-transfer-retry": [
+        "type"
+      ],
+      "call_end": [
+        "call_id",
+        "conversation_id",
+        "type"
+      ],
+      "call_invite": [
+        "call_id",
+        "conversation_id",
+        "from",
+        "mode",
+        "type"
+      ]
+    },
+    "handles": [
+      "aird-badge",
+      "aird-call-clear",
+      "aird-call-peek",
+      "aird-calls-ready",
+      "aird-clear-pages",
+      "aird-notify-shown",
+      "aird-skip-waiting",
+      "aird-viewing-chat",
+      "aird-warm",
+      "basic",
+      "call_end"
+    ],
+    "constants": [],
+    "storage": []
+  },
+  "transfer-background.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "transfer-manager.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "download-manager.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "file-transfer-http.js": {
+    "sends": {
+      "write": [
+        "data",
+        "position",
+        "type"
+      ]
+    },
+    "handles": [
+      "abort",
+      "pause"
+    ],
+    "constants": [],
+    "storage": []
+  },
+  "runtime-config.js": {
+    "sends": {},
+    "handles": [
+      "opaqueredirect"
+    ],
+    "constants": [],
+    "storage": []
+  },
+  "folder-size-scan.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "transfer-engine/scheduler.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "transfer-engine/worker-lib.js": {
+    "sends": {
+      "complete": [
+        "blob",
+        "filename",
+        "message",
+        "path",
+        "size",
+        "type"
+      ],
+      "error": [
+        "message",
+        "type"
+      ],
+      "progress": [
+        "...",
+        "concurrency",
+        "loaded",
+        "total",
+        "type"
+      ],
+      "resume": [
+        "resume",
+        "type"
+      ]
+    },
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "collab/blocks/sync-client.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": [
+      "aird-list-actor"
+    ]
+  },
+  "collab/blocks/local-db.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": [
+      "indexedDB:aird-list-blocks"
+    ]
+  },
+  "onedrive-fe/auth.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": [
+      "aird.onedriveFe.device",
+      "aird.onedriveFe.pkce"
+    ]
+  },
+  "onedrive-fe/graph.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "onedrive-fe/index.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": [
+      "aird.onedriveFe.pending",
+      "aird.onedriveFe.tokens"
+    ]
+  },
+  "onedrive-fe/settings.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": [
+      "aird.onedriveFe.app",
+      "aird.onedriveFe.authMode",
+      "aird.onedriveFe.conflict",
+      "aird.onedriveFe.defaultSave"
+    ]
+  },
+  "onedrive-fe/sign-in.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": []
+  },
+  "onedrive-fe/tokens.js": {
+    "sends": {},
+    "handles": [],
+    "constants": [],
+    "storage": [
+      "aird.onedriveFe.tokens",
+      "indexedDB:aird-onedrive-fe"
+    ]
+  }
+}
