@@ -203,3 +203,41 @@ def test_schedule_refuses_naive_times_and_a_closed_database(db, monkeypatch):
     monkeypatch.setattr(constants, "DB_CONN", None, raising=False)
     with pytest.raises(RuntimeError, match="not open"):
         timers.schedule(kind="booking.reminder", owner="ana", due_at=datetime.now(timezone.utc), payload={})
+
+
+# --------------------------------------------------------------------- public pages
+
+
+def test_public_entry_tags_come_from_the_build(tmp_path):
+    from aird.next.core import assets
+
+    manifest = {
+        "build": "b2",
+        "entries": {
+            "app": {"js": "app-A.js", "preload": [], "css": "app-C.css"},
+            "public-booking": {"js": "public-booking-B.js", "preload": ["chunks/c-1.js"]},
+            "public-Bad Name": {"js": "x.js"},
+        },
+        "sections": [],
+        "files": [],
+    }
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    shell.use_manifest(path)
+    handler = types.SimpleNamespace(get_csp_nonce=lambda: "n0nce")
+    try:
+        assert [e.id for e in shell.current_build().public] == ["booking"]
+        assert assets.public_entry_tags(handler, "booking") == (
+            '<link rel="stylesheet" href="/static/app/app-C.css">'
+            '<link rel="modulepreload" href="/static/app/public-booking-B.js">'
+            '<link rel="modulepreload" href="/static/app/chunks/c-1.js">'
+            '<script type="module" nonce="n0nce" src="/static/app/public-booking-B.js"></script>'
+        )
+        assert assets.public_entry_tags(handler, "p2p") == ""
+    finally:
+        shell.use_manifest(None)
+    shell.use_manifest(tmp_path / "missing.json")
+    try:
+        assert assets.public_entry_tags(handler, "booking") == ""
+    finally:
+        shell.use_manifest(None)
