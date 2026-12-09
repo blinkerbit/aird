@@ -64,6 +64,10 @@ def test_manifest_and_sw_files_exist():
     assert "aird-clear-pages" in worker
     assert "aird-warm" in worker
     assert "path.startsWith('/api/')" in worker
+    # The new web app (aird/next/shell.py): hashed files, one cached copy of its
+    # page, and PushPayloadV2 pushes (behaviour: tests/js/sw-next.test.js).
+    assert "isNextAppFile" in worker and "x-aird-shell" in worker
+    assert "data.v === 2" in worker
     install = worker.split("addEventListener('install'")[1].split("addEventListener('activate'")[0]
     assert "skipWaiting" not in install
     page = (root / "js" / "pwa.js").read_text(encoding="utf-8")

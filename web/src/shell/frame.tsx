@@ -18,6 +18,7 @@ import { EmptyState, OfflineBanner } from '@kit/states';
 import { THEMES } from '@kit/tokens';
 import { t } from '@lib/i18n';
 import { openCommandBar } from './command-state';
+import { clearCachedPages } from './pwa';
 import { badges, closePanel, mayUse, me, navigate, openPanel, panel, sections } from './state';
 import { setTheme, theme } from './theme';
 
@@ -70,7 +71,10 @@ function NavLink({ section, here, onPick }: Readonly<{ section: SectionManifest;
 
 function signOut(form: HTMLFormElement | null): void {
   const engine = currentEngine();
-  const leave = () => form?.requestSubmit();
+  const leave = () => {
+    clearCachedPages();
+    form?.requestSubmit();
+  };
   if (!engine) {
     leave();
     return;
@@ -92,6 +96,7 @@ function accountEntries(form: { current: HTMLFormElement | null }): MenuEntry[] 
       items: THEMES.map((one) => ({ id: `theme:${one.id}`, label: t(`core.theme.${one.id}`), checked: theme.value === one.id, run: () => setTheme(one.id) })),
     },
   );
+  entries.push({ id: 'new-look', label: t('core.newLook.title'), icon: 'sparkles', run: () => navigate('/next') });
   if (who?.user.isAdmin) entries.push({ id: 'admin', label: t('core.shell.admin'), icon: 'shield', run: () => navigate('/admin') });
   entries.push(
     { id: 'help', label: t('core.shell.help'), icon: 'circle-help', run: () => navigate('/help') },

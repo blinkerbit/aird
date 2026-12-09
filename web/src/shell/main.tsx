@@ -18,8 +18,10 @@ import { readStored, writeStored } from '@lib/storage';
 import { closeCommandBar, commandBar, openCommandBar } from './command-state';
 import { AppFrame } from './frame';
 import { chatSocketTransport } from './live';
+import { startNotices } from './notices';
+import { startServiceWorker } from './pwa';
 import { loadSettings, registerSettings } from './settings';
-import { bindRouter, boot, loadMe, mayUse, me, movedTo, readBoot, routerScope, sectionAt, sections } from './state';
+import { SHELL_ROUTES, bindRouter, boot, loadMe, mayUse, me, movedTo, readBoot, routerScope, sectionAt, sections } from './state';
 
 const RELOADED_KEY = 'shell.reloadedFor';
 
@@ -177,9 +179,12 @@ function AlwaysOn() {
 
 export function App() {
   useShortcuts();
-  const routes = sections.value.flatMap((section) =>
-    section.routes.map((route) => ({ key: `${section.id}:${route.path}`, path: route.path, component: screen(route.load) })),
-  );
+  const routes = [
+    ...SHELL_ROUTES.map((route) => ({ key: `shell:${route.path}`, path: route.path, component: screen(route.load) })),
+    ...sections.value.flatMap((section) =>
+      section.routes.map((route) => ({ key: `${section.id}:${route.path}`, path: route.path, component: screen(route.load) })),
+    ),
+  ];
   return (
     <LocationProvider scope={routerScope.value}>
       <RouterBridge />
@@ -217,8 +222,10 @@ export async function start(root: HTMLElement): Promise<void> {
     const engine = startEngine({ user: info.user, workerUrl: info.workerUrl, transport: chatSocketTransport() });
     loadMe(engine.http).catch(bootFailed);
     loadSettings(engine.http).catch(() => undefined);
+    startNotices(engine);
   }
   render(<App />, root);
+  startServiceWorker();
 }
 
 const root = document.getElementById('app');

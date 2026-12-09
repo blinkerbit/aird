@@ -187,6 +187,22 @@
         </div>
       </div>
 
+      {% from aird.next.flags import DESCRIPTIONS as next_flag_descriptions, LABELS as next_flag_labels %}
+      <div class="card bg-base-100 shadow-sm border border-base-300 aird-admin-card">
+        <div class="card-body">
+          <h2 class="card-title text-base">New web app <span class="badge badge-warning badge-sm">Preview</span></h2>
+          <p class="text-sm text-base-content/70 mt-1">Parts of the rebuilt web app. Off by default. With <strong>New web app pages</strong> on, choose which sections open in the new look, for everyone or per person, under <a href="/next" class="link">New look</a>.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+            {% for name, about in next_flag_descriptions.items() %}
+            <label class="label cursor-pointer justify-start items-start gap-3 border border-base-300 rounded-lg px-3 py-2 aird-row-interactive">
+              <input type="checkbox" name="{{ name }}" class="toggle toggle-primary toggle-sm mt-0.5" {% if features.get(name) %}checked{% end %}>
+              <span class="label-text whitespace-normal">{{ next_flag_labels.get(name, name) }}<span class="block text-xs text-base-content/60">{{ about }}</span></span>
+            </label>
+            {% end %}
+          </div>
+        </div>
+      </div>
+
       <!-- User management (shortcut) -->
       <div class="card bg-base-100 shadow-sm border border-base-300 aird-admin-card">
         <div class="card-body">

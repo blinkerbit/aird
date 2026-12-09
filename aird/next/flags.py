@@ -30,6 +30,19 @@ DESCRIPTIONS: dict[str, str] = {
     IMAGE_PROXY: "The proxy for remote images in mail (/api/mail/img).",
 }
 
+#: Short names for the admin page (admin.html, "New web app").
+LABELS: dict[str, str] = {
+    NEXT_SHELL: "New web app pages",
+    MAIL_CLIENT: "Mail",
+    CALENDAR: "Calendar",
+    CONTACTS: "Contacts",
+    BOOKING: "Booking pages",
+    MAIL_GATEWAY: "Mail gateway (JMAP)",
+    MAIL_LIVE: "Live mail updates",
+    NEXT_TIMERS: "Timer queue",
+    IMAGE_PROXY: "Mail image proxy",
+}
+
 ALL: tuple[str, ...] = tuple(DESCRIPTIONS)
 
 

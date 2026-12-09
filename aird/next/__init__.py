@@ -18,6 +18,13 @@ A package ``aird/next/<name>/`` plugs in by defining any of these in its
     Work that runs on worker 0 only, each behind a flag.
 ``live_areas() -> list[aird.next.live.TopicArea]``
     Live-update topics the package serves over ``/ws/chat``.
+``timer_handlers() -> dict[str, handler]``
+    Handlers for the package's timer kinds, run by the timer queue on worker 0
+    (see :mod:`aird.next.core.timers` for what a handler may raise).
+``timer_validators() -> dict[str, check]``
+    Optional: ``check(payload) -> payload`` (raises ``ValueError``) for kinds
+    people may schedule themselves through ``POST /api/timers``. A kind without
+    one can only be scheduled from server code.
 
 ``contracts`` holds the wire schema shared with ``web/``; ``core`` holds code
 the packages share. A package that fails to import or set up is logged and
