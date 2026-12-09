@@ -93,6 +93,15 @@ def fail(message: str) -> None:
     sys.exit(1)
 
 
+def last_line(path: Path) -> str:
+    """The last non-blank line of a log, such as why a process refused to start."""
+    try:
+        lines = [line for line in path.read_text(errors="replace").splitlines() if line.strip()]
+    except OSError:
+        return "?"
+    return lines[-1].strip() if lines else "?"
+
+
 # ---- checkouts, slots and state -------------------------------------------------------
 
 def resolve_checkout(arg: str | None) -> Path:
@@ -310,6 +319,8 @@ class Kit:
             "PYTHONPATH": str(self.checkout),
             "AIRD_STAGING": "1",
             "AIRD_STAGING_CHECKOUT": str(self.checkout),
+            # Loopback only; aird_launch.py refuses checkouts whose Aird ignores this.
+            "AIRD_BIND_ADDRESS": "127.0.0.1",
             "AIRD_MAIL_ENV": str(self.state / "mail.env"),
             "AIRD_STALWART_URL": sa.STALWART_URL,
             "AIRD_STALWART_TOKEN": token,
@@ -430,7 +441,7 @@ class Kit:
                 if http_ok(url):
                     break
                 if label == "Aird" and not self._pid("aird"):
-                    fail(f"Aird exited; see {self.run / 'aird.log'}")
+                    fail(f"Aird exited: {last_line(self.run / 'aird.log')}\n         log: {self.run / 'aird.log'}")
                 if time.time() > deadline:
                     fail(f"{label} did not answer at {url}; logs are in {self.run}")
                 time.sleep(0.5)
