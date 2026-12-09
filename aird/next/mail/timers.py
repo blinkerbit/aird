@@ -13,8 +13,9 @@ The foundation's queue (worker 0, flag ``next_timers``) calls the handler from
 * raises anything else for a failure worth retrying (the mail server is down):
   count an attempt and retry later.
 
-:func:`validate_payload` checks a payload when a timer is created, so
-``/api/timers`` can refuse bad ones up front. Each handler acts as the timer's
+:func:`validate_payload` checks a payload when a timer is created;
+:func:`timer_validators` hands it to ``POST /api/timers``, so people can
+schedule these kinds themselves and bad payloads are refused up front. Each handler acts as the timer's
 owner with their service password, and is safe to run twice.
 
 Payloads::
@@ -39,14 +40,13 @@ more than 7 (``forbiddenMailFrom`` "Requested release time exceeds maximum of
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
-import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from aird.next import live as next_live
 from aird.next.mail import creds, upstream
 from aird.next.mail import db as mail_db
 
@@ -217,32 +217,21 @@ async def _role_mailbox(timer, cred, account_id: str, role: str) -> str | None:
     return str(ids[0]) if ids else None
 
 
-def _deliver(**kwargs: Any) -> Any:
-    from aird.notifications.engine import deliver
-
-    return deliver(**kwargs)
-
-
 def _notice(username: str, *, kind: str, title: str, body: str, url: str, tag: str, entity: dict[str, str]) -> None:
-    """In-tab notification plus a web push (not in quiet hours)."""
+    """In-tab notice plus a web push, unless quiet hours or the person's settings hold the push back.
+
+    The person asked for these reminders, so turning new-mail notices off does not stop them.
+    """
     from aird.next.mail import live
 
-    nid = uuid.uuid4().hex
-    next_live.notify(username, kind=kind, title=title[:256], body=body[:1024] or None, url=url, tag=tag[:128],
-                     entity=entity, notify_id=nid)
-    prefs = live._prefs_source(username) or {}
-    if live.in_quiet_hours(prefs) or prefs.get("push") is False:
-        return
-    user_id = mail_db.user_id(mail_db.conn(), username)
-    if user_id is None:
-        return
-    payload = {"v": 2, "notifyId": nid, "kind": kind, "title": title[:256], "url": url, "tag": tag[:128]}
-    if body:
-        payload["body"] = body[:1024]
     try:
-        _deliver(username=username, user_id=user_id, kind=kind, socket_payload=None, push_payload=payload, push=True)
+        prefs = live._prefs_source(username) or {}
     except Exception:
-        logger.warning("mail timer push for %s failed", username, exc_info=True)
+        logger.warning("mail notification preferences of %s could not be read", username, exc_info=True)
+        prefs = {}
+    push = not (live.in_quiet_hours(prefs) or prefs.get("push") is False)
+    live.notify(username, kind=kind, title=title[:256], body=body[:1024] or None, url=url, tag=tag[:128],
+                entity=entity, push=push)
 
 
 def _payload(timer: Mapping[str, Any]) -> dict[str, Any]:
@@ -451,6 +440,11 @@ async def handle_send_later(timer: Mapping[str, Any]) -> None:
         if kind in FINAL_SUBMISSION_ERRORS:
             raise TimerFailed(f"the mail server refused to send it: {kind}")
         raise upstream.UpstreamError("method_error", f"submission: {kind}")
+
+
+def timer_validators() -> dict[str, Callable[[Any], dict[str, Any]]]:
+    """Payload checks for ``POST /api/timers``: ``check(payload) -> payload``, raising ValueError."""
+    return {kind: functools.partial(validate_payload, kind) for kind in KINDS}
 
 
 def timer_handlers() -> dict[str, Handler]:
