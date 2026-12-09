@@ -233,8 +233,21 @@ def guest_cancelled(details: Details, ics: str, by_host: bool) -> Outgoing:
     return _guest_mail("guest.cancelled", details, subject, heading, ics, "CANCEL")
 
 
-def guest_reminder(details: Details, minutes_before: int) -> Outgoing:
-    soon = "in 1 hour" if minutes_before <= 60 else "tomorrow" if minutes_before <= 1440 else "soon"
+def how_soon(minutes_left: int) -> str:
+    """How far off a meeting *minutes_left* minutes away is, in words."""
+    rounded = max(5, 5 * round(minutes_left / 5))
+    if 55 <= rounded <= 65:
+        return "in 1 hour"
+    if rounded < 120:
+        return f"in {rounded} minutes"
+    if minutes_left < 48 * 60:
+        return f"in {round(minutes_left / 60)} hours"
+    return f"in {round(minutes_left / 1440)} days"
+
+
+def guest_reminder(details: Details, minutes_left: int) -> Outgoing:
+    """A reminder sent *minutes_left* minutes before the meeting (the queue may run it late)."""
+    soon = how_soon(minutes_left)
     subject = _subject("Reminder:", details.title, "with", details.host_name, soon)
     mail = _guest_mail("guest.reminder", details, subject, f"Your meeting is {soon}", None, None)
     return Outgoing(**{**mail.__dict__, "counted": False})

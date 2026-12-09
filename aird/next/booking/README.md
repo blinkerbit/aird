@@ -81,8 +81,11 @@ Hosts get live notifications `booking.new`, `booking.rescheduled` and
   48 hours after the meeting (`aird/plugins/collab/meet_db.py`).
 * Emails go out like Aird's system mail (`smtp_settings()`), with an `.ics`
   (REQUEST, CANCEL) and the manage link. Guests never get the answers they
-  typed; hosts do. Reminders are timers of kind `booking.reminder`, 24 hours
-  and 1 hour before.
+  typed; hosts do. Reminders are timers of kind `booking.reminder` on the
+  foundation's queue (flag `next_timers` must be on too), 24 hours and 1 hour
+  before. The queue may run one late or twice, so a reminder says how far off
+  the meeting really is, a very late one gives way to the next, and each goes
+  out once.
 * Limits per IP, page, guest address and recipient address
   (`limits.py`), at most 3 open bookings per guest with one host (10 overall),
   5 reschedules per booking, optional email confirmation (30-minute hold), a

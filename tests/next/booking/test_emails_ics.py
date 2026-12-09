@@ -87,6 +87,19 @@ def test_host_email_has_the_guests_answers_and_replies_go_to_the_guest():
     assert "https://aird.example/booking?booking=bk_abc" in mail.text
 
 
+@pytest.mark.parametrize(
+    ("left", "words"),
+    [
+        (1440, "in 24 hours"), (1452, "in 24 hours"), (180, "in 3 hours"), (118, "in 2 hours"), (90, "in 90 minutes"),
+        (68, "in 70 minutes"), (63, "in 1 hour"), (60, "in 1 hour"), (40, "in 40 minutes"), (3, "in 5 minutes"),
+        (2880, "in 2 days"),
+    ],
+)
+def test_a_reminder_says_how_soon_the_meeting_is(left, words):
+    assert emails.how_soon(left) == words
+    assert emails.guest_reminder(details(), left).subject.endswith(words)
+
+
 def test_html_is_escaped():
     mail = emails.host_booked(details(guest_name='<script>alert(1)</script>', title='A "quoted" <b>title</b>'), "https://aird.example/x")
     assert "<script>" not in mail.html and "&lt;script&gt;" in mail.html

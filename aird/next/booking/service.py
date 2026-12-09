@@ -1484,25 +1484,48 @@ async def cancel_by_host(owner: str, booking_id: str, data: Mapping[str, Any]) -
 
 
 async def handle_reminder(timer: Mapping[str, Any]) -> None:
-    """``booking.reminder``: email the guest, unless the booking moved, ended or was cancelled."""
+    """``booking.reminder``: email the guest, unless the booking moved, ended or was cancelled.
+
+    The queue may run a timer late (retries, a pause) or twice (a restart), so the
+    email says how far off the meeting really is, a reminder so late that the next
+    one is better is skipped, and each goes out once per booking time.
+    """
     svc = services()
     payload = timer.get("payload") or {}
     booking_id = payload.get("bookingId")
-    if not isinstance(booking_id, str):
+    sequence = payload.get("sequence")
+    minutes = payload.get("minutesBefore")
+    if not isinstance(booking_id, str) or not isinstance(sequence, int) or not isinstance(minutes, int):
         return
     with db.session() as conn:
         row = _booking(conn, booking_id)
-    if row is None or row["state"] != "confirmed" or int(row["sequence"]) != payload.get("sequence"):
+    if row is None or row["state"] != "confirmed" or int(row["sequence"]) != sequence:
         return
+    if timer.get("owner") not in (None, row["host"]):
+        return
+    if row["reminded_sequence"] == sequence and row["reminded_minutes"] is not None and row["reminded_minutes"] <= minutes:
+        return  # this reminder, or a closer one, already went out
     start = parse_iso(row["starts_at"])
-    if start is None or start <= svc.now() + timedelta(minutes=2):
+    now = svc.now()
+    if start is None or start <= now + timedelta(minutes=2):
         return
+    left = int((start - now).total_seconds() // 60)
+    if reminders.followed(minutes) and left < minutes // 2:
+        return  # so late that the next reminder is the useful one
     token = tokens.sign(tokens.MANAGE, row["id"], row["manage_nonce"])
     details = _details(row, manage_url=f"/book/manage/{token}")
-    minutes = payload.get("minutesBefore")
-    sent = await _send(emails.guest_reminder(details, int(minutes) if isinstance(minutes, int) else 60))
-    if not sent:
+    if not await _send(emails.guest_reminder(details, left)):
         raise RuntimeError("booking reminder email was not sent")
+    try:
+        with db.session() as conn, db.write(conn):
+            conn.execute(
+                "UPDATE booking_bookings SET reminded_sequence = ?, reminded_minutes = CASE "
+                "WHEN reminded_sequence = ? AND reminded_minutes < ? THEN reminded_minutes ELSE ? END "
+                "WHERE id = ? AND sequence = ?",
+                (sequence, sequence, minutes, minutes, booking_id, sequence),
+            )
+    except sqlite3.Error:  # the email went out; do not let a retry send it again
+        logger.warning("booking: reminder for %s was sent but not recorded", booking_id, exc_info=True)
 
 
 def sweep() -> dict[str, int]:
