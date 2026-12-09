@@ -36,6 +36,7 @@ import secrets
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -176,6 +177,8 @@ class Kit:
         self.auth_port = self.edge_port + 2
         self.domain = PARENT_DOMAIN if slot == 0 else f"s{slot}.{PARENT_DOMAIN}"
         self.base_url = f"http://127.0.0.1:{self.edge_port}"
+        self.edge_tls_port = self.edge_port + 3
+        self.base_url_tls = f"https://127.0.0.1:{self.edge_tls_port}"
         safe = "".join(c if c.isalnum() or c in "-_." else "-" for c in self.name)
         self.caddy_name = f"aird-staging-caddy-{safe}"
         self.run = self.state / "run"
@@ -230,9 +233,12 @@ class Kit:
             "checkout": str(self.checkout),
             "slot": self.slot,
             "base_url": self.base_url,
+            # The same edge over TLS and HTTP/2 (Caddy's internal CA: skip the certificate check).
+            "base_url_tls": self.base_url_tls,
             # dead_end: never listened on; the seed points Aird's invite relay at it.
+            # The slot owns its whole decade (edge to edge+9); edge+8 is Caddy's pinned, unused HTTP port.
             "ports": {"edge": self.edge_port, "aird": self.aird_port, "fake_authentik": self.auth_port,
-                      "dead_end": self.edge_port + 9},
+                      "edge_tls": self.edge_tls_port, "dead_end": self.edge_port + 9},
             "mail_domain": self.domain,
             "shared_mailbox": f"team@{self.domain}",
             "stalwart": {"http": sa.STALWART_URL, "smtp": "127.0.0.1:28025", "submission_tls": "127.0.0.1:28465",
@@ -269,6 +275,7 @@ class Kit:
         fake = {
             "listen": ["127.0.0.1", self.auth_port],
             "edge_origin": self.base_url,
+            "edge_origins": [self.base_url, self.base_url_tls, f"http://localhost:{self.edge_port}"],
             "cookie_key": sec["FAKE_AUTH_COOKIE_KEY"],
             "proxy_cookie": "authentik_proxy_" + hashlib.sha256(self.name.encode()).hexdigest()[:8],
             "required_group": "aird",
@@ -281,7 +288,9 @@ class Kit:
         }
         sa.write_private(self.state / "fakeauth.json", json.dumps(fake, indent=1) + "\n")
         caddy = (KIT_DIR / "Caddyfile.in").read_text()
-        for key, value in {"EDGE_PORT": self.edge_port, "AIRD_PORT": self.aird_port, "AUTH_PORT": self.auth_port}.items():
+        for key, value in {"EDGE_PORT": self.edge_port, "EDGE_TLS_PORT": self.edge_tls_port,
+                           "CADDY_SPARE_PORT": self.edge_port + 8, "AIRD_PORT": self.aird_port,
+                           "AUTH_PORT": self.auth_port}.items():
             caddy = caddy.replace(f"@@{key}@@", str(value))
         (self.state / "Caddyfile").write_text(caddy)
         os.chmod(self.state / "Caddyfile", 0o644)
@@ -414,6 +423,7 @@ class Kit:
             "Aird": f"http://127.0.0.1:{self.aird_port}/health",
             "fake Authentik": f"http://127.0.0.1:{self.auth_port}/__staging/health",
             "edge": f"{self.base_url}/__staging/health",
+            "edge (TLS)": f"{self.base_url_tls}/__staging/health",
         }
         for label, url in checks.items():
             while True:
@@ -463,8 +473,10 @@ def port_open(port: int) -> bool:
 
 
 def http_ok(url: str) -> bool:
+    # The TLS edge's certificate comes from Caddy's internal CA, made fresh with each container.
+    context = ssl._create_unverified_context() if url.startswith("https://127.0.0.1:") else None
     try:
-        with urllib.request.urlopen(url, timeout=3) as response:
+        with urllib.request.urlopen(url, timeout=3, context=context) as response:
             return response.status == 200
     except (urllib.error.URLError, OSError):
         return False
@@ -642,7 +654,7 @@ def cmd_record_jmap_fixtures(args) -> None:
 def print_summary(kit: Kit) -> None:
     state = kit.running()
     log(f"{kit.checkout} -> {kit.base_url}  (slot {kit.slot})")
-    log(f"  edge {kit.edge_port}  Aird {kit.aird_port}  fake Authentik {kit.auth_port}  "
+    log(f"  edge {kit.edge_port} (TLS, HTTP/2: {kit.edge_tls_port})  Aird {kit.aird_port}  fake Authentik {kit.auth_port}  "
         f"running: {', '.join(k for k, v in state.items() if v)}")
     log(f"  mail domain {kit.domain}; people: {', '.join(PEOPLE)} (admin: adam); shared mailbox team@{kit.domain}")
     log(f"  sign in: {kit.base_url}/__staging/login?user=ana&rd=/files/   state: {kit.state}")

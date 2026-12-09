@@ -10,16 +10,30 @@
 #     are copied onto the request, and any a client sent are dropped first.
 #   * These skip forward_auth: the Aird WebSocket paths (the repo snippet's
 #     list), /livekit, /webmail and /.well-known/assetlinks.json.
+# Two listeners serve the same routes:
+#   * http://127.0.0.1:@@EDGE_PORT@@, the kit's base URL (HTTP/1.1).
+#   * https://127.0.0.1:@@EDGE_TLS_PORT@@ with Caddy's internal CA (HTTP/2), for anything
+#     that depends on the protocol, such as the speed baseline: phones reach
+#     production over HTTP/2 through Cloudflare. Clients skip the certificate check.
 # Known differences, on purpose:
-#   * Plain HTTP on 127.0.0.1. Production's TLS ends upstream, so its
-#     X-Forwarded-Proto is https; here it is http, which matches the browser's origin.
+#   * Production's TLS ends upstream, so its X-Forwarded-Proto is always https;
+#     here it is whatever the browser used.
 #   * gzip stands in for Cloudflare's compression in front of the live edge.
 #   * /livekit and /webmail (Bulwark) are not part of staging: 404.
 {
 	admin off
-	auto_https off
+	# No redirects and no public certificates. The default ports are pinned
+	# inside this slot's range, so this Caddy, which shares the host network with
+	# the live edge, can never fall back to :80 or :443.
+	auto_https disable_redirects
+	http_port @@CADDY_SPARE_PORT@@
+	https_port @@EDGE_TLS_PORT@@
+	skip_install_trust
 	persist_config off
 	default_bind 127.0.0.1
+	servers {
+		protocols h1 h2
+	}
 	log {
 		output stderr
 		level WARN
@@ -36,7 +50,7 @@
 	}
 }
 
-http://127.0.0.1:@@EDGE_PORT@@, http://localhost:@@EDGE_PORT@@ {
+(edge) {
 	bind 127.0.0.1
 	encode gzip
 
@@ -81,4 +95,13 @@ http://127.0.0.1:@@EDGE_PORT@@, http://localhost:@@EDGE_PORT@@ {
 			}
 		}
 	}
+}
+
+http://127.0.0.1:@@EDGE_PORT@@, http://localhost:@@EDGE_PORT@@ {
+	import edge
+}
+
+https://127.0.0.1:@@EDGE_TLS_PORT@@ {
+	tls internal
+	import edge
 }
