@@ -318,6 +318,17 @@ def _check_guards(
                     raise forbidden_argument(name, "only blobs uploaded through this gateway can be imported")
             elif not owns_blob(blob_id):
                 raise forbidden_argument(name, "only blobs uploaded through this gateway can be imported")
+    elif name == "SieveScript/set":
+        # One script is active per account, and Aird's mail rules are Stalwart's
+        # "managed" script: activating a client script, or deactivating the
+        # active one (checked on 1.2.2), switches the rules off. Rules go
+        # through x:MailRule.
+        if "onSuccessActivateScript" in args or "#onSuccessActivateScript" in args:
+            raise forbidden_argument(
+                name, "onSuccessActivateScript must be absent; it would switch off your mail rules")
+        if "#onSuccessDeactivateScript" in args or args.get("onSuccessDeactivateScript") not in (None, False):
+            raise forbidden_argument(
+                name, "onSuccessDeactivateScript must be absent or false; it would switch off your mail rules")
     elif name == "Blob/copy":
         for key in ("fromAccountId", "accountId"):
             if f"#{key}" in args:
