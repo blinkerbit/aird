@@ -28,3 +28,30 @@ def test_other_hooks(conn):
     assert job.uses_stalwart
     report = mail.health(conn)
     assert {"flags", "stalwart", "gateway", "live", "flaggedAccounts", "recentEvents"} <= set(report)
+
+
+def test_proposed_wire_definitions_are_enforced():
+    import pytest
+
+    from tests.next.mail.conftest import PROPOSED, SUCCESS_SCHEMAS, VALIDATORS, check
+
+    pytest.importorskip("fastjsonschema")
+    assert set(PROPOSED) <= set(VALIDATORS)
+    assert {name for _pattern, name in SUCCESS_SCHEMAS} <= set(PROPOSED)
+    check("MailFileSaved", {"path": "Mail attachments/b.pdf", "name": "b.pdf", "size": 3})
+    for name, bad in [
+        ("MailFileSaved", {"path": "b.pdf", "name": "b.pdf", "size": 3, "extra": 1}),
+        ("MailUnsubscribe", {"done": True, "method": "manual", "reason": "no_one_click"}),
+        ("MailImagesSigned", {"urls": {"https://x.test/a.png": "https://elsewhere.test/a.png"}}),
+        ("MailActDone", {"ok": True, "action": "delete"}),
+    ]:
+        with pytest.raises(Exception):
+            check(name, bad)
+    # Every route the package serves with a JSON body of its own has a definition.
+    import aird.next.mail as mail
+
+    served = {pattern.removesuffix("$") for pattern, *_ in mail.routes()}
+    covered = {p.pattern.strip("^$") for p, _ in SUCCESS_SCHEMAS}
+    own_shapes = served - {r"/api/mail/jmap", r"/api/mail/upload/([A-Za-z0-9_-]{1,255})/?"} - {
+        p for p in served if p.startswith(("/api/mail/download/", "/api/mail/img/("))}
+    assert own_shapes <= covered, own_shapes - covered
