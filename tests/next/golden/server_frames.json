@@ -1,0 +1,336 @@
+{
+  "aird/handlers/p2p_handlers.py": {
+    "handles": [],
+    "sends": {
+      "answer": [
+        "from_peer",
+        "sdp",
+        "type"
+      ],
+      "error": [
+        "code",
+        "message",
+        "type"
+      ],
+      "file_info_updated": [
+        "file_info",
+        "type"
+      ],
+      "ice_candidate": [
+        "candidate",
+        "from_peer",
+        "type"
+      ],
+      "offer": [
+        "from_peer",
+        "sdp",
+        "type"
+      ],
+      "peer_joined": [
+        "is_anonymous",
+        "peer_id",
+        "type",
+        "username"
+      ],
+      "peer_left": [
+        "peer_id",
+        "type",
+        "username"
+      ],
+      "restart_connection": [
+        "from_peer",
+        "type",
+        "username"
+      ],
+      "room_created": [
+        "allow_anonymous",
+        "file_info",
+        "room_id",
+        "type"
+      ],
+      "room_joined": [
+        "allow_anonymous",
+        "file_info",
+        "peer_count",
+        "room_id",
+        "type"
+      ]
+    }
+  },
+  "aird/notifications/__init__.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/notifications/engine.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/__init__.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/collab_refs_http.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/db.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/e2e.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/files.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/handlers.py": {
+    "handles": [
+      "gif",
+      "text"
+    ],
+    "sends": {}
+  },
+  "aird/plugins/chat/hub_bus.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/klipy.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/mailbox.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/migrate.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/notify.py": {
+    "handles": [],
+    "sends": {
+      "chat_delivered": [
+        "conversation_id",
+        "message_id",
+        "type",
+        "username"
+      ],
+      "chat_e2e_key_ready": [
+        "conversation_id",
+        "type"
+      ],
+      "chat_e2e_need_key": [
+        "conversation_id",
+        "type",
+        "username"
+      ],
+      "chat_group": [
+        "avatar_url",
+        "conversation_id",
+        "title",
+        "type"
+      ],
+      "chat_message": [
+        "message",
+        "type"
+      ],
+      "chat_message_deleted": [
+        "conversation_id",
+        "message_id",
+        "type"
+      ],
+      "chat_message_edited": [
+        "message",
+        "type"
+      ],
+      "chat_notify": [
+        "conversation_id",
+        "mention",
+        "message_id",
+        "msg_type",
+        "preview",
+        "sender",
+        "type",
+        "unread_total"
+      ],
+      "chat_presence": [
+        "online",
+        "type",
+        "user_id",
+        "username"
+      ],
+      "chat_reaction": [
+        "conversation_id",
+        "message_id",
+        "reactions",
+        "type"
+      ],
+      "chat_receipt": [
+        "conversation_id",
+        "decrypted",
+        "last_read_at",
+        "last_read_id",
+        "type",
+        "username"
+      ],
+      "chat_request": [
+        "conversation_id",
+        "from",
+        "preview",
+        "type"
+      ],
+      "chat_typing": [
+        "conversation_id",
+        "type",
+        "username"
+      ],
+      "enhanced_request": [
+        "epk",
+        "from",
+        "preview",
+        "room_id",
+        "type"
+      ]
+    }
+  },
+  "aird/plugins/chat/sanitize.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/secret.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/service.py": {
+    "handles": [
+      "card",
+      "file",
+      "gif",
+      "missed",
+      "text"
+    ],
+    "sends": {}
+  },
+  "aird/plugins/chat/upload_stream.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/plugins/chat/ws.py": {
+    "handles": [
+      "call_accept",
+      "call_decline",
+      "call_end",
+      "call_invite_more",
+      "call_mode",
+      "chat_available",
+      "chat_e2e_need_key",
+      "chat_read",
+      "chat_send",
+      "chat_typing",
+      "enhanced_close",
+      "enhanced_invite",
+      "enhanced_join",
+      "enhanced_msg",
+      "enhanced_part_ack",
+      "enhanced_receipt",
+      "enhanced_typing",
+      "session_hello"
+    ],
+    "sends": {
+      "chat_ready": [
+        "type"
+      ],
+      "enhanced_ended": [
+        "reason",
+        "room_id",
+        "type"
+      ],
+      "enhanced_error": [
+        "message",
+        "type"
+      ],
+      "enhanced_msg": [
+        "ct",
+        "from",
+        "iv",
+        "message_id",
+        "room_id",
+        "type"
+      ],
+      "enhanced_open": [
+        "epk",
+        "peer",
+        "room_id",
+        "sig",
+        "type"
+      ],
+      "enhanced_part_ack": [
+        "bid",
+        "from",
+        "part",
+        "room_id",
+        "type"
+      ],
+      "enhanced_receipt": [
+        "held",
+        "message_id",
+        "room_id",
+        "status",
+        "type"
+      ],
+      "enhanced_request": [
+        "epk",
+        "from",
+        "room_id",
+        "sig",
+        "type"
+      ],
+      "enhanced_room": [
+        "peer",
+        "room_id",
+        "to_session",
+        "type",
+        "waiting"
+      ],
+      "enhanced_typing": [
+        "from",
+        "room_id",
+        "type"
+      ],
+      "error": [
+        "message",
+        "type"
+      ]
+    }
+  },
+  "aird/pwa/__init__.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/pwa/push.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/pwa/store.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/pwa/vapid.py": {
+    "handles": [],
+    "sends": {}
+  },
+  "aird/services/p2p_service.py": {
+    "handles": [],
+    "sends": {
+      "connected": [
+        "is_anonymous",
+        "peer_id",
+        "pending_room",
+        "type",
+        "username"
+      ]
+    }
+  }
+}

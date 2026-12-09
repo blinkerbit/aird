@@ -1,0 +1,73 @@
+{
+  "ana": {
+    "publicJwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "zetLtVZnnCv2gwaP3j5f001A35pdVojJIXI3ePsRHGk",
+      "y": "RVq2ARP45nITamZkxtS-HzMvAlmlvdrRDWAXyUnk1Gc"
+    },
+    "privateJwk": {
+      "key_ops": [
+        "deriveBits"
+      ],
+      "ext": true,
+      "kty": "EC",
+      "x": "zetLtVZnnCv2gwaP3j5f001A35pdVojJIXI3ePsRHGk",
+      "y": "RVq2ARP45nITamZkxtS-HzMvAlmlvdrRDWAXyUnk1Gc",
+      "crv": "P-256",
+      "d": "jV2eSGKRq5hGNtFVnJLJZHZTAlqZ5nZoyQcDP0LxzZ4"
+    }
+  },
+  "bo": {
+    "publicJwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "BAsT963OKqLk7brUimgrL_2eAOQFp5vNPKcyDhwQCDw",
+      "y": "oqcn7xTZRL5q0z2KaqFRSIDbLvCwnmRyoMi_118f2QE"
+    },
+    "privateJwk": {
+      "key_ops": [
+        "deriveBits"
+      ],
+      "ext": true,
+      "kty": "EC",
+      "x": "BAsT963OKqLk7brUimgrL_2eAOQFp5vNPKcyDhwQCDw",
+      "y": "oqcn7xTZRL5q0z2KaqFRSIDbLvCwnmRyoMi_118f2QE",
+      "crv": "P-256",
+      "d": "VN-QTBeZD7X8U8KhlxO-9hAkffSbsy7wTJQJ8niWucE"
+    }
+  },
+  "derived": [
+    {
+      "info": "aird-chat-e2e-v1",
+      "salt": "room-1",
+      "ct": "bvES7LNNvfunZH4cEoeK3c/cJ4c3yqod8cfQIld7xd0P0Q=="
+    },
+    {
+      "info": "aird-enhanced-secure-chat-v1",
+      "salt": "room-1",
+      "ct": "rF754ytUCqNDQvarr/IDY0nZw15YTIP6WUfVkSTBlKeMRw=="
+    }
+  ],
+  "signature": {
+    "text": "golden ✓ message",
+    "sig": "PrSSq6QR7oM6URqIsHGzbXgxYYAJPlZS6WGylSOmTDaqjmZBDRWJbO5fkYeIZ9Afj7nzwOK7pnACOarjTe36LA=="
+  },
+  "shapes": {
+    "publicJwk": [
+      "crv",
+      "kty",
+      "x",
+      "y"
+    ],
+    "privateJwk": [
+      "crv",
+      "d",
+      "ext",
+      "key_ops",
+      "kty",
+      "x",
+      "y"
+    ]
+  }
+}
