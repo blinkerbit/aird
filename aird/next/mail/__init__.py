@@ -21,9 +21,15 @@ from typing import Any
 
 
 def routes() -> list:
-    from aird.next.mail import gateway, links, push_actions
+    from aird.next.mail import admin, files, gateway, links, push_actions
 
-    return [*gateway.routes(), *push_actions.routes(), *links.routes()]
+    return [
+        *gateway.routes(),
+        *push_actions.routes(),
+        *links.routes(),
+        *files.routes(),
+        *admin.routes(),
+    ]
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -51,4 +57,6 @@ def timer_handlers() -> dict[str, Any]:
 
 
 def health(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-    return {}
+    from aird.next.mail import admin
+
+    return admin.health(conn)
