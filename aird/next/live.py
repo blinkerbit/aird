@@ -22,11 +22,14 @@ import re
 import sqlite3
 import time
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aird.next import flags
+
+if TYPE_CHECKING:
+    from aird.next.core.push import Button
 
 logger = logging.getLogger(__name__)
 
@@ -209,8 +212,18 @@ def notify(
     tag: str | None = None,
     entity: Mapping[str, str] | None = None,
     notify_id: str | None = None,
+    push: bool = False,
+    buttons: Sequence[Button] = (),
+    badge: int | None = None,
+    push_ttl: int = 86400,
 ) -> str:
-    """Show a notification in *username*'s open new-UI tabs. Returns its id."""
+    """Show a notification in *username*'s open new-UI tabs. Returns its id.
+
+    With *push*, also queue a web push with the same id to their devices; an
+    open tab that shows it tells its service worker, so that device does not
+    show it twice. *buttons* (at most two) appear on the pushed notification;
+    see aird.next.core.push.PushActionHandler for their endpoint.
+    """
     if not NOTIFY_KIND_RE.match(kind):
         raise ValueError(f"bad notify kind {kind!r}")
     if url is not None and (not url.startswith("/") or url.startswith("//")):
@@ -232,4 +245,19 @@ def notify(
     if entity:
         payload["entity"] = dict(entity)
     _send(username, payload)
+    if push:
+        from aird.next.core.push import queue_push
+
+        queue_push(
+            username,
+            notify_id=nid,
+            kind=kind,
+            title=title,
+            url=url,
+            body=body,
+            tag=tag,
+            badge=badge,
+            buttons=buttons,
+            push_ttl=push_ttl,
+        )
     return nid

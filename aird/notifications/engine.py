@@ -116,6 +116,46 @@ def deliver(
     return notify_id
 
 
+def enqueue_push(
+    *,
+    username: str,
+    kind: str,
+    notify_id: str,
+    payload: dict,
+    expire_s: float = 86400,
+    push_ttl: int = 86400,
+) -> bool:
+    """Queue a web push whose body is final (the new web app's PushPayloadV2).
+
+    deliver() adds its own id and kind to old-format bodies; this keeps the
+    body as given. A second push with the same *notify_id* is dropped.
+    """
+    if not username:
+        return False
+    conn = _connect()
+    if conn is None:
+        return False
+    now = time.time()
+    try:
+        conn.execute(
+            """INSERT INTO notify_outbox(
+                   id, username, kind, payload, created_at, expire_at,
+                   push_after, attempts, push_ttl
+               ) VALUES(?,?,?,?,?,?,?,0,?)""",
+            (notify_id, username, kind, json.dumps(payload), now, now + float(expire_s), now, int(push_ttl)),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        return False
+    except Exception:
+        logger.warning("notify enqueue failed for %s", username, exc_info=True)
+        return False
+    finally:
+        conn.close()
+    _kick(0.0)
+    return True
+
+
 def push_now(username: str, payload: dict, ttl: int = 30) -> None:
     """Hand a push to the network thread without waiting on the outbox."""
     if not username:

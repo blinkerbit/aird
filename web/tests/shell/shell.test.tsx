@@ -186,6 +186,38 @@ describe('settings', () => {
   });
 });
 
+describe('new look', () => {
+  it('switches a section and keeps /api/me in step, with undo', async () => {
+    const { server } = startTestEngine();
+    const row = (id: string, mode: 0 | 1, own: 0 | 1 | null, maySwitch: boolean) => ({ id, mode, own, default: 0, optIn: maySwitch, maySwitch, mayUse: true });
+    let chat = row('chat', 0, null, true);
+    const puts: unknown[] = [];
+    server.route('GET', '/api/ui-next', () => ({ sections: [chat, row('mail', 1, 1, false)], isAdmin: false }));
+    server.route('PUT', '/api/ui-next/chat', ({ body }) => {
+      puts.push(body);
+      const mode = (body as { mode: 0 | 1 | null }).mode;
+      chat = row('chat', mode ?? 0, mode, true);
+      return { sections: [chat, row('mail', 1, 1, false)], isAdmin: false };
+    });
+    history.replaceState(null, '', '/next');
+    render(<App />);
+    const chatSwitch = await screen.findByRole('switch', { name: /chat\.title/ });
+    expect(screen.getByRole('switch', { name: /mail\.title/ })).toHaveProperty('disabled', true);
+    expect(routerScope.value.test('/chat')).toBe(false);
+    fireEvent.click(chatSwitch);
+    await waitFor(() => expect(me.value?.uiNext.chat).toBe(1));
+    expect(puts).toEqual([{ mode: 1 }]);
+    expect(routerScope.value.test('/chat')).toBe(true);
+    const undo = toasts.value.at(-1)?.undo;
+    expect(undo).toBeTypeOf('function');
+    await act(async () => {
+      await undo?.();
+    });
+    expect(puts).toEqual([{ mode: 1 }, { mode: null }]);
+    await waitFor(() => expect(me.value?.uiNext.chat).toBe(0));
+  });
+});
+
 describe('storage', () => {
   it('reads and writes JSON under its prefix, raw keys as they are, and cookies', () => {
     expect(writeStored('x', { a: 1 })).toBe(true);

@@ -29,6 +29,9 @@ _HASHED_SUFFIXES = {
     ".woff2",
 }
 _SKIP = {"js/sw.js"}
+#: The new web app (web/, built into static/app) names files by content hash and
+#: has its own manifest, so the old UI's index and import map leave it out.
+_SKIP_PREFIXES = ("app/",)
 _MODULE_SUFFIXES = {".js", ".mjs"}
 _WORKER_KEYS = (
     "js/transfer-engine/worker.js",
@@ -119,7 +122,8 @@ def _newest_mtime() -> float:
     for path in root.rglob("*"):
         if not path.is_file() or path.suffix.lower() not in _HASHED_SUFFIXES:
             continue
-        if path.relative_to(root).as_posix() in _SKIP:
+        rel = path.relative_to(root).as_posix()
+        if rel in _SKIP or rel.startswith(_SKIP_PREFIXES):
             continue
         try:
             latest = max(latest, path.stat().st_mtime)
@@ -158,7 +162,7 @@ def _walk_files() -> dict[str, str]:
         if path.suffix.lower() not in _HASHED_SUFFIXES:
             continue
         rel = path.relative_to(root).as_posix()
-        if rel in _SKIP:
+        if rel in _SKIP or rel.startswith(_SKIP_PREFIXES):
             continue
         try:
             files[rel] = _digest(path)

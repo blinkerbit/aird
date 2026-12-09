@@ -1,6 +1,6 @@
 """Shared test and quality gate for local runs and GitHub Actions.
 
-    nox -s js quality tests
+    nox -s js quality web tests
 
 CI sets AIRD_CI=1 for the tests session so pytest uses the hashed lockfile,
 builds the wheel, and includes slow packaging tests.
@@ -13,7 +13,7 @@ import os
 
 import nox
 
-nox.options.sessions = ["js", "quality", "tests"]
+nox.options.sessions = ["js", "quality", "web", "tests"]
 
 
 def _npm_ci(session: nox.Session) -> None:
@@ -34,6 +34,14 @@ def quality(session: nox.Session) -> None:
     """ESLint over aird/static/js."""
     _npm_ci(session)
     session.run("npm", "run", "lint:js", external=True)
+
+
+@nox.session(venv_backend="none")
+def web(session: nox.Session) -> None:
+    """The new web app (web/): types, lint, ownership, Vitest, then the build with its size budgets."""
+    _npm_ci(session)
+    session.run("npm", "run", "web:check", external=True)
+    session.run("npm", "run", "web:build", external=True)
 
 
 @nox.session(python="3.12")

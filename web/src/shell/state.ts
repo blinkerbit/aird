@@ -2,7 +2,7 @@
 // sections exist and which of them run here, and where things are.
 import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import type { SectionManifest } from '@contracts/section';
+import type { RouteDef, SectionManifest } from '@contracts/section';
 import type { Me } from '@contracts/wire.generated';
 import type { Http } from '@engine';
 import { sections as allSections } from './sections.generated';
@@ -65,9 +65,15 @@ function segments(section: SectionManifest): string[] {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The shell's own screens (not sections); the server serves them to everyone signed in. */
+export const SHELL_ROUTES: readonly RouteDef[] = [{ path: '/next', load: () => import('./screens/new-look') }];
+
 /** Paths this app shows itself; links elsewhere load the page from the server. */
 export const routerScope = computed(() => {
-  const parts = sections.value.filter((section) => mayUse(section) && runsHere(section)).flatMap(segments);
+  const parts = [
+    ...SHELL_ROUTES.map((route) => route.path.split('/')[1] ?? ''),
+    ...sections.value.filter((section) => mayUse(section) && runsHere(section)).flatMap(segments),
+  ];
   // Matches nothing when no section runs here.
   return parts.length ? new RegExp(`^/(?:${parts.map(escape).join('|')})(?:[/?#]|$)`) : /^(?!)/;
 });
