@@ -1,0 +1,84 @@
+# Staging edge for one Aird checkout. kit.py fills in the @@...@@ values and
+# writes the result to the checkout's state folder; edit this template, not that copy.
+#
+# It mirrors the live edge (Caddy in host network mode in front of Aird on
+# loopback, see deploy/edge-caddy-aird-websockets.caddy and the deployment notes):
+#   * Aird sees a loopback peer plus X-Forwarded-For/-Proto/-Host, exactly like
+#     production, so Aird's own "is this the proxy?" checks behave the same.
+#   * Every Aird route goes through Authentik forward_auth (here: the fake
+#     outpost) and needs the "aird" group; the X-authentik-* headers it returns
+#     are copied onto the request, and any a client sent are dropped first.
+#   * These skip forward_auth: the Aird WebSocket paths (the repo snippet's
+#     list), /livekit, /webmail and /.well-known/assetlinks.json.
+# Known differences, on purpose:
+#   * Plain HTTP on 127.0.0.1. Production's TLS ends upstream, so its
+#     X-Forwarded-Proto is https; here it is http, which matches the browser's origin.
+#   * gzip stands in for Cloudflare's compression in front of the live edge.
+#   * /livekit and /webmail (Bulwark) are not part of staging: 404.
+{
+	admin off
+	auto_https off
+	persist_config off
+	default_bind 127.0.0.1
+	log {
+		output stderr
+		level WARN
+	}
+}
+
+(authentik) {
+	request_header -X-Authentik-*
+	request_header -X-Aird-Authentik-Secret
+	forward_auth 127.0.0.1:@@AUTH_PORT@@ {
+		uri /outpost.goauthentik.io/auth/caddy
+		copy_headers X-Authentik-Username X-Authentik-Groups X-Authentik-Entitlements X-Authentik-Email X-Authentik-Name X-Authentik-Uid X-Authentik-Jwt X-Authentik-Meta-Jwks X-Authentik-Meta-Outpost X-Authentik-Meta-Provider X-Authentik-Meta-App X-Authentik-Meta-Version
+		trusted_proxies private_ranges
+	}
+}
+
+http://127.0.0.1:@@EDGE_PORT@@, http://localhost:@@EDGE_PORT@@ {
+	bind 127.0.0.1
+	encode gzip
+
+	# Authentik's own pages and the outpost live on the same host, as on myaird.com.
+	@authentik path /outpost.goauthentik.io/* /if/* /flows/* /application/* /__staging/*
+	handle @authentik {
+		reverse_proxy 127.0.0.1:@@AUTH_PORT@@
+	}
+
+	# Aird WebSockets: Aird checks its own session cookie (forward_auth would 302 the Upgrade).
+	@aird_ws path /ws/chat /ws/bulk /ws/policy-decisions /p2p/signal /search/ws /features /runtime-config /stream/*
+	handle @aird_ws {
+		reverse_proxy 127.0.0.1:@@AIRD_PORT@@ {
+			header_up X-Forwarded-Host {host}
+			flush_interval -1
+			transport http {
+				read_timeout 3600s
+				write_timeout 3600s
+			}
+		}
+	}
+
+	handle /.well-known/assetlinks.json {
+		reverse_proxy 127.0.0.1:@@AIRD_PORT@@
+	}
+
+	@not_staged path /livekit /livekit/* /webmail /webmail/*
+	handle @not_staged {
+		respond "Not part of the staging kit" 404
+	}
+
+	handle {
+		route {
+			import authentik
+			reverse_proxy 127.0.0.1:@@AIRD_PORT@@ {
+				header_up X-Aird-Authentik-Secret {$AIRD_AUTHENTIK_SECRET}
+				flush_interval -1
+				transport http {
+					read_timeout 3600s
+					write_timeout 3600s
+				}
+			}
+		}
+	}
+}
