@@ -1,0 +1,26 @@
+{
+  "sanitized": [
+    "<p>Hi <b>there</b> <i>you</i> <em>all</em> <strong>!</strong><br></p>",
+    "<a href=\"https://ex.test/a\" title=\"t\" rel=\"noopener noreferrer\">ok</a>",
+    "<a rel=\"noopener noreferrer\">bad</a> <a href=\"mailto:a@b.test\" rel=\"noopener noreferrer\">mail</a> <a rel=\"noopener noreferrer\">rel</a>",
+    "alert(1)<code>c</code>",
+    "<span style=\"color:red\">nested <u>tags</u></span>"
+  ],
+  "mentions": [
+    [
+      "ana",
+      "bo"
+    ],
+    [
+      "ana.lima@example.com",
+      "bo_2",
+      "x-y"
+    ],
+    []
+  ],
+  "filenames": [
+    "aird-chat-e2e-key-ana.json",
+    "aird-chat-e2e-key-ana_lima_.._x.json",
+    "aird-chat-e2e-key-user.json"
+  ]
+}

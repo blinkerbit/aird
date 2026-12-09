@@ -13,7 +13,6 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@contracts\/(.*)$/, replacement: at('src/contracts/$1') },
-      { find: /^@kit$/, replacement: at('src/kit/index.ts') },
       { find: /^@kit\/(.*)$/, replacement: at('src/kit/$1') },
       { find: /^@engine$/, replacement: at('src/engine/index.ts') },
       { find: /^@engine\/(.*)$/, replacement: at('src/engine/$1') },
@@ -28,6 +27,10 @@ export default defineConfig({
   },
   test: {
     environment: 'happy-dom',
+    // Tests run as if the person asked for reduced motion: kit animations are
+    // skipped, so timing never depends on animation frames. Playwright covers
+    // real motion.
+    environmentOptions: { happyDOM: { settings: { device: { prefersReducedMotion: 'reduce' } } } },
     include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
     setupFiles: ['tests/setup.ts'],
     restoreMocks: true,

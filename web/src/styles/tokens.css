@@ -1,6 +1,6 @@
 /* Tokens the new UI adds on top of the shared themes (src/themes.css): motion,
-   layering and elevation. Components use these names, never raw values, so a
-   theme or Simple mode can change them in one place. */
+   layering, elevation and text colours. Components use these names, never raw
+   values, so a theme or Simple mode can change them in one place. */
 
 @theme {
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
@@ -27,10 +27,97 @@
   --layer-call: 80;
   --layer-tooltip: 90;
 
+}
+
+/* Values built from theme colours are set wherever a theme is, so a part of the
+   page with its own data-theme gets its own. */
+:root,
+[data-theme] {
   /* Elevation: shadows tinted by the theme's base content colour. */
   --elevation-1: 0 1px 2px color-mix(in oklab, var(--color-base-content) 12%, transparent);
   --elevation-2: 0 2px 8px color-mix(in oklab, var(--color-base-content) 14%, transparent);
   --elevation-3: 0 8px 24px color-mix(in oklab, var(--color-base-content) 18%, transparent);
+
+  /* Text colours that stay readable (WCAG AA, 4.5:1) in every theme. Several
+     themes have a primary, error or palette colour too light to read as text on
+     their own surfaces (nord, retro, cyberpunk, yellows on the light themes),
+     and faded text (opacity) fails on tinted surfaces. So text colours are mixed
+     toward the base content colour, by shares measured per theme below. Use
+     these (or text-fg-* classes), never opacity, for text. The kit gallery's
+     axe test checks all ten themes. */
+  --fg-share-muted: 72%; /* base content in secondary text; the rest is the surface */
+  --fg-share-accent: 100%; /* primary in links, selected tabs, soft buttons */
+  --fg-share-status: 55%; /* error, success and info colours in text */
+  --fg-share-warning: 50%; /* warning colour in text on a warning tint */
+  --fg-share-tone: 48%; /* tag and avatar colours in text */
+
+  --fg-muted: color-mix(in oklab, var(--color-base-content) var(--fg-share-muted), var(--color-base-100));
+  --fg-accent: color-mix(in oklab, var(--color-primary) var(--fg-share-accent), var(--color-base-content));
+  --fg-error: color-mix(in oklab, var(--color-error) var(--fg-share-status), var(--color-base-content));
+  --fg-success: color-mix(in oklab, var(--color-success) var(--fg-share-status), var(--color-base-content));
+  --fg-info: color-mix(in oklab, var(--color-info) var(--fg-share-status), var(--color-base-content));
+  --fg-warning: color-mix(in oklab, var(--color-warning) var(--fg-share-warning), var(--color-base-content));
+}
+
+/* Measured shares (largest that keeps 4.8:1, a margin over 4.5). The defaults
+   above suit light, autumn and the browser's dark fallback. */
+[data-theme='dark'] {
+  --fg-share-status: 95%;
+  --fg-share-warning: 95%;
+  --fg-share-tone: 58%;
+}
+[data-theme='neon'] {
+  --fg-share-status: 95%;
+  --fg-share-warning: 95%;
+  --fg-share-tone: 70%;
+}
+[data-theme='neonlight'] {
+  --fg-share-status: 85%;
+  --fg-share-tone: 42%;
+}
+[data-theme='midnight'] {
+  --fg-share-status: 95%;
+  --fg-share-warning: 95%;
+  --fg-share-tone: 80%;
+}
+[data-theme='nord'] {
+  --fg-share-muted: 78%;
+  --fg-share-accent: 56%;
+  --fg-share-status: 38%;
+  --fg-share-warning: 32%;
+  --fg-share-tone: 32%;
+}
+[data-theme='dracula'] {
+  --fg-share-status: 90%;
+  --fg-share-warning: 95%;
+  --fg-share-tone: 52%;
+}
+[data-theme='cyberpunk'] {
+  --fg-share-accent: 66%;
+  --fg-share-status: 62%;
+  --fg-share-warning: 55%;
+  --fg-share-tone: 56%;
+}
+[data-theme='retro'] {
+  --fg-share-muted: 90%;
+  --fg-share-accent: 16%;
+  --fg-share-status: 22%;
+  --fg-share-warning: 22%;
+  --fg-share-tone: 12%;
+}
+[data-theme='autumn'] {
+  --fg-share-status: 52%;
+  --fg-share-tone: 46%;
+}
+
+/* The text colours as Tailwind classes: text-fg-muted, text-fg-accent, … */
+@theme inline {
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-accent: var(--fg-accent);
+  --color-fg-error: var(--fg-error);
+  --color-fg-success: var(--fg-success);
+  --color-fg-info: var(--fg-info);
+  --color-fg-warning: var(--fg-warning);
 }
 
 @media (prefers-reduced-motion: reduce) {

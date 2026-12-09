@@ -117,9 +117,23 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
     def check_origin(self, origin: str) -> bool:
         return is_valid_websocket_origin(self, origin)
 
+    def _open_live_only(self, username: str | None) -> bool:
+        """Keep the socket for the new web app's live updates only (aird/next/core/socket.py)."""
+        from aird.next.core import socket as next_socket
+
+        if not username or not next_socket.live_only_allowed():
+            return False
+        if self.register_connection():
+            self._username = username
+            self._opened_at = time.monotonic()
+        return True
+
     def open(self):
         if not is_chat_enabled():
-            self.close(code=1008, reason="Chat disabled")
+            user = authenticate_handler(self)
+            name = user.get("username") if isinstance(user, dict) else None
+            if not self._open_live_only(name):
+                self.close(code=1008, reason="Chat disabled")
             return
         user = authenticate_handler(self)
         if not user:
@@ -136,7 +150,8 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         from aird.plugins.access import PLUGIN_CHAT, user_may_use_plugin
 
         if not user_may_use_plugin(PLUGIN_CHAT, username, conn):
-            self.close(code=1008, reason="Chat not assigned")
+            if not self._open_live_only(username):
+                self.close(code=1008, reason="Chat not assigned")
             return
         uid = chat_db.resolve_user_id(conn, username)
         if uid is None:
@@ -171,6 +186,9 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             dispatch_presence(username, uid, True)
 
     def on_close(self):
+        from aird.next.core import socket as next_socket
+
+        next_socket.on_close(self)
         if self._user_id is not None and self._username:
             was_visible = get_chat_hub().is_visible(self._user_id)
             still = get_chat_hub().is_online(self._user_id)
@@ -217,6 +235,10 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             self.write_message('{"type":"pong"}')
             return
         if self.reject_oversized_ws_message(message):
+            return
+        from aird.next.core import socket as next_socket
+
+        if next_socket.on_message(self, message):
             return
         if not is_chat_enabled() or self._user_id is None or not self._username:
             return

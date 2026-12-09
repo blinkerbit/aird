@@ -1114,6 +1114,19 @@ class BaseHandler(tornado.web.RequestHandler):
                 self.enforce_content_length_max(ADMIN_HTML_FORM_MAX_BYTES)
 
         self._maybe_redirect_mandatory_password()
+        if self.request.method == "GET" and not self._finished:
+            # People who switched this section to the new web app get its page.
+            from aird.next.shell import maybe_serve
+
+            maybe_serve(self)
+
+    def shell_eligible(self) -> bool:
+        """Whether this GET may be answered with the new web app's page (aird/next/shell.py).
+
+        Only asked for browser page loads of URLs a switched-on section answers.
+        Handlers whose URL also serves files or data override this.
+        """
+        return True
 
     def get_csp_nonce(self):
         """Return the CSP nonce for this request."""
@@ -1189,6 +1202,9 @@ class BaseHandler(tornado.web.RequestHandler):
         username = get_username_string_for_db(self)
         namespace.update(bind_template_plugin_checks(username, getattr(self, "db_conn", None)))
         namespace["json_encode_for_script"] = json_encode_for_script
+        from aird.next.shell import template_helpers
+
+        namespace.update(template_helpers(self))
         # _app_nav_header.html expects these; missing keys raise when Super Search link renders.
         namespace.setdefault("nav_search_path", "")
         namespace.setdefault("nav_title", "")

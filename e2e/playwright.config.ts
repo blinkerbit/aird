@@ -18,12 +18,14 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
+  // Full Chromium, not the headless shell: the shell stops a page's service
+  // worker about 100 ms after each start, failing the fetches it holds.
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel: 'chromium' } },
     {
       // Budget phone: Pixel 7 viewport with a 4x slower CPU set per test via CDP.
       name: 'phone',
-      use: { ...devices['Pixel 7'] },
+      use: { ...devices['Pixel 7'], channel: 'chromium' },
     },
   ],
 });

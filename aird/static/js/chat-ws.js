@@ -30,7 +30,9 @@ import { createReconnectingSocket, sameOriginWsUrl } from './core/ws.js';
     const onChatPage = path === '/chat' || path.startsWith('/chat/');
     return onChatPage
       || Boolean(global.document.querySelector('a[href="/chat"]'))
-      || Boolean(global.document.getElementById('chatUnreadBadge'));
+      || Boolean(global.document.getElementById('chatUnreadBadge'))
+      // The new web app's page (aird/next/shell.py) uses the socket for live updates.
+      || global.document.documentElement.dataset.airdLive === '1';
   }
 
   function emit(payload) {

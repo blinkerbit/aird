@@ -6,8 +6,9 @@
 //   npm run web:watch            rebuild on change (implies --dev)
 //
 // Output: hashed entry and chunk files, one CSS file, and manifest.json naming
-// them. Files from the previous builds stay (open tabs still load them); only
-// files that none of the last KEEP_BUILDS manifests mention are removed.
+// them and listing each section's URLs for the server (scripts/web-sections.mjs).
+// Files from the previous builds stay (open tabs still load them); only files
+// that none of the last KEEP_BUILDS manifests mention are removed.
 import { build, context } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -24,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { generate } from './gen-web.mjs';
+import { readSections } from './web-sections.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const outdir = path.join(root, 'aird/static/app');
@@ -134,7 +136,7 @@ function checkBudgets(metafile, entryOutputs) {
   return { problems, report };
 }
 
-function writeManifest(metafile, cssName) {
+function writeManifest(metafile, cssName, sections) {
   const rel = (abs) => path.relative(root, abs).split(path.sep).join('/');
   const entryOutputs = {};
   const byEntry = new Map(
@@ -153,7 +155,7 @@ function writeManifest(metafile, cssName) {
     const preload = [...closure(metafile, file)].filter((f) => f !== file && f.endsWith('.js')).map(strip);
     entries[name] = { js: strip(file), preload, ...(name === 'app' && cssName ? { css: cssName } : {}) };
   }
-  const manifest = { build: buildId, entries, files: files.sort() };
+  const manifest = { build: buildId, entries, sections, files: files.sort() };
   mkdirSync(path.join(outdir, 'manifests'), { recursive: true });
   writeFileSync(path.join(outdir, 'manifests', `${buildId}.json`), JSON.stringify(manifest, null, 2));
   writeFileSync(path.join(outdir, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -198,7 +200,7 @@ async function once() {
   }
   const result = await build(esbuildOptions(entries));
   const cssName = buildCss();
-  const { manifest, entryOutputs } = writeManifest(result.metafile, cssName);
+  const { manifest, entryOutputs } = writeManifest(result.metafile, cssName, await readSections(root));
   prune();
   const { problems, report } = checkBudgets(result.metafile, entryOutputs);
   console.log(`build-web: build ${manifest.build}\n  ${report.join('\n  ')}`);
@@ -217,11 +219,15 @@ if (watch) {
       {
         name: 'aird-manifest',
         setup(b) {
-          b.onEnd((result) => {
+          b.onEnd(async (result) => {
             if (result.errors.length || !result.metafile) return;
             const cssName = buildCss();
-            const { manifest } = writeManifest(result.metafile, cssName);
-            console.log(`build-web: rebuilt ${manifest.build}`);
+            try {
+              const { manifest } = writeManifest(result.metafile, cssName, await readSections(root));
+              console.log(`build-web: rebuilt ${manifest.build}`);
+            } catch (error) {
+              console.error(`build-web: ${error.message}`);
+            }
           });
         },
       },

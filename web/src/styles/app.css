@@ -4,6 +4,9 @@
 @import "tailwindcss" source(none);
 @import "../../../src/themes.css";
 @import "./tokens.css";
+@import "../kit/kit.css";
+@import "../query/query.css";
+@import "../shell/shell.css";
 @import "./sections.generated.css";
 
 @source "../";

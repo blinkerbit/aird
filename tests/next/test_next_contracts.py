@@ -51,6 +51,15 @@ def test_allowlist_never_lets_account_control_through():
     assert not overlap, f"allowed and refused at once: {sorted(overlap)}"
 
 
+def test_allowlist_follows_the_day_one_checks():
+    # Stalwart 1.2.2 answers unknownMethod for these (mail-server day-one check).
+    unsupported = {"SieveScript/changes", "x:MailRule/changes", "x:BlockedSender/changes", "x:SafeSender/changes", "x:MaskedEmail/changes"}
+    assert not unsupported & contracts.allowed_jmap_methods()
+    # A client Sieve script and Aird's mail rules switch each other off.
+    guard = contracts.gateway_allowlist()["argumentGuards"]["SieveScript/set"]
+    assert "onSuccessActivateScript" in guard and "onSuccessDeactivateScript" in guard
+
+
 def test_allowlist_entries_are_well_formed():
     import re
 

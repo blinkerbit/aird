@@ -45,16 +45,27 @@ Run builds and tests with `nice`: the server also runs production.
 
 Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.config.mjs`).
 
-1. **Imports.** A section imports its own folder, `@kit`, `@contracts/*`, `@lib/*`,
-   and the public entries `@engine`, `@actions`, `@query`, `@shell`. Never another
-   section, never engine or shell internals, never `aird/static/js` directly.
-   Sections share through contracts, actions and search providers.
+1. **Imports.** A section imports its own folder, kit parts (`@kit/button`,
+   `@kit/menu`, …), `@contracts/*`, `@lib/*`, and the public entries `@engine`,
+   `@actions`, `@query`, `@shell`. Never another section, never engine or shell
+   internals, never `aird/static/js` directly. Sections share through contracts,
+   actions and search providers. The kit has no index file on purpose: esbuild
+   can't split code through one, so a page would load every kit part.
+   `web/package.json` marks the app free of import-time side effects, so nothing
+   may rely on being imported for its side effects (register things by calling
+   a function). A section's data source (`source.ts`, `source/**`) runs in the
+   engine worker: it imports only `@engine/source`, contracts and lib, never
+   Preact or the kit. Only tests import `@engine/testing`.
 2. **Network and storage.** Only `engine/` uses `fetch`, WebSocket, IndexedDB and
    cookies; only `lib/storage` uses localStorage. Sections ask the engine.
 3. **HTML.** No `innerHTML` or `dangerouslySetInnerHTML`. Mail HTML is cleaned with
    DOMPurify in `lib/sanitize` and shown in a sandboxed frame without scripts.
-4. **Look and feel.** Theme tokens only, no hex colours. Kit date and time pickers,
-   no native date inputs. Motion from `kit/motion`, honouring reduced motion.
+4. **Look and feel.** Theme tokens only, no hex colours. Text colours come from
+   `--fg-muted`, `--fg-accent`, `--fg-error`, … (`text-fg-*` classes), never from
+   opacity or a raw theme colour: they keep 4.5:1 contrast in all ten themes
+   (`web/src/styles/tokens.css`; the gallery's axe test checks every theme).
+   Kit date and time pickers, no native date inputs. Motion from `kit/motion`,
+   honouring reduced motion.
    Every interactive element shows hover, press, focus, loading, success, error
    and disabled states: every action, hover included, gets visible feedback.
 5. **Words.** Every visible string goes through `t('<section>.<key>')`, with
@@ -83,6 +94,89 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
 (`src/contracts/section.ts`) declares routes (each screen loads lazily), old URLs,
 the nav entry, actions, the search provider, settings and live topics. The build
 collects every manifest, so a new section appears without editing shared files.
+
+## Data
+
+All data goes through the engine (`@engine`): one shape for mail, calendar,
+contacts (JMAP) and Aird's own data. Records live at a `Where`
+(`{ source, account, type }`) under an id. The engine runs in a worker per tab
+(on the page when there is none), keeps an IndexedDB cache per person, and one
+tab (the leader) keeps it fresh from live updates.
+
+```tsx
+const inbox = useQuery({ source: 'jmap', account, type: 'Email', filter, sort, properties });
+// inbox.ids (undefined where not loaded yet), inbox.total, inbox.status, inbox.stale, inbox.pending
+// call inbox.show(first, last) as the list scrolls; rows read useRow(where, id)
+const { record, status } = useRecord(where, id, ['subject', 'bodyValues']);
+
+const change = getEngine().change({ ...where, update: { [id]: { 'keywords/$seen': true } }, label: t('mail.markRead') });
+await change.undo(); // cancels it if not sent yet (holdMs: undo send), else sends the reverse
+```
+
+- Changes show at once, survive offline and closing the tab, and are sent in
+  order per account. Failures land in `engine.outbox` (Retry, Discard); for
+  types marked `conflicts: 'ask'`, an offline edit that clashes with someone
+  else's waits for `keepMine` or `discard`.
+- `change.done` settles after the page shows the result; it rejects with
+  `aborted` when undone or discarded.
+- `engine.jmap([...calls])` for what isn't a record (search snippets, parsing);
+  `engine.http` for Aird's JSON APIs. Errors are always `EngineError` with a
+  `code` (`offline`, `auth_expired`, `rate_limited`, `jmap`, …).
+- A section with its own data writes `apps/<id>/source.ts` exporting a
+  `SourceDef` (`get`, and as it can `query`, `queryChanges`, `changes`, `set`,
+  live `topics`) as `default`; the build registers it.
+- Tests use `@engine/testing`: `startTestEngine()` runs the engine against
+  `FakeJmap`, a JMAP server in memory; `startTestTab()` with `fakeLocks()` and
+  `fakeChannels()` gives a second tab sharing the cache.
+
+## Actions
+
+An action is written once, in the section's `actions()` module, and drives its
+button, menu entry, keyboard shortcut, swipe, bulk bar entry and command bar
+row (`@actions`):
+
+```tsx
+export const ARCHIVE: ActionDef = {
+  id: 'mail.archive', label: 'mail.archive', icon: 'archive', shortcut: 'e', bulk: true, swipe: true,
+  when: (ctx) => ctx.selection.length > 0,
+  run: async (ctx) => ({ message: t('mail.archived'), undo: () => change.undo() }),
+};
+setSelection(refs);                       // what the screen has selected or open
+const archive = useAction('mail.archive'); // null when it doesn't apply
+<Button busy={archive.running} onClick={archive.run}>{archive.label}</Button>
+```
+
+Shortcuts: `'e'`, `'#'`, `'shift+3'`, `'mod+enter'` (Cmd on Apple keyboards,
+Ctrl elsewhere), `'g i'` (one key, then the other). Single keys never fire
+while typing. `runAction` asks first when `confirm` is set, shows the action as
+busy, then a toast with Undo, or what went wrong.
+
+## Search queries
+
+One language everywhere (`@query`): `from:ana has:attachment -in:trash
+(subject:"q3 plan" OR tag:work) larger:5MB before:2026-01-31`. `parseQuery`
+gives a `QueryNode` tree (and positions, for editing); `printQuery` writes it
+back. A section compiles the tree for its backend (`QueryCompiler`) and passes
+`QueryInput` its fields (`commonFields([...], { is: { choices } })`) and a
+`suggest` function for people, tags and folders; the box shows filters as
+chips and suggests field names and values while typing.
+
+## Shell (`@shell`)
+
+The frame around every screen: a rail on tablets and desktops, a bottom bar on
+phones, offline and signed-out strips, the side panel, the account menu, the
+command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
+
+- `navigate(url)`: inside the app when it shows that page, else a page load
+  (sections switched off still use their old pages).
+- `openPanel({ key, title, render })` / `closePanel(key)`: beside the screen.
+- `useSetting(key)`, from the manifest's `settings` (`account` ones follow the
+  person through `/api/settings`; `device` ones stay in the browser).
+- `useMe()`, `setBadge(topic, count)`, `openCommandBar(text)`, `theme`.
+- `Panes` (`@kit/layout`) for list | item screens: one pane at a time on
+  phones, two on tablets, three with the aside on desktops.
+- A manifest's `alwaysOn()` component is mounted on every page for people who
+  may use the section (Chat's badge and call ring).
 
 ## Ownership and branches
 

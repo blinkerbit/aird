@@ -1,6 +1,6 @@
 {
   "$comment": "JMAP methods the Aird mail gateway (/api/mail/jmap) forwards to Stalwart as the signed-in person. Everything else is refused with urn:aird:gateway:forbiddenMethod. The person's Stalwart credential can do more than this (change the password, manage app passwords, API keys, passkeys and OAuth grants), so the list is the guard: those go through Aird's own endpoints. Change only through the foundation session, with a test for each addition.",
-  "version": 1,
+  "version": 2,
   "allowed": [
     "Core/echo",
 
@@ -13,7 +13,7 @@
     "EmailSubmission/get", "EmailSubmission/changes", "EmailSubmission/query",
     "EmailSubmission/queryChanges", "EmailSubmission/set",
     "VacationResponse/get", "VacationResponse/set",
-    "SieveScript/get", "SieveScript/changes", "SieveScript/query", "SieveScript/set",
+    "SieveScript/get", "SieveScript/query", "SieveScript/set",
     "SieveScript/validate",
     "Quota/get", "Quota/changes", "Quota/query", "Quota/queryChanges",
     "Blob/get", "Blob/lookup", "Blob/copy", "Blob/upload",
@@ -33,14 +33,14 @@
     "ShareNotification/get", "ShareNotification/changes", "ShareNotification/query",
     "ShareNotification/set",
 
-    "x:MailRule/get", "x:MailRule/changes", "x:MailRule/query", "x:MailRule/set",
-    "x:BlockedSender/get", "x:BlockedSender/changes", "x:BlockedSender/query", "x:BlockedSender/set",
-    "x:SafeSender/get", "x:SafeSender/changes", "x:SafeSender/query", "x:SafeSender/set",
-    "x:MaskedEmail/get", "x:MaskedEmail/changes", "x:MaskedEmail/query", "x:MaskedEmail/set",
+    "x:MailRule/get", "x:MailRule/query", "x:MailRule/set",
+    "x:BlockedSender/get", "x:BlockedSender/query", "x:BlockedSender/set",
+    "x:SafeSender/get", "x:SafeSender/query", "x:SafeSender/set",
+    "x:MaskedEmail/get", "x:MaskedEmail/query", "x:MaskedEmail/set",
     "x:CalendarSettings/get", "x:CalendarSettings/set"
   ],
-  "pendingDayOneCheck": {
-    "$comment": "Allowed above, but the mail-server session must first confirm the person's own credential reaches them on Stalwart 1.2.2; drop any that need the admin token.",
+  "dayOneChecked": {
+    "$comment": "Confirmed on Stalwart 1.2.2 (mail-server session, 2026-12-09): the person's own credential reaches these. None of them, nor SieveScript, has /changes (Stalwart answers unknownMethod), so the app re-reads them. Principal/query stays allowed but Stalwart's configuration answers forbidden.",
     "methods": [
       "x:MailRule/*", "x:BlockedSender/*", "x:SafeSender/*", "x:MaskedEmail/*", "x:CalendarSettings/*"
     ]
@@ -48,7 +48,8 @@
   "argumentGuards": {
     "Mailbox/set": "onDestroyRemoveEmails must be absent or false; the app moves mail to Trash first.",
     "Email/import": "Only blobs uploaded through this gateway by the same person.",
-    "Blob/copy": "fromAccountId and accountId must both be accounts in this person's session."
+    "Blob/copy": "fromAccountId and accountId must both be accounts in this person's session.",
+    "SieveScript/set": "onSuccessActivateScript must be absent, and onSuccessDeactivateScript absent or false. Only one Sieve script is active per account: activating a client script switches off Aird's mail rules (Stalwart's managed script), deactivating switches them off outright, and the reverse. Rules go through x:MailRule."
   },
   "alwaysRefused": {
     "$comment": "Never allowed, even if added above by mistake; tests check each one.",
