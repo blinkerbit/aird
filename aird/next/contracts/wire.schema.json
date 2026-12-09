@@ -470,7 +470,7 @@
       "type": "string",
       "enum": [
         "auth_required", "xsrf_stale", "forbidden", "not_found", "conflict",
-        "rate_limited", "too_large", "bad_request", "unavailable", "disabled", "internal"
+        "rate_limited", "too_large", "bad_request", "unavailable", "disabled", "gone", "internal"
       ]
     },
     "ApiError": {
@@ -644,17 +644,6 @@
         "final": {"type": "string", "minLength": 1, "maxLength": 8192},
         "status": {"type": "integer", "minimum": 100, "maximum": 599},
         "hops": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"$ref": "#/definitions/MailLinkHop"}}
-      }
-    },
-    "MailActDone": {
-      "title": "MailActDone",
-      "description": "POST /api/mail/act {token} (a PushAction button): the action was carried out.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["ok", "action"],
-      "properties": {
-        "ok": {"const": true},
-        "action": {"enum": ["archive", "read"]}
       }
     },
     "MailHealth": {
