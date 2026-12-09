@@ -1,0 +1,949 @@
+/* The kit's own styles. Every interactive piece shows hover, press, focus,
+   busy, success, error and disabled states, using the shared tokens
+   (web/src/styles/tokens.css) so Simple mode and reduced motion apply.
+
+   Layering: daisyUI puts its components in a layer nested inside `utilities`.
+   The kit sits in a sibling nested layer declared after it, so kit styles
+   beat daisyUI's, while plain Tailwind utilities (unlayered within
+   `utilities`) still beat both: `class="p-0"` on a kit part works. */
+
+@layer utilities {
+@layer kit {
+  /* ── Shared ─────────────────────────────────────────────────────────── */
+  .kit-layer {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 0;
+    height: 0;
+  }
+
+  .kit-icon {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .kit-focus-ring:focus-visible,
+  .kit-menu-item:focus-visible,
+  .kit-tree-row:focus-visible,
+  .kit-day:focus-visible,
+  .kit-tab:focus-visible,
+  .kit-chip-main:focus-visible,
+  .kit-chip-remove:focus-visible,
+  .kit-input-btn:focus-visible,
+  .kit-person-name:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  /* ── Tones (tags, avatars) ──────────────────────────────────────────── */
+  .kit-tone-neutral { --tone: var(--color-base-content); }
+  .kit-tone-red { --tone: var(--color-red-500); }
+  .kit-tone-orange { --tone: var(--color-orange-500); }
+  .kit-tone-amber { --tone: var(--color-amber-500); }
+  .kit-tone-yellow { --tone: var(--color-yellow-500); }
+  .kit-tone-lime { --tone: var(--color-lime-500); }
+  .kit-tone-green { --tone: var(--color-green-500); }
+  .kit-tone-teal { --tone: var(--color-teal-500); }
+  .kit-tone-cyan { --tone: var(--color-cyan-500); }
+  .kit-tone-blue { --tone: var(--color-blue-500); }
+  .kit-tone-indigo { --tone: var(--color-indigo-500); }
+  .kit-tone-violet { --tone: var(--color-violet-500); }
+  .kit-tone-purple { --tone: var(--color-purple-500); }
+  .kit-tone-pink { --tone: var(--color-pink-500); }
+  .kit-tone-rose { --tone: var(--color-rose-500); }
+
+  .kit-tone-neutral, .kit-tone-red, .kit-tone-orange, .kit-tone-amber, .kit-tone-yellow,
+  .kit-tone-lime, .kit-tone-green, .kit-tone-teal, .kit-tone-cyan, .kit-tone-blue,
+  .kit-tone-indigo, .kit-tone-violet, .kit-tone-purple, .kit-tone-pink, .kit-tone-rose {
+    --tone-bg: color-mix(in oklab, var(--tone) 16%, var(--color-base-100));
+    --tone-bg-strong: color-mix(in oklab, var(--tone) 28%, var(--color-base-100));
+    /* Text share per theme, so tags and avatars stay readable (styles/tokens.css). */
+    --tone-fg: color-mix(in oklab, var(--tone) var(--fg-share-tone), var(--color-base-content));
+    --tone-border: color-mix(in oklab, var(--tone) 38%, transparent);
+  }
+
+  /* ── Buttons ────────────────────────────────────────────────────────── */
+  .kit-btn {
+    transition:
+      background-color var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard),
+      color var(--motion-fast) var(--ease-standard),
+      transform var(--motion-instant) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard);
+  }
+  .kit-btn:active:not([aria-disabled='true'], :disabled) {
+    transform: scale(0.97);
+  }
+  .kit-btn[data-phase='busy'] {
+    cursor: progress;
+  }
+  /* Soft and link buttons put the primary colour in text: use the readable mix. */
+  .kit-btn.btn-soft {
+    --btn-rest-fg: var(--fg-accent);
+  }
+  .kit-btn.btn-link {
+    color: var(--fg-accent);
+  }
+  /* Secondary: a quiet surface with a hairline border, darker on hover. */
+  .kit-btn-secondary {
+    --btn-color: var(--color-base-100);
+    --btn-fg: var(--color-base-content);
+    --btn-border: color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    --btn-shadow: var(--elevation-1);
+  }
+  .kit-btn-secondary:hover {
+    --btn-color: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+    --btn-border: color-mix(in oklab, var(--color-base-content) 28%, transparent);
+  }
+  .kit-btn[data-phase='done'] {
+    --btn-color: var(--color-success);
+    --btn-fg: var(--color-success-content);
+  }
+  .kit-btn[data-phase='failed'] {
+    --btn-color: var(--color-error);
+    --btn-fg: var(--color-error-content);
+  }
+  .kit-btn-spinner {
+    width: 1em;
+  }
+  .kit-badge {
+    position: absolute;
+    top: -0.25rem;
+    right: -0.25rem;
+    min-width: 1.1rem;
+    pointer-events: none;
+  }
+
+  /* ── Popovers, tooltips, menus ──────────────────────────────────────── */
+  .kit-popover {
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: var(--elevation-2);
+    outline: none;
+  }
+  .kit-popover-tooltip {
+    pointer-events: none;
+  }
+  .kit-tooltip {
+    max-width: 18rem;
+    padding: 0.25rem 0.5rem;
+    overflow: visible;
+    border: 0;
+    border-radius: var(--radius-field);
+    background: var(--color-neutral);
+    color: var(--color-neutral-content);
+    font-size: 0.75rem;
+    line-height: 1.3;
+    box-shadow: var(--elevation-1);
+  }
+
+  .kit-menu {
+    min-width: 12rem;
+    padding: 0.25rem;
+  }
+  .kit-menu-item {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: var(--radius-field);
+    text-align: start;
+    font-size: 0.875rem;
+    transition: background-color var(--motion-instant) var(--ease-standard);
+    cursor: pointer;
+  }
+  .kit-menu-item:hover,
+  .kit-menu-item:focus-visible,
+  .kit-menu-item[data-open] {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .kit-menu-item:active:not([aria-disabled='true']) {
+    background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  }
+  .kit-menu-item[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .kit-menu-item-danger {
+    color: var(--fg-error);
+  }
+  .kit-menu-icon {
+    display: inline-flex;
+    width: 1rem;
+    flex-shrink: 0;
+  }
+  .kit-menu-label {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kit-menu-hint {
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .kit-menu-shortcut {
+    padding-inline: 0.25rem;
+    border-radius: 0.25rem;
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    font-family: inherit;
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+  }
+  .kit-menu-separator {
+    margin: 0.25rem 0;
+    border-color: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+  .kit-menu-heading {
+    padding: 0.4rem 0.5rem 0.2rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+
+  /* ── Toasts ─────────────────────────────────────────────────────────── */
+  .kit-toaster {
+    position: fixed;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--kit-toast-offset, 1rem));
+    left: 50%;
+    display: flex;
+    width: min(32rem, calc(100vw - 2rem));
+    flex-direction: column;
+    gap: 0.5rem;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  @media (min-width: 1024px) {
+    /* Bottom-left on wide screens, clear of centred dialogs, popovers and the reading pane. */
+    .kit-toaster {
+      left: auto;
+      inset-inline-start: 1.5rem;
+      width: min(26rem, calc(100vw - 3rem));
+      transform: none;
+    }
+  }
+  .kit-toast {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+    pointer-events: auto;
+  }
+  .kit-toast-message {
+    min-width: 0;
+    flex: 1;
+  }
+
+  /* ── Offline strip ──────────────────────────────────────────────────── */
+  .kit-offline {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem;
+    border-block: 1px solid color-mix(in oklab, var(--color-warning) 45%, transparent);
+    background: color-mix(in oklab, var(--color-warning) 18%, var(--color-base-100));
+    color: var(--fg-warning);
+    font-size: 0.875rem;
+  }
+  .kit-offline-pending {
+    margin-inline-start: auto;
+  }
+
+  /* ── Dialogs and sheets ─────────────────────────────────────────────── */
+  .kit-dialog {
+    width: calc(100vw - 2rem);
+    max-width: 32rem;
+    max-height: none;
+    margin: auto;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    color: var(--color-base-content);
+  }
+  .kit-dialog-sm { max-width: 24rem; }
+  .kit-dialog-lg { max-width: 48rem; }
+  .kit-dialog-full { max-width: 72rem; }
+  .kit-dialog::backdrop {
+    background: color-mix(in oklab, var(--color-neutral) 45%, transparent);
+    backdrop-filter: blur(2px);
+  }
+  .kit-dialog-box {
+    display: flex;
+    max-height: 85dvh;
+    flex-direction: column;
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--elevation-3);
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
+  .kit-dialog-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 1rem 1rem 0.5rem 1.25rem;
+  }
+  .kit-dialog-title {
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+  .kit-dialog-description {
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--fg-muted);
+  }
+  .kit-dialog-body {
+    overflow: auto;
+    padding: 0.5rem 1.25rem 1rem;
+  }
+  .kit-dialog-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem 1rem;
+  }
+  .kit-dialog-layers {
+    display: contents;
+  }
+  .kit-sheet-handle {
+    display: none;
+  }
+  @media (max-width: 640px) {
+    .kit-sheet {
+      width: 100%;
+      max-width: 100%;
+      margin: auto 0 0;
+    }
+    .kit-sheet .kit-dialog-box {
+      max-height: 92dvh;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      border-radius: var(--radius-box) var(--radius-box) 0 0;
+    }
+    .kit-sheet-handle {
+      display: flex;
+      justify-content: center;
+      padding: 0.5rem 0 0;
+      cursor: grab;
+      touch-action: none;
+    }
+    .kit-sheet-handle > span {
+      width: 2.5rem;
+      height: 0.25rem;
+      border-radius: 9999px;
+      background: color-mix(in oklab, var(--color-base-content) 25%, transparent);
+    }
+  }
+
+  /* ── Tabs ───────────────────────────────────────────────────────────── */
+  /* Tabs scroll sideways when they don't fit. The edge that has more tabs past
+     it fades out, driven by the scroll position (no script). */
+  .kit-tabs {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  @supports (animation-timeline: scroll()) {
+    .kit-tabs {
+      animation: kit-tabs-edges linear both;
+      animation-timeline: scroll(self inline);
+      /* A mask uses only alpha, so plain black/transparent, not theme colours. */
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black var(--kit-tabs-fade-start),
+        black calc(100% - var(--kit-tabs-fade-end)),
+        transparent
+      );
+    }
+  }
+  .kit-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    color: var(--fg-muted);
+    transition:
+      color var(--motion-fast) var(--ease-standard),
+      background-color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard);
+    cursor: pointer;
+  }
+  .kit-tab:hover {
+    color: var(--color-base-content);
+  }
+  .kit-tab:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .kit-tab[data-selected] {
+    color: var(--color-base-content);
+    font-weight: 600;
+  }
+  .kit-tabs-line {
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+  .kit-tabs-line .kit-tab {
+    border-radius: var(--radius-field) var(--radius-field) 0 0;
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+  .kit-tabs-line .kit-tab:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  }
+  .kit-tabs-line .kit-tab[data-selected] {
+    color: var(--fg-accent);
+    box-shadow: inset 0 -2px 0 currentColor;
+  }
+  .kit-tabs-pill {
+    width: fit-content;
+    padding: 0.2rem;
+    border-radius: var(--radius-field);
+    background: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+  }
+  .kit-tabs-pill .kit-tab {
+    padding: 0.3rem 0.75rem;
+    border-radius: calc(var(--radius-field) - 0.1rem);
+  }
+  .kit-tabs-pill .kit-tab[data-selected] {
+    background: var(--color-base-100);
+    box-shadow: var(--elevation-1);
+  }
+  .kit-tabs-sm .kit-tab {
+    padding: 0.3rem 0.6rem;
+    font-size: 0.8rem;
+  }
+
+  /* ── Chips ──────────────────────────────────────────────────────────── */
+  .kit-chip {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    border: 1px solid var(--tone-border);
+    border-radius: 9999px;
+    background: var(--tone-bg);
+    color: var(--tone-fg);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    transition:
+      background-color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard);
+  }
+  .kit-chip-sm {
+    font-size: 0.75rem;
+  }
+  .kit-chip-main {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 9999px;
+  }
+  button.kit-chip-main {
+    cursor: pointer;
+  }
+  button.kit-chip-main:hover {
+    background: var(--tone-bg-strong);
+  }
+  .kit-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kit-chip:has(.kit-chip-remove) .kit-chip-main {
+    padding-inline-end: 0.125rem;
+  }
+  .kit-chip-remove {
+    display: inline-flex;
+    margin-inline-end: 0.2rem;
+    padding: 0.15rem;
+    border-radius: 9999px;
+    opacity: 0.7;
+    cursor: pointer;
+  }
+  .kit-chip-remove:hover {
+    background: var(--tone-bg-strong);
+    opacity: 1;
+  }
+  .kit-chip-selected {
+    background: var(--tone-bg-strong);
+    box-shadow: inset 0 0 0 1px var(--tone-fg);
+  }
+
+  /* ── Fields ─────────────────────────────────────────────────────────── */
+  .kit-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .kit-field-label {
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+  .kit-field-hint {
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .kit-field-error {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--fg-error);
+    font-size: 0.75rem;
+  }
+  .kit-input {
+    transition:
+      border-color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard);
+  }
+  .kit-input:hover:not(:focus-within) {
+    border-color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+  }
+  .kit-input-btn {
+    display: inline-flex;
+    padding: 0.2rem;
+    border-radius: var(--radius-field);
+    opacity: 0.65;
+    cursor: pointer;
+    transition:
+      opacity var(--motion-instant) var(--ease-standard),
+      background-color var(--motion-instant) var(--ease-standard);
+  }
+  .kit-input-btn:hover {
+    background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    opacity: 1;
+  }
+  .kit-textarea {
+    resize: vertical;
+  }
+  .kit-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.625rem;
+  }
+  .kit-check-text {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+  .kit-check-description {
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .kit-radio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  /* ── Calendar month, time list ──────────────────────────────────────── */
+  .kit-date-popover {
+    padding: 0.5rem;
+  }
+  .kit-month-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+  }
+  .kit-month-title {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .kit-month-grid {
+    border-collapse: collapse;
+  }
+  .kit-month-grid th {
+    padding-bottom: 0.25rem;
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--fg-muted);
+  }
+  .kit-month-grid td {
+    padding: 1px;
+  }
+  .kit-day {
+    position: relative;
+    display: inline-flex;
+    width: 2.25rem;
+    height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color var(--motion-instant) var(--ease-standard);
+  }
+  .kit-day:hover {
+    background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+  .kit-day-outside {
+    color: var(--fg-muted);
+  }
+  .kit-day[data-today] {
+    box-shadow: inset 0 0 0 1px var(--color-primary);
+    color: var(--fg-accent);
+    font-weight: 600;
+  }
+  .kit-day[data-selected] {
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+  .kit-day[aria-disabled='true'] {
+    opacity: 0.3;
+    cursor: not-allowed;
+    text-decoration: line-through;
+  }
+  .kit-day-mark {
+    position: absolute;
+    bottom: 0.2rem;
+    width: 0.25rem;
+    height: 0.25rem;
+    border-radius: 9999px;
+    background: currentColor;
+  }
+  .kit-date-shortcuts {
+    display: flex;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+  .kit-time-popover {
+    padding: 0.25rem;
+  }
+  .kit-time-list {
+    max-height: 16rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .kit-time-option,
+  .kit-picker-option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: var(--radius-field);
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+  .kit-time-option:hover,
+  .kit-time-option-active,
+  .kit-picker-option-active {
+    background: color-mix(in oklab, var(--color-base-content) 9%, transparent);
+  }
+  .kit-time-option[aria-selected='true'] {
+    color: var(--fg-accent);
+    font-weight: 600;
+  }
+
+  /* ── Picker ─────────────────────────────────────────────────────────── */
+  /* Chips and the text box share rows and wrap; the box grows with them. */
+  .kit-picker {
+    width: 100%;
+    height: auto;
+    min-height: var(--size);
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding-block: 0.25rem;
+  }
+  /* Text entered before its results came back, being resolved. */
+  .kit-chip-waiting {
+    gap: 0.3rem;
+    padding-inline: 0.5rem;
+    color: var(--fg-muted);
+  }
+  .kit-chip-waiting > .loading {
+    width: 0.75rem;
+  }
+  /* daisyUI makes an inner input fill the box's height; here it sits on a row. */
+  .kit-picker > .kit-picker-input {
+    height: 1.75rem;
+    min-width: 6rem;
+    flex: 1 1 6rem;
+  }
+  .kit-picker-popover {
+    max-height: 20rem;
+    padding: 0.25rem;
+  }
+  .kit-picker-group {
+    padding: 0.375rem 0.5rem 0.125rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .kit-picker-empty {
+    padding: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--fg-muted);
+  }
+
+  /* ── Virtual list ───────────────────────────────────────────────────── */
+  /* The row tick box: small to look at, larger to hit (24px+ target). */
+  .kit-row-check {
+    position: relative;
+    display: inline-flex;
+    width: 1.125rem;
+    height: 1.125rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid color-mix(in oklab, var(--color-base-content) 55%, transparent);
+    border-radius: 0.3rem;
+    color: var(--color-primary-content);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard);
+  }
+  .kit-row-check::after {
+    position: absolute;
+    inset: -0.5rem;
+    content: '';
+  }
+  .kit-row-check:hover {
+    border-color: var(--color-base-content);
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .kit-row-check:active {
+    transform: scale(0.9);
+  }
+  .kit-row-check-on,
+  .kit-row-check-on:hover {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+  }
+  .kit-list {
+    position: relative;
+    height: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    outline: none;
+    contain: strict;
+  }
+  .kit-list-empty {
+    contain: none;
+  }
+  .kit-list-inner {
+    position: relative;
+    width: 100%;
+  }
+  .kit-row {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    overflow: hidden;
+    cursor: default;
+    touch-action: pan-y;
+  }
+  .kit-row-content {
+    position: relative;
+    background: var(--color-base-100);
+    transition: background-color var(--motion-instant) var(--ease-standard);
+  }
+  .kit-row:hover .kit-row-content {
+    background: color-mix(in oklab, var(--color-base-content) 5%, var(--color-base-100));
+  }
+  .kit-row-selected .kit-row-content,
+  .kit-row-selected:hover .kit-row-content {
+    background: color-mix(in oklab, var(--color-primary) 14%, var(--color-base-100));
+  }
+  .kit-list:focus-visible .kit-row-active .kit-row-content {
+    box-shadow: inset 3px 0 0 var(--color-primary);
+  }
+  .kit-swipe-bg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline: 1.25rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    opacity: 0.75;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+  .kit-swipe-bg[data-armed] {
+    opacity: 1;
+  }
+  .kit-swipe-info { background: var(--color-info); color: var(--color-info-content); }
+  .kit-swipe-success { background: var(--color-success); color: var(--color-success-content); }
+  .kit-swipe-warning { background: var(--color-warning); color: var(--color-warning-content); }
+  .kit-swipe-error { background: var(--color-error); color: var(--color-error-content); }
+  .kit-swipe-neutral { background: var(--color-neutral); color: var(--color-neutral-content); }
+
+  /* ── Tree ───────────────────────────────────────────────────────────── */
+  .kit-tree {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .kit-tree-row {
+    display: flex;
+    min-height: 2rem;
+    align-items: center;
+    gap: 0.375rem;
+    padding-block: 0.25rem;
+    padding-inline-end: 0.5rem;
+    border-radius: var(--radius-field);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: background-color var(--motion-instant) var(--ease-standard);
+  }
+  .kit-tree-row:hover {
+    background: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+  }
+  .kit-tree-row-selected,
+  .kit-tree-row-selected:hover {
+    background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+    color: var(--fg-accent);
+    font-weight: 600;
+  }
+  .kit-tree-row[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .kit-tree-toggle {
+    display: inline-flex;
+    width: 1rem;
+    flex-shrink: 0;
+    justify-content: center;
+    opacity: 0.7;
+  }
+  .kit-tree-label {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kit-tree-badge {
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .kit-tree-actions {
+    display: inline-flex;
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+  .kit-tree-row:hover .kit-tree-actions,
+  .kit-tree-row:focus-within .kit-tree-actions {
+    opacity: 1;
+  }
+
+  /* ── Avatars, person card ───────────────────────────────────────────── */
+  .kit-avatar {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: var(--tone-bg-strong, var(--color-base-300));
+    color: var(--tone-fg, var(--color-base-content));
+    font-weight: 600;
+    line-height: 1;
+    user-select: none;
+  }
+  .kit-avatar > img {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+  }
+  .kit-presence {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 30%;
+    height: 30%;
+    min-width: 0.5rem;
+    min-height: 0.5rem;
+    border: 2px solid var(--color-base-100);
+    border-radius: 9999px;
+  }
+  .kit-presence-online { background: var(--color-success); }
+  .kit-presence-away { background: var(--color-warning); }
+  .kit-presence-busy { background: var(--color-error); }
+  .kit-presence-offline { background: color-mix(in oklab, var(--color-base-content) 35%, var(--color-base-100)); }
+  .kit-avatar-stack {
+    display: inline-flex;
+  }
+  .kit-avatar-stack > .kit-avatar {
+    box-shadow: 0 0 0 2px var(--color-base-100);
+  }
+  .kit-avatar-stack > .kit-avatar + .kit-avatar {
+    margin-inline-start: -0.5rem;
+  }
+  .kit-person-popover {
+    width: 18rem;
+    padding: 1rem;
+  }
+  .kit-person-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .kit-person-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .kit-person-name {
+    border-radius: 0.25rem;
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+  }
+  .kit-person-name:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* ── States ─────────────────────────────────────────────────────────── */
+  .kit-state {
+    min-height: 12rem;
+  }
+}
+}
+
+/* Registered so the tab edge fades can animate (see .kit-tabs). With nothing to
+   scroll the animation is inactive and both stay 0: no fade. */
+@property --kit-tabs-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --kit-tabs-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes kit-tabs-edges {
+  from {
+    --kit-tabs-fade-start: 0px;
+    --kit-tabs-fade-end: 1.5rem;
+  }
+  to {
+    --kit-tabs-fade-start: 1.5rem;
+    --kit-tabs-fade-end: 0px;
+  }
+}

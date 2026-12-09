@@ -19,7 +19,6 @@
     "types": [],
     "paths": {
       "@contracts/*": ["./src/contracts/*"],
-      "@kit": ["./src/kit/index.ts"],
       "@kit/*": ["./src/kit/*"],
       "@engine": ["./src/engine/index.ts"],
       "@engine/*": ["./src/engine/*"],

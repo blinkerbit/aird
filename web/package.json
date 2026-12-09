@@ -1,0 +1,6 @@
+{
+  "name": "aird-web",
+  "private": true,
+  "description": "The new Aird web app (built from the repository root; see web/README.md). Its modules have no import-time side effects, so the bundler drops any kit part a page doesn't use.",
+  "sideEffects": false
+}
