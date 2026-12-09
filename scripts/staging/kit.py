@@ -68,10 +68,18 @@ PEOPLE = {
 }
 # Authentik-only people (no Aird account), for the denied path.
 OUTSIDERS = {"eve": {"name": "Eve Outsider", "groups": []}}
-# Paths the fake outpost lets through unsigned, like Authentik's unauthenticated
-# paths. Taken from the public routes the repo documents (deploy/Caddyfile); the
-# live provider's list was not read, so check it before relying on guest paths.
+# Paths the fake outpost lets through unsigned, like the "Unauthenticated Paths" of
+# Authentik's proxy provider: one regexp per line, matched against the decoded
+# path. Most come from the public routes the repo documents (deploy/Caddyfile);
+# the live provider's list was not read, so check it before relying on guest paths.
+# Authentik uses Go regexps (no lookahead), so keep these in that syntax: the same
+# lines can then go into the live provider.
 UNAUTHENTICATED_PATHS = [
+    # Booking, as the live edge gets it at go-live: the guest pages and the public
+    # API, but not the owner API under /api/book/my/ (every other continuation of
+    # /api/book/ is spelled out).
+    r"^/book/",
+    r"^/api/book/(?:$|[^m]|m(?:$|[^y])|my(?:$|[^/]))",
     r"^/static/",
     r"^/shared/",
     r"^/help$",
