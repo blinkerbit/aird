@@ -27,6 +27,58 @@ class StalwartError(RuntimeError):
     pass
 
 
+#: Label of each person's hidden app password that Aird uses to act as them.
+SERVICE_PASSWORD_LABEL = "Aird"
+
+#: What the "Aird" service password may not do, even though the person can.
+#: Stalwart 1.2 app passwords take ``{"@type": "Disable", "permissions": {...}}``
+#: (inherit everything except these). Checked on the staging Stalwart: with
+#: these off the password still reads and writes mail, calendars, contacts,
+#: rules and sender lists over JMAP, IMAP and DAV, but every call below answers
+#: ``forbidden``: changing the password, app passwords, API keys, passkeys,
+#: OAuth grants, encryption keys, account settings and push subscriptions.
+#: SMTP submission with such a password is not verified yet (the staging
+#: Stalwart has no submission listener), so only the new mail gateway asks for
+#: it (``aird.next.mail.creds``); other callers keep ``Inherit``.
+SERVICE_PASSWORD_DISABLED = (
+    "sysAccountPasswordGet",
+    "sysAccountPasswordUpdate",
+    "sysAppPasswordCreate",
+    "sysAppPasswordDestroy",
+    "sysAppPasswordGet",
+    "sysAppPasswordQuery",
+    "sysAppPasswordUpdate",
+    "sysApiKeyCreate",
+    "sysApiKeyDestroy",
+    "sysApiKeyGet",
+    "sysApiKeyQuery",
+    "sysApiKeyUpdate",
+    "sysPasskeyCreate",
+    "sysPasskeyDestroy",
+    "sysPasskeyGet",
+    "sysPasskeyQuery",
+    "sysPasskeyUpdate",
+    "sysOAuthGrantDestroy",
+    "sysOAuthGrantGet",
+    "sysOAuthGrantQuery",
+    "sysPublicKeyCreate",
+    "sysPublicKeyDestroy",
+    "sysPublicKeyGet",
+    "sysPublicKeyQuery",
+    "sysPublicKeyUpdate",
+    "sysAccountSettingsUpdate",
+    "jmapPushSubscriptionCreate",
+    "jmapPushSubscriptionDestroy",
+    "jmapPushSubscriptionGet",
+    "jmapPushSubscriptionUpdate",
+)
+
+
+def service_password_permissions() -> dict:
+    """``permissions`` of a restricted service password (see SERVICE_PASSWORD_DISABLED)."""
+    return {"@type": "Disable", "permissions": {name: True for name in SERVICE_PASSWORD_DISABLED}}
+
+
 def user_account_body(local: str, domain_id: str, password: str) -> dict:
     return {
         "@type": "User",
@@ -307,6 +359,13 @@ class Stalwart:
         return account_id
 
     def create_app_password(self, account_id: str, description: str) -> str:
+        """A new app password's secret, with the person's own rights."""
+        return self.create_app_password_with_id(account_id, description)[1]
+
+    def create_app_password_with_id(
+        self, account_id: str, description: str, *, permissions: dict | None = None
+    ) -> tuple[str, str]:
+        """(id, secret) of a new app password; *permissions* defaults to ``Inherit``."""
         created = self.call(
             "x:AppPassword/set",
             {
@@ -314,7 +373,7 @@ class Stalwart:
                 "create": {
                     "p1": {
                         "description": description,
-                        "permissions": {"@type": "Inherit"},
+                        "permissions": permissions or {"@type": "Inherit"},
                         "allowedIps": {},
                     }
                 },
@@ -324,7 +383,7 @@ class Stalwart:
         secret = str(row.get("secret") or "")
         if not secret:
             raise StalwartError("app password was not created")
-        return secret
+        return str(row.get("id") or ""), secret
 
     def list_app_passwords(self, account_id: str) -> list[dict]:
         """Name and date of each app password. Never the secret."""
@@ -645,7 +704,7 @@ class Stalwart:
         response.raise_for_status()
         data = response.json()
         files = []
-        for name, result, _cid in data.get("methodCalls") or []:
+        for name, result, _cid in data.get("methodResponses") or []:
             if name != "Email/get" or not isinstance(result, dict):
                 continue
             for item in result.get("list") or []:
