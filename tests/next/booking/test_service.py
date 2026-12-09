@@ -433,6 +433,29 @@ async def test_a_calendar_failure_keeps_the_old_time(world, conn, page):
     await refused(service.reschedule(token_of(view), {"start": THU_1100}, ip=IP), 503, "unavailable")
     kept = row(conn, view["id"])
     assert (kept["starts_at"], kept["sequence"], kept["reschedule_count"]) == (THU_0900, 0, 0)
+    assert conn.execute("SELECT COUNT(*) FROM booking_bookings").fetchone()[0] == 1  # no placeholder left
+    assert (await book(THU_1100, email="cy@guest.example"))[0] == 201  # the new time is free again
+
+
+async def test_both_times_stay_held_while_the_event_moves(world, conn, page):
+    _, view = await book()
+    outcomes = []
+
+    async def competitor():
+        shown = dict(world.calendar.events)
+        world.calendar.events.clear()  # only Aird's own holds can refuse now
+        for start, email in ((THU_0900, "old@guest.example"), (THU_1100, "new@guest.example")):
+            try:
+                await book(start, email=email)
+                outcomes.append("booked")
+            except BookingError as exc:
+                outcomes.append(exc.detail)
+        world.calendar.events.update(shown)
+
+    world.calendar.hooks["update_event"] = competitor
+    moved = await service.reschedule(token_of(view), {"start": THU_1100}, ip=IP)
+    assert outcomes == ["slot_taken", "slot_taken"] and moved["start"] == THU_1100
+    assert [tuple(r) for r in conn.execute("SELECT starts_at, state FROM booking_bookings")] == [(THU_1100, "confirmed")]
 
 
 async def test_reschedules_are_limited(world, conn, page):
