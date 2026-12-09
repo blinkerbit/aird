@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/staging/kit.sh <up|down|seed|status|info|prove-no-outbound> [<checkout>] [options]
+# scripts/staging/kit.sh <up|down|seed|status|info|prove-no-outbound|record-jmap-fixtures> [<checkout>] [options]
 # See scripts/staging/README.md.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
