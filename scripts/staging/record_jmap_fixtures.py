@@ -335,12 +335,12 @@ class Recorder:
         return responses
 
     # -- recorded exchanges --
-    def save(self, name: str, description: str, request: dict, reply: Reply, *, body=None, body_file: str | None = None) -> Reply:
+    def save(self, name: str, description: str, request: dict, reply: Reply, *, body=None, binary: bool = False) -> Reply:
         response: dict = {"status": reply.status,
                           "headers": {k: reply.headers[k] for k in KEEP_HEADERS if k in reply.headers}}
-        if body_file:
-            (self.out / body_file).write_bytes(reply.body)
-            response["bodyFile"] = body_file
+        if binary:
+            # Inline, not a file beside the JSON: the repo's .gitignore drops *.pdf and *.bin.
+            response["bodyBase64"] = base64.b64encode(reply.body).decode("ascii")
             response["sha256"] = hashlib.sha256(reply.body).hexdigest()
         elif body is not None:
             response["body"] = body
@@ -498,7 +498,7 @@ class Recorder:
                   {"method": "GET", "path": self.t.download_path(self.ids.id("Account", acct),
                                                                  self.ids.id("Blob", pdf["blobId"]), pdf["name"],
                                                                  pdf["type"])},
-                  reply, body_file="download-q3-plan.pdf" if reply.status == 200 else None)
+                  reply, binary=reply.status == 200)
 
         if self.t.via == "gateway":
             self.api("gateway-forbidden-method", "A method the gateway never forwards (urn:aird:gateway:forbiddenMethod).",
