@@ -1,0 +1,141 @@
+{
+  "recordedAt": "2026-12-09T13:26:13Z",
+  "recordedVia": "gateway",
+  "checkoutCommit": "4da33b3",
+  "stalwart": "1.2.2",
+  "person": "ana@staging.test",
+  "recorder": "scripts/staging/record_jmap_fixtures.py",
+  "placeholders": {
+    "Account": [
+      "A-ana",
+      "A-team",
+      "A-unknown"
+    ],
+    "Mailbox": [
+      "M-drafts",
+      "M-inbox",
+      "M-junk",
+      "M-sent",
+      "M-trash"
+    ],
+    "Email": [
+      "E-design-review-invite",
+      "E-design-review-rsvp",
+      "E-harbour-weekly-1-ana",
+      "E-harbour-weekly-2-ana",
+      "E-lunch-1",
+      "E-lunch-2",
+      "E-q3-plan-1",
+      "E-q3-plan-2",
+      "E-q3-plan-3",
+      "E-tooling-updates-1-ana",
+      "E-unverified-invoice"
+    ],
+    "Thread": [
+      "T-design-review-invite",
+      "T-design-review-rsvp",
+      "T-harbour-weekly-1-ana",
+      "T-harbour-weekly-2-ana",
+      "T-lunch-1",
+      "T-q3-plan-1",
+      "T-tooling-updates-1-ana",
+      "T-unverified-invoice"
+    ],
+    "Blob": [
+      "B-design-review-invite",
+      "B-design-review-invite-invite-ics",
+      "B-design-review-invite-part2",
+      "B-design-review-invite-part3",
+      "B-design-review-rsvp",
+      "B-design-review-rsvp-invite-ics",
+      "B-design-review-rsvp-part2",
+      "B-design-review-rsvp-part3",
+      "B-harbour-weekly-1-ana",
+      "B-harbour-weekly-1-ana-part1",
+      "B-harbour-weekly-1-ana-part2",
+      "B-harbour-weekly-2-ana",
+      "B-harbour-weekly-2-ana-part1",
+      "B-harbour-weekly-2-ana-part2",
+      "B-lunch-1",
+      "B-lunch-1-part0",
+      "B-lunch-2",
+      "B-lunch-2-part0",
+      "B-q3-plan-1",
+      "B-q3-plan-1-part1",
+      "B-q3-plan-1-q3-plan-pdf",
+      "B-q3-plan-2",
+      "B-q3-plan-2-part0",
+      "B-q3-plan-3",
+      "B-q3-plan-3-part1",
+      "B-q3-plan-3-q3-budget-docx",
+      "B-tooling-updates-1-ana",
+      "B-tooling-updates-1-ana-part0",
+      "B-unverified-invoice",
+      "B-unverified-invoice-part0",
+      "B-upload-notes"
+    ],
+    "Identity": [
+      "I-ana",
+      "I-team"
+    ]
+  },
+  "fixtures": [
+    {
+      "file": "session.json",
+      "description": "The JMAP session ana gets (accounts: her own and the shared team mailbox)."
+    },
+    {
+      "file": "mailbox-get.json",
+      "description": "Every mailbox in ana's account."
+    },
+    {
+      "file": "email-query-get-thread.json",
+      "description": "The inbox list: newest first, one row per thread, then those emails and their threads, by back-reference."
+    },
+    {
+      "file": "email-get-detail.json",
+      "description": "Four emails in full: two thread messages, one with a PDF and one with a Word attachment, a newsletter with List-Id / List-Unsubscribe / List-Unsubscribe-Post, and a calendar invite."
+    },
+    {
+      "file": "email-set.json",
+      "description": "Mark one unread inbox email as read."
+    },
+    {
+      "file": "changes.json",
+      "description": "What changed since the states before email-set: the email, and the inbox's counts."
+    },
+    {
+      "file": "changes-cannot-calculate.json",
+      "description": "A state this server never issued (as when a cache outlives a server reset): start again with */get."
+    },
+    {
+      "file": "method-error.json",
+      "description": "Method errors inside a 200 response; each call fails on its own: unsupportedSort, unsupportedFilter, invalidArguments (a malformed state) and accountNotFound."
+    },
+    {
+      "file": "upload.json",
+      "description": "Upload a small text file (44 bytes) to ana's account."
+    },
+    {
+      "file": "download.json",
+      "description": "Download the attachment \"Q3 plan.pdf\" of E-q3-plan-1 (fake PDF)."
+    },
+    {
+      "file": "gateway-forbidden-method.json",
+      "description": "A method the gateway never forwards (urn:aird:gateway:forbiddenMethod)."
+    },
+    {
+      "file": "gateway-xsrf-stale.json",
+      "description": "A write without the X-XSRFToken header: 403 xsrf_stale."
+    },
+    {
+      "file": "concurrency-limit.json",
+      "description": "Stalwart's own limit, passed through: more than maxConcurrentRequests (4) at once gets HTTP 400 urn:ietf:params:jmap:error:limit (no Retry-After). Retry when an earlier request finishes."
+    },
+    {
+      "file": "rate-limited.json",
+      "description": "Too many requests: 429 with Retry-After; back off and try again."
+    }
+  ],
+  "notRecorded": {}
+}
