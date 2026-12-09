@@ -1,0 +1,10 @@
+[Unit]
+Description=Renew the Outlook mail proxy certificate (mail.myaird.com)
+Documentation=file:///home/vis/aird/deploy/stalwart/README.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mail-cert-renew

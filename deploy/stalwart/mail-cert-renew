@@ -1,0 +1,37 @@
+#!/bin/sh
+# Renew the Outlook mail proxy's certificate, then make the proxy use it.
+#
+# Installed as /usr/local/sbin/mail-cert-renew and run twice a day by
+# mail-cert-renew.timer. Source: deploy/stalwart/ in Aird; see README.md.
+#
+# certbot runs from Docker with host networking and answers HTTP-01 on
+# 127.0.0.1:8402 (set in /etc/letsencrypt/renewal/mail.myaird.com.conf).
+# Caddy forwards /.well-known/acme-challenge/ for the mail names to it.
+# Extra arguments go to certbot, for example --dry-run.
+set -u
+
+IMAGE=certbot/certbot:v5.10.0
+LIVE=/etc/letsencrypt/live/mail.myaird.com
+SERVICE=outlook-mail-proxy
+
+docker run --rm --network host \
+    -v /etc/letsencrypt:/etc/letsencrypt \
+    -v /var/lib/letsencrypt:/var/lib/letsencrypt \
+    -v /var/log/letsencrypt:/var/log/letsencrypt \
+    "$IMAGE" renew --non-interactive --no-random-sleep-on-renew "$@"
+status=$?
+
+# The proxy reads its certificate only at start. Restart it when the
+# certificate on disk is newer than the running process. This also picks
+# up a certificate renewed by hand, and runs even if certbot failed.
+if systemctl is-active --quiet "$SERVICE"; then
+    started=$(systemctl show "$SERVICE" -P ExecMainStartTimestamp --timestamp=unix)
+    started=${started#@}
+    changed=$(stat -L -c %Y "$LIVE/fullchain.pem")
+    if [ -n "$started" ] && [ "$changed" -ge "$started" ]; then
+        echo "$LIVE/fullchain.pem is newer than $SERVICE; restarting it"
+        systemctl restart "$SERVICE" || status=1
+    fi
+fi
+
+exit "$status"
