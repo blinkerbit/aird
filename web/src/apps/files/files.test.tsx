@@ -17,7 +17,7 @@ import { setSetting } from '@shell';
 import actions from './actions';
 import { deleteEntries } from './data/api';
 import { resetFavoritesForTests } from './data/favorites';
-import { resetFoldersForTests } from './data/folders';
+import { invalidate, resetFoldersForTests } from './data/folders';
 import { resetOpsForTests } from './data/ops';
 import { resetTagsForTests } from './data/tags';
 import EditScreen, { fromEditable, toEditable } from './EditScreen';
@@ -155,6 +155,53 @@ describe('files section', () => {
     serve();
     render(<FilesScreen params={{ path: 'Gone' }} query={{}} />);
     expect(await screen.findByText("This folder isn't here")).toBeTruthy();
+  });
+
+  it('opens a file its folder lists without reading the file as a folder', async () => {
+    const server = serve();
+    const asked: string[] = [];
+    server.route('GET', '/api/files/notes.txt', () => {
+      asked.push('notes.txt');
+      notFound();
+    });
+    server.route('GET', '/files/notes.txt', () => raw('first line\n'));
+    const view = render(<FilesScreen params={{ path: '' }} query={{}} />);
+    await listOf('Files');
+    view.rerender(<FilesScreen params={{ path: 'notes.txt' }} query={{}} />);
+    const body = await screen.findByRole('document', { name: 'Contents of notes.txt' });
+    await waitFor(() => expect(body.textContent).toContain('first line'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(asked).toEqual([]);
+
+    // Gone from its folder while open (moved, or deleted elsewhere): the screen says so, not a spinner.
+    server.route('GET', '/api/files/', () => ({ files: TOP.filter((item) => item.name !== 'notes.txt'), tag_colors: {}, can_tag: true }));
+    invalidate(['']);
+    expect(await screen.findByText("This folder isn't here")).toBeTruthy();
+  });
+
+  it('reads both a linked file and its folder at once', async () => {
+    const server = serve();
+    const asked: string[] = [];
+    let answer: () => void = () => undefined;
+    const folderReady = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.route('GET', '/api/files/Work', async () => {
+      asked.push('Work');
+      await folderReady;
+      return { files: [row('plan.md')], tag_colors: {}, can_tag: true };
+    });
+    server.route('GET', '/api/files/Work/plan.md', () => {
+      asked.push('Work/plan.md');
+      notFound();
+    });
+    server.route('GET', '/files/Work/plan.md', () => raw('# Plan\n'));
+    render(<FilesScreen params={{ path: 'Work/plan.md' }} query={{}} />);
+    // The folder hasn't answered yet, and the path's own read is already out.
+    await waitFor(() => expect(asked).toContain('Work/plan.md'));
+    expect(asked).toContain('Work');
+    answer();
+    expect(await screen.findByRole('heading', { name: 'plan.md' })).toBeTruthy();
   });
 });
 
