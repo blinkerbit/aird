@@ -2,6 +2,8 @@
 
 ``GET /api/calendar/freebusy?people=&from=&to=`` → FreeBusy (flag ``calendar_freebusy``;
 see :mod:`aird.next.calendar.freebusy`)
+``GET /api/calendar/principals?q=…`` or ``?ids=a,b`` → ``{"principals": [CalendarPrincipal…]}`` (flag
+``calendar``; see :mod:`aird.next.calendar.principals`)
 
 ICS feeds (flag ``calendar_feeds``):
 
@@ -20,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from aird.next import flags
-from aird.next.calendar import feeds, freebusy
+from aird.next.calendar import feeds, freebusy, principals
 from aird.next.core.http import ApiError, NextJsonHandler
 
 ID = r"([A-Za-z0-9_-]{1,64})"
@@ -33,6 +35,15 @@ class FreeBusyHandler(NextJsonHandler):
     async def get(self) -> None:
         query = self.get_query_argument
         self.send_json(await freebusy.answer(self.username, self.get_query_arguments("people"), query("from", None), query("to", None)))
+
+
+class PrincipalsHandler(NextJsonHandler):
+    flag = flags.CALENDAR
+    plugin = principals.PLUGIN
+
+    async def get(self) -> None:
+        query = self.get_query_argument
+        self.send_json(await feeds.in_thread(lambda: principals.find(q=query("q", None), ids=query("ids", None))))
 
 
 class _FeedsHandler(NextJsonHandler):
@@ -82,6 +93,7 @@ class ImportUrlHandler(_FeedsHandler):
 def routes() -> list[tuple[str, type]]:
     return [
         (r"/api/calendar/freebusy", FreeBusyHandler),
+        (r"/api/calendar/principals", PrincipalsHandler),
         (r"/api/calendar/subscriptions", SubscriptionsHandler),
         (rf"/api/calendar/subscriptions/{ID}", SubscriptionHandler),
         (rf"/api/calendar/subscriptions/{ID}/refresh", SubscriptionRefreshHandler),

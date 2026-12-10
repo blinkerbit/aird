@@ -234,6 +234,48 @@
           "maxLength": 64
         }
       }
+    },
+    "CalendarPrincipal": {
+      "title": "CalendarPrincipal",
+      "description": "Someone a calendar can be shared with: an active Aird person with a mailbox. id is the JMAP principal id of their Stalwart account, the key in Calendar.shareWith; name is their display name, else their username.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,255}$"
+        },
+        "username": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        }
+      }
+    },
+    "CalendarPrincipalList": {
+      "title": "CalendarPrincipalList",
+      "description": "GET /api/calendar/principals?q=<2-128 characters: username, display name or mailbox address, case-insensitive> or ?ids=<principal ids, comma-separated, at most 20>. At most 20 people, by username; a q outside 2-128 characters gives an empty list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "principals"
+      ],
+      "properties": {
+        "principals": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/definitions/CalendarPrincipal"
+          }
+        }
+      }
     }
   }
 }

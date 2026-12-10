@@ -78,6 +78,30 @@ logs.
 * 400 `bad_request` details: `bad_people`, `too_many_people`, `bad_from`,
   `bad_to`, `bad_range` (`from` not before `to`), `range_too_long`.
 
+## Who to share with — `principals.py`
+
+`GET /api/calendar/principals?q=<text>` or `?ids=<principal ids, comma-separated>`
+→ `{"principals": [{id, username, name, address}]}` (`CalendarPrincipalList`),
+flag `calendar`, plugin `calendar`. The share dialog needs JMAP principal ids
+for `Calendar.shareWith`. Stalwart only lets its admin search the directory: a
+person's `Principal/query` is refused ("The administrator has disabled
+directory queries"), and their `Principal/get` of anyone else answers
+`notFound`. So Aird answers from its own data, without the admin token.
+
+* Only active people with a mailbox on the mail server are listed. Shared
+  mailboxes are not.
+* `q` follows the directory search (`/api/users/search`): 2–128 characters,
+  matched case-insensitively anywhere in the username or display name, and
+  also in the mailbox address, which that search already shows. At most 20,
+  by username; other lengths give an empty list.
+* `ids` names principal ids, at most 20 (400 `bad_ids`, `too_many_ids`).
+  Unknown ids and people who have left are left out.
+* `id` is `mailboxes.stalwart_id`. On staging (Stalwart 1.2.2), the management
+  API's account id, the JMAP account id and `currentUserPrincipalId` are the
+  same string, and every row Aird writes comes from the management API.
+* `name` is the display name, else the username. Nothing else is shown: the
+  same fields the directory search shows.
+
 ## ICS feeds — `feeds.py`, `handlers.py`
 
 Flag `calendar_feeds` (off by default) and plugin `calendar`.
