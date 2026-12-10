@@ -5,7 +5,7 @@ import { DialogHost } from '@kit/dialog';
 import { Toaster, toasts } from '@kit/toast';
 import { callsEnabled, startGroupCall } from '@lib/legacy/chat/calls';
 import { downloadKeyBackup, e2eSupported, importKeyBackup, type KeyBackupBundle } from '@lib/legacy/chat/e2e';
-import { oneDriveKeyRestore } from '@lib/legacy/chat/key-backup';
+import { loadOneDriveKeyBackup, signInToOneDrive, type OneDriveKeyBackup } from '@lib/legacy/chat/key-backup';
 import { writeRaw } from '@lib/storage';
 import { chatApi } from '../../data/api';
 import { texts } from '../../data/decrypt';
@@ -33,8 +33,23 @@ vi.mock('@lib/legacy/chat/e2e', () => ({
 }));
 
 vi.mock('@lib/legacy/chat/calls', () => ({ callsEnabled: vi.fn(), startGroupCall: vi.fn() }));
-vi.mock('@lib/legacy/chat/key-backup', () => ({ oneDriveKeyRestore: vi.fn() }));
+vi.mock('@lib/legacy/chat/key-backup', () => ({ loadOneDriveKeyBackup: vi.fn(), signInToOneDrive: vi.fn() }));
+
+const shell = vi.hoisted((): { plugins: Record<string, boolean> } => ({ plugins: {} }));
+vi.mock('@shell', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  useMe: () => ({ plugins: shell.plugins }),
+}));
 vi.mock('./page', () => ({ reloadPage: vi.fn() }));
+
+function oneDriveDrive(signedIn: boolean): OneDriveKeyBackup {
+  return {
+    path: 'Aird/chat-keys',
+    signedIn: vi.fn(() => Promise.resolve(signedIn)),
+    backup: vi.fn(() => Promise.resolve(true)),
+    restore: vi.fn(() => Promise.resolve(true)),
+  };
+}
 
 function member(username: string, accepted = 1): Member {
   return { username, display_name: username.charAt(0).toUpperCase() + username.slice(1), accepted };
@@ -95,7 +110,8 @@ beforeEach(() => {
   vi.mocked(chatApi.conversations).mockImplementation(() => Promise.resolve({ conversations: [...conversations.value] }));
   vi.mocked(e2eSupported).mockReturnValue(true);
   vi.mocked(callsEnabled).mockReturnValue(true);
-  vi.mocked(oneDriveKeyRestore).mockReturnValue(null);
+  shell.plugins = {};
+  vi.mocked(loadOneDriveKeyBackup).mockResolvedValue(null);
   writeRaw('aird.chat.e2e.backupAt', null, 'local');
   render(
     <>
@@ -150,7 +166,8 @@ describe('key backup', () => {
     expect(await screen.findByText("That isn't a chat key file.")).toBeTruthy();
   });
 
-  it('sends the classic-page link to the server, past the in-app router', async () => {
+  it("sends the classic-page link to the server, past the in-app router, when OneDrive couldn't load", async () => {
+    shell.plugins = { onedrive_browser: true };
     act(() => {
       void openKeyBackup();
     });
@@ -182,15 +199,95 @@ describe('key backup', () => {
     await waitFor(() => expect(reloadPage).toHaveBeenCalled(), { timeout: 2500 });
   });
 
-  it('offers OneDrive only where the page has it', async () => {
-    const restore = vi.fn(() => Promise.resolve());
-    vi.mocked(oneDriveKeyRestore).mockReturnValue({ path: 'Aird/chat-keys', restore });
+  it('backs up to OneDrive and restores from it, for people who have it', async () => {
+    shell.plugins = { onedrive_browser: true };
+    const drive = oneDriveDrive(true);
+    vi.mocked(loadOneDriveKeyBackup).mockResolvedValue(drive);
+    vi.mocked(drive.backup).mockImplementation(() => {
+      writeRaw('aird.chat.e2e.backupAt', BUNDLE.exported_at, 'local');
+      return Promise.resolve(true);
+    });
     act(() => {
       void openKeyBackup();
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Restore from OneDrive/Aird/chat-keys' }));
-    await waitFor(() => expect(restore).toHaveBeenCalledWith('ana'));
-    expect(screen.queryByText(/classic chat page/)).toBeNull();
+    const backup = await screen.findByRole('button', { name: 'Back up to OneDrive/Aird/chat-keys' });
+    await waitFor(() => expect(backup.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(backup);
+    expect(await screen.findByText('Key saved to OneDrive/Aird/chat-keys.')).toBeTruthy();
+    expect(screen.getByText(/^Last backup from this browser: /)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore from OneDrive/Aird/chat-keys' }));
+    expect(await screen.findByText('Key restored. Reloading…')).toBeTruthy();
+    expect(drive.restore).toHaveBeenCalledWith('ana');
+    // The page is reloading: the dialog stays, whichever way someone tries to close it.
+    const [corner, footer] = screen.getAllByRole('button', { name: 'Close' });
+    expect(footer?.hasAttribute('disabled')).toBe(true);
+    if (corner) fireEvent.click(corner);
+    expect(screen.getByRole('heading', { name: 'Encryption key' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open classic chat' })).toBeNull();
+  });
+
+  it('signs in to OneDrive with the dialog closed, then opens it again', async () => {
+    shell.plugins = { onedrive_browser: true };
+    const signedOut = oneDriveDrive(false);
+    const signedIn = oneDriveDrive(true);
+    vi.mocked(loadOneDriveKeyBackup).mockResolvedValueOnce(signedOut).mockResolvedValueOnce(signedIn);
+    let dialogsOpen = -1;
+    vi.mocked(signInToOneDrive).mockImplementation(() => {
+      dialogsOpen = screen.queryAllByRole('button', { name: 'Sign in to OneDrive' }).length;
+      return Promise.resolve(true);
+    });
+    act(() => {
+      void openKeyBackup();
+    });
+    expect(await screen.findByText("You're not signed in to OneDrive in this browser.")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back up to OneDrive/Aird/chat-keys' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Restore from OneDrive/Aird/chat-keys' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to OneDrive' }));
+    await waitFor(() => expect(signInToOneDrive).toHaveBeenCalled());
+    await waitFor(() => expect(loadOneDriveKeyBackup).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Back up to OneDrive/Aird/chat-keys' }).hasAttribute('disabled')).toBe(false));
+    expect(screen.queryByText("You're not signed in to OneDrive in this browser.")).toBeNull();
+    // The first dialog had gone before OneDrive's sign-in began.
+    expect(dialogsOpen).toBe(0);
+  });
+
+  it('shows the sign-in again when OneDrive turns out to be signed out', async () => {
+    shell.plugins = { onedrive_browser: true };
+    const drive = oneDriveDrive(true);
+    vi.mocked(drive.backup).mockResolvedValue(false);
+    vi.mocked(loadOneDriveKeyBackup).mockResolvedValue(drive);
+    act(() => {
+      void openKeyBackup();
+    });
+    const backup = await screen.findByRole('button', { name: 'Back up to OneDrive/Aird/chat-keys' });
+    await waitFor(() => expect(backup.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(backup);
+    expect(await screen.findByRole('button', { name: 'Sign in to OneDrive' })).toBeTruthy();
+  });
+
+  it('says what went wrong when the key is not in OneDrive', async () => {
+    shell.plugins = { onedrive_browser: true };
+    const drive = oneDriveDrive(true);
+    vi.mocked(drive.restore).mockRejectedValue(new Error('Could not find aird-chat-e2e-key-ana.json in Aird/chat-keys'));
+    vi.mocked(loadOneDriveKeyBackup).mockResolvedValue(drive);
+    act(() => {
+      void openKeyBackup();
+    });
+    const restore = await screen.findByRole('button', { name: 'Restore from OneDrive/Aird/chat-keys' });
+    await waitFor(() => expect(restore.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(restore);
+    expect(await screen.findByText('Could not find aird-chat-e2e-key-ana.json in Aird/chat-keys')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Close' }).at(-1)?.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('leaves OneDrive out for people without it', async () => {
+    act(() => {
+      void openKeyBackup();
+    });
+    await screen.findByRole('heading', { name: 'Encryption key' });
+    expect(screen.queryByRole('button', { name: /OneDrive/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open classic chat' })).toBeNull();
+    expect(loadOneDriveKeyBackup).not.toHaveBeenCalled();
   });
 
   it("can't back up where the browser can't encrypt", async () => {

@@ -111,6 +111,12 @@ export async function getMeeting(id: string, signal?: AbortSignal): Promise<Meet
   return toDetail(isRaw(reply) ? reply : {});
 }
 
+/** The meeting a /meet/<name> link names; 403 when there is none this person may see. */
+export async function getMeetingBySlug(slug: string, signal?: AbortSignal): Promise<MeetingDetail> {
+  const reply = await http().get<unknown>(`/api/meet/by-slug/${encodeURIComponent(slug)}`, signal ? { signal } : {});
+  return toDetail(isRaw(reply) ? reply : {});
+}
+
 function body(draft: Partial<MeetingDraft>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (draft.title !== undefined) out['title'] = draft.title;

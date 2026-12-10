@@ -6,12 +6,13 @@ import type { RouteProps } from '@contracts/section';
 import { Button } from '@kit/button';
 import { Icon } from '@kit/icons';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
+import { isEngineError } from '@engine';
 import { t } from '@shell';
 import type { Meeting } from './data/api';
 import { meetingHref, meetingStatus, whenLine } from './data/format';
 import { JoinNotice, StatusChip, VisibilityChip } from './ui/bits';
 import { errorReason } from './ui/errors';
-import { useMeName, useMeetings, useNow } from './ui/hooks';
+import { useMeName, useMeetingBySlug, useNow } from './ui/hooks';
 import { useJoin } from './ui/useJoin';
 
 function BackToMeet() {
@@ -70,12 +71,14 @@ export default function JoinScreen({ params }: Readonly<RouteProps>) {
   const slug = params['slug'] ?? '';
   const me = useMeName();
   const now = useNow();
-  const meetings = useMeetings();
-  const meeting = meetings.items.find((item) => item.slug === slug) ?? null;
+  const found = useMeetingBySlug(slug);
+  const { meeting } = found;
 
-  if (meeting) return <JoinCard meeting={meeting} me={me} now={now} onStale={() => void meetings.reload()} />;
+  if (meeting) return <JoinCard meeting={meeting} me={me} now={now} onStale={() => void found.reload()} />;
+  // The server answers 403 (or 404) for a name that is unknown or not this person's to see.
+  const missing = isEngineError(found.error) && (found.error.code === 'forbidden' || found.error.code === 'not_found');
   let body: JSX.Element;
-  if (meetings.status === 'loading') {
+  if (found.status === 'loading') {
     body = (
       <div aria-busy="true">
         <p class="sr-only" role="status">
@@ -84,8 +87,8 @@ export default function JoinScreen({ params }: Readonly<RouteProps>) {
         <Skeleton lines={3} />
       </div>
     );
-  } else if (meetings.status === 'error') {
-    body = <ErrorState title={t('meet.detailFailed')} body={errorReason(meetings.error)} onRetry={meetings.reload} />;
+  } else if (found.status === 'error' && !missing) {
+    body = <ErrorState title={t('meet.detailFailed')} body={errorReason(found.error)} onRetry={found.reload} />;
   } else {
     body = <EmptyState icon="circle-help" title={t('meet.missing')} body={t('meet.missingLinkBody')} action={<BackToMeet />} />;
   }

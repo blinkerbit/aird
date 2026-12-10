@@ -8,7 +8,8 @@ import { Fragment, type ComponentType, type JSX } from 'preact';
 import type { EntityRef } from '@contracts/wire.generated';
 import { toast } from '@kit/toast';
 import { t } from '@lib/i18n';
-import type { ChatSearchHit, DialogBaseProps, ViewerImage } from './base';
+import { signInToOneDrive } from '@lib/legacy/chat/key-backup';
+import type { ChatSearchHit, DialogBaseProps, KeyBackupNext, ViewerImage } from './base';
 
 export type { ChatSearchHit, ViewerImage } from './base';
 
@@ -34,23 +35,35 @@ function drop(id: number): void {
   entries.value = entries.value.filter((entry) => entry.id !== id);
 }
 
-function show<A extends object, R>(load: () => DialogModule<A, R>, args: A, nothing: R): Promise<R> {
+/**
+ * Shows a dialog and resolves with its answer (`nothing` when dismissed). With
+ * settle 'closed' it resolves only once the dialog has finished closing, for
+ * what must not start under the modal.
+ */
+function show<A extends object, R>(load: () => DialogModule<A, R>, args: A, nothing: R, settle: 'answered' | 'closed' = 'answered'): Promise<R> {
   return new Promise<R>((resolve) => {
     const id = ++lastId;
-    let answered = false;
+    let answer: { readonly value: R } | null = null;
     const done = (value: R): void => {
-      if (answered) return;
-      answered = true;
-      resolve(value);
+      if (answer) return;
+      answer = { value };
+      if (settle === 'answered') resolve(value);
       patch(id, { open: false });
     };
-    const closed = (): void => drop(id);
-    entries.value = [...entries.value, { id, open: true, view: null, cancel: () => done(nothing) }];
+    const closed = (): void => {
+      drop(id);
+      resolve(answer ? answer.value : nothing);
+    };
+    const cancel = (): void => {
+      done(nothing);
+      resolve(nothing);
+    };
+    entries.value = [...entries.value, { id, open: true, view: null, cancel }];
     load().then(
       ({ default: View }) => patch(id, { view: (open) => <View {...args} open={open} onDone={done} onClosed={closed} /> }),
       () => {
         drop(id);
-        done(nothing);
+        cancel();
         toast({ message: t('chat.dialog.loadFailed'), tone: 'error' });
       },
     );
@@ -88,8 +101,10 @@ export function openForward(convId: string, messageIds: readonly string[]): Prom
 }
 
 /** Back up or restore the chat encryption key. */
-export function openKeyBackup(): Promise<void> {
-  return show<object, undefined>(() => import('./KeyBackupDialog'), {}, undefined);
+export async function openKeyBackup(): Promise<void> {
+  const next = await show<object, KeyBackupNext>(() => import('./KeyBackupDialog'), {}, undefined, 'closed');
+  // OneDrive's own sign-in would sit under the modal, so it starts once the dialog has gone.
+  if (next === 'onedrive-sign-in' && (await signInToOneDrive())) await openKeyBackup();
 }
 
 /** Pick who to ring, voice or video, then start the call (in the same click). */

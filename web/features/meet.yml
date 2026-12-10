@@ -300,7 +300,7 @@ items:
     test: >-
       web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › shows the meeting, who organised it,
       and Join while it is live; web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › says when no
-      meeting has that name for this person
+      meeting has that name for this person (the server answers 403)
     detail: |-
       - /meet/<slug> shows the page "<title> · Aird" with the title as its heading
         (templates/meet/join.html:11-17).

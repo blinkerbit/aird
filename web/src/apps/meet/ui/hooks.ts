@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { useMe } from '@shell';
 import type { Meeting, MeetingDetail } from '../data/api';
-import { getMeeting, listMeetings } from '../data/api';
+import { getMeeting, getMeetingBySlug, listMeetings } from '../data/api';
 import { onMeetChange } from '../data/live';
 
 /** The signed-in username ('' while unknown). */
@@ -102,28 +102,37 @@ export interface MeetingState {
   readonly replace: (meeting: MeetingDetail) => void;
 }
 
-export function useMeeting(id: string): MeetingState {
+function useMeetingFrom(key: string, load: (key: string) => Promise<MeetingDetail>, mine: (change: string) => boolean): MeetingState {
   const [state, setState] = useState<Pick<MeetingState, 'status' | 'meeting' | 'error'>>({ status: 'loading', meeting: null, error: null });
   const latest = useLatest();
   const reload = useCallback(async () => {
-    const mine = latest.start();
+    const turn = latest.start();
     try {
-      const meeting = await getMeeting(id);
-      if (latest.current(mine)) setState({ status: 'ready', meeting, error: null });
+      const meeting = await load(key);
+      if (latest.current(turn)) setState({ status: 'ready', meeting, error: null });
     } catch (error) {
-      if (latest.current(mine)) setState({ status: 'error', meeting: null, error });
+      if (latest.current(turn)) setState({ status: 'error', meeting: null, error });
     }
-  }, [id]);
+  }, [key, load]);
   useEffect(() => {
     setState({ status: 'loading', meeting: null, error: null });
     void reload();
   }, [reload]);
-  useLiveReload(reload, (change) => change === '*' || change === id);
+  useLiveReload(reload, mine);
   const replace = useCallback((meeting: MeetingDetail) => {
     latest.start();
     setState({ status: 'ready', meeting, error: null });
   }, []);
   return { ...state, reload, replace };
+}
+
+export function useMeeting(id: string): MeetingState {
+  return useMeetingFrom(id, getMeeting, (change) => change === '*' || change === id);
+}
+
+/** The meeting a /meet/<name> link names. Any change reloads it: its id isn't known before it loads. */
+export function useMeetingBySlug(slug: string): MeetingState {
+  return useMeetingFrom(slug, getMeetingBySlug, () => true);
 }
 
 /** A dialog that starts fresh each time it opens, and keeps its content while it animates away. */
