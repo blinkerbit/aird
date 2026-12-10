@@ -35,16 +35,32 @@ const KEY_WAIT_MS = 12_000;
 const ECHO_CHECK_MS = 8000;
 const ECHO_FAIL_MS = 15_000;
 const TYPING_EVERY_MS = 2500;
+/**
+ * The server passes on one "typing" per conversation every 0.8 s and drops
+ * the rest (aird/plugins/chat/ws.py). One due sooner waits this long after the
+ * last instead (a margin for the network), so it isn't lost.
+ */
+const TYPING_GAP_MS = 1000;
 
 let typingAt = 0;
 let typingConv = '';
+/** When the last "typing" went out, and in which conversation. */
+let frameAt = 0;
+let frameConv = '';
+/** A "typing" waiting out the server's gap. */
+let waiting: { readonly conv: string; readonly timer: ReturnType<typeof setTimeout> } | null = null;
 
 /**
  * Start a send. The others drop my "typing…" when this message reaches them,
- * so the next keystroke says it again instead of waiting out the 2.5 s.
+ * so the next keystroke says it again instead of waiting out the 2.5 s; one
+ * still waiting is dropped, or it would show after the message.
  */
 function startLocal(item: Parameters<typeof addLocal>[0]): LocalSend {
   if (item.conversationId === typingConv) typingConv = '';
+  if (waiting?.conv === item.conversationId) {
+    clearTimeout(waiting.timer);
+    waiting = null;
+  }
   return addLocal(item);
 }
 
@@ -241,13 +257,40 @@ export async function editText(convId: string, messageId: string, body: string):
   landed(convId, data.message, body);
 }
 
-/** "Typing…" for the others, at most every 2.5 s (and right away after a send). */
+/**
+ * "Typing…" for the others, at most every 2.5 s, and again after a send: right
+ * away, or once the server takes it when the last one went out under 1 s ago
+ * (a reply typed straight after a message went unannounced).
+ */
 export function sendTyping(convId: string): void {
   const now = Date.now();
   if (convId === typingConv && now - typingAt < TYPING_EVERY_MS) return;
   typingAt = now;
   typingConv = convId;
-  chatSocket().send({ type: 'chat_typing', conversation_id: convId });
+  if (waiting) clearTimeout(waiting.timer);
+  waiting = null;
+  const wait = convId === frameConv ? TYPING_GAP_MS - (now - frameAt) : 0;
+  if (wait <= 0) {
+    typingFrame(convId);
+    return;
+  }
+  waiting = {
+    conv: convId,
+    timer: setTimeout(() => {
+      waiting = null;
+      typingFrame(convId);
+    }, wait),
+  };
+}
+
+function typingFrame(convId: string): void {
+  if (!chatSocket().send({ type: 'chat_typing', conversation_id: convId })) {
+    // Not sent (no socket right now): the next keystroke tries again.
+    if (typingConv === convId) typingConv = '';
+    return;
+  }
+  frameAt = Date.now();
+  frameConv = convId;
 }
 
 const readSent = new Map<string, string>();
