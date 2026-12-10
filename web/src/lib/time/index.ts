@@ -229,6 +229,61 @@ export function localTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+/**
+ * Zones browsers may still name the old way, and their names now. Chrome lists
+ * Asia/Calcutta, so a search for "Kolkata" would find nothing, and Aird's
+ * server knows only the current names. One table for every section and page.
+ */
+export const RENAMED_ZONES: Readonly<Record<string, string>> = {
+  'Africa/Asmera': 'Africa/Asmara',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Coral_Harbour': 'America/Atikokan',
+  'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza',
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
+};
+
+const FORMER_ZONES: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(RENAMED_ZONES).map(([old, now]) => [now, old]));
+
+/** Whether this browser knows the zone. */
+export function isKnownZone(zone: string): boolean {
+  try {
+    formatter('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A zone by its current name ('Asia/Calcutta' → 'Asia/Kolkata'), when this browser knows that name. */
+export function currentZoneName(zone: string): string {
+  const now = RENAMED_ZONES[zone];
+  return now && isKnownZone(now) ? now : zone;
+}
+
+/** The old name of a renamed zone ('Asia/Kolkata' → 'Asia/Calcutta'), so searches find either. */
+export function formerZoneName(zone: string): string | null {
+  return FORMER_ZONES[zone] ?? null;
+}
+
+/** The zone this device is in, by its current name. */
+export function deviceZone(): string {
+  return currentZoneName(localTimeZone());
+}
+
 /** Wall-clock date and time of an instant in a zone. */
 export function zonedParts(ms: number, timeZone: string): { date: PlainDate; time: PlainTime; second: number } {
   const parts = formatter('en-US', {

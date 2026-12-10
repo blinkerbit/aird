@@ -3,8 +3,10 @@
 // prefix match there) and web/src/apps/<id>/i18n/<lang>.json (namespace <id>).
 // English is the fallback for any key a language lacks.
 //
-// Messages may contain {name} placeholders. Plural forms ("{count, plural, …}")
-// arrive with the foundation's full formatter.
+// Messages may contain {name} placeholders and plural forms, ICU style:
+//   "{count, plural, =0 {No events} one {# event} other {# events}}"
+// '#' is the number, formatted for the language; =N matches exactly, then the
+// language's plural category (zero, one, two, few, many, other), then other.
 import { signal } from '@preact/signals';
 import type { MessageKey } from '@contracts/ui';
 import { type Catalog, catalogs } from './catalogs.generated';
@@ -74,7 +76,102 @@ export function t(key: MessageKey, params?: Readonly<Record<string, string | num
     fallback.value.core?.[key] ??
     key;
   if (!params) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, param: string) =>
-    Object.hasOwn(params, param) ? String(params[param]) : whole,
-  );
+  return formatMessage(text, params, language);
+}
+
+type Params = Readonly<Record<string, string | number>>;
+
+const pluralRules = new Map<string, Intl.PluralRules>();
+const numberFormats = new Map<string, Intl.NumberFormat>();
+
+function rulesFor(lang: string): Intl.PluralRules {
+  let found = pluralRules.get(lang);
+  if (!found) {
+    found = new Intl.PluralRules(lang);
+    pluralRules.set(lang, found);
+  }
+  return found;
+}
+
+function numberFor(lang: string): Intl.NumberFormat {
+  let found = numberFormats.get(lang);
+  if (!found) {
+    found = new Intl.NumberFormat(lang);
+    numberFormats.set(lang, found);
+  }
+  return found;
+}
+
+/** The index of the '}' that closes the '{' at `open`, or -1. */
+function closing(text: string, open: number): number {
+  let depth = 0;
+  for (let at = open; at < text.length; at += 1) {
+    if (text[at] === '{') depth += 1;
+    else if (text[at] === '}') {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return -1;
+}
+
+/** A plural form's choices: `=0 {…} one {…} other {…}` → selector → message. */
+function choices(text: string): Map<string, string> {
+  const found = new Map<string, string>();
+  const selector = /\s*(=\d+|[a-z]+)\s*\{/y;
+  let at = 0;
+  for (;;) {
+    selector.lastIndex = at;
+    const match = selector.exec(text);
+    if (!match) break;
+    const open = selector.lastIndex - 1;
+    const close = closing(text, open);
+    if (close < 0) break;
+    found.set(match[1] ?? '', text.slice(open + 1, close));
+    at = close + 1;
+  }
+  return found;
+}
+
+/** '#' outside nested braces (a nested plural has its own). */
+function hashes(text: string, number: string): string {
+  let depth = 0;
+  let out = '';
+  for (const char of text) {
+    if (char === '{') depth += 1;
+    else if (char === '}') depth -= 1;
+    out += char === '#' && depth === 0 ? number : char;
+  }
+  return out;
+}
+
+function placeholder(inner: string, whole: string, params: Params, lang: string): string {
+  const plain = /^\s*(\w+)\s*$/.exec(inner);
+  if (plain) {
+    const name = plain[1] ?? '';
+    return Object.hasOwn(params, name) ? String(params[name]) : whole;
+  }
+  const plural = /^\s*(\w+)\s*,\s*plural\s*,/.exec(inner);
+  const name = plural?.[1] ?? '';
+  if (!plural || !Object.hasOwn(params, name)) return whole;
+  const value = Number(params[name]);
+  const options = choices(inner.slice(plural[0].length));
+  const chosen = options.get(`=${value}`) ?? options.get(rulesFor(lang).select(value)) ?? options.get('other');
+  if (chosen === undefined) return whole;
+  return formatMessage(hashes(chosen, numberFor(lang).format(value)), params, lang);
+}
+
+/** Fill a message's {placeholders} and plural forms (see the top of this file). */
+export function formatMessage(text: string, params: Params, lang = language): string {
+  let out = '';
+  let at = 0;
+  while (at < text.length) {
+    const open = text.indexOf('{', at);
+    if (open < 0) break;
+    const close = closing(text, open);
+    if (close < 0) break;
+    out += text.slice(at, open) + placeholder(text.slice(open + 1, close), text.slice(open, close + 1), params, lang);
+    at = close + 1;
+  }
+  return out + text.slice(at);
 }
