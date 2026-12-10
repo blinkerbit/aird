@@ -118,7 +118,8 @@ def test_p2p_signaling_is_shares_once_merged():
     import aird.main as main
     from aird.handlers.p2p_handlers import P2PSignalingHandler
 
-    assert main.p2p_signal_handler() is P2PSignalingHandler
+    with patch("aird.main._next_optional", return_value=None):  # Share not merged
+        assert main.p2p_signal_handler() is P2PSignalingHandler
     newer = type("P2PSignalHandler", (), {})
     with patch("aird.main._next_optional", return_value=newer) as optional:
         assert main.p2p_signal_handler() is newer
@@ -132,7 +133,8 @@ def test_p2p_page_finds_rooms_in_shares_table_once_merged():
     manager = MagicMock()
     manager.get_room.return_value = "old-room"
     with patch.object(P2PTransferHandler, "room_manager", manager, create=True):
-        assert handler._find_room("r1") == "old-room"
+        with patch("aird.handlers.p2p_handlers.optional", return_value=None):  # Share not merged
+            assert handler._find_room("r1") == "old-room"
         room = types.SimpleNamespace(allow_anonymous=True, file_info={"size": 5})
         with patch("aird.handlers.p2p_handlers.optional", return_value=lambda room_id: room):
             assert handler._find_room("r1") is room
