@@ -38,7 +38,9 @@ test.describe('old and new chat tabs', () => {
     const fromOld = unique('from the old tab');
     await editor.click();
     await editor.pressSequentially(fromOld);
-    await old.locator('button.chat-send-btn').click();
+    // Enter sends on the classic page. Its Send button sits under the classic
+    // dock's round button at this window size (as on main), so a click misses it.
+    await editor.press('Enter');
     await expect(message(fresh, fromOld)).toBeVisible({ timeout: 20_000 });
     await old.close();
   });

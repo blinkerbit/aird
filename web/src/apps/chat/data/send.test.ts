@@ -144,6 +144,15 @@ describe('sending', () => {
     expect(chatApi.read).toHaveBeenCalledWith(id, 'm6', false);
   });
 
+  it("says \"typing\" again right after a send, since the others drop it when the message arrives", async () => {
+    const id = await openConv();
+    sendTyping(id);
+    await sendText(id, { body: 'first' });
+    sendTyping(id);
+    sendTyping(id);
+    expect(socket.sent.map((f) => f['type'])).toEqual(['chat_typing', 'chat_send', 'chat_typing']);
+  });
+
   it('never fetches the key before trying (the dock did, on every message)', async () => {
     const id = await openConv();
     await sendText(id, { body: 'quick' });
