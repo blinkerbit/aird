@@ -21,6 +21,7 @@ from aird.core.events import TransferStartedEvent, now_ts
 from aird.core.security import is_valid_websocket_origin
 from aird.utils.util import is_feature_enabled
 from aird.services.p2p_service import P2PSignalingService
+from aird.next.hooks import optional, served_by
 
 logger = logging.getLogger(__name__)
 
@@ -175,11 +176,18 @@ room_manager = P2PRoomManager()
 class P2PTransferHandler(BaseHandler):
     """Handler for the P2P transfer page."""
 
+    def _find_room(self, room_id: str):
+        """The room: in Share's cross-worker rooms once that package is merged (it signals
+        /p2p/signal then), else in this worker's room manager."""
+        find_room = optional("aird.next.share.p2p", "find_room")
+        if find_room is not None:
+            return find_room(room_id)
+        return (self.room_manager or room_manager).get_room(room_id)
+
     def _get_p2p_resource_size(self, room_id: str | None) -> int | None:
         if not room_id:
             return None
-        room_mgr = self.room_manager or room_manager
-        room = room_mgr.get_room(room_id)
+        room = self._find_room(room_id)
         if room and isinstance(getattr(room, "file_info", None), dict):
             size_val = room.file_info.get("size")
             if isinstance(size_val, int) and size_val > 0:
@@ -201,8 +209,7 @@ class P2PTransferHandler(BaseHandler):
     def _handle_anonymous_p2p(self, room_id: str | None) -> None:
         room_join_error = None
         if room_id:
-            room_mgr = self.room_manager or room_manager
-            room = room_mgr.get_room(room_id)
+            room = self._find_room(room_id)
             if not room:
                 room_join_error = "not_found"
             elif not room.allow_anonymous:
@@ -228,6 +235,9 @@ class P2PTransferHandler(BaseHandler):
             return
 
         if not current_user:
+            # The new web app's guest page, when it is on.
+            if served_by("aird.next.share.guest", "serve_p2p", self, room_id):
+                return
             self._handle_anonymous_p2p(room_id)
             return
 

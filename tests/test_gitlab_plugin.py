@@ -154,6 +154,8 @@ def test_owner_proxy_forbidden_for_share(gl_env):
     handler.db_conn = gl_env
     handler.get_cookie = MagicMock(return_value=None)
     handler.get_secure_cookie = MagicMock(return_value=b'{"username":"bob"}')
+    # Who the session cookie signs in, as a real handler reports it.
+    handler.get_current_user = MagicMock(return_value={"username": "bob", "role": "user"})
     handler.request = MagicMock()
 
     with patch(
