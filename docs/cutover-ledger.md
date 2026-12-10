@@ -64,3 +64,56 @@ also names the client update it needs. Those updates are a human follow-up.
   The old GitLab page, the MCP tools, the Android app and aird-cli don't.
 - **Data:** nothing stored changes.
 - **To port by hand:** nothing.
+
+### Everyone moves to the new app, and choosing the old pages ends
+- **What changes:** at the switch, every section opens its new pages by
+  default, the section plugins go back to everyone, and each person's choices
+  of the old look for a section are cleared. Until the old UI is deleted, only
+  an admin can send a section back to its old pages (for everyone). Then the
+  old/new switch goes with it: `?ui=old`, the `/next` screen where people
+  chose, the per-person choices and the section policies. Old addresses open
+  the new pages.
+- **Who is affected:** people who chose the old look for a section; admins
+  who set section policies.
+- **Data:** the choices (`next_ui_user`) are cleared at the switch. Both
+  tables (`next_ui_user`, `next_ui_section`) are dropped one release after the
+  old UI is deleted.
+- **To port by hand:** nothing.
+
+### Bulwark webmail is retired
+- **What changes:** `/webmail` redirects to `/mail` on myaird.com and
+  dx6si.aiccloud.online, and Bulwark stops. Mail, folders, sender identities,
+  contacts and calendars live in Stalwart and don't move. What Bulwark kept
+  itself (its data volume, and settings in each browser) is listed when it is
+  retired; anything Aird should keep is imported then, and this entry names
+  the rest. Mail filters: where a mailbox's active Sieve script is Bulwark's,
+  its filters become Aird rules and Aird's script is turned on, once, so
+  filtering doesn't stay on rules nobody can see. A filter Aird's rules can't
+  express is listed here at that step.
+- **Who is affected:** everyone who used webmail.
+- **Data:** see above; updated with what was found when Bulwark is retired.
+  Its volume is kept for a week after it stops.
+- **To port by hand:** whatever this entry lists after the retirement.
+
+### Calendar's public holidays go
+- **What changes:** the new Calendar can show India's public holidays
+  (national, state and optional) from data bundled with Aird
+  (`aird/next/calendar/holiday_data`, `GET /api/calendar/holidays`). That data,
+  its endpoint and Calendar's holiday settings are removed with the old UI:
+  keeping a holiday data set up to date is outside what Aird does, and
+  booking pages never used it.
+- **Who is affected:** people who turned holidays on in the new Calendar
+  (before the switch, only accounts already on the new Calendar).
+- **Data:** the setting `calendar.holidays` is no longer read.
+- **To port by hand:** nothing; subscribe to a public holiday calendar (an
+  ICS feed) instead.
+
+### The split-services layout is removed
+- **What changes:** the Starlette services runtime (`aird/ms/`) and the
+  layout that ran it are deleted: `deploy/Caddyfile`, `deploy/MICROSERVICES.md`,
+  `start-ms.bat`, `stop-ms.bat`, and the Caddy start in `start.sh`. Aird runs
+  as one process (`python -m aird`), as myaird.com does. That layout sent
+  `/admin*` to the old admin service, so it never served the new Admin.
+- **Who is affected:** self-hosters who started Aird as split services.
+- **Data:** none.
+- **To port by hand:** start Aird with `python -m aird` behind any proxy.
