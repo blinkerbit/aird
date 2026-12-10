@@ -1,0 +1,89 @@
+// Polls as an engine source (runs in the engine worker): one type, Poll, in
+// account 'me'. The server (aird/next/polls) keeps snapshots behind its
+// states, so changes and queryChanges work whoever changed a poll; an unknown
+// state makes the engine reload. Live frames on topic 'polls' say the reader's
+// polls changed.
+import { EngineError } from '@engine/source';
+import type { ChangesResult, GetResult, QueryChangesResult, QueryResult, SetResult, SourceDef } from '@engine/source';
+import type { LiveState } from '@contracts/wire.generated';
+
+const BASE = '/api/next/polls';
+export const POLLS_TOPIC = 'polls';
+
+interface ChangesReply {
+  readonly cannotCalculateChanges?: boolean;
+  readonly oldState?: string;
+  readonly newState: string;
+  readonly hasMoreChanges?: boolean;
+  readonly created?: readonly string[];
+  readonly updated?: readonly string[];
+  readonly destroyed?: readonly string[];
+}
+
+interface QueryChangesReply {
+  readonly cannotCalculateChanges?: boolean;
+  readonly newQueryState: string;
+  readonly total?: number;
+  readonly removed?: readonly string[];
+  readonly added?: readonly { readonly id: string; readonly index: number }[];
+}
+
+function cannotCalculate(type: string): EngineError {
+  return new EngineError({ code: 'cannot_calculate_changes', message: `${type}: changes are too old to replay.` });
+}
+
+const source: SourceDef = {
+  id: 'polls',
+  // A vote or an edit simply goes through: the server keeps each person's own picks.
+  types: { Poll: { conflicts: 'mine' } },
+
+  async get(ctx, request): Promise<GetResult> {
+    const reply = await ctx.http.post<GetResult>(`${BASE}/get`, { type: request.type, account: request.account, ids: request.ids, properties: request.properties });
+    return { list: reply.list, notFound: reply.notFound, state: reply.state };
+  },
+
+  async query(ctx, request): Promise<QueryResult> {
+    return ctx.http.post<QueryResult>(`${BASE}/query`, {
+      type: request.type,
+      account: request.account,
+      position: request.position,
+      limit: request.limit,
+      withRecords: request.withRecords,
+      properties: request.properties,
+    });
+  },
+
+  async changes(ctx, request): Promise<ChangesResult> {
+    const reply = await ctx.http.post<ChangesReply>(`${BASE}/changes`, { type: request.type, account: request.account, sinceState: request.sinceState });
+    if (reply.cannotCalculateChanges) throw cannotCalculate(request.type);
+    return {
+      oldState: reply.oldState ?? request.sinceState,
+      newState: reply.newState,
+      hasMore: Boolean(reply.hasMoreChanges),
+      created: reply.created ?? [],
+      updated: reply.updated ?? [],
+      destroyed: reply.destroyed ?? [],
+    };
+  },
+
+  async queryChanges(ctx, request): Promise<QueryChangesResult> {
+    const reply = await ctx.http.post<QueryChangesReply>(`${BASE}/queryChanges`, { type: request.type, account: request.account, sinceQueryState: request.sinceQueryState });
+    if (reply.cannotCalculateChanges) throw cannotCalculate(request.type);
+    return { newQueryState: reply.newQueryState, total: reply.total ?? null, removed: reply.removed ?? [], added: reply.added ?? [] };
+  },
+
+  async set(ctx, request): Promise<SetResult> {
+    return ctx.http.post<SetResult>(`${BASE}/set`, { type: request.type, account: request.account, create: request.create, update: request.update, destroy: request.destroy });
+  },
+
+  topics: () => [POLLS_TOPIC],
+
+  fromLive(frame: LiveState) {
+    if (frame.topic !== POLLS_TOPIC || !frame.accountId) return null;
+    const changed: Record<string, string> = {};
+    for (const [type, state] of Object.entries(frame.changed)) if (typeof state === 'string') changed[type] = state;
+    return { account: frame.accountId, changed };
+  },
+};
+
+export default source;

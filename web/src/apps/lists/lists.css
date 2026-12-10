@@ -1,0 +1,659 @@
+/* Styles for the lists section only. Prefer Tailwind/daisyUI classes and kit
+   components; use theme tokens (var(--color-…), var(--motion-…)), never raw colours.
+   Same layering as the kit: after it, so these win over kit and daisyUI parts,
+   while plain Tailwind utilities still win over these. */
+@layer utilities {
+@layer lists {
+  /* ── Screen ────────────────────────────────────────────────────────── */
+  .lists-screen {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .lists-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+  .lists-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .lists-panes {
+    flex: 1;
+    min-height: 0;
+  }
+  .lists-quiet {
+    padding: 0.5rem 0.75rem;
+    color: var(--fg-muted);
+    font-size: 0.875rem;
+  }
+
+  /* ── Rail ──────────────────────────────────────────────────────────── */
+  .lists-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.5rem;
+  }
+  .lists-rail-top {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.25rem;
+  }
+  .lists-rail-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .lists-rail-section {
+    border-radius: var(--radius-box);
+    transition: background-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+  }
+  .lists-rail-section[data-drop] {
+    background: color-mix(in oklab, var(--color-primary) 8%, var(--color-base-100));
+    box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-primary) 55%, transparent);
+  }
+  .lists-rail-head {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.25rem 0.125rem;
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+  .lists-rail-fold {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.375rem;
+    border-radius: var(--radius-field);
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: start;
+    text-transform: inherit;
+    transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-rail-fold:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+    color: var(--color-base-content);
+  }
+  .lists-rail-fold:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+  .lists-rail-count {
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+  .lists-rail-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .lists-rail-row {
+    display: flex;
+    min-height: 3rem;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.375rem 0.625rem;
+    border-radius: var(--radius-field);
+    color: inherit;
+    text-decoration: none;
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+  a.lists-rail-row:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+  }
+  a.lists-rail-row:active {
+    background: color-mix(in oklab, var(--color-base-content) 11%, var(--color-base-100));
+  }
+  a.lists-rail-row:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+  .lists-rail-row[aria-current='page'] {
+    background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+  }
+  .lists-rail-row[aria-current='page']:hover {
+    background: color-mix(in oklab, var(--color-primary) 17%, var(--color-base-100));
+  }
+  .lists-rail-row[aria-busy='true'] {
+    opacity: 0.7;
+  }
+  .lists-rail-icon {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    flex: none;
+    place-items: center;
+    border-radius: var(--radius-field);
+    background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+    color: var(--fg-muted);
+  }
+  .lists-rail-title {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.25rem;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lists-rail-sub {
+    display: block;
+    overflow: hidden;
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lists-rail-sub [data-tone='error'] {
+    color: var(--fg-error);
+  }
+  .lists-ring {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: none;
+    border-radius: 50%;
+    background: conic-gradient(var(--color-success) calc(var(--done) * 360deg), color-mix(in oklab, var(--color-base-content) 14%, transparent) 0);
+    mask: radial-gradient(circle, transparent 52%, black 54%);
+  }
+  .lists-rail-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.25rem;
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+
+  /* ── One list ──────────────────────────────────────────────────────── */
+  .lists-view {
+    display: flex;
+    min-height: 100%;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem 2rem;
+  }
+  .lists-view-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .lists-back {
+    flex: none;
+  }
+  @media (min-width: 1024px) {
+    .lists-back {
+      display: none;
+    }
+  }
+  .lists-view-title {
+    overflow-wrap: anywhere;
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .lists-rename {
+    width: 100%;
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+  .lists-view-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    margin-top: 0.125rem;
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+  }
+  .lists-view-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.125rem;
+  }
+  .lists-find {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+  .lists-find-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .lists-notes {
+    color: var(--fg-muted);
+    font-size: 0.875rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── Outline ───────────────────────────────────────────────────────── */
+  .lists-outline-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .lists-outline {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .lists-outline[data-dragging] {
+    cursor: grabbing;
+    user-select: none;
+  }
+  .lists-item {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding: 0.125rem 0.25rem 0.125rem calc(var(--depth, 0) * 1.5rem);
+    border-radius: var(--radius-field);
+    transition: background-color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard);
+  }
+  .lists-item:hover {
+    background: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+  }
+  .lists-item:focus-within {
+    background: color-mix(in oklab, var(--color-primary) 7%, var(--color-base-100));
+  }
+  .lists-item[data-flash] {
+    animation: lists-flash var(--motion-slow) var(--ease-standard) 4 alternate;
+    background: color-mix(in oklab, var(--color-warning) 18%, var(--color-base-100));
+  }
+  @keyframes lists-flash {
+    from {
+      background: color-mix(in oklab, var(--color-warning) 30%, var(--color-base-100));
+    }
+  }
+  .lists-item[data-dragged] {
+    opacity: 0.45;
+  }
+  .lists-grip {
+    display: grid;
+    width: 1rem;
+    height: 1.875rem;
+    flex: none;
+    place-items: center;
+    margin-inline-start: -1.125rem;
+    border-radius: var(--radius-selector);
+    color: var(--fg-muted);
+    cursor: grab;
+    opacity: 0;
+    touch-action: none;
+    transition: opacity var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-item:hover .lists-grip,
+  .lists-item:focus-within .lists-grip {
+    opacity: 1;
+  }
+  .lists-grip:hover {
+    background: color-mix(in oklab, var(--color-base-content) 10%, var(--color-base-100));
+    color: var(--color-base-content);
+  }
+  .lists-gutter {
+    display: flex;
+    height: 1.875rem;
+    flex: none;
+    align-items: center;
+    gap: 0.125rem;
+  }
+  .lists-fold,
+  .lists-fold-space {
+    display: grid;
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+    place-items: center;
+  }
+  .lists-fold {
+    border-radius: var(--radius-selector);
+    color: var(--fg-muted);
+    transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-fold:hover {
+    background: color-mix(in oklab, var(--color-base-content) 10%, var(--color-base-100));
+    color: var(--color-base-content);
+  }
+  .lists-fold:focus-visible {
+    outline: 2px solid var(--color-primary);
+  }
+  .lists-box {
+    margin: 0 0.25rem;
+  }
+  .lists-bullet,
+  .lists-para {
+    display: grid;
+    width: 1.75rem;
+    height: 1.25rem;
+    flex: none;
+    place-items: center;
+  }
+  .lists-bullet::before {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 50%;
+    background: currentColor;
+    content: '';
+    opacity: 0.7;
+  }
+  .lists-para {
+    width: 0.5rem;
+  }
+  .lists-text {
+    min-width: 0;
+    flex: 1;
+    field-sizing: content;
+    padding: 0.25rem 0.125rem;
+    overflow: hidden;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: 1.375rem;
+    resize: none;
+    overflow-wrap: anywhere;
+  }
+  .lists-text:focus {
+    outline: none;
+  }
+  .lists-text::placeholder {
+    color: var(--fg-muted);
+  }
+  .lists-item[data-done] .lists-text {
+    color: var(--fg-muted);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in oklab, var(--color-base-content) 40%, transparent);
+  }
+  .lists-item[data-kind='paragraph'] .lists-text {
+    color: color-mix(in oklab, var(--color-base-content) 88%, var(--color-base-100));
+  }
+  .lists-meta {
+    display: flex;
+    max-width: 45%;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    padding-top: 0.3125rem;
+  }
+  .lists-meta:empty {
+    display: none;
+  }
+  .lists-chip {
+    display: inline-flex;
+    height: 1.25rem;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0 0.375rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-base-content) 7%, var(--color-base-100));
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+    transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  button.lists-chip:hover {
+    background: color-mix(in oklab, var(--color-base-content) 13%, var(--color-base-100));
+    color: var(--color-base-content);
+  }
+  button.lists-chip:focus-visible {
+    outline: 2px solid var(--color-primary);
+  }
+  .lists-chip[data-tone='error'] {
+    background: color-mix(in oklab, var(--color-error) 14%, var(--color-base-100));
+    color: var(--fg-error);
+  }
+  .lists-chip[data-tone='tag'] {
+    background: color-mix(in oklab, var(--color-primary) 11%, var(--color-base-100));
+    color: var(--fg-accent);
+  }
+  .lists-item-menu {
+    flex: none;
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+  .lists-item:hover .lists-item-menu,
+  .lists-item:focus-within .lists-item-menu,
+  .lists-item-menu[aria-expanded='true'] {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .lists-item-menu {
+      opacity: 1;
+    }
+  }
+  .lists-drop {
+    position: absolute;
+    right: 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--color-primary);
+    pointer-events: none;
+    transform: translateY(-1px);
+  }
+  .lists-drop::before {
+    position: absolute;
+    top: -3px;
+    left: -4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-primary);
+    content: '';
+  }
+  .lists-add {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: var(--radius-field);
+    color: var(--fg-muted);
+    font-size: 0.875rem;
+    text-align: start;
+    transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-add:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+    color: var(--color-base-content);
+  }
+  .lists-add:focus-visible {
+    outline: 2px solid var(--color-primary);
+  }
+  .lists-keybar {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    display: flex;
+    justify-content: space-around;
+    padding: 0.25rem;
+    margin: 0.5rem -1rem 0;
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    background: var(--color-base-100);
+  }
+
+  /* ── Details, settings, meetings ───────────────────────────────────── */
+  .lists-details,
+  .lists-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .lists-details-text {
+    font-weight: 500;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .lists-when {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .lists-when:disabled {
+    opacity: 0.7;
+  }
+  .lists-form-actions,
+  .lists-schedule-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+  .lists-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .lists-section-title {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .lists-meetings {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .lists-meeting-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .lists-meeting {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-field);
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-meeting:hover {
+    background: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+  }
+  .lists-schedule {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: var(--radius-box);
+  }
+  .lists-schedule-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+  }
+  .lists-schedule-row > * {
+    min-width: 8rem;
+    flex: 1;
+  }
+  .lists-schedule-row > .btn {
+    min-width: 0;
+    flex: none;
+  }
+
+  /* ── Guest preview (/lists/<id>/preview, web/src/public/lists) ─────── */
+  .lists-pv {
+    display: flex;
+    min-height: 100vh;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 2rem 1rem;
+    background: var(--color-base-200);
+  }
+  .lists-pv-card {
+    display: flex;
+    width: 100%;
+    max-width: 36rem;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.5rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+  }
+  .lists-pv-card > .btn {
+    align-self: flex-start;
+  }
+  .lists-pv-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .lists-pv-title {
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .lists-pv-body,
+  .lists-pv-more {
+    color: var(--fg-muted);
+  }
+  .lists-pv-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .lists-pv-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding-left: calc(var(--depth, 0) * 1.5rem);
+    line-height: 1.5;
+  }
+  .lists-pv-line[data-done] .lists-pv-text {
+    color: var(--fg-muted);
+    text-decoration: line-through;
+  }
+  .lists-pv-box {
+    display: grid;
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    place-items: center;
+    margin-top: 0.25rem;
+    border: 1.5px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: var(--radius-selector);
+  }
+  .lists-pv-line[data-done] .lists-pv-box {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+  .lists-pv-text {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .lists-pv .lists-bullet,
+  .lists-pv .lists-para {
+    height: 1.5rem;
+  }
+}
+}
