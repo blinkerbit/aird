@@ -19,6 +19,14 @@ def _url(file: str) -> str:
     return html.escape(shell.APP_URL + file, quote=True)
 
 
+def app_stylesheet_tag() -> str:
+    """The app stylesheet's ``<link>`` alone, for a public page shown without its script; empty when the build has none."""
+    build = shell.current_build()
+    if build is None or not build.app_css:
+        return ""
+    return f'<link rel="stylesheet" href="{_url(build.app_css)}">'
+
+
 def public_entry_tags(handler: Any, entry_id: str) -> str:
     """``<link>`` and ``<script>`` tags for public entry *entry_id*; empty when the build has none."""
     build = shell.current_build()

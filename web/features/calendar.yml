@@ -217,13 +217,11 @@ items:
     title: Extra calendars
     from: catalog 7. Calendar and tasks
     sources:
-      - New
+      - B
     status: done
-    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows contacts'' birthdays when Birthdays is on; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows India''s national holidays when the server has no holiday list; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows the server''s holiday list, optional ones marked; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows two holidays on one day, and the fixed national days of a year with no list yet; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › marks a day out of office from the month view''s day menu'
-    note: 'State holiday lists come from /api/calendar/holidays, built on next/booking-server (a29d7fc). Until it''s merged India''s national holidays are built in. A year without a list keeps the three fixed national days.'
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows contacts'' birthdays when Birthdays is on; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › marks a day out of office from the month view''s day menu'
     detail: |-
       - Birthdays from contacts, company calendars, an out-of-office block. (B)
-      - Holiday calendars for India, national and by state. (New)
   - id: calendar.7.free-busy
     title: Free/busy
     from: catalog 7. Calendar and tasks

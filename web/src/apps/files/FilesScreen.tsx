@@ -29,14 +29,20 @@ function useTarget(path: string): Target {
   const ownState = folderState(path).value;
   useEffect(() => {
     if (!path) return;
+    // A file its folder already lists has no listing of its own: asking for
+    // one would only fail (a 404 in the server's log).
+    const listed = folderState(parent).peek().folder?.entries.find((item) => item.path === path);
     loadFolder(parent).catch(() => undefined);
-    loadFolder(path).catch(() => undefined);
+    if (!listed || listed.isDir) loadFolder(path).catch(() => undefined);
   }, [path]);
   if (!path) return { kind: 'folder' };
   const entry = parentState.folder?.entries.find((item) => item.path === path) ?? null;
   if (entry) return entry.isDir ? { kind: 'folder' } : { kind: 'file', entry };
   if (ownState.folder) return { kind: 'folder' };
-  if (ownState.status === 'loading' || parentState.status === 'loading') return { kind: 'loading' };
+  // Wait while the folder's listing may still say. Once it is here without the
+  // path, the path's own listing (never asked for when it was a listed file)
+  // is no reason to wait.
+  if (parentState.status === 'loading' || (ownState.status === 'loading' && !parentState.folder)) return { kind: 'loading' };
   // Neither listing has it: the folder view says why (gone, not allowed, failed).
   return { kind: 'folder' };
 }

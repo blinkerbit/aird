@@ -70,8 +70,9 @@ PEOPLE = {
 OUTSIDERS = {"eve": {"name": "Eve Outsider", "groups": []}}
 # Paths the fake outpost lets through unsigned, like the "Unauthenticated Paths" of
 # Authentik's proxy provider: one regexp per line, matched against the decoded
-# path. Most come from the public routes the repo documents (deploy/Caddyfile);
-# the live provider's list was not read, so check it before relying on guest paths.
+# path. They are the routes Aird serves without sign-in; the kit's own edge comes
+# from Caddyfile.in. The live provider's list was not read, so check it before
+# relying on guest paths.
 # Authentik uses Go regexps (no lookahead), so keep these in that syntax: the same
 # lines can then go into the live provider.
 UNAUTHENTICATED_PATHS = [

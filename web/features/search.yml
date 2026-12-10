@@ -27,8 +27,6 @@ items:
       - Only the old page exists. aird/next has no search section yet. Once a section claims
         /search, BaseHandler.prepare → maybe_serve gives it to the new app for people switched on,
         and ?ui=old keeps the old page (handlers/base_handler.py:1115-1121; next/shell.py:1-20).
-      - A Starlette copy (aird/ms/routers/browse.py:195-209, ms/search_service.py on port 8004)
-        renders the same template. Production runs the Tornado app.
       - docs/super-search.md describes this page but is out of date (button labels, idle text,
         match_positions, ABAC). Trust the code over it.
   - id: search.page.deep-link-path
@@ -327,8 +325,7 @@ items:
         (pages/super-search.js:186-189; main.py:413).
       - The Origin header is required and must match the request's host and scheme
         (is_valid_websocket_origin). Otherwise the handshake is refused with 403
-        (api_handlers.py:992-993; core/security.py:369-392). The Starlette copy closes with 1008
-        "Invalid origin" (ms/ws_super_search.py:76-77).
+        (api_handlers.py:992-993; core/security.py:369-392).
       - Sign-in uses either of (base_handler.py:446-588):
         - the aird_session cookie (a server-side session)
         - Authorization: Bearer with a session id from POST /api/auth/login, or the server access

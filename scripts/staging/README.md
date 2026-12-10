@@ -344,8 +344,8 @@ Notes for the foundation session. None of these files belong to the staging kit.
      have no lookahead, against the percent-decoded path. So the line spells out
      every continuation of `/api/book/` except `my/`.
    - **Check `/static/` there.** Booking's guest page loads its scripts and styles
-     from `/static/app/`. The kit lets `^/static/` through, copying
-     `deploy/Caddyfile`, but nobody has read the live provider's list. If
+     from `/static/app/`. The kit's own list lets `^/static/` through (its edge
+     comes from `Caddyfile.in`), but nobody has read the live provider's list. If
      `/static/` is not on it, guests get the page without its scripts and styles.
    - **Aird stays the guard.** The edge only decides whom it sends to sign-in.
      What these lines let through reaches Aird with no identity, so Aird must

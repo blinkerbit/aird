@@ -4,9 +4,6 @@ import json
 import sqlite3
 
 import pytest
-from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import HTMLResponse
 
 from aird.core.authentik_sso import (
     SECRET_HEADER,
@@ -18,9 +15,7 @@ from aird.core.authentik_sso import (
 )
 from aird.db.schema import init_db
 from aird.db.users import get_all_users, get_user_by_username
-from aird.ms.ctx import AppState
-from aird.ms.routers.admin import admin_authentik_sso
-from aird.ms.routers.auth import login_get
+from aird.handlers.auth_handlers import LoginHandler
 from aird.services.audit_service import AuditService
 from aird.services.user_service import UserService
 
@@ -234,16 +229,6 @@ def test_rejected_header_does_not_replace_stored_secret():
     assert stored["username_header"] == "X-authentik-username"
 
 
-class _Ctx:
-    def __init__(self, conn, services):
-        self.db_conn = conn
-        self.services = services
-        self.event_bus = None
-
-    def get_service(self, name, default=None):
-        return self.services.get(name, default)
-
-
 def _insert_user(conn, username, *, active=1, must_change=0, role="user"):
     conn.execute(
         """
@@ -256,58 +241,8 @@ def _insert_user(conn, username, *, active=1, must_change=0, role="user"):
     conn.commit()
 
 
-def _request(conn, headers, *, query=b"next=/files/", method="GET", body=b"", admin=False):
-    services = {"user_service": UserService(), "audit_service": AuditService()}
-    ctx = _Ctx(conn, services)
-    settings = {
-        "cookie_secret": "test-cookie-secret",
-        "db_conn": conn,
-        "services": services,
-        "app_context": ctx,
-    }
-    app = Starlette()
-    app.state.aird = AppState(settings=settings, db_conn=conn, services=services)
-    pairs = headers.items() if isinstance(headers, dict) else headers
-    raw_headers = [
-        (str(name).lower().encode("latin-1"), str(value).encode("latin-1"))
-        for name, value in pairs
-    ]
-    if admin:
-        raw_headers.extend(
-            [
-                (b"x-aird-user", b"admin"),
-                (b"x-aird-role", b"admin"),
-                (b"x-xsrftoken", b"tok"),
-                (b"cookie", b"_xsrf=tok"),
-            ]
-        )
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0"},
-        "http_version": "1.1",
-        "method": method,
-        "scheme": "http",
-        "path": "/login" if method == "GET" else "/admin/api/authentik-sso",
-        "raw_path": b"/login",
-        "query_string": query,
-        "headers": raw_headers,
-        "client": ("127.0.0.1", 1234),
-        "server": ("testserver", 80),
-        "app": app,
-    }
-
-    async def receive():
-        return {"type": "http.request", "body": body, "more_body": False}
-
-    return Request(scope, receive)
-
-
 def _session_count(conn):
     return conn.execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0]
-
-
-def _cookie_names(response):
-    return [item.split("=", 1)[0] for item in response.headers.getlist("set-cookie")]
 
 
 @pytest.fixture
@@ -316,194 +251,6 @@ def conn():
     init_db(db)
     yield db
     db.close()
-
-
-@pytest.mark.asyncio
-async def test_login_get_disabled_renders_form(conn, monkeypatch):
-    monkeypatch.setattr(
-        "aird.ms.routers.auth.render_html",
-        lambda request, template, **kwargs: HTMLResponse("login-form"),
-    )
-    response = await login_get(
-        _request(
-            conn,
-            {
-                SECRET_HEADER: _SECRET,
-                "X-authentik-username": "alice",
-            },
-        )
-    )
-    assert response.status_code == 200
-    assert response.body == b"login-form"
-    assert _cookie_names(response) == []
-    assert _session_count(conn) == 0
-    assert get_all_users(conn) == []
-
-
-@pytest.mark.asyncio
-async def test_login_get_bad_secret_renders_form(conn, monkeypatch):
-    save_authentik_sso(
-        conn,
-        {"enabled": True, "username_header": "X-authentik-username", "secret": _SECRET},
-    )
-    monkeypatch.setattr(
-        "aird.ms.routers.auth.render_html",
-        lambda request, template, **kwargs: HTMLResponse("login-form"),
-    )
-    response = await login_get(
-        _request(conn, {SECRET_HEADER: "wrong", "X-authentik-username": "alice"})
-    )
-    assert response.status_code == 200
-    assert response.body == b"login-form"
-    assert _session_count(conn) == 0
-
-
-@pytest.mark.asyncio
-async def test_login_get_unknown_user_forbidden_without_creating(conn):
-    save_authentik_sso(
-        conn,
-        {"enabled": True, "username_header": "X-authentik-username", "secret": _SECRET},
-    )
-    response = await login_get(
-        _request(conn, {SECRET_HEADER: _SECRET, "X-authentik-username": "ghost"})
-    )
-    body = response.body.decode()
-    assert response.status_code == 403
-    assert "Access is not allowed" in body
-    assert "ghost" not in body
-    assert _SECRET not in body
-    assert _cookie_names(response) == []
-    assert _session_count(conn) == 0
-    assert get_all_users(conn) == []
-
-
-@pytest.mark.asyncio
-async def test_login_get_inactive_user_forbidden(conn):
-    save_authentik_sso(
-        conn,
-        {"enabled": True, "username_header": "X-authentik-username", "secret": _SECRET},
-    )
-    _insert_user(conn, "alice", active=0)
-    response = await login_get(
-        _request(conn, {SECRET_HEADER: _SECRET, "X-authentik-username": "alice"})
-    )
-    assert response.status_code == 403
-    assert _session_count(conn) == 0
-    assert get_user_by_username(conn, "alice")["last_login"] in (None, "")
-
-
-@pytest.mark.asyncio
-async def test_login_get_active_user_sets_cookies_and_redirects(conn):
-    save_authentik_sso(
-        conn,
-        {"enabled": True, "username_header": "X-authentik-username", "secret": _SECRET},
-    )
-    _insert_user(conn, "alice")
-    response = await login_get(
-        _request(conn, {SECRET_HEADER: _SECRET, "X-authentik-username": "alice"})
-    )
-    assert response.status_code == 302
-    assert response.headers["location"] == "/files/"
-    names = _cookie_names(response)
-    assert "user" in names
-    assert "user_role" in names
-    assert "aird_session" in names
-    assert _session_count(conn) == 1
-    user = get_user_by_username(conn, "alice")
-    assert user["last_login"]
-    assert _SECRET not in " ".join(response.headers.getlist("set-cookie"))
-    audit = conn.execute("SELECT action, username FROM audit_log").fetchone()
-    assert audit[0] == "login"
-    assert audit[1] == "alice"
-
-
-@pytest.mark.asyncio
-async def test_login_get_without_stored_secret_uses_username_header(conn):
-    save_authentik_sso(
-        conn,
-        {"enabled": True, "username_header": "X-authentik-username", "secret": ""},
-    )
-    _insert_user(conn, "alice")
-    response = await login_get(_request(conn, {"X-authentik-username": "alice"}))
-    assert response.status_code == 302
-    assert "user" in _cookie_names(response)
-    assert _session_count(conn) == 1
-
-
-@pytest.mark.asyncio
-async def test_login_get_must_change_password_redirects(conn):
-    save_authentik_sso(
-        conn,
-        {"enabled": True, "username_header": "X-authentik-username", "secret": _SECRET},
-    )
-    _insert_user(conn, "alice", must_change=1)
-    response = await login_get(
-        _request(
-            conn,
-            {SECRET_HEADER: _SECRET, "X-authentik-username": "alice"},
-            query=b"next=https://evil.example/phish",
-        )
-    )
-    assert response.status_code == 302
-    assert response.headers["location"] == "/auth/mandatory-password?next=/files/"
-    assert "user" in _cookie_names(response)
-
-
-@pytest.mark.asyncio
-async def test_admin_save_requires_admin_and_xsrf(conn):
-    body = json.dumps(
-        {"enabled": True, "username_header": "X-authentik-username", "secret": _SECRET}
-    ).encode()
-    denied = await admin_authentik_sso(
-        _request(conn, [], method="POST", body=body, admin=False)
-    )
-    assert denied.status_code == 403
-    assert load_authentik_sso(conn)["enabled"] is False
-
-    no_xsrf = await admin_authentik_sso(
-        _request(
-            conn,
-            [("x-aird-user", "admin"), ("x-aird-role", "admin")],
-            method="POST",
-            body=body,
-            admin=False,
-        )
-    )
-    assert no_xsrf.status_code == 403
-    assert _SECRET not in no_xsrf.body.decode()
-    assert load_authentik_sso(conn)["secret"] == ""
-
-
-@pytest.mark.asyncio
-async def test_admin_save_rejects_bad_header_and_hides_secret(conn):
-    body = json.dumps(
-        {"enabled": True, "username_header": "Cookie", "secret": _SECRET}
-    ).encode()
-    response = await admin_authentik_sso(
-        _request(conn, [("content-type", "application/json")], method="POST", body=body, admin=True)
-    )
-    payload = json.loads(response.body)
-    assert response.status_code == 400
-    assert payload["ok"] is False
-    assert _SECRET not in response.body.decode()
-    assert "secret" not in payload
-
-    ok_body = json.dumps(
-        {
-            "enabled": True,
-            "username_header": "X-authentik-username",
-            "secret": _SECRET,
-        }
-    ).encode()
-    saved = await admin_authentik_sso(
-        _request(conn, [("content-type", "application/json")], method="POST", body=ok_body, admin=True)
-    )
-    view = json.loads(saved.body)
-    assert saved.status_code == 200
-    assert view["ok"] is True
-    assert view["secret_set"] is True
-    assert "secret" not in view
-    assert _SECRET not in saved.body.decode()
 
 
 class _TornadoLogin:
@@ -563,8 +310,6 @@ class _TornadoLogin:
 
 
 def test_tornado_login_get_blank_secret_sets_session(conn):
-    from aird.handlers.auth_handlers import LoginHandler
-
     save_authentik_sso(
         conn,
         {"enabled": True, "username_header": "X-authentik-username", "secret": ""},
@@ -572,7 +317,8 @@ def test_tornado_login_get_blank_secret_sets_session(conn):
     _insert_user(conn, "alice", must_change=1)
     handler = _TornadoLogin(conn, {"X-authentik-username": "alice"})
     LoginHandler.get(handler)
-    assert handler.redirect_url == "/auth/mandatory-password?next=%2Ffiles%2F"
+    # Authentik owns the password then, so Aird's own must-change page is skipped.
+    assert handler.redirect_url == "/files/"
     assert "user" in handler.cookies
     assert "aird_session" in handler.cookies
     assert handler.rendered is None
@@ -581,8 +327,6 @@ def test_tornado_login_get_blank_secret_sets_session(conn):
 
 
 def test_tornado_login_get_unknown_user_forbidden(conn):
-    from aird.handlers.auth_handlers import LoginHandler
-
     save_authentik_sso(
         conn,
         {"enabled": True, "username_header": "X-authentik-username", "secret": _SECRET},
@@ -598,8 +342,14 @@ def test_tornado_login_get_unknown_user_forbidden(conn):
     assert get_all_users(conn) == []
 
 
-@pytest.mark.asyncio
-async def test_authentik_login_links_stable_id_without_renaming(conn, tmp_path, monkeypatch):
+def _tornado_sign_in(conn, headers):
+    """One Authentik sign-in through LoginHandler.get; the stand-in it answered on."""
+    handler = _TornadoLogin(conn, headers)
+    LoginHandler.get(handler)
+    return handler
+
+
+def test_authentik_login_links_stable_id_without_renaming(conn, tmp_path, monkeypatch):
     monkeypatch.setattr("aird.constants.ROOT_DIR", str(tmp_path))
     monkeypatch.setattr("aird.constants.MULTI_USER", False)
 
@@ -613,20 +363,19 @@ async def test_authentik_login_links_stable_id_without_renaming(conn, tmp_path, 
         "X-authentik-username": "alice",
         "X-authentik-name": "Jane Doe",
     }
-    first = await login_get(_request(conn, headers))
-    assert first.status_code == 302
+    first = _tornado_sign_in(conn, headers)
+    assert first.redirect_url == "/files/"
     linked = get_user_by_username(conn, "alice")
     assert linked is not None
     assert linked["authentik_username"] == "alice"
     assert get_user_by_username(conn, "Jane_Doe") is None
 
-    second = await login_get(_request(conn, headers))
-    assert second.status_code == 302
+    second = _tornado_sign_in(conn, headers)
+    assert second.redirect_url == "/files/"
     assert get_user_by_username(conn, "alice")["authentik_username"] == "alice"
 
 
-@pytest.mark.asyncio
-async def test_authentik_login_keeps_username_when_display_header_changes(conn, tmp_path, monkeypatch):
+def test_authentik_login_keeps_username_when_display_header_changes(conn, tmp_path, monkeypatch):
     monkeypatch.setattr("aird.constants.ROOT_DIR", str(tmp_path))
     monkeypatch.setattr("aird.constants.MULTI_USER", False)
     save_authentik_sso(
@@ -634,30 +383,26 @@ async def test_authentik_login_keeps_username_when_display_header_changes(conn, 
         {"enabled": True, "username_header": "X-authentik-username", "secret": _SECRET},
     )
     _insert_user(conn, "alice")
-    taken = await login_get(
-        _request(
-            conn,
-            {
-                SECRET_HEADER: _SECRET,
-                "X-authentik-username": "alice",
-                "X-authentik-name": "Jane Doe",
-            },
-        )
+    taken = _tornado_sign_in(
+        conn,
+        {
+            SECRET_HEADER: _SECRET,
+            "X-authentik-username": "alice",
+            "X-authentik-name": "Jane Doe",
+        },
     )
-    assert taken.status_code == 302
+    assert taken.redirect_url == "/files/"
     assert get_user_by_username(conn, "alice")["authentik_username"] == "alice"
 
-    short = await login_get(
-        _request(
-            conn,
-            {
-                SECRET_HEADER: _SECRET,
-                "X-authentik-username": "alice",
-                "X-authentik-name": "Jo",
-            },
-        )
+    short = _tornado_sign_in(
+        conn,
+        {
+            SECRET_HEADER: _SECRET,
+            "X-authentik-username": "alice",
+            "X-authentik-name": "Jo",
+        },
     )
-    assert short.status_code == 302
+    assert short.redirect_url == "/files/"
     assert get_user_by_username(conn, "alice") is not None
     assert get_user_by_username(conn, "Jane_Doe") is None
 
@@ -778,8 +523,6 @@ def test_password_change_url_only_when_enabled():
 
 
 def test_tornado_login_get_disabled_renders_form(conn):
-    from aird.handlers.auth_handlers import LoginHandler
-
     handler = _TornadoLogin(
         conn, {SECRET_HEADER: _SECRET, "X-authentik-username": "alice"}
     )

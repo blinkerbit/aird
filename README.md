@@ -28,7 +28,7 @@ People sign in, keep their own files, and work with everyone else in the same ho
 
 **Calls.** Voice and video start from a chat. Aird checks membership and rings the other person. Audio and video go through a LiveKit server you run next to Aird, not through the Python process. See [docs/calls.md](docs/calls.md).
 
-**Mail.** Each user can have a mailbox. Webmail is Stalwart, reached from the Email link. Invites and sign-up mail go out through the same mail path when it is configured. See [deploy/stalwart/README.md](deploy/stalwart/README.md).
+**Mail.** Each user can have a mailbox. Stalwart keeps the mail; people read and send it in Aird's Mail. Invites and sign-up mail go out through the same mail path when it is configured. See [deploy/stalwart/README.md](deploy/stalwart/README.md).
 
 **Working together.** Polls, shared lists, and meetings are optional plugins. A chat can drop a poll, a list, or a meeting into the thread.
 
