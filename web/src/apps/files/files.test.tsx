@@ -398,6 +398,38 @@ describe('browsing', () => {
     }
   });
 
+  it('tags a file, and keeps the Tags dialog open on Escape while it saves', async () => {
+    const server = serve();
+    server.route('GET', '/api/user-tags', () => ({ tags: [{ id: 1, name: 'plan', color: '#f59e0b', files: [] }] }));
+    const linked: { reply?: (body: unknown) => void; body?: unknown } = {};
+    server.route('POST', '/api/user-tags/1/links', ({ body }) => {
+      linked.body = body;
+      return new Promise((resolve) => (linked.reply = resolve));
+    });
+    render(<Page path="" />);
+    const list = await listOf('Files');
+    await choose(list, 'notes.txt', /^Tags/);
+    const dialog = await screen.findByRole('dialog', { name: 'Tags for notes.txt' });
+    const field = within(dialog).queryByRole('combobox', { name: 'Tags' }) ?? within(dialog).getByRole('textbox', { name: 'Tags' });
+    fireEvent.input(field, { target: { value: 'plan' } });
+    // The tag there already (its name alone; a new one would say "New tag" too).
+    fireEvent.click(await screen.findByRole('option', { name: 'plan' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(linked.body).toEqual({ kind: 'file', resource_key: 'notes.txt' }));
+
+    // Saving: Escape and Cancel wait. (A dialog asked to close would be shut
+    // by now: its closing animation doesn't run here.)
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((dialog as HTMLDialogElement).open).toBe(true);
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true);
+
+    server.route('GET', '/api/user-tags', () => ({ tags: [{ id: 1, name: 'plan', color: '#f59e0b', files: ['notes.txt'] }] }));
+    linked.reply?.({ ok: true });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tags for notes.txt' })).toBeNull());
+    await waitFor(() => expect(rowOf(list, 'notes.txt').textContent).toContain('plan'));
+  });
+
   it('sends items to a chat the way Chat picks them up', async () => {
     signedIn.me = { flags: {}, plugins: { direct_messages: true } };
     serve();

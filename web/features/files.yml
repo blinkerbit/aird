@@ -1080,8 +1080,8 @@ items:
     sources:
       - A
     status: done
-    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
-    note: "The shell's tag field, the same in every section: it suggests your tags as you type, Enter picks one or makes a new one, Backspace removes the last."
+    test: web/src/apps/files/files.test.tsx › browsing › tags a file, and keeps the Tags dialog open on Escape while it saves; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: "The shell's tag field, the same in every section: it suggests your tags as you type, Enter picks one or makes a new one, Backspace removes the last. Escape cancels the dialog, except while it saves."
     detail: |-
       - Normalisation: trim, lowercase, whitespace becomes `-`.
       - Committing:
