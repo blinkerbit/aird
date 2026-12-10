@@ -95,7 +95,7 @@ from aird.handlers.api_handlers import (
     SuperSearchWebSocketHandler,
     UserSearchAPIHandler,
 )
-from aird.handlers.mail_handlers import CalendarFeedHandler, ResetPasswordHandler
+from aird.handlers.mail_handlers import CalendarFeedHandler, LibraryHandler, ResetPasswordHandler
 from aird.handlers.auth_handlers import (
     AdminLoginHandler,
     LDAPLoginHandler,
@@ -267,8 +267,7 @@ def make_app(
         (r"/auth/mandatory-password", MandatoryPasswordHandler),
         (r"/help", PublicHelpHandler),
         (r"/reset-password", ResetPasswordHandler),
-        # The old library is Share's Received list.
-        (r"/library", tornado.web.RedirectHandler, {"url": "/share?view=received", "permanent": False}),
+        (r"/library", LibraryHandler),
         (r"/calendar/feed/([A-Za-z0-9_-]+)\.ics", CalendarFeedHandler),
         (r"/api/sessions", SessionListAPIHandler),
         (r"/api/sessions/([^/]+)/revoke", SessionRevokeAPIHandler),

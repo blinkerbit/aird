@@ -265,3 +265,44 @@ def test_reset_without_backup_does_not_send():
     sent = []
     request_reset(conn, "ada", send=lambda *args: sent.append(args) or True)
     assert sent == []
+
+
+def test_library_is_shares_received_list_and_keeps_its_tag_posts(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from aird.handlers import mail_handlers
+    from tests.handler_helpers import authenticate
+
+    def handler(args=None, headers=None):
+        app = MagicMock()
+        app.settings = {"db_conn": None}
+        request = MagicMock()
+        request.headers = dict(headers or {})
+        made = mail_handlers.LibraryHandler(app, request)
+        authenticate(made, role="user", username="ada")
+        values = dict(args or {})
+        made.get_argument = MagicMock(side_effect=lambda name, default=None: values.get(name, default))
+        made.is_admin_user = MagicMock(return_value=False)
+        return made
+
+    monkeypatch.setattr(mail_handlers, "_mail_on", lambda: True)
+    page = handler()
+    page.get()
+    page.redirect.assert_called_once_with("/share?view=received")
+
+    saved = []
+
+    def apply(conn, owner, item, tag, remove, color):
+        saved.append((owner, item, tag, remove, color))
+        return ""
+
+    monkeypatch.setattr(mail_handlers, "apply_library_tag", apply)
+    tag = handler({"item": "share:s1:report.pdf", "tag": "Work", "op": "add"}, {"X-Library-Tag": "1"})
+    tag.post()
+    assert saved == [("ada", "share:s1:report.pdf", "Work", False, "")]
+    tag.write.assert_called_once_with({"ok": True, "error": ""})
+
+    monkeypatch.setattr(mail_handlers, "_mail_on", lambda: False)
+    off = handler()
+    off.get()
+    off.set_status.assert_called_once_with(404)

@@ -1,12 +1,15 @@
-"""Password reset and the calendar feed."""
+"""Password reset, the library's tag posts, and the calendar feed."""
 
 from __future__ import annotations
 
 import sqlite3
+from urllib.parse import urlencode
+
+import tornado.web
 
 from aird.db.sync import ThreadSafeConnection
 from aird.handlers.base_handler import BaseHandler
-from aird.mail.actions import confirm_reset, request_reset
+from aird.mail.actions import apply_library_tag, confirm_reset, request_reset
 from aird.mail.calendar import feed_ics
 from aird.mail import store
 from aird.utils.util import is_feature_enabled
@@ -71,6 +74,68 @@ class ResetPasswordHandler(BaseHandler):
             notice=request_reset(conn, username),
             error="",
         )
+
+
+def _username(handler) -> str:
+    user = handler.current_user
+    if isinstance(user, dict):
+        return str(user.get("username") or "")
+    return str(user or "")
+
+
+def _library_owner(handler) -> tuple[str, str]:
+    viewer = _username(handler)
+    owner = viewer
+    if handler.is_admin_user():
+        requested = handler.get_argument("user", "").strip()
+        if requested:
+            owner = requested
+    return viewer, owner
+
+
+def _library_target(owner: str, viewer: str, error: str = "") -> str:
+    query = {}
+    if owner != viewer:
+        query["user"] = owner
+    if error:
+        query["error"] = error
+    return "/share" + (("?" + urlencode(query)) if query else "")
+
+
+class LibraryHandler(BaseHandler):
+    """``/library``: the old library is Share's Received list. Tag posts still work."""
+
+    @tornado.web.authenticated
+    def get(self):
+        if not _mail_on():
+            self.set_status(404)
+            self.finish("Not found")
+            return
+        self.redirect("/share?view=received")
+
+    @tornado.web.authenticated
+    def post(self):
+        if not _mail_on():
+            self.set_status(404)
+            self.finish("Not found")
+            return
+        viewer, owner = _library_owner(self)
+        conn = _as_db(self.db_conn)
+        error = apply_library_tag(
+            conn,
+            owner,
+            self.get_argument("item", ""),
+            self.get_argument("tag", ""),
+            remove=self.get_argument("op", "add") == "remove",
+            color=self.get_argument("color", ""),
+        )
+        if self.request.headers.get("X-Library-Tag") == "1":
+            self.set_header("Content-Type", "application/json")
+            if error:
+                self.set_status(400)
+            self.write({"ok": not error, "error": error or ""})
+            return
+        self.redirect(_library_target(owner, viewer, error or ""))
 
 
 class CalendarFeedHandler(BaseHandler):
