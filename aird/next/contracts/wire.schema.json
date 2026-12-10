@@ -1461,6 +1461,990 @@
         "holidays": { "type": "array", "maxItems": 400, "items": { "$ref": "#/definitions/CalendarHoliday" } },
         "regions": { "type": "array", "maxItems": 100, "items": { "$ref": "#/definitions/CalendarHolidayRegion" } }
       }
+    },
+    "AccountHelp": {
+      "title": "AccountHelp",
+      "description": "GET /api/account/help: facts the Help page shows. mail is null when Aird mail is off.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["support", "mail"],
+      "properties": {
+        "support": { "type": "string" },
+        "mail": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/HelpMail" }] }
+      }
+    },
+    "HelpMail": {
+      "title": "HelpMail",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "domain", "imap", "smtp", "caldav", "quotaBytes", "sendPerDay"],
+      "properties": {
+        "address": { "type": ["string", "null"] },
+        "domain": { "type": "string" },
+        "imap": { "$ref": "#/definitions/HelpServer" },
+        "smtp": { "$ref": "#/definitions/HelpServer" },
+        "caldav": { "type": "string" },
+        "quotaBytes": { "type": "integer", "minimum": 0 },
+        "sendPerDay": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HelpServer": {
+      "title": "HelpServer",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "port", "security"],
+      "properties": {
+        "host": { "type": "string" },
+        "port": { "type": "integer" },
+        "security": { "enum": ["ssl", "starttls"] }
+      }
+    },
+    "AccountOverview": {
+      "title": "AccountOverview",
+      "description": "GET /api/account. token: signed in with an access token, so there is no account to manage and the account fields are null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username", "displayName", "role", "token", "createdAt", "lastLogin", "password", "recovery", "storage", "avatar", "passkeys", "mail"],
+      "properties": {
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "enum": ["admin", "user"] },
+        "token": { "type": "boolean" },
+        "createdAt": { "type": ["string", "null"] },
+        "lastLogin": { "type": ["string", "null"] },
+        "password": {
+          "description": "Where the password changes: here (local), in Authentik (url), with the directory (ldap), or nowhere (none, for access tokens).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "url"],
+          "properties": {
+            "kind": { "enum": ["local", "authentik", "ldap", "none"] },
+            "url": { "type": ["string", "null"] }
+          }
+        },
+        "recovery": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/RecoveryEmailState" }] },
+        "storage": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["usedBytes", "quotaBytes"],
+              "properties": { "usedBytes": { "type": "integer", "minimum": 0 }, "quotaBytes": { "type": "integer", "minimum": 0 } }
+            }
+          ]
+        },
+        "avatar": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["url", "hasPhoto", "color", "colors"],
+              "properties": {
+                "url": { "type": "string" },
+                "hasPhoto": { "type": "boolean" },
+                "color": { "type": "integer", "minimum": 0 },
+                "colors": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          ]
+        },
+        "passkeys": { "type": "boolean", "description": "Aird's own passkeys are on for this server (the webauthn flag, and Authentik isn't the only way in)." },
+        "mail": { "type": "boolean", "description": "Aird mail is on." }
+      }
+    },
+    "AccountPasswordChange": {
+      "title": "AccountPasswordChange",
+      "description": "POST /api/account/password. Errors: 400 detail password_wrong, password_same, password_missing, password_short|upper|lower|digit|special, too_long; 409 managed_by_authentik|managed_by_ldap; 429 too_many_wrong.",
+      "type": "object",
+      "required": ["current", "new"],
+      "properties": { "current": { "type": "string" }, "new": { "type": "string" } }
+    },
+    "AccountPasswordChanged": {
+      "title": "AccountPasswordChanged",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signedOutOthers"],
+      "properties": { "signedOutOthers": { "type": "integer", "minimum": 0 } }
+    },
+    "RecoveryEmailState": {
+      "title": "RecoveryEmailState",
+      "description": "GET /api/account/recovery-email, and the reply to its POST, /confirm and DELETE /pending. pending: the new address waiting for its code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["email", "pending", "domain"],
+      "properties": {
+        "email": { "type": ["string", "null"] },
+        "pending": { "type": ["string", "null"] },
+        "domain": { "type": "string" }
+      }
+    },
+    "AppPasswordList": {
+      "title": "AppPasswordList",
+      "description": "GET /api/account/app-passwords. reachable false: the mail server did not answer, so items may be missing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hasMailbox", "reachable", "login", "items"],
+      "properties": {
+        "hasMailbox": { "type": "boolean" },
+        "reachable": { "type": "boolean" },
+        "login": { "type": ["string", "null"] },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "createdAt"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "createdAt": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "AppPasswordMade": {
+      "title": "AppPasswordMade",
+      "description": "201 reply to POST /api/account/app-passwords {label}. The secret is shown once; Aird does not keep it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "secret", "login"],
+      "properties": {
+        "label": { "type": "string" },
+        "secret": { "type": "string" },
+        "login": { "type": ["string", "null"] }
+      }
+    },
+    "AccountMail": {
+      "title": "AccountMail",
+      "description": "GET /api/account/mail: the mailbox, the mailboxes shared with this person, the calendar feed and the calendars events are copied to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "hasMailbox", "quotaBytes", "sendPerDay", "shared", "feedUrl", "webcalUrl", "calendarCopies"],
+      "properties": {
+        "address": { "type": ["string", "null"] },
+        "hasMailbox": { "type": "boolean" },
+        "quotaBytes": { "type": "integer", "minimum": 0 },
+        "sendPerDay": { "type": "integer", "minimum": 0 },
+        "shared": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["address", "name"],
+            "properties": { "address": { "type": "string" }, "name": { "type": "string" } }
+          }
+        },
+        "feedUrl": { "type": "string" },
+        "webcalUrl": { "type": "string" },
+        "calendarCopies": { "type": "array", "items": { "$ref": "#/definitions/CalendarCopy" } }
+      }
+    },
+    "CalendarCopy": {
+      "title": "CalendarCopy",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "host"],
+      "properties": { "id": { "type": "integer" }, "label": { "type": "string" }, "host": { "type": "string" } }
+    },
+    "AccountSessions": {
+      "title": "AccountSessions",
+      "description": "GET /api/account/sessions. handle names a session for DELETE /api/account/sessions/<handle>; it can't be used to sign in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["handle", "client", "device", "ip", "createdAt", "lastActiveAt", "expiresAt", "current"],
+            "properties": {
+              "handle": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+              "client": { "enum": ["web", "android"] },
+              "device": { "type": "string" },
+              "ip": { "type": ["string", "null"] },
+              "createdAt": { "type": ["string", "null"] },
+              "lastActiveAt": { "type": ["string", "null"] },
+              "expiresAt": { "type": ["string", "null"] },
+              "current": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "AccountNomination": {
+      "title": "AccountNomination",
+      "description": "POST /api/account/nominations {email} answers 201 with the address. Errors: 400 email_invalid, 409 email_taken|too_many_pending.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["email"],
+      "properties": { "email": { "type": "string" } }
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "GET /api/admin/settings: the Overview page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flags", "hosting", "upload", "extensions", "sockets", "authentik", "ldap"],
+      "properties": {
+        "flags": { "type": "array", "items": { "$ref": "#/definitions/AdminFlag" } },
+        "hosting": { "$ref": "#/definitions/AdminHosting" },
+        "upload": { "$ref": "#/definitions/AdminUpload" },
+        "extensions": { "$ref": "#/definitions/AdminExtensions" },
+        "sockets": { "$ref": "#/definitions/AdminSockets" },
+        "authentik": { "$ref": "#/definitions/AdminAuthentikSso" },
+        "ldap": { "type": "boolean" }
+      }
+    },
+    "AdminFlag": {
+      "title": "AdminFlag",
+      "description": "One switch. needs: what this server lacks for it to work, or null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "group", "on", "needs"],
+      "properties": {
+        "name": { "type": "string" },
+        "group": { "enum": ["instance", "plugin", "next"] },
+        "on": { "type": "boolean" },
+        "needs": { "type": ["string", "null"] }
+      }
+    },
+    "AdminFlagSaved": {
+      "title": "AdminFlagSaved",
+      "description": "PUT /api/admin/flags/<name>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "on", "notice"],
+      "properties": {
+        "name": { "type": "string" },
+        "on": { "type": "boolean" },
+        "notice": { "type": ["string", "null"] }
+      }
+    },
+    "AdminHosting": {
+      "title": "AdminHosting",
+      "description": "The transfer profile: the saved one, the one in effect, and whether AIRD_TRANSFER_PROFILE locks it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "effective", "locked", "profiles"],
+      "properties": {
+        "profile": { "type": "string" },
+        "effective": { "type": "string" },
+        "locked": { "type": "boolean" },
+        "profiles": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AdminUpload": {
+      "title": "AdminUpload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxFileSizeMb", "singleRequestMaxMb", "rangeChunkMb", "rangeUploadConcurrency", "wsChunkMb", "allowAllFileTypes"],
+      "properties": {
+        "maxFileSizeMb": { "type": "integer", "minimum": 0 },
+        "singleRequestMaxMb": { "type": "integer", "minimum": 0 },
+        "rangeChunkMb": { "type": "integer", "minimum": 0 },
+        "rangeUploadConcurrency": { "type": "integer", "minimum": 0 },
+        "wsChunkMb": { "type": "integer", "minimum": 0 },
+        "allowAllFileTypes": { "type": "boolean" }
+      }
+    },
+    "AdminExtensions": {
+      "title": "AdminExtensions",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowed", "known"],
+      "properties": {
+        "allowed": { "type": "array", "items": { "type": "string" } },
+        "known": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AdminSockets": {
+      "title": "AdminSockets",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["featureFlagsMaxConnections", "featureFlagsIdleTimeout", "fileStreamingMaxConnections", "fileStreamingIdleTimeout", "searchMaxConnections", "searchIdleTimeout"],
+      "properties": {
+        "featureFlagsMaxConnections": { "type": "integer" },
+        "featureFlagsIdleTimeout": { "type": "integer" },
+        "fileStreamingMaxConnections": { "type": "integer" },
+        "fileStreamingIdleTimeout": { "type": "integer" },
+        "searchMaxConnections": { "type": "integer" },
+        "searchIdleTimeout": { "type": "integer" }
+      }
+    },
+    "AdminHostingSaved": {
+      "title": "AdminHostingSaved",
+      "description": "PUT /api/admin/settings/hosting.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosting", "upload"],
+      "properties": {
+        "hosting": { "$ref": "#/definitions/AdminHosting" },
+        "upload": { "$ref": "#/definitions/AdminUpload" }
+      }
+    },
+    "AdminUploadSaved": {
+      "title": "AdminUploadSaved",
+      "description": "PUT /api/admin/settings/upload.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["upload", "extensions", "hosting"],
+      "properties": {
+        "upload": { "$ref": "#/definitions/AdminUpload" },
+        "extensions": { "$ref": "#/definitions/AdminExtensions" },
+        "hosting": { "$ref": "#/definitions/AdminHosting" }
+      }
+    },
+    "AdminSocketsSaved": {
+      "title": "AdminSocketsSaved",
+      "description": "PUT /api/admin/settings/websocket.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sockets"],
+      "properties": { "sockets": { "$ref": "#/definitions/AdminSockets" } }
+    },
+    "AdminAuthentikSso": {
+      "title": "AdminAuthentikSso",
+      "description": "Sign-in through Authentik's proxy headers (GET in AdminSettings; PUT /api/admin/authentik-sso). The secret itself is never sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "localLogin", "usernameHeader", "nameHeader", "logoutUrl", "passwordUrl", "secretSet"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "localLogin": { "type": "boolean" },
+        "usernameHeader": { "type": "string" },
+        "nameHeader": { "type": "string" },
+        "logoutUrl": { "type": "string" },
+        "passwordUrl": { "type": "string" },
+        "secretSet": { "type": "boolean" }
+      }
+    },
+    "AdminHealth": {
+      "title": "AdminHealth",
+      "description": "GET /api/admin/health: each new-app package's own report.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reports"],
+      "properties": {
+        "reports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "data"],
+            "properties": { "name": { "type": "string" }, "data": { "type": "object" } }
+          }
+        }
+      }
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "One account on the Users page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "username", "displayName", "role", "active", "createdAt", "lastLogin", "mustChangePassword", "authentikUsername", "mailbox", "recoveryEmail", "recoverySource", "authentik", "recoveryDiffers"],
+      "properties": {
+        "id": { "type": "integer" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "enum": ["admin", "user"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": ["string", "null"] },
+        "lastLogin": { "type": ["string", "null"] },
+        "mustChangePassword": { "type": "boolean" },
+        "authentikUsername": { "type": "string" },
+        "mailbox": { "type": ["string", "null"] },
+        "recoveryEmail": { "type": ["string", "null"] },
+        "recoverySource": { "enum": ["aird", "invite", null] },
+        "authentik": { "$ref": "#/definitions/AdminUserAuthentik" },
+        "recoveryDiffers": { "type": "boolean" }
+      }
+    },
+    "AdminUserAuthentik": {
+      "title": "AdminUserAuthentik",
+      "description": "What Authentik says about the linked account: ok, unlinked, missing, unavailable or off.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "name", "email"],
+      "properties": {
+        "state": { "enum": ["ok", "unlinked", "missing", "unavailable", "off"] },
+        "name": { "type": "string" },
+        "email": { "type": "string" }
+      }
+    },
+    "AdminUserDetail": {
+      "title": "AdminUserDetail",
+      "description": "GET/PATCH /api/admin/users/<id>: AdminUser and the account's email.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "username", "displayName", "role", "active", "createdAt", "lastLogin", "mustChangePassword", "authentikUsername", "mailbox", "recoveryEmail", "recoverySource", "authentik", "recoveryDiffers", "email"],
+      "properties": {
+        "id": { "type": "integer" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "enum": ["admin", "user"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": ["string", "null"] },
+        "lastLogin": { "type": ["string", "null"] },
+        "mustChangePassword": { "type": "boolean" },
+        "authentikUsername": { "type": "string" },
+        "mailbox": { "type": ["string", "null"] },
+        "recoveryEmail": { "type": ["string", "null"] },
+        "recoverySource": { "enum": ["aird", "invite", null] },
+        "authentik": { "$ref": "#/definitions/AdminUserAuthentik" },
+        "recoveryDiffers": { "type": "boolean" },
+        "email": { "type": ["string", "null"] }
+      }
+    },
+    "AdminUsers": {
+      "title": "AdminUsers",
+      "description": "GET /api/admin/users. createMode: how a new account is made (directory = in Authentik). passwordUrl: set when Authentik owns passwords.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["users", "directory", "passwordUrl", "createMode", "ldap", "me"],
+      "properties": {
+        "users": { "type": "array", "items": { "$ref": "#/definitions/AdminUser" } },
+        "directory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "fetchedAt"],
+          "properties": {
+            "state": { "enum": ["ok", "stale", "unavailable", "off"] },
+            "fetchedAt": { "type": ["string", "null"] }
+          }
+        },
+        "passwordUrl": { "type": ["string", "null"] },
+        "createMode": { "enum": ["local", "directory"] },
+        "ldap": { "type": "boolean" },
+        "me": { "type": "string" }
+      }
+    },
+    "AdminUserCreated": {
+      "title": "AdminUserCreated",
+      "description": "POST /api/admin/users (201). serviceToken: shown once for a new Authentik service account.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user", "serviceToken"],
+      "properties": {
+        "user": { "$ref": "#/definitions/AdminUserDetail" },
+        "serviceToken": { "type": ["string", "null"] }
+      }
+    },
+    "AdminCreateOptions": {
+      "title": "AdminCreateOptions",
+      "description": "GET /api/admin/users/create-options. error: why Authentik's groups and roles could not be read.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "groups", "roles", "error"],
+      "properties": {
+        "mode": { "enum": ["local", "directory"] },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "superuser"],
+            "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "superuser": { "type": "boolean" } }
+          }
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name"],
+            "properties": { "id": { "type": "string" }, "name": { "type": "string" } }
+          }
+        },
+        "error": { "type": ["string", "null"] }
+      }
+    },
+    "AdminUserDeleted": {
+      "title": "AdminUserDeleted",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted", "username"],
+      "properties": { "deleted": { "const": true }, "username": { "type": "string" } }
+    },
+    "AdminPasswordReset": {
+      "title": "AdminPasswordReset",
+      "description": "POST /api/admin/users/<id>/reset-password: the one-time password, shown once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username", "password"],
+      "properties": { "username": { "type": "string" }, "password": { "type": "string", "minLength": 16 } }
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "email", "status", "nominatedBy", "authentikUsername", "fullAccount", "expiresAt", "createdAt", "updatedAt", "canResend", "canWithdraw"],
+      "properties": {
+        "id": { "type": "integer" },
+        "email": { "type": "string" },
+        "status": { "type": "string" },
+        "nominatedBy": { "type": "string" },
+        "authentikUsername": { "type": "string" },
+        "fullAccount": { "type": "boolean" },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": ["string", "null"] },
+        "canResend": { "type": "boolean" },
+        "canWithdraw": { "type": "boolean" }
+      }
+    },
+    "AdminDirectory": {
+      "title": "AdminDirectory",
+      "description": "Authentik's API, enrollment flow and mail relay (PUT /api/admin/invites/settings). ready: switched on and complete. Secrets are only flagged as set.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "ready", "baseUrl", "flowId", "fromAddress", "publicBase", "tokenSet", "webhookTokenSet", "relayUsername", "relayPasswordSet", "relayPort"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ready": { "type": "boolean" },
+        "baseUrl": { "type": "string" },
+        "flowId": { "type": "string" },
+        "fromAddress": { "type": "string" },
+        "publicBase": { "type": "string" },
+        "tokenSet": { "type": "boolean" },
+        "webhookTokenSet": { "type": "boolean" },
+        "relayUsername": { "type": "string" },
+        "relayPasswordSet": { "type": "boolean" },
+        "relayPort": { "type": "integer" }
+      }
+    },
+    "AdminInvites": {
+      "title": "AdminInvites",
+      "description": "GET /api/admin/invites: waiting nominations first, then sent, then the rest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["invites", "directory"],
+      "properties": {
+        "invites": { "type": "array", "items": { "$ref": "#/definitions/AdminInvite" } },
+        "directory": { "$ref": "#/definitions/AdminDirectory" }
+      }
+    },
+    "AdminInviteSent": {
+      "title": "AdminInviteSent",
+      "description": "POST /api/admin/invites (201).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["invite"],
+      "properties": { "invite": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/AdminInvite" }] } }
+    },
+    "AdminInviteChanged": {
+      "title": "AdminInviteChanged",
+      "description": "POST /api/admin/invites/<id>/<approve|reject|resend|withdraw>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["invite"],
+      "properties": { "invite": { "$ref": "#/definitions/AdminInvite" } }
+    },
+    "AdminInviteLinked": {
+      "title": "AdminInviteLinked",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username"],
+      "properties": { "username": { "type": "string" } }
+    },
+    "AdminDirectorySecrets": {
+      "title": "AdminDirectorySecrets",
+      "description": "GET /api/admin/invites/secrets (audited).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["webhookToken", "relayPassword"],
+      "properties": { "webhookToken": { "type": ["string", "null"] }, "relayPassword": { "type": ["string", "null"] } }
+    },
+    "AdminMailboxes": {
+      "title": "AdminMailboxes",
+      "description": "GET /api/admin/mailboxes. reachable: false when the mail server did not answer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configured", "domain", "reachable", "people", "shared"],
+      "properties": {
+        "configured": { "type": "boolean" },
+        "domain": { "type": "string" },
+        "reachable": { "type": "boolean" },
+        "people": { "type": "array", "items": { "$ref": "#/definitions/AdminMailboxPerson" } },
+        "shared": { "type": "array", "items": { "$ref": "#/definitions/AdminSharedMailbox" } }
+      }
+    },
+    "AdminMailboxPerson": {
+      "title": "AdminMailboxPerson",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username", "address"],
+      "properties": { "username": { "type": "string" }, "address": { "type": "string" } }
+    },
+    "AdminSharedMailbox": {
+      "title": "AdminSharedMailbox",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "name", "createdBy", "createdAt", "usage", "missing", "members", "candidates"],
+      "properties": {
+        "address": { "type": "string" },
+        "name": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": ["string", "null"] },
+        "usage": { "type": "string" },
+        "missing": { "type": "boolean" },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["username", "mailbox", "state", "addedBy", "addedAt"],
+            "properties": {
+              "username": { "type": "string" },
+              "mailbox": { "type": ["string", "null"] },
+              "state": { "enum": ["ok", "not-on-server", "no-mailbox", "unknown"] },
+              "addedBy": { "type": "string" },
+              "addedAt": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "candidates": { "type": "array", "items": { "$ref": "#/definitions/AdminMailboxPerson" } }
+      }
+    },
+    "AdminMailboxCreated": {
+      "title": "AdminMailboxCreated",
+      "description": "POST /api/admin/mailboxes (201). failed: members that could not be added, with a reason code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "failed"],
+      "properties": {
+        "address": { "type": "string" },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["username", "reason"],
+            "properties": { "username": { "type": "string" }, "reason": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "AdminMailboxDeleted": {
+      "title": "AdminMailboxDeleted",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted", "address"],
+      "properties": { "deleted": { "const": true }, "address": { "type": "string" } }
+    },
+    "AdminPlugins": {
+      "title": "AdminPlugins",
+      "description": "GET /api/admin/plugins.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plugins", "usernames", "onedrive", "onedriveBrowser", "gitlab"],
+      "properties": {
+        "plugins": { "type": "array", "items": { "$ref": "#/definitions/AdminPlugin" } },
+        "usernames": { "type": "array", "items": { "type": "string" } },
+        "onedrive": { "$ref": "#/definitions/AdminOneDrive" },
+        "onedriveBrowser": { "$ref": "#/definitions/AdminOneDriveBrowser" },
+        "gitlab": { "$ref": "#/definitions/AdminGitLab" }
+      }
+    },
+    "AdminPlugin": {
+      "title": "AdminPlugin",
+      "description": "One plugin and who may use it. flagOn: its switch on the Overview page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "flag", "flagOn", "available", "audience", "href", "scope", "usernames"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "flag": { "type": "string" },
+        "flagOn": { "type": "boolean" },
+        "available": { "type": "boolean" },
+        "audience": { "enum": ["admin", "user"] },
+        "href": { "type": ["string", "null"] },
+        "scope": { "enum": ["none", "all", "users"] },
+        "usernames": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AdminPluginAccessSaved": {
+      "title": "AdminPluginAccessSaved",
+      "description": "PUT /api/admin/plugins/<id>/access. unknown: names with no account (kept, in case the account comes later).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plugin", "unknown"],
+      "properties": {
+        "plugin": { "$ref": "#/definitions/AdminPlugin" },
+        "unknown": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AdminOneDrive": {
+      "title": "AdminOneDrive",
+      "description": "The OneDrive host backup's sign-in and schedule (PUT /api/admin/plugins/onedrive). Tokens are never sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rootPath", "syncIntervalMinutes", "authSource", "clientId", "tenant", "tokenEnvVar", "tokenConfigured", "tokenStatus", "storedTokenSet", "devicePending", "deviceCode", "deviceUrl"],
+      "properties": {
+        "rootPath": { "type": "string" },
+        "syncIntervalMinutes": { "type": "integer" },
+        "authSource": { "enum": ["device", "env", "stored"] },
+        "clientId": { "type": "string" },
+        "tenant": { "type": "string" },
+        "tokenEnvVar": { "type": "string" },
+        "tokenConfigured": { "type": "boolean" },
+        "tokenStatus": { "type": "string" },
+        "storedTokenSet": { "type": "boolean" },
+        "devicePending": { "type": "boolean" },
+        "deviceCode": { "type": ["string", "null"] },
+        "deviceUrl": { "type": ["string", "null"] }
+      }
+    },
+    "AdminOneDriveBrowser": {
+      "title": "AdminOneDriveBrowser",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientId", "tenant"],
+      "properties": { "clientId": { "type": "string" }, "tenant": { "type": "string" } }
+    },
+    "AdminGitLab": {
+      "title": "AdminGitLab",
+      "description": "GitLab's token and boards (PUT /api/admin/plugins/gitlab). The token is never sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["defaultHost", "boards", "tokenSource", "tokenEnvVar", "tokenConfigured", "tokenStatus", "storedTokenSet"],
+      "properties": {
+        "defaultHost": { "type": "string" },
+        "boards": { "type": "array", "items": { "$ref": "#/definitions/AdminGitLabBoard" } },
+        "tokenSource": { "enum": ["env", "stored"] },
+        "tokenEnvVar": { "type": "string" },
+        "tokenConfigured": { "type": "boolean" },
+        "tokenStatus": { "type": "string" },
+        "storedTokenSet": { "type": "boolean" }
+      }
+    },
+    "AdminGitLabBoard": {
+      "title": "AdminGitLabBoard",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "host", "issuesProject", "codeProject", "boardId"],
+      "properties": {
+        "label": { "type": "string" },
+        "host": { "type": "string" },
+        "issuesProject": { "type": "string" },
+        "codeProject": { "type": "string" },
+        "boardId": { "type": ["integer", "null"] }
+      }
+    },
+    "AdminDeviceLogin": {
+      "title": "AdminDeviceLogin",
+      "description": "POST /api/admin/plugins/onedrive/device (state pending, with the code to type) and .../device/poll (pending or done).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["pending", "done"] },
+        "userCode": { "type": "string" },
+        "verificationUrl": { "type": "string" },
+        "interval": { "type": "integer" },
+        "expiresIn": { "type": "integer" }
+      }
+    },
+    "AdminAudit": {
+      "title": "AdminAudit",
+      "description": "GET /api/admin/audit: newest first. actions: every action in the log, for the filter.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries", "total", "limit", "offset", "actions"],
+      "properties": {
+        "entries": { "type": "array", "items": { "$ref": "#/definitions/AdminAuditEntry" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "actions": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AdminAuditEntry": {
+      "title": "AdminAuditEntry",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "username", "action", "details", "ip"],
+      "properties": {
+        "id": { "type": "integer" },
+        "at": { "type": ["string", "null"] },
+        "username": { "type": "string" },
+        "action": { "type": "string" },
+        "details": { "type": "string" },
+        "ip": { "type": "string" }
+      }
+    },
+    "AdminDecisions": {
+      "title": "AdminDecisions",
+      "description": "GET /api/admin/decisions. engine: the access-policy engine is on; storing: decisions are being kept.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decisions", "limit", "offset", "engine", "storing"],
+      "properties": {
+        "decisions": { "type": "array", "items": { "$ref": "#/definitions/AdminDecision" } },
+        "limit": { "type": "integer" },
+        "offset": { "type": "integer" },
+        "engine": { "type": "boolean" },
+        "storing": { "type": "boolean" }
+      }
+    },
+    "AdminDecision": {
+      "title": "AdminDecision",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "username", "action", "resource", "decision", "reason", "policyId", "policyName", "ip"],
+      "properties": {
+        "id": { "type": "integer" },
+        "at": { "type": ["string", "null"] },
+        "username": { "type": "string" },
+        "action": { "type": "string" },
+        "resource": { "type": "string" },
+        "decision": { "enum": ["permit", "deny"] },
+        "reason": { "type": "string" },
+        "policyId": { "type": ["integer", "null"] },
+        "policyName": { "type": ["string", "null"] },
+        "ip": { "type": "string" }
+      }
+    },
+    "AdminShares": {
+      "title": "AdminShares",
+      "description": "GET /api/admin/network-shares. host: the name mount commands use. Passwords are never sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shares", "protocols", "host"],
+      "properties": {
+        "shares": { "type": "array", "items": { "$ref": "#/definitions/AdminShare" } },
+        "protocols": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["smb", "webdav", "smbInstalled", "webdavInstalled"],
+          "properties": {
+            "smb": { "type": "boolean" },
+            "webdav": { "type": "boolean" },
+            "smbInstalled": { "type": "boolean" },
+            "webdavInstalled": { "type": "boolean" }
+          }
+        },
+        "host": { "type": "string" }
+      }
+    },
+    "AdminShare": {
+      "title": "AdminShare",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "folderPath", "protocol", "port", "username", "enabled", "readOnly", "running", "createdAt"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "folderPath": { "type": "string" },
+        "protocol": { "enum": ["smb", "webdav"] },
+        "port": { "type": "integer" },
+        "username": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "readOnly": { "type": "boolean" },
+        "running": { "type": "boolean" },
+        "createdAt": { "type": ["string", "null"] }
+      }
+    },
+    "AdminShareSaved": {
+      "title": "AdminShareSaved",
+      "description": "POST (201) and PATCH /api/admin/network-shares[/<id>]. started: its server is running now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["share", "started"],
+      "properties": { "share": { "$ref": "#/definitions/AdminShare" }, "started": { "type": "boolean" } }
+    },
+    "AdminDeleted": {
+      "title": "AdminDeleted",
+      "description": "DELETE of a share, path or LDAP server.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted", "id"],
+      "properties": { "deleted": { "const": true }, "id": { "type": ["string", "integer"] } }
+    },
+    "AdminPaths": {
+      "title": "AdminPaths",
+      "description": "GET /api/admin/paths. users: every account, to pick from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["paths", "users"],
+      "properties": {
+        "paths": { "type": "array", "items": { "$ref": "#/definitions/AdminPath" } },
+        "users": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AdminPath": {
+      "title": "AdminPath",
+      "description": "A host folder in someone's Files (username null: everyone's).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "everyone", "username", "hostPath", "mountName", "writable", "createdBy", "createdAt"],
+      "properties": {
+        "id": { "type": "integer" },
+        "everyone": { "type": "boolean" },
+        "username": { "type": ["string", "null"] },
+        "hostPath": { "type": "string" },
+        "mountName": { "type": "string" },
+        "writable": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": ["string", "null"] }
+      }
+    },
+    "AdminPathsCreated": {
+      "title": "AdminPathsCreated",
+      "description": "POST /api/admin/paths (201).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["created", "mountName"],
+      "properties": { "created": { "type": "integer", "minimum": 1 }, "mountName": { "type": "string" } }
+    },
+    "AdminLdap": {
+      "title": "AdminLdap",
+      "description": "GET /api/admin/ldap (404 ldap_off when LDAP sign-in is off).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configs", "syncs"],
+      "properties": {
+        "configs": { "type": "array", "items": { "$ref": "#/definitions/AdminLdapConfig" } },
+        "syncs": { "type": "array", "items": { "$ref": "#/definitions/AdminLdapSync" } }
+      }
+    },
+    "AdminLdapConfig": {
+      "title": "AdminLdapConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "server", "baseDn", "memberAttribute", "userTemplate", "active", "createdAt"],
+      "properties": {
+        "id": { "type": "integer" },
+        "name": { "type": "string" },
+        "server": { "type": "string" },
+        "baseDn": { "type": "string" },
+        "memberAttribute": { "type": "string" },
+        "userTemplate": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": ["string", "null"] }
+      }
+    },
+    "AdminLdapSync": {
+      "title": "AdminLdapSync",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "config", "kind", "found", "created", "removed", "at", "status", "error"],
+      "properties": {
+        "id": { "type": "integer" },
+        "config": { "type": "string" },
+        "kind": { "type": "string" },
+        "found": { "type": "integer" },
+        "created": { "type": "integer" },
+        "removed": { "type": "integer" },
+        "at": { "type": ["string", "null"] },
+        "status": { "type": "string" },
+        "error": { "type": ["string", "null"] }
+      }
     }
   }
 }
