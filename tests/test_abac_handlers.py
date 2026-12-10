@@ -330,7 +330,7 @@ class TestPolicyDecisionsWebSocket:
         handler.register_connection = MagicMock(return_value=True)
         handler.close = MagicMock()
         handler.open()
-        handler.close.assert_called_once()
+        handler.close.assert_called_once_with(code=1008, reason="admin only")
 
     def test_on_decision_broadcast(self):
         from aird.core.events import PolicyDecisionEvent, now_ts
