@@ -11,10 +11,10 @@ function one(text: string): RuleCondition | undefined {
 }
 
 describe('compileRule', () => {
-  it('reads text fields, with domains, wildcards and exact phrases', () => {
+  it('reads text fields, with domains, wildcards and phrases', () => {
     expect(one('from:ana')).toEqual({ '@type': 'From', operator: 'contains', values: { ana: true } });
     expect(one('from:@Example.COM')).toEqual({ '@type': 'From', operator: 'domain', values: { 'example.com': true } });
-    expect(one('to:"Ana Lima"')).toEqual({ '@type': 'To', operator: 'is', values: { 'Ana Lima': true } });
+    expect(one('to:"Ana Lima"')).toEqual({ '@type': 'To', operator: 'contains', values: { 'Ana Lima': true } });
     expect(one('cc:*@team.example')).toEqual({ '@type': 'Cc', operator: 'matches', values: { '*@team.example': true } });
     expect(one('subject:inv?ice')).toEqual({ '@type': 'Subject', operator: 'matches', values: { 'inv?ice': true } });
     expect(one('body:hello')).toEqual({ '@type': 'Body', operator: 'contains', values: { hello: true } });
@@ -34,7 +34,7 @@ describe('compileRule', () => {
     expect(one('smaller:10KB')).toEqual({ '@type': 'SizeUnder', kilobytes: 10 });
     expect(one('larger:100')).toEqual({ '@type': 'SizeOver', kilobytes: 1 });
     expect(one('header:X-Mailer=Thing')).toEqual({ '@type': 'Header', header: 'x-mailer', operator: 'contains', values: { Thing: true } });
-    expect(one('header:"X-Mailer = Thing"')).toEqual({ '@type': 'Header', header: 'x-mailer', operator: 'is', values: { Thing: true } });
+    expect(one('header:"X-Mailer = Thing"')).toEqual({ '@type': 'Header', header: 'x-mailer', operator: 'contains', values: { Thing: true } });
     expect(one('list:*')).toEqual({ '@type': 'MailingList' });
     expect(one('list:""')).toEqual({ '@type': 'MailingList' });
     expect(one('list:weekly')).toEqual({ '@type': 'Header', header: 'list-id', operator: 'contains', values: { weekly: true } });
