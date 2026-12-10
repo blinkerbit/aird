@@ -58,6 +58,8 @@ export const presence = signal<ReadonlyMap<string, boolean>>(new Map());
 export const activeId = signal('');
 /** Conversations open in the dock panel on other screens. */
 export const dockId = signal('');
+/** Bumped when a list, poll or meeting linked to a chat changes (cards and the shelf reload). */
+export const collabTick = signal(0);
 
 const threads = new Map<string, Thread>();
 
@@ -490,6 +492,7 @@ const HANDLERS: Readonly<Record<string, (frame: Frame, convId: string) => void>>
   collab_update: (frame) => {
     const ids = Array.isArray(frame['conversation_ids']) ? (frame['conversation_ids'] as unknown[]).map(str) : [];
     for (const id of ids) if (threads.get(id)?.status.value === 'ready') void refreshLatest(id);
+    collabTick.value += 1;
   },
 };
 /** Apply one socket frame (or one relayed from another tab). */

@@ -166,4 +166,8 @@ export interface ChatRef {
   readonly title?: string;
   readonly active?: boolean;
   readonly slug?: string;
+  readonly token?: string;
+  readonly visibility?: string;
+  readonly live?: boolean;
+  readonly may_share?: boolean;
 }

@@ -1,5 +1,10 @@
-/* Styles for the chat section only. Prefer Tailwind/daisyUI classes and kit
-   components; use theme tokens (var(--color-…), var(--motion-…)), never raw colours. */
-.chat-screen {
-  min-height: 100%;
+/* Chat's styles (always loaded: the dock, the ring and toasts appear on every
+   page). The engine's own incoming bar is hidden; the new UI shows its popup. */
+@import "./ui/pickers/pickers.css";
+@import "./ui/dialogs/dialogs.css";
+@import "./ui/thread.css";
+
+html[data-call-incoming="external"] #chatCallIncoming,
+html[data-call-incoming="external"] #chatCallInChat {
+  display: none !important;
 }

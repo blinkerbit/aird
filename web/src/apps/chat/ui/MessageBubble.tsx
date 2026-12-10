@@ -1,0 +1,601 @@
+// One message: who and when, a reply's quote, the body (decrypted here),
+// attachments, GIFs and cards, reactions, my receipt, and its actions (hover
+// toolbar, right-click or long-press menu, keyboard menu button).
+import { useSignal } from '@preact/signals';
+import type { JSX } from 'preact';
+import type { IconName } from '@contracts/ui';
+import { useRef } from 'preact/hooks';
+import { Avatar } from '@kit/avatar';
+import { Button, IconButton } from '@kit/button';
+import { confirmDialog } from '@kit/dialog';
+import { useLongPress } from '@kit/gestures';
+import { Icon } from '@kit/icons';
+import { Menu, MenuButton, type MenuEntry } from '@kit/menu';
+import { reducedMotion } from '@kit/motion';
+import { pointAnchor, Popover } from '@kit/popover';
+import { toast } from '@kit/toast';
+import { navigate, t } from '@shell';
+import { attachmentName, chatApi, fileUrl } from '../data/api';
+import { collabHref, mentionTokens, resolveToken } from '../data/collab';
+import { textOf } from '../data/decrypt';
+import { bodyText, toEditable } from '../data/format';
+import { retryLocal } from '../data/send';
+import { dropLocal, me, memberName, type LocalSend, type Thread } from '../data/store';
+import type { Attachment, Conversation, Message } from '../data/types';
+import { composerFor, stopUpload } from './composer-state';
+import { openForward, openImageViewer } from './dialogs/host';
+import { selectMode } from './MessageList';
+import { EmojiPicker, FileBrowserDialog } from './pickers';
+import { richText } from './rich-text';
+import { fullTime, messageTime } from './time';
+
+export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🎉'] as const;
+
+const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|avif|bmp|heic)$/i;
+const VIDEO_EXT = /\.(?:mp4|webm|mov|m4v)$/i;
+
+function kindOf(att: Attachment): string {
+  const kind = att.media_kind ?? '';
+  if (kind) return kind;
+  const name = attachmentName(att);
+  if (IMAGE_EXT.test(name)) return 'image';
+  if (VIDEO_EXT.test(name)) return 'video';
+  return 'file';
+}
+
+function sizeLabel(bytes: number | undefined): string {
+  if (!bytes) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value < 10 && unit ? value.toFixed(1) : Math.round(value)} ${units[unit] ?? ''}`;
+}
+
+function senderName(c: Conversation, m: Message): string {
+  return m.sender_display_name || memberName(c, m.sender_username);
+}
+
+async function saveToAird(c: Conversation, m: Message, index: number, folder: string): Promise<void> {
+  const data = await chatApi.saveCopy(c.id, m.id, index, folder);
+  toast({ message: data.already_owner ? t('chat.msg.alreadyYours') : t('chat.msg.savedTo', { path: data.saved_rel }), tone: 'success' });
+}
+
+function AttachmentView({ c, m, att, index, images, onSave }: Readonly<{ c: Conversation; m: Message; att: Attachment; index: number; images: readonly { url: string; name: string }[]; onSave: (index: number) => void }>) {
+  const kind = kindOf(att);
+  const name = attachmentName(att);
+  const url = fileUrl(c.id, m.id, index);
+  if (kind === 'image' || kind === 'gif') {
+    const at = images.findIndex((img) => img.url === url);
+    return (
+      <button type="button" class="chat-att-image" onClick={() => openImageViewer(images, Math.max(0, at))} aria-label={t('chat.msg.viewImage', { name })}>
+        <img src={url} alt={name} loading="lazy" decoding="async" />
+      </button>
+    );
+  }
+  if (kind === 'voice') {
+    return (
+      <div class="chat-att-voice">
+        <Icon name="mic" size={16} />
+        <audio controls preload="none" src={url} aria-label={t('chat.msg.voiceMessage')} />
+      </div>
+    );
+  }
+  if (kind === 'video') {
+    return <video class="chat-att-video" controls preload="metadata" src={url} aria-label={name} />;
+  }
+  const mineFile = (att.owner_username || m.sender_username) === me.value;
+  const folder = kind === 'folder';
+  return (
+    <div class="chat-att-file">
+      <Icon name={folder ? 'folder' : 'file'} size={20} />
+      <span class="chat-att-file-text">
+        <span class="chat-att-name" title={name}>
+          {folder ? `${name}/` : name}
+        </span>
+        <span class="chat-att-size">{sizeLabel(att.size_bytes)}</span>
+      </span>
+      {folder ? (
+        <a class="btn btn-ghost btn-xs" href={att.share_url || url} target="_blank" rel="noopener noreferrer">
+          {t('chat.msg.open')}
+        </a>
+      ) : (
+        <a class="btn btn-ghost btn-xs" href={fileUrl(c.id, m.id, index, true)} download={name}>
+          <Icon name="download" size={14} />
+          <span class="sr-only">{t('chat.msg.downloadNamed', { name })}</span>
+        </a>
+      )}
+      {mineFile ? null : <IconButton icon="upload" label={t('chat.msg.saveToAird')} size="xs" variant="ghost" onClick={() => onSave(index)} />}
+    </div>
+  );
+}
+
+function GifView({ m }: Readonly<{ m: Message }>) {
+  const gif = m.metadata?.klipy;
+  if (!gif?.url) return null;
+  const still = reducedMotion() && gif.preview ? gif.preview : gif.url;
+  return (
+    <a class="chat-gif" href={gif.page || gif.url} target="_blank" rel="noopener noreferrer">
+      <img src={still} alt={gif.title || 'GIF'} loading="lazy" decoding="async" {...(gif.width ? { width: gif.width } : {})} {...(gif.height ? { height: gif.height } : {})} />
+    </a>
+  );
+}
+
+function CardView({ m }: Readonly<{ m: Message }>) {
+  const card = m.metadata?.card;
+  if (!card || m.msg_type !== 'card') return null;
+  const kind = card.kind.toLowerCase();
+  const snap = card.snapshot ?? {};
+  let meta: string;
+  let icon: IconName;
+  let href: string;
+  if (kind === 'poll') {
+    meta = t('chat.msg.pollVotes', { count: Number(snap['total_votes'] ?? 0) });
+    icon = 'vote';
+    href = collabHref('poll', card.id);
+  } else if (kind === 'list') {
+    meta = t('chat.msg.listDone', { done: Number(snap['done'] ?? 0), total: Number(snap['total'] ?? 0) });
+    icon = 'list-checks';
+    href = collabHref('list', card.id);
+  } else {
+    meta = snap['live'] ? t('chat.msg.meetLive') : t('chat.msg.meetEnded');
+    icon = 'video';
+    href = collabHref('meet', card.id, typeof snap['slug'] === 'string' ? snap['slug'] : '');
+  }
+  return (
+    <div class="chat-card">
+      <Icon name={icon} size={20} />
+      <span class="chat-card-text">
+        <span class="chat-card-title">{card.title || kind}</span>
+        <span class="chat-card-meta">{meta}</span>
+      </span>
+      <Button size="xs" variant="ghost" onClick={() => navigate(href)}>
+        {kind === 'list' ? t('chat.msg.viewList') : t('chat.msg.openPage')}
+      </Button>
+    </div>
+  );
+}
+
+function Reactions({ c, m }: Readonly<{ c: Conversation; m: Message }>) {
+  if (!m.reactions.length) return null;
+  const groups = new Map<string, string[]>();
+  for (const r of m.reactions) groups.set(r.emoji, [...(groups.get(r.emoji) ?? []), r.display_name || memberName(c, r.username)]);
+  return (
+    <div class="chat-reactions">
+      {[...groups.entries()].map(([emoji, names]) => {
+        const mine = m.reactions.some((r) => r.emoji === emoji && r.username === me.value);
+        return (
+          <button
+            key={emoji}
+            type="button"
+            class={`chat-reaction ${mine ? 'chat-reaction-mine' : ''}`}
+            aria-pressed={mine}
+            title={names.join(', ')}
+            aria-label={t('chat.msg.reactionBy', { emoji, names: names.join(', ') })}
+            onClick={() => void react(c, m, emoji)}
+          >
+            <span aria-hidden="true">{emoji}</span> {names.length}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+async function react(c: Conversation, m: Message, emoji: string): Promise<void> {
+  try {
+    await chatApi.react(c.id, m.id, emoji);
+  } catch (error) {
+    toast({ message: error instanceof Error ? error.message : t('chat.msg.failed'), tone: 'error' });
+  }
+}
+
+function quoteFor(data: Thread, c: Conversation, replyTo: string): { name: string; text: string } | null {
+  const target = data.messages.value.find((x) => x.id === replyTo);
+  if (!target) return null;
+  const body = bodyText(textOf(target).body);
+  let text = body;
+  if (!text && target.msg_type === 'gif') text = t('chat.list.gif');
+  if (!text && target.metadata?.attachments?.length) text = t('chat.list.attachment');
+  return { name: senderName(c, target), text: text || t('chat.msg.message') };
+}
+
+function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () => void, onSave: (index: number) => void): MenuEntry[] {
+  const mine = m.sender_username === me.value;
+  const shown = textOf(m);
+  const text = bodyText(shown.body);
+  const atts = m.metadata?.attachments ?? [];
+  const pinned = data.pins.value.some((p) => p.message_id === m.id);
+  const editable = mine && m.msg_type === 'text' && !atts.length && (shown.state === 'ok' || shown.state === 'plain');
+  const entries: MenuEntry[] = [
+    { id: 'react', label: t('chat.msg.addReaction'), icon: 'smile', run: onPickEmoji },
+    {
+      id: 'reply',
+      label: t('chat.msg.reply'),
+      icon: 'reply',
+      run: () => {
+        composerFor(c.id).reply.value = { id: m.id, quote: (text || t('chat.msg.message')).slice(0, 80) };
+      },
+    },
+  ];
+  if (text) {
+    entries.push({
+      id: 'copy',
+      label: t('chat.msg.copy'),
+      icon: 'copy',
+      run: async () => {
+        await navigator.clipboard.writeText(text);
+        toast({ message: t('chat.msg.copied'), tone: 'success' });
+      },
+    });
+  }
+  if (editable) {
+    entries.push({
+      id: 'edit',
+      label: t('chat.msg.edit'),
+      icon: 'pencil',
+      run: () => {
+        const state = composerFor(c.id);
+        const original = toEditable(shown.body);
+        state.editing.value = { id: m.id, original };
+        state.reply.value = null;
+        state.text.value = original;
+      },
+    });
+  }
+  entries.push(
+    { id: 'forward', label: t('chat.msg.forward'), icon: 'forward', run: () => openForward(c.id, [m.id]) },
+    {
+      id: 'pin',
+      label: pinned ? t('chat.msg.unpin') : t('chat.msg.pin'),
+      icon: pinned ? 'pin-off' : 'pin',
+      run: async () => {
+        const result = pinned ? await chatApi.unpin(c.id, m.id) : await chatApi.pin(c.id, m.id);
+        data.pins.value = result.pins;
+      },
+    },
+  );
+  atts.forEach((att, index) => {
+    const name = attachmentName(att);
+    entries.push({ id: `dl${index}`, label: t('chat.msg.downloadNamed', { name }), icon: 'download', run: () => navigate(fileUrl(c.id, m.id, index, true)) });
+    if ((att.owner_username || m.sender_username) !== me.value) {
+      entries.push({ id: `save${index}`, label: t('chat.msg.saveNamed', { name }), icon: 'upload', run: () => onSave(index) });
+    }
+  });
+  entries.push(
+    {
+      id: 'select',
+      label: t('chat.thread.select'),
+      icon: 'list-checks',
+      run: () => {
+        selectMode.value = { convId: c.id, ids: new Set([m.id]) };
+      },
+    },
+    { kind: 'separator' },
+    {
+      id: 'delete',
+      label: t('chat.msg.delete'),
+      icon: 'trash',
+      danger: true,
+      run: async () => {
+        const ok = await confirmDialog({ title: t('chat.msg.deleteTitle'), body: t('chat.msg.deleteBody'), confirmLabel: t('chat.msg.delete'), danger: true });
+        if (!ok) return;
+        await chatApi.remove(c.id, m.id);
+        data.messages.value = data.messages.value.filter((x) => x.id !== m.id);
+      },
+    },
+  );
+  return entries;
+}
+
+function CallNote({ c, m }: Readonly<{ c: Conversation; m: Message }>) {
+  const label = bodyText(m.body) || t('chat.msg.missedCall');
+  return (
+    <div class="chat-callnote" data-msg-id={m.id} tabIndex={-1}>
+      <Icon name="phone" size={14} />
+      <span>{label}</span>
+      <span class="chat-msg-time">{messageTime(m.created_at)}</span>
+      <IconButton
+        icon="x"
+        label={t('chat.msg.deleteNote')}
+        size="xs"
+        variant="ghost"
+        onClick={async () => {
+          await chatApi.remove(c.id, m.id);
+        }}
+      />
+    </div>
+  );
+}
+
+async function openToken(token: string): Promise<void> {
+  try {
+    const href = await resolveToken(token);
+    if (href) navigate(href);
+    else toast({ message: t('chat.msg.tokenMissing', { token }), tone: 'warning' });
+  } catch (error) {
+    toast({ message: error instanceof Error ? error.message : t('chat.msg.failed'), tone: 'error' });
+  }
+}
+
+/** A list, poll or meeting named in a message: a button that opens it. */
+function tokenButton(token: string): JSX.Element | null {
+  if (!mentionTokens(token).length) return null;
+  return (
+    <button type="button" class="chat-token" onClick={() => void openToken(token)}>
+      {token}
+    </button>
+  );
+}
+
+function Body({ m, members }: Readonly<{ m: Message; members: ReadonlySet<string> }>) {
+  const shown = textOf(m);
+  if (shown.state === 'waiting' && !shown.body) return <p class="chat-msg-note">{t('chat.msg.waitingKey')}</p>;
+  if (shown.state === 'failed' && !shown.body) return <p class="chat-msg-note chat-msg-note-error">{t('chat.msg.cannotDecrypt')}</p>;
+  if (!bodyText(shown.body)) return null;
+  return <div class="chat-msg-text">{richText(shown.body, { mentions: members, collab: tokenButton })}</div>;
+}
+
+export interface BubbleProps {
+  readonly m: Message;
+  readonly c: Conversation;
+  readonly data: Thread;
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly members: ReadonlySet<string>;
+  readonly receipt: string;
+  readonly highlighted: boolean;
+  readonly onJump: (id: string) => void;
+}
+
+type Image = { readonly url: string; readonly name: string };
+
+function imagesOf(c: Conversation, m: Message): Image[] {
+  return (m.metadata?.attachments ?? [])
+    .map((att, index) => ({ att, index }))
+    .filter(({ att }) => ['image', 'gif'].includes(kindOf(att)))
+    .map(({ att, index }) => ({ url: fileUrl(c.id, m.id, index), name: attachmentName(att) }));
+}
+
+/** One link that downloads every attachment (…/file?i=0&i=1&dl=1). */
+function downloadAllUrl(c: Conversation, m: Message, count: number): string {
+  const extra = Array.from({ length: count - 1 }, (_unused, at) => '&i=' + String(at + 1)).join('');
+  return fileUrl(c.id, m.id, 0) + extra + '&dl=1';
+}
+
+function Attachments({ c, m, onSave }: Readonly<{ c: Conversation; m: Message; onSave: (index: number) => void }>) {
+  const atts = m.metadata?.attachments ?? [];
+  if (!atts.length) return null;
+  const images = imagesOf(c, m);
+  return (
+    <div class={`chat-atts ${images.length > 1 ? 'chat-atts-grid' : ''}`}>
+      {atts.map((att, index) => (
+        <AttachmentView key={index} c={c} m={m} att={att} index={index} images={images} onSave={onSave} />
+      ))}
+      {atts.length > 1 ? (
+        <a class="btn btn-ghost btn-xs chat-att-all" href={downloadAllUrl(c, m, atts.length)}>
+          {t('chat.msg.downloadAll')}
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+function QuoteView({ c, m, data, onJump }: Readonly<{ c: Conversation; m: Message; data: Thread; onJump: (id: string) => void }>) {
+  const replyTo = m.reply_to_id;
+  if (!replyTo) return null;
+  const quote = quoteFor(data, c, replyTo);
+  if (!quote) return <span class="chat-quote chat-quote-missing">{t('chat.msg.replyTo')}</span>;
+  return (
+    <button type="button" class="chat-quote" onClick={() => onJump(replyTo)} aria-label={t('chat.msg.jumpToReply', { name: quote.name })}>
+      <span class="chat-quote-name">{quote.name}</span>
+      <span class="chat-quote-text">{quote.text}</span>
+    </button>
+  );
+}
+
+function BubbleContent({ c, m, data, members, onJump, onSave }: Readonly<{ c: Conversation; m: Message; data: Thread; members: ReadonlySet<string>; onJump: (id: string) => void; onSave: (index: number) => void }>) {
+  const mine = m.sender_username === me.value;
+  return (
+    <div class={`chat-bubble ${mine ? 'chat-bubble-mine' : 'chat-bubble-theirs'}`}>
+      {m.forwarded_from ? (
+        <span class="chat-forwarded">
+          <Icon name="forward" size={12} /> {t('chat.msg.forwarded')}
+        </span>
+      ) : null}
+      <QuoteView c={c} m={m} data={data} onJump={onJump} />
+      {m.msg_type === 'gif' ? <GifView m={m} /> : null}
+      <Attachments c={c} m={m} onSave={onSave} />
+      <CardView m={m} />
+      <Body m={m} members={members} />
+      {m.edited_at ? <span class="chat-edited">{t('chat.msg.edited')}</span> : null}
+    </div>
+  );
+}
+
+function MetaLine({ m, show, receipt }: Readonly<{ m: Message; show: boolean; receipt: string }>) {
+  if (!show && !receipt) return null;
+  return (
+    <div class="chat-msg-meta">
+      <time dateTime={m.created_at} title={fullTime(m.created_at)}>
+        {messageTime(m.created_at)}
+      </time>
+      {receipt ? <span class="chat-receipt">{receipt}</span> : null}
+    </div>
+  );
+}
+
+function replyTo(c: Conversation, m: Message): void {
+  composerFor(c.id).reply.value = { id: m.id, quote: (bodyText(textOf(m).body) || t('chat.msg.message')).slice(0, 80) };
+}
+
+function HoverTools({ c, m, entries, anchor }: Readonly<{ c: Conversation; m: Message; entries: () => MenuEntry[]; anchor: { current: HTMLDivElement | null } }>) {
+  return (
+    <div class="chat-msg-tools" role="toolbar" aria-label={t('chat.msg.actions')} ref={anchor}>
+      {QUICK_REACTIONS.map((emoji) => (
+        <button key={emoji} type="button" class="chat-quick-react" aria-label={t('chat.msg.reactWith', { emoji })} onClick={() => void react(c, m, emoji)}>
+          {emoji}
+        </button>
+      ))}
+      <IconButton icon="reply" label={t('chat.msg.reply')} size="xs" variant="ghost" onClick={() => replyTo(c, m)} />
+      <MenuButton entries={entries()} label={t('chat.msg.more')} icon="more" variant="ghost" size="xs" />
+    </div>
+  );
+}
+
+function SaveToAird({ c, m, index, onDone }: Readonly<{ c: Conversation; m: Message; index: number | null; onDone: () => void }>) {
+  if (index === null) return null;
+  return (
+    <FileBrowserDialog
+      open
+      mode="folder"
+      title={t('chat.msg.saveTitle')}
+      confirmLabel={t('chat.msg.saveHere')}
+      onClose={onDone}
+      onPick={(picked) => {
+        onDone();
+        saveToAird(c, m, index, picked[0]?.path ?? '').catch((error: unknown) =>
+          toast({ message: error instanceof Error ? error.message : t('chat.msg.failed'), tone: 'error' }),
+        );
+      }}
+    />
+  );
+}
+
+function rowClass(m: Message, first: boolean, last: boolean, highlighted: boolean, ticked: boolean): string {
+  const mine = m.sender_username === me.value;
+  return [
+    'chat-msg',
+    mine ? 'chat-msg-mine' : 'chat-msg-theirs',
+    first ? 'chat-msg-first' : '',
+    last ? 'chat-msg-last' : '',
+    highlighted ? 'chat-msg-highlight' : '',
+    ticked ? 'chat-msg-ticked' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function senderAvatar(c: Conversation, m: Message): { username: string; name: string; avatarUrl: string } {
+  return { username: m.sender_username, name: senderName(c, m), avatarUrl: `/api/avatar/${encodeURIComponent(m.sender_username)}` };
+}
+
+export function MessageBubble({ m, c, data, first, last, members, receipt, highlighted, onJump }: BubbleProps) {
+  const menuAt = useSignal<{ x: number; y: number } | null>(null);
+  const picking = useSignal(false);
+  const savingIndex = useSignal<number | null>(null);
+  const pickerAnchor = useRef<HTMLDivElement>(null);
+  // Right-click, or a long press on touch: the message's menu.
+  const longPress = useLongPress<HTMLDivElement>((point) => {
+    if (selectMode.peek()?.convId !== c.id) menuAt.value = point;
+  });
+  if (m.msg_type === 'missed' || m.msg_type === 'call') return <CallNote c={c} m={m} />;
+  const theirsInGroup = m.sender_username !== me.value && c.kind === 'group';
+  const mode = selectMode.value;
+  const selecting = mode?.convId === c.id;
+  const ticked = selecting && mode.ids.has(m.id);
+  const toggleTick = (): void => {
+    if (!mode) return;
+    const ids = new Set(mode.ids);
+    if (ids.has(m.id)) ids.delete(m.id);
+    else ids.add(m.id);
+    selectMode.value = { convId: c.id, ids };
+  };
+  const onSave = (index: number): void => {
+    savingIndex.value = index;
+  };
+  const entries = (): MenuEntry[] => messageMenu(c, m, data, () => (picking.value = true), onSave);
+  return (
+    <div class={rowClass(m, first, last, highlighted, ticked)} data-msg-id={m.id} tabIndex={-1} onClick={selecting ? toggleTick : undefined} {...longPress}>
+      {selecting ? <input type="checkbox" class="checkbox checkbox-sm chat-msg-check" checked={ticked} onChange={toggleTick} aria-label={t('chat.msg.selectOne')} /> : null}
+      {theirsInGroup ? <span class="chat-msg-avatar">{last ? <Avatar person={senderAvatar(c, m)} size={28} label="" /> : null}</span> : null}
+      <div class="chat-msg-stack">
+        {first && theirsInGroup ? <span class="chat-msg-name">{senderName(c, m)}</span> : null}
+        <BubbleContent c={c} m={m} data={data} members={members} onJump={onJump} onSave={onSave} />
+        <Reactions c={c} m={m} />
+        <MetaLine m={m} show={last} receipt={receipt} />
+      </div>
+      {selecting ? null : <HoverTools c={c} m={m} entries={entries} anchor={pickerAnchor} />}
+      <Menu anchor={menuAt.value ? pointAnchor(menuAt.value.x, menuAt.value.y) : null} open={menuAt.value !== null} onClose={() => (menuAt.value = null)} entries={menuAt.value ? entries() : []} label={t('chat.msg.actions')} />
+      <Popover anchor={pickerAnchor.current} open={picking.value} onClose={() => (picking.value = false)} role="dialog" label={t('chat.msg.addReaction')} focus>
+        <EmojiPicker
+          onPick={(emoji) => {
+            picking.value = false;
+            void react(c, m, emoji);
+          }}
+          onClose={() => (picking.value = false)}
+        />
+      </Popover>
+      <SaveToAird c={c} m={m} index={savingIndex.value} onDone={() => (savingIndex.value = null)} />
+    </div>
+  );
+}
+
+function localStatus(l: LocalSend): string {
+  if (l.waitingForKey) return t('chat.msg.waitingKey');
+  if (l.progress !== undefined && l.state === 'sending') return t('chat.msg.uploading', { pct: Math.round(l.progress * 100) });
+  return t('chat.msg.sending');
+}
+
+function LocalMeta({ l, c }: Readonly<{ l: LocalSend; c: Conversation }>) {
+  if (l.state !== 'failed') {
+    return (
+      <div class="chat-msg-meta" aria-live="polite">
+        <span class="chat-receipt chat-receipt-pending">{localStatus(l)}</span>
+        {l.kind === 'files' || l.kind === 'voice' ? (
+          <Button size="xs" variant="link" onClick={() => stopUpload(c.id)}>
+            {t('chat.msg.stop')}
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <div class="chat-msg-meta" aria-live="polite">
+      <span class="chat-receipt chat-receipt-failed">{l.error ? t('chat.msg.notSentWhy', { why: l.error }) : t('chat.msg.notSent')}</span>
+      {l.kind === 'text' ? (
+        <Button size="xs" variant="link" onClick={() => retryLocal(c.id, l.id)}>
+          {t('chat.msg.retry')}
+        </Button>
+      ) : null}
+      <Button size="xs" variant="link" onClick={() => dropLocal(c.id, l.id)}>
+        {t('chat.msg.discard')}
+      </Button>
+    </div>
+  );
+}
+
+function LocalFiles({ l }: Readonly<{ l: LocalSend }>) {
+  if (!l.files?.length) return null;
+  return (
+    <ul class="chat-local-files">
+      {l.files.map((f) => (
+        <li key={f.name}>
+          <Icon name={l.kind === 'voice' ? 'mic' : 'file'} size={14} /> {f.name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A send of mine the server hasn't confirmed: progress, the key wait, or Retry. */
+export function LocalBubble({ l, c }: Readonly<{ l: LocalSend; c: Conversation }>) {
+  const failed = l.state === 'failed';
+  const uploading = l.progress !== undefined && !failed;
+  return (
+    <div class={`chat-msg chat-msg-mine chat-msg-first chat-msg-last chat-msg-local ${failed ? 'chat-msg-failed' : ''}`} data-local-id={l.id}>
+      <div class="chat-msg-stack">
+        <div class="chat-bubble chat-bubble-mine">
+          {l.gifUrl ? <img class="chat-gif" src={l.gifUrl} alt={l.body} /> : null}
+          <LocalFiles l={l} />
+          {l.kind !== 'gif' && bodyText(l.body) ? <div class="chat-msg-text">{richText(l.body)}</div> : null}
+          {uploading ? <progress class="progress progress-primary w-full" value={l.progress} max={1} aria-label={localStatus(l)} /> : null}
+        </div>
+        <LocalMeta l={l} c={c} />
+      </div>
+    </div>
+  );
+}
