@@ -13,6 +13,7 @@ import { folderState, loadFolder } from './data/folders';
 import { finishOneDriveCopy } from './data/onedrive';
 import { inFiles, place } from './data/place';
 import { pluginOn } from './data/refs';
+import { loadFileTags } from './data/tags';
 import { hookPageExit } from './data/transfers';
 import { cleanPath, type FileEntry } from './data/types';
 import { registerFilesIcons } from './icons';
@@ -52,6 +53,8 @@ export default function FilesScreen({ params, query }: Readonly<RouteProps>) {
     // The top folder lists the mounts, which say what may change below them.
     loadFolder('').catch(() => undefined);
     loadFavorites().catch(() => undefined);
+    // Rows show tags from the person's tag list, which follows every change at once.
+    void loadFileTags();
     // "Share…", "Add to a share…" and "Show links…" show once the Share section's actions are here.
     for (const id of ['share.create', 'share.add', 'share.details']) void ensureAction(id);
     if (pluginOn('onedrive_browser')) void finishOneDriveCopy();

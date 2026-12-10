@@ -31,8 +31,8 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/files/files.test.tsx › files section › lists a folder, folders first, hiding dot files behind a count; web/src/apps/files/data/data.test.ts › server rows › reads a listing, keeping mounts and refusing odd names; web/src/apps/files/data/data.test.ts › sorting › puts folders first, then names in number order whatever the case
-    note: 'Read from GET /api/files/<path> (the JSON route the Android app uses too). Sorted in the browser: folders first, names in number order. Dot files are hidden behind "Show N hidden items" (the old page showed them: in the ledger). Mounts are listed and keep their read-only rules.'
+    test: web/src/apps/files/files.test.tsx › files section › lists a folder, folders first, hiding dot files behind a count; web/src/apps/files/data/data.test.ts › server rows › reads a listing, keeping mounts and refusing odd names; web/src/apps/files/data/data.test.ts › sorting › puts folders first, then names in number order whatever the case; web/src/apps/files/data/data.test.ts › reading folders › reads again when asked to while a read that may predate the change is on its way
+    note: 'Read from GET /api/files/<path> (the JSON route the Android app uses too). Sorted in the browser: folders first, names in number order. Dot files are hidden behind "Show N hidden items" (the old page showed them: in the ledger). Mounts are listed and keep their read-only rules. After a change, a folder is read again even when a read was already on its way.'
     detail: |-
       - Does:
         - One row per `os.scandir` entry, in scandir order. The server does not sort.
@@ -988,8 +988,8 @@ items:
     sources:
       - A
     status: done
-    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
-    note: Up to 2 chips in their colours, then "+N", whose tooltip lists the rest; screen readers hear every tag. On phones the chips are on the second line. Tags are added with Tags… (t), not a "+" in the cell.
+    test: web/src/apps/files/files.test.tsx › browsing › shows each entry's own tags and those from folders above, from the person's tag list, and filters by one; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: Up to 2 chips in their colours, then "+N", whose tooltip lists the rest; screen readers hear every tag. On phones the chips are on the second line. Tags are added with Tags… (t), not a "+" in the cell. They come from the person's tag list (/api/user-tags), so a change shows at once.
     detail: |-
       - Does:
         - Shows up to 2 chips, sorted, then a "+N" button.
@@ -1034,7 +1034,7 @@ items:
     sources:
       - A
     status: done
-    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    test: web/src/apps/files/files.test.tsx › browsing › shows each entry's own tags and those from folders above, from the person's tag list, and filters by one; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
     note: ?tag=<name> shows the files and folders here that carry it. A bar says "Tagged X" with "Clear filters", and the URL keeps it.
     detail: |-
       - Does:

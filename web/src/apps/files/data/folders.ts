@@ -28,6 +28,8 @@ interface Entry {
   readonly state: Signal<FolderState>;
   loadedAt: number;
   running: Promise<void> | null;
+  /** A forced read asked for while one was on its way: it runs once that one is done. */
+  again: Promise<void> | null;
   /** Entries hidden while a delete waits out its Undo window. */
   hidden: ReadonlySet<string>;
 }
@@ -39,7 +41,7 @@ export const foldersVersion = signal(0);
 function entryFor(path: string): Entry {
   let entry = folders.get(path);
   if (!entry) {
-    entry = { state: signal(INITIAL), loadedAt: 0, running: null, hidden: new Set() };
+    entry = { state: signal(INITIAL), loadedAt: 0, running: null, again: null, hidden: new Set() };
     folders.set(path, entry);
     if (folders.size > KEEP) {
       const oldest = folders.keys().next().value;
@@ -78,10 +80,24 @@ async function read(path: string, entry: Entry): Promise<void> {
   }
 }
 
-/** Read `path` now (or join a read already running). Rejects only when a shown copy could not be refreshed. */
+/**
+ * Read `path` now, or join a read already running. Forced, it never settles
+ * for a read that may have started before the change it is asked to show: it
+ * reads once more after that one. Rejects only when a shown copy could not be
+ * refreshed.
+ */
 export function loadFolder(path: string, force = false): Promise<void> {
   const entry = entryFor(path);
-  if (entry.running) return entry.running;
+  if (entry.running) {
+    if (!force) return entry.running;
+    entry.again ??= entry.running
+      .catch(() => undefined)
+      .then(() => {
+        entry.again = null;
+        return loadFolder(path, true);
+      });
+    return entry.again;
+  }
   if (!force && entry.state.value.status === 'ready' && Date.now() - entry.loadedAt < FRESH_MS) return Promise.resolve();
   entry.running = read(path, entry);
   return entry.running;

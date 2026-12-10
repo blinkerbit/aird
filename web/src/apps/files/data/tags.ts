@@ -5,7 +5,7 @@ import { signal } from '@preact/signals';
 import type { TagColor } from '@contracts/wire.generated';
 import { getEngine } from '@engine';
 import { parentPath } from '@lib/files';
-import { isRaw, list, text } from './types';
+import { isRaw, list, text, type FileEntry, type Folder } from './types';
 
 export interface FileTag {
   readonly id: number;
@@ -82,10 +82,19 @@ function toTag(raw: Readonly<Record<string, unknown>>): FileTag | null {
 }
 
 let loading: Promise<void> | null = null;
+/** A forced read asked for while one was on its way: it runs once that one is done. */
+let again: Promise<void> | null = null;
 
-/** Read the person's tags (again when `force`). */
+/** Read the person's tags (again when `force`, after any read already on its way, which may predate the change). */
 export function loadFileTags(force = false): Promise<void> {
-  if (loading) return loading;
+  if (loading) {
+    if (!force) return loading;
+    again ??= loading.then(() => {
+      again = null;
+      return loadFileTags(true);
+    });
+    return again;
+  }
   if (!force && fileTags.value.status === 'ready') return Promise.resolve();
   fileTags.value = { ...fileTags.value, status: fileTags.value.status === 'ready' ? 'ready' : 'loading' };
   loading = getEngine()
@@ -134,6 +143,25 @@ export function tagsOn(path: string, tags: readonly FileTag[] = fileTags.value.t
   return { own, inherited };
 }
 
+/** A tag as an entry shows it. */
+export interface ShownTag {
+  readonly name: string;
+  readonly color: TagColor;
+}
+
+/**
+ * The tags an entry shows: its own and those on a folder above it. Taken from
+ * the person's tag list once it is read, which follows every change at once;
+ * until then, from the folder listing.
+ */
+export function shownTags(entry: FileEntry, folder: Folder | null, state: TagsState = fileTags.value): readonly ShownTag[] {
+  if (state.status === 'ready') {
+    const { own, inherited } = tagsOn(entry.path, state.tags);
+    return [...own, ...inherited.map((item) => item.tag)].map((tag) => ({ name: tag.name, color: tag.color }));
+  }
+  return entry.tags.map((name) => ({ name, color: tagColor(folder?.tagColors[name] ?? '') }));
+}
+
 /** Tags every one of `paths` has of its own. */
 export function commonTags(paths: readonly string[], tags: readonly FileTag[] = fileTags.value.tags): FileTag[] {
   return tags.filter((tag) => paths.length > 0 && paths.every((path) => tag.paths.includes(path)));
@@ -170,4 +198,5 @@ export async function changeTags(paths: readonly string[], add: readonly number[
 export function resetTagsForTests(): void {
   fileTags.value = { status: 'idle', tags: [] };
   loading = null;
+  again = null;
 }

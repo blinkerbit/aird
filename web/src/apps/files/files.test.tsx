@@ -211,6 +211,27 @@ describe('browsing', () => {
     await waitFor(() => expect(names(pictures)).toEqual(['Work', 'photo.jpg']));
   });
 
+  it("shows each entry's own tags and those from folders above, from the person's tag list, and filters by one", async () => {
+    const server = serve();
+    server.route('GET', '/api/user-tags', () => ({
+      tags: [
+        { id: 1, name: 'plan', color: '#f59e0b', files: ['notes.txt'] },
+        { id: 2, name: 'team', color: '#3b82f6', files: ['Work'] },
+      ],
+    }));
+    const top = render(<Page path="" />);
+    const list = await listOf('Files');
+    await waitFor(() => expect(rowOf(list, 'notes.txt').textContent).toContain('plan'));
+    expect(rowOf(list, 'Work').textContent).toContain('team');
+    top.unmount();
+
+    // plan.md is in Work, so it carries "team" too, and the filter finds it.
+    render(<Page path="Work" query={{ tag: 'team' }} />);
+    const work = await listOf('Work');
+    await waitFor(() => expect(names(work)).toEqual(['plan.md']));
+    expect(screen.getByText('Tagged team')).toBeTruthy();
+  });
+
   it('shows hidden files when asked', async () => {
     serve();
     render(<Page path="" />);
