@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { createHttp } from '@engine/http';
 import { JmapClient } from '@engine/jmap/client';
 import type { JmapClientOptions } from '@engine/jmap/client';
+import type { JmapSession } from '@engine/jmap/types';
 import { FakeJmap } from '@engine/testing';
+import sessionFixture from '../fixtures/jmap/session.json';
 import type { FakeJmapOptions } from '@engine/testing';
 
 function setup(options: FakeJmapOptions = {}, extra: Partial<JmapClientOptions> = {}) {
@@ -130,8 +132,30 @@ describe('JmapClient', () => {
   it("refuses methods the session doesn't offer without asking the server", async () => {
     const { server, client } = setup();
     await client.session();
-    await expect(client.call('Principal/set', { accountId: 'a1' })).rejects.toMatchObject({ code: 'jmap', jmapType: 'unknownMethod' });
+    await expect(client.call('ContactCard/parse', { accountId: 'a1', blobIds: ['b1'] })).rejects.toMatchObject({ code: 'jmap', jmapType: 'unknownMethod' });
     expect(server.requests).toHaveLength(0);
+  });
+
+  it("sends Stalwart's own methods to an account that lists them", async () => {
+    const { server, client } = setup();
+    server.put('x:CalendarSettings', [{ id: 'singleton', workingHours: [] }]);
+    const answer = await client.call('x:CalendarSettings/get', { accountId: 'a1', ids: null });
+    expect(answer).toMatchObject({ list: [{ id: 'singleton' }] });
+    expect(server.requests.at(-1)?.using).toContain('urn:stalwart:jmap');
+    // Not to an account that doesn't (or none).
+    await expect(client.call('x:CalendarSettings/get', { accountId: 'elsewhere', ids: null })).rejects.toMatchObject({ jmapType: 'unknownMethod' });
+    await expect(client.call('x:CalendarSettings/get', { ids: null })).rejects.toMatchObject({ jmapType: 'unknownMethod' });
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it('lays out the fake session the way the recorded one is', () => {
+    const recorded = (sessionFixture as { response: { body: JmapSession } }).response.body;
+    const fake = new FakeJmap().session();
+    const names = (record: Readonly<Record<string, unknown>>) => Object.keys(record).sort((a, b) => a.localeCompare(b));
+    expect(names(fake.capabilities)).toEqual(names(recorded.capabilities));
+    const [recordedAccount] = Object.values(recorded.accounts).filter((account) => account.isPersonal);
+    expect(names(Object.values(fake.accounts)[0]?.accountCapabilities ?? {})).toEqual(names(recordedAccount?.accountCapabilities ?? {}));
+    expect(names(fake.primaryAccounts)).toEqual(names(recorded.primaryAccounts));
   });
 
   it('marks stale states as cannot_calculate_changes', async () => {

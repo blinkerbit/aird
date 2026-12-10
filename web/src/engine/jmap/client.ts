@@ -264,6 +264,19 @@ function pack(units: readonly Unit[], max: number): Unit[][] {
   return requests;
 }
 
+/**
+ * Whether the server offers the method: its capability is in the session, or
+ * in the capabilities of the account it acts on. Stalwart lists its own
+ * (urn:stalwart:jmap, for the x: methods such as x:CalendarSettings) only per account.
+ */
+function offered(session: JmapSession, method: string, args: Args): boolean {
+  const capability = capabilityFor(method);
+  if (!capability) return false;
+  if (capability in session.capabilities) return true;
+  const accountId = args.accountId;
+  return typeof accountId === 'string' && capability in (session.accounts[accountId]?.accountCapabilities ?? {});
+}
+
 function usingFor(methodCalls: readonly Invocation[]): string[] {
   const using = new Set<string>([CAPABILITIES.core]);
   for (const [method] of methodCalls) {
@@ -403,10 +416,7 @@ export class JmapClient {
   }
 
   #units(calls: readonly Pending[], session: JmapSession, limits: CoreLimits): Unit[] {
-    const missing = calls.find((pending) => {
-      const capability = capabilityFor(pending.method);
-      return !capability || !(capability in session.capabilities);
-    });
+    const missing = calls.find((pending) => !offered(session, pending.method, pending.args));
     if (missing) {
       const error = new EngineError({ code: 'jmap', jmapType: 'unknownMethod', message: `${missing.method} isn't available here.` });
       for (const pending of calls) pending.reject(error);
