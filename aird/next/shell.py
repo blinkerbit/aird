@@ -30,6 +30,7 @@ import logging
 import re
 import sqlite3
 import time
+import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,7 +51,9 @@ SECTION_ID_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 #: Shell screens that are not sections: always the new app.
 SHELL_PATHS = frozenset({"/next"})
 #: Where a new-only URL sends people whose section is off.
-OFF_URLS = {"mail": "/webmail"}
+#: Where a section's URLs send people who have it off, when no old handler takes
+#: the URL (new-only addresses such as /profile/security): its old page.
+OFF_URLS = {"mail": "/webmail", "profile": "/profile", "admin": "/admin"}
 _SEGMENT_RE = re.compile(r"^(:?)(.*?)([+*?]?)$")
 
 
@@ -454,14 +457,61 @@ def wanted(handler: Any) -> Section | str | None:
     return section if eligible else None
 
 
+def _off_url(section: Section, path: str) -> str | None:
+    """Where people with *section* off go from *path*: its old page, never *path* itself."""
+    fallback = OFF_URLS.get(section.id)
+    if not fallback or fallback.rstrip("/") == (path.rstrip("/") or "/"):
+        return None
+    return fallback
+
+
+def _login_redirect(handler: Any) -> str:
+    """Where ``@tornado.web.authenticated`` sends a signed-out request: the login URL with next=."""
+    url = handler.get_login_url()
+    if "?" in url:
+        return url
+    next_url = handler.request.full_url() if urllib.parse.urlsplit(url).scheme else handler.request.uri
+    return url + "?" + urllib.parse.urlencode({"next": next_url})
+
+
+def _page_load_without_get(handler: Any) -> bool:
+    """A page load of a section's URL that the old handler only takes as a form post.
+
+    Such a handler has no get(), so Tornado would answer 405. Before the person
+    has an Aird session (the edge let them through Authentik, but /login's
+    header sign-in hasn't run yet), send them to sign in and back, as
+    ``@authenticated`` does; people with the section off go to its old page
+    (OFF_URLS), as they do from its new-only URLs.
+    """
+    request = handler.request
+    if request.method != "GET" or not is_navigation(request) or request.path.startswith(DATA_PREFIXES):
+        return False
+    if getattr(type(handler), "get", None) is not tornado.web.RequestHandler.get:
+        return False
+    if not flags.enabled(flags.NEXT_SHELL):
+        return False
+    build = current_build()
+    section = build.section_for(request.path) if build else None
+    if section is None:
+        return False
+    if not handler.current_user:
+        handler.redirect(_login_redirect(handler))
+        return True
+    fallback = _off_url(section, request.path)
+    if fallback and not section_on(section, _username(handler), _conn(handler)):
+        handler.redirect(fallback)
+        return True
+    return False
+
+
 def maybe_serve(handler: Any) -> bool:
     """Called from ``BaseHandler.prepare``: render the new app's page when it is wanted."""
     try:
         target = wanted(handler)
+        if target is None:
+            return _page_load_without_get(handler)
     except Exception:
         logger.exception("new web app gate failed on %s; the old page stays", handler.request.path)
-        return False
-    if target is None:
         return False
     render_page(handler, target if isinstance(target, Section) else None)
     return True
@@ -525,7 +575,7 @@ def page_handler() -> type:
             build = current_build()
             section = build.section_for(self.request.path) if build else None
             if section is not None and flags.enabled(flags.NEXT_SHELL) and is_navigation(self.request):
-                fallback = OFF_URLS.get(section.id)
+                fallback = _off_url(section, self.request.path)
                 if fallback:
                     self.redirect(fallback)
                     return
