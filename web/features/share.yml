@@ -109,10 +109,13 @@ items:
     from: browse/bulk-actions.js:287, file-sheet.js:47
     status: done
     result: redesigned
-    test: 'web/src/apps/share/share.test.tsx › the section › has /share and /p2p, and Share… and Add to a share… for files; web/src/apps/share/share.test.tsx › the section › reads the selection Files hands over'
+    test: 'web/src/apps/share/share.test.tsx › the section › has /share and /p2p, and Share…, Add to a share… and Show links… for files; web/src/apps/share/share.test.tsx › the section › reads the selection Files hands over; web/src/apps/share/share.test.tsx › Share… from Files › learns a picked folder is one, makes it a live link, and says what it shared; web/src/apps/share/share.test.tsx › Share… from Files › still shares when it cannot tell, only not as a live folder; web/src/apps/share/share.test.tsx › Share… from Files › resolves with nothing when the person cancels'
     how: >-
       Action share.create on files.path selections opens the share dialog in place, with no trip
-      to /share.
+      to /share. Files' selection carries only paths, so the dialog looks up which are folders (one
+      listing per folder they are in) and a folder can still be shared live. Once a link is made
+      the action answers "Shared <name>" or "Shared N items" for Files' toast; cancelling answers
+      nothing.
   - id: share.action.add
     title: Add selected files to an existing share
     from: browse/bulk-actions.js:306 (/api/bulk add_to_share)
@@ -120,6 +123,18 @@ items:
     result: redesigned
     test: 'web/src/apps/share/share.test.tsx › Add to a share… › adds the files to the share picked, with Undo'
     how: Action share.add picks one of your shares and adds the files through /share/update.
+  - id: share.action.details
+    title: A file's links, from its "shared" mark in Files
+    from: browse.html shared-icon, browse/shares.js showShareDetails (/api/share/details)
+    status: done
+    result: redesigned
+    test: 'web/src/apps/share/share.test.tsx › Show links… (the "shared" mark in Files) › lists the links that include the path, a tag share too, and turns one off; web/src/apps/share/share.test.tsx › Show links… (the "shared" mark in Files) › says so when no link includes it; web/src/apps/share/share.test.tsx › Show links… (the "shared" mark in Files) › opens a link, or all of them, in Share; web/src/apps/share/share.test.tsx › Show links… (the "shared" mark in Files) › offers to try again when it cannot ask; web/src/apps/share/share.test.tsx › the Share screen › lists a path''s shares by the rule behind Files'' marks, or by its own when the server can''t say'
+    how: >-
+      Action share.details opens "Links to <name>": the links that include the path by the server's
+      own rule (/api/share/details, the one that sets the mark: a shared folder above it, a tag
+      share, file filters), each with Copy link and a menu (Manage, Copy code, Open link, Stop
+      sharing). Stopping a link updates the list in place; the old popup reloaded the whole page.
+      /share?path=<path> lists a path's shares by the same rule.
   # ------------------------------------------------------------------ /share: shares you made
   - id: share.mine.list
     title: Shares you made
@@ -283,7 +298,7 @@ items:
     from: file-picker.js:103-111
     status: dropped
     result: dropped
-    note: 'The picker is the shared Files picker now. /share?path=<file> lists the shares of a file, which Files can link to from its own marks; ledger entry "No \"already shared\" marks when picking files".'
+    note: 'The picker is the shared Files picker now. Files'' own "shared" marks open the file''s links in place (share.details), and /share?path=<file> lists them in Share; ledger entry "No \"already shared\" marks when picking files".'
   - id: shared.page
     title: A share's page for guests (/shared/<id>)
     from: shared_list.html, SharedListHandler
@@ -417,10 +432,13 @@ items:
     how: 'Folded away under "Connection details", as plain sentences; ledger entry "P2P: the debug panel".'
   - id: p2p.leave-guard
     title: Warn before leaving during a transfer
-    from: p2p-page.js beforeunload
+    from: p2p-page.js beforeunload, data-aird-p2p (held the old shell's reloads)
     status: done
     result: done
-    test: 'web/src/public/share/p2p/session.test.ts › P2PSession › asks before the tab closes while files wait to go'
+    test: 'web/src/public/share/p2p/session.test.ts › P2PSession › asks before the tab closes while files wait to go; web/src/apps/share/share.test.tsx › P2P signed in › holds the shell''s reloads and updates while a transfer could be cut off'
+    note: >-
+      Signed in, the session also holds the shell's automatic reloads and app updates (registerBusy)
+      while it waits in a room, links or sends.
   - id: p2p.protocol
     title: Signalling and data-channel messages
     from: p2p_handlers.py, p2p_service.py, p2p-page.js data channel

@@ -20,6 +20,7 @@
   "access.peopleShort": "{count, plural, one {# person} other {# people}}",
   "action.create": "Share…",
   "action.add": "Add to a share…",
+  "action.details": "Show links…",
   "action.manage": "Manage",
   "action.copyLink": "Copy link",
   "action.copyCode": "Copy code",
@@ -55,6 +56,7 @@
   "created.together": "{link}\nAccess code: {code}",
   "created.manage": "Manage",
   "created.done": "Done",
+  "created.toast": "{count, plural, one {Shared {name}} other {Shared # items}}",
   "detail.back": "Back",
   "detail.emptyTitle": "Nothing open",
   "detail.emptyBody": "Pick a share to see who can open it, change it, or stop sharing.",
@@ -158,5 +160,11 @@
   "revoke.title": "Stop sharing?",
   "revoke.body": "The link stops working for everyone. This can't be undone.",
   "revoke.confirm": "Stop sharing",
-  "revoke.done": "Link turned off"
+  "revoke.done": "Link turned off",
+  "details.title": "Links to {name}",
+  "details.list": "Links that include {name}",
+  "details.noneTitle": "{name} isn't shared",
+  "details.noneBody": "None of your links include it now.",
+  "details.all": "Open in Share",
+  "details.done": "Done"
 }

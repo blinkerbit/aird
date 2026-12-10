@@ -2,6 +2,7 @@
 // Android app and aird-cli use them too); Received and P2P have JSON of their
 // own under /api/share (aird/next/share/handlers.py).
 import { getEngine } from '@engine';
+import { encodePath, joinPath, parentPath } from '@lib/files';
 import type { Share } from './model';
 import { toShare } from './model';
 
@@ -25,6 +26,47 @@ export async function listShares(signal?: AbortSignal): Promise<ShareLists> {
     mine: shares.map(toShare).filter((share): share is Share => share !== null),
     withMe: withMe.map(toShare).filter((share): share is Share => share !== null),
   };
+}
+
+/** At most this many folders are listed to learn what a selection holds. */
+const MOST_FOLDERS = 8;
+
+/**
+ * Which of `paths` are folders, for callers that didn't say (Files' selection
+ * carries only paths): one listing of each folder they are in, the picker's
+ * own endpoint. Paths it couldn't learn about are missing from the answer.
+ */
+export async function folderKinds(paths: readonly string[], signal?: AbortSignal): Promise<ReadonlyMap<string, boolean>> {
+  const wanted = new Set(paths);
+  const kinds = new Map<string, boolean>();
+  const parents = [...new Set(paths.map(parentPath))].slice(0, MOST_FOLDERS);
+  await Promise.all(
+    parents.map(async (parent) => {
+      try {
+        const reply = await http().get<unknown>(`/api/files/${encodePath(parent)}`, signal ? { signal } : {});
+        const entries: unknown[] = isRaw(reply) && Array.isArray(reply['files']) ? reply['files'] : [];
+        for (const entry of entries) {
+          if (!isRaw(entry) || typeof entry['name'] !== 'string') continue;
+          const path = joinPath(parent, entry['name']);
+          if (wanted.has(path)) kinds.set(path, entry['is_dir'] === true);
+        }
+      } catch {
+        // Unknown stays unknown: it is still shared, only not offered as a live folder.
+      }
+    }),
+  );
+  return kinds;
+}
+
+/**
+ * The shares that include `path`, by the rule that sets the "shared" mark in
+ * file listings (a folder above it, a tag it has, the share's file filters).
+ * Rows are lean: no expiry or owner flags; the full ones come from /share/list.
+ */
+export async function sharesForPath(path: string, signal?: AbortSignal): Promise<Share[]> {
+  const reply = await http().get<unknown>('/api/share/details', { query: { path }, ...(signal ? { signal } : {}) });
+  const rows: unknown[] = isRaw(reply) && Array.isArray(reply['shares']) ? reply['shares'] : [];
+  return rows.map(toShare).filter((share): share is Share => share !== null);
 }
 
 export async function shareDetails(id: string, signal?: AbortSignal): Promise<Share> {

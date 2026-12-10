@@ -1,7 +1,8 @@
 // Making a share: what to share, who can open it, and the link once made.
 // Opened by "New share" on /share, by the share.create action (Files'
 // "Share…") and by the old Files page's Share buttons (airdShareCreatePrefill).
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import type { ActionResult } from '@contracts/actions';
 import { Button, IconButton } from '@kit/button';
 import { Dialog, openDialog } from '@kit/dialog';
 import type { DialogSlot } from '@kit/dialog';
@@ -9,7 +10,7 @@ import { TextField } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { navigate, pickFiles, t } from '@shell';
 import type { Created } from './api';
-import { createShare } from './api';
+import { createShare, folderKinds } from './api';
 import { registerShareIcons } from './icons';
 import type { Share } from './model';
 import { absoluteUrl, accessFields, baseName, cleanPath, settingsProblem } from './model';
@@ -25,7 +26,7 @@ export interface Shareable {
 }
 
 interface Props {
-  readonly slot: DialogSlot<Created>;
+  readonly slot: DialogSlot<Made>;
   readonly initial: readonly Shareable[];
 }
 
@@ -38,13 +39,25 @@ function merge(list: readonly Shareable[], more: readonly Shareable[]): Shareabl
 function CreateView({ slot, initial }: Readonly<Props>) {
   const [items, setItems] = useState<readonly Shareable[]>(() => merge([], initial.map((item) => ({ ...item, path: cleanPath(item.path) }))));
   const [form, setForm] = useState<FormState>(newForm);
-  const [made, setMade] = useState<Created | null>(null);
+  const [made, setMade] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const canBeLive = items.length > 0 && items.every((item) => item.isDir === true);
   const settings = settingsOf(form);
   const problemKey = settingsProblem(settings);
   const problem = problemKey && tried ? t(problemKey) : null;
+
+  // Files' "Share…" says only paths: learn which are folders, so a folder can be shared live.
+  useEffect(() => {
+    const unknown = items.filter((item) => item.isDir === null).map((item) => item.path);
+    if (!unknown.length) return;
+    const stop = new AbortController();
+    void folderKinds(unknown, stop.signal).then((kinds) => {
+      if (stop.signal.aborted || !kinds.size) return;
+      setItems((now) => now.map((item) => (item.isDir === null && kinds.has(item.path) ? { ...item, isDir: kinds.get(item.path) === true } : item)));
+    });
+    return () => stop.abort();
+  }, []);
 
   const add = async () => {
     const picked = await pickFiles({
@@ -82,7 +95,7 @@ function CreateView({ slot, initial }: Readonly<Props>) {
         allow_list: settings.allow,
         avoid_list: settings.avoid,
       });
-      setMade(created);
+      setMade({ ...created, paths: items.map((item) => item.path) });
       if (shares.value) {
         const share: Share = {
           id: created.id,
@@ -233,8 +246,20 @@ function CreateView({ slot, initial }: Readonly<Props>) {
   );
 }
 
+/** A share just made, with the paths it shares. */
+export interface Made extends Created {
+  readonly paths: readonly string[];
+}
+
 /** Open the share dialog on these files and folders; resolves with the new share, or null. */
-export function openCreateDialog(initial: readonly Shareable[] = []): Promise<Created | null> {
+export function openCreateDialog(initial: readonly Shareable[] = []): Promise<Made | null> {
   registerShareIcons();
-  return openDialog<Created>((slot) => <CreateView slot={slot} initial={initial} />);
+  return openDialog<Made>((slot) => <CreateView slot={slot} initial={initial} />);
+}
+
+/** "Share…" from another section (share.create): the dialog on these paths, and a confirmation once a share is made. */
+export async function shareSelection(initial: readonly Shareable[]): Promise<ActionResult | void> {
+  const made = await openCreateDialog(initial);
+  if (!made) return;
+  return { message: t('share.created.toast', { count: made.paths.length, name: baseName(made.paths[0] ?? '') }) };
 }
