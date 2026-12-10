@@ -6,12 +6,15 @@ import { currentLanguage, setLanguage } from '@lib/i18n';
 import { readBoot } from './boot';
 import { GuestApp } from './GuestApp';
 
+const GUEST_SPACES = ['core', 'public-booking'];
+
 async function start(): Promise<void> {
   const root = document.getElementById('app');
   if (!root) return;
   const boot = readBoot(root, globalThis.location.pathname);
-  // Words first, so the first frame is already in the guest's language.
-  await setLanguage(navigator.language.split('-')[0] ?? 'en').catch(() => undefined);
+  // Words first, so the first frame is already in the guest's language; only
+  // the kit's and this page's catalogs, not every section's.
+  await setLanguage(navigator.language.split('-')[0] ?? 'en', { spaces: GUEST_SPACES }).catch(() => undefined);
   document.documentElement.lang = currentLanguage();
   root.replaceChildren();
   render(<GuestApp boot={boot} />, root);

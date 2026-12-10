@@ -27,6 +27,10 @@
   "dayWithEvents": "{day}, events: {n}",
   "weekShort": "W{n}",
   "outOfOffice": "Out of office",
+  "alert.join": "Join",
+  "alert.open": "Open",
+  "alert.snooze": "Snooze 5 min",
+  "alert.message": "{title} · {when}",
 
   "view.day": "Day",
   "view.3day": "3 days",
@@ -273,8 +277,7 @@
   "guests.room": "Room or equipment",
   "guests.changeRole": "Change: required, optional, room",
   "guests.remove": "Remove {name}",
-  "people.users": "People in Aird",
-  "people.contacts": "Contacts",
+  "people.groups": "Contact groups",
 
   "fb.title": "When people are free",
   "fb.findTime": "Find a time",

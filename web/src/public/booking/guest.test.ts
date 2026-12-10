@@ -3,7 +3,7 @@
 // add-to-calendar links, what the server put on the page, and kind errors.
 import { describe, expect, it } from 'vitest';
 import type { BookingSlots } from '@contracts/wire.generated';
-import { EngineError } from '@engine';
+import { EngineError } from '@engine/guest';
 import { readBoot } from './boot';
 import { explain, waitText } from './errors';
 import { bookingRequest, checkDetails, type GuestDetails, isEmail, problemField } from './form';

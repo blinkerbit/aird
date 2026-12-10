@@ -59,16 +59,58 @@ export function useJmapSession(): { session: JmapSession | null; failed: boolean
 export const eventWhere = (account: string): Where => ({ source: 'jmap', account, type: 'CalendarEvent' });
 export const calendarWhere = (account: string): Where => ({ source: 'jmap', account, type: 'Calendar' });
 
-// ---- types without /query: Calendar, ParticipantIdentity -------------------
-// The gateway allows only their /get, /changes and /set, so the list comes from
-// <Type>/get with ids null; engine.watch keeps the records current, and the list
-// is asked again after our own changes, when the window gets focus, and every
-// few minutes while the page is visible.
+// ---- small types the engine lists whole: Calendar, ParticipantIdentity -------
+
+export type LoadStatus = 'loading' | 'ready' | 'error';
+
+export interface WholeList<T> {
+  readonly list: T[];
+  readonly status: LoadStatus;
+}
+
+/**
+ * Every record of a type the engine lists whole (/get ids:null), per account,
+ * kept current by the engine; refresh() asks again.
+ */
+export function useWholeLists<T extends DataRecord>(accounts: readonly string[], type: string): { lists: ReadonlyMap<string, WholeList<T>>; refresh: () => void } {
+  const engine = getEngine();
+  const key = accounts.join('|');
+  const queries = useMemo(() => accounts.map((account) => ({ account, live: engine.query({ source: 'jmap', account, type, pageSize: 500 }) })), [engine, key, type]);
+  useLayoutEffect(
+    () => () => {
+      for (const query of queries) query.live.close();
+    },
+    [queries],
+  );
+  const lists = new Map<string, WholeList<T>>();
+  for (const query of queries) {
+    const view = query.live.view.value;
+    const where: Where = { source: 'jmap', account: query.account, type };
+    const list: T[] = [];
+    for (const id of view.ids) {
+      const record = id ? engine.record<T>(where, id).value : null;
+      if (record) list.push(record);
+    }
+    lists.set(query.account, { list, status: view.status });
+  }
+  return {
+    lists,
+    refresh: () => {
+      for (const query of queries) query.live.refresh();
+    },
+  };
+}
+
+// ---- notifications: CalendarEventNotification, ShareNotification ------------
+// Listed with <Type>/get ids:null (the gateway forwards no /query for them);
+// engine.watch keeps the records current, and the list is asked again after our
+// own changes, when the window gets focus, and every few minutes while the page
+// is visible.
 
 interface Listing<T> {
   readonly ids: readonly string[];
   readonly records: ReadonlyMap<string, T>;
-  readonly status: 'loading' | 'ready' | 'error';
+  readonly status: LoadStatus;
 }
 
 const EMPTY_LISTING: Listing<never> = { ids: [], records: new Map<string, never>(), status: 'loading' };
@@ -191,7 +233,7 @@ export interface AccountEvents {
   readonly events: CalendarEvent[];
   /** Created here, not yet confirmed by the server. */
   readonly pending: CalendarEvent[];
-  readonly status: 'loading' | 'ready' | 'error';
+  readonly status: LoadStatus;
   readonly stale: boolean;
   refresh(): void;
 }
@@ -253,7 +295,8 @@ export function useEvents(accounts: readonly string[]): AccountEvents[] {
 
 /** My calendar addresses (lower-cased): the identities the server schedules as. */
 export function useMyAddresses(account: string | null, fallback: readonly (string | null | undefined)[]): ReadonlySet<string> {
-  const { list } = useListing<ParticipantIdentity & DataRecord>(account, 'ParticipantIdentity');
+  const { lists } = useWholeLists<ParticipantIdentity & DataRecord>(account ? [account] : [], 'ParticipantIdentity');
+  const list = (account ? lists.get(account)?.list : undefined) ?? [];
   const key = list.map((identity) => identity.calendarAddress).join('|') + fallback.join('|');
   return useMemo(() => {
     const out = new Set<string>();

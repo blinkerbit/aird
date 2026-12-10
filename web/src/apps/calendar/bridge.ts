@@ -9,7 +9,7 @@ export interface ScreenVerbs {
   view(view: View): void;
   newEvent(): void;
   print(): void;
-  refresh(): Promise<void>;
+  refresh(): void;
 }
 
 export const screen = signal<ScreenVerbs | null>(null);

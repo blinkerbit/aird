@@ -18,7 +18,7 @@ export interface ToolbarProps {
   readonly asideOpen: boolean;
   readonly onPrint: () => void;
   readonly onSettings: () => void;
-  readonly onRefresh: () => Promise<void>;
+  readonly onRefresh: () => void;
   readonly loading: boolean;
 }
 
@@ -35,7 +35,7 @@ export function Toolbar(props: Readonly<ToolbarProps>) {
     run: () => props.onView(view),
   }));
   const more: MenuEntry[] = [
-    { id: 'refresh', label: t('calendar.toolbar.refresh'), icon: 'refresh', run: () => void props.onRefresh() },
+    { id: 'refresh', label: t('calendar.toolbar.refresh'), icon: 'refresh', run: props.onRefresh },
     { id: 'print', label: t('calendar.toolbar.print'), icon: 'printer', run: props.onPrint },
     { id: 'settings', label: t('calendar.settings.title'), icon: 'settings', run: props.onSettings },
   ];

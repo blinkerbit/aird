@@ -1,6 +1,6 @@
 // What went wrong, in words a guest can act on (aird/next/booking/service.py
 // lists the server's reasons).
-import { isEngineError } from '@engine';
+import { isEngineError } from '@engine/guest';
 import { t } from '@lib/i18n';
 
 export type ProblemKind =

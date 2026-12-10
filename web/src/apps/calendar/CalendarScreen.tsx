@@ -30,7 +30,7 @@ import type { ScreenVerbs } from './bridge';
 import { CalendarDialog } from './CalendarDialog';
 import { canEdit, CalendarContext } from './context';
 import type { CalendarCtx, CalendarInfo, Slot } from './context';
-import { calendarAccounts, relist, sortCalendars, useCalendarSettings, useEvents, useJmapSession, useListings, useMyAddresses } from './data';
+import { calendarAccounts, sortCalendars, useCalendarSettings, useEvents, useJmapSession, useMyAddresses, useWholeLists } from './data';
 import type { AccountEvents, CalendarAccount } from './data';
 import { draftOf, newDraft } from './draft';
 import { Editor } from './Editor';
@@ -293,7 +293,7 @@ function useCalendars(accounts: readonly CalendarAccount[], accountIds: readonly
   const hiddenKey = [...hiddenNow].join('|');
   const hidden = useMemo(() => hiddenNow, [hiddenKey]);
   const myColors = useMyColors();
-  const lists = useListings<Calendar & DataRecord>(accountIds, 'Calendar');
+  const { lists, refresh } = useWholeLists<Calendar & DataRecord>(accountIds, 'Calendar');
   const records = useStable(accountIds.flatMap((id) => lists.get(id)?.list ?? []));
   const infos = useMemo(() => calendarInfos(accounts, lists, primary, myColors, hidden), [records, accounts, primary, myColors, hidden]);
   const infoMap = useMemo(() => new Map(infos.map((info) => [info.key, info])), [infos]);
@@ -301,7 +301,7 @@ function useCalendars(accounts: readonly CalendarAccount[], accountIds: readonly
   const hiddenAll = useMemo(() => new Set([...hidden, ...infos.filter((info) => info.calendar.isVisible === false).map((info) => info.key)]), [hidden, infos]);
   const toneKey = infos.map((info) => `${info.key}:${info.tone}`).join('|');
   const tone = useMemo((): Tone => (account, calendarId) => EXTRA_TONES[account] ?? infoMap.get(`${account}/${calendarId}`)?.tone ?? colorFor(calendarId), [toneKey]);
-  return { infos, infoMap, defaultCalendar, hiddenAll, tone };
+  return { infos, infoMap, defaultCalendar, hiddenAll, tone, refreshCalendars: refresh };
 }
 
 /** Birthdays from contacts and public holidays, when they're on. */
@@ -429,6 +429,7 @@ interface VerbInput {
   readonly defaultCalendar: CalendarInfo | null;
   readonly accountEvents: readonly AccountEvents[];
   readonly accountIds: readonly string[];
+  readonly refreshCalendars: () => void;
   readonly ui: ScreenUi;
 }
 
@@ -492,9 +493,9 @@ function screenVerbs(input: VerbInput) {
       if (account) ui.setDialog({ kind: 'calendar', info: null, account });
     },
     print: () => ui.setPrinting({ kind: 'range', title: rangeTitle(input.view, input.days, input.anchor, input.locale), days: input.days }),
-    refresh: async () => {
+    refresh: () => {
       for (const item of input.accountEvents) item.refresh();
-      await Promise.all(input.accountIds.map((id) => relist(id, 'Calendar')));
+      input.refreshCalendars();
     },
   };
 }
@@ -596,7 +597,7 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
   const accountIds = useMemo(() => accounts.map((account) => account.id), [accountKey]);
   const primary = accounts[0]?.id ?? null;
   const contactsAccount = session?.primaryAccounts[CAPABILITIES.contacts] ?? null;
-  const { infos, infoMap, defaultCalendar, hiddenAll, tone } = useCalendars(accounts, accountIds, primary);
+  const { infos, infoMap, defaultCalendar, hiddenAll, tone, refreshCalendars } = useCalendars(accounts, accountIds, primary);
   const accountEvents = useEvents(accountIds);
   const mine = useMyAddresses(primary, [me?.mail?.primary ?? null]);
   const stalwartSettings = useCalendarSettings(primary);
@@ -618,7 +619,7 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
   const ui = useScreenUi();
   const [asideOpen, setAsideOpen] = useState(true);
   const [drawer, setDrawer] = useState(false);
-  const verbs = screenVerbs({ view, anchor, today, now, days, zone, locale, phone: size === 'phone', infoMap, defaultCalendar, accountEvents, accountIds, ui });
+  const verbs = screenVerbs({ view, anchor, today, now, days, zone, locale, phone: size === 'phone', infoMap, defaultCalendar, accountEvents, accountIds, refreshCalendars, ui });
   useBridge({ today: verbs.today, step: verbs.stepBy, view: verbs.changeView, newEvent: verbs.newEvent, print: verbs.print, refresh: verbs.refresh });
   useEventTarget(place, primary, accountEvents, now, expansion, (occurrence) => showTarget(occurrence, verbs, zone));
   // Close the card when its event is gone.
@@ -708,7 +709,7 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
             days={days}
             occurrences={shown}
             failed={failed}
-            onRetry={() => (sessionFailed ? retrySession() : void verbs.refresh())}
+            onRetry={() => (sessionFailed ? retrySession() : verbs.refresh())}
             onMore={more}
             onStep={verbs.stepBy}
           />

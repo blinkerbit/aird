@@ -4,9 +4,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookingGuestView, BookingPublicType, BookingSlots } from '@contracts/wire.generated';
-import { stopEngine } from '@engine';
-// eslint-disable-next-line aird-web/boundaries -- tests drive the engine against FakeJmap (engine/testing/index.ts); the rule lacks the test exception for public pages
-import { type FakeJmap, startTestEngine } from '@engine/testing';
+import { createHttp } from '@engine/guest';
 import { setHttp } from './api';
 import type { GuestBoot } from './boot';
 import { GuestApp } from './GuestApp';
@@ -57,15 +55,41 @@ function viewOf(more: Partial<BookingGuestView> = {}): BookingGuestView {
   };
 }
 
-/** An error reply: FakeJmap answers a thrown Response as it is. */
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+/** An error reply: the fake server answers a thrown Response as it is. */
 function refuse(status: number, body: Readonly<Record<string, string>>): never {
-  // eslint-disable-next-line @typescript-eslint/only-throw-error -- FakeJmap's way to answer with an error
-  throw new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- the fake server's way to answer with an error
+  throw json(body, status);
 }
 
-function serve(): FakeJmap {
-  const { engine, server } = startTestEngine();
-  setHttp(engine.http);
+type Route = (request: { readonly url: URL; readonly body: unknown }) => unknown;
+
+/** Aird's /api/book as the guest pages see it: one handler per method and path. */
+class FakeServer {
+  readonly #routes = new Map<string, Route>();
+
+  route(method: string, path: string, handler: Route): void {
+    this.#routes.set(`${method} ${path}`, handler);
+  }
+
+  readonly fetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const handler = this.#routes.get(`${(init.method ?? 'GET').toUpperCase()} ${url.pathname}`);
+    if (!handler) return json({ error: 'not_found' }, 404);
+    const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+    try {
+      return json(await handler({ url, body }));
+    } catch (thrown) {
+      if (thrown instanceof Response) return thrown;
+      throw thrown;
+    }
+  };
+}
+
+function serve(): FakeServer {
+  const server = new FakeServer();
+  setHttp(createHttp({ xsrf: () => 'test-xsrf', fetch: server.fetch, base: 'http://aird.test' }));
   return server;
 }
 
@@ -94,7 +118,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   setHttp(null);
-  stopEngine();
 });
 
 describe('booking a meeting', () => {

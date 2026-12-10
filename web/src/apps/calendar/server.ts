@@ -4,8 +4,9 @@
 // the server has it, so the screens can say so instead of failing.
 import { signal } from '@preact/signals';
 import { getEngine, isEngineError } from '@engine';
-import { busyKind } from './model/freebusy';
+import type { FreeBusy } from '@contracts/wire.generated';
 import type { BusyBlock } from './model/freebusy';
+import { DAY_MS } from './model/time';
 
 type Part = 'busy' | 'principals' | 'subscriptions' | 'import' | 'holidays';
 
@@ -31,33 +32,31 @@ async function call<T>(part: Part, run: () => Promise<T>): Promise<T> {
   }
 }
 
-// ---- free/busy -----------------------------------------------------------------
+// ---- free/busy (GET /api/calendar/freebusy: busy blocks only, never details) ----
 
-interface BusyReply {
-  readonly people?: readonly { readonly address: string; readonly busy: readonly { start: string; end: string; kind?: string }[] | null }[];
-}
+/** The server's limits: people per request, and days per range. */
+export const FREEBUSY_PEOPLE = 20;
+export const FREEBUSY_DAYS = 42;
 
-/** Busy time of each address (null: unknown); throws NotAvailable without the server part. */
+/** The contract's UtcInstant: whole seconds and 'Z'. */
+const utcInstant = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
+
+/**
+ * Busy times of each address (null: not an Aird person with a calendar, or not
+ * readable just now); throws NotAvailable while the server lacks the part.
+ */
 export async function fetchBusy(addresses: readonly string[], from: number, to: number, signal?: AbortSignal): Promise<Map<string, BusyBlock[] | null>> {
   const out = new Map<string, BusyBlock[] | null>();
-  if (!addresses.length) return out;
+  const asked = [...new Set(addresses.map((address) => address.trim().toLowerCase()).filter(Boolean))].slice(0, FREEBUSY_PEOPLE);
+  if (!asked.length) return out;
+  const start = Math.floor(from / 1000) * 1000;
+  const end = Math.min(Math.ceil(to / 1000) * 1000, start + FREEBUSY_DAYS * DAY_MS);
   const reply = await call('busy', () =>
-    getEngine().http.get<BusyReply>('/api/calendar/busy', {
-      query: { from: new Date(from).toISOString(), to: new Date(to).toISOString(), people: addresses.join(',') },
-      signal,
-    }),
+    getEngine().http.get<FreeBusy>('/api/calendar/freebusy', { query: { people: asked.join(','), from: utcInstant(start), to: utcInstant(end) }, signal }),
   );
-  for (const person of reply.people ?? []) {
-    out.set(
-      person.address.toLowerCase(),
-      person.busy === null
-        ? null
-        : person.busy.map((block) => ({
-            start: Date.parse(block.start),
-            end: Date.parse(block.end),
-            kind: busyKind(block.kind),
-          })),
-    );
+  for (const address of asked) {
+    const person = reply.people[address];
+    out.set(address, person?.status === 'ok' ? person.busy.map((block) => ({ start: Date.parse(block.start), end: Date.parse(block.end), kind: 'busy' })) : null);
   }
   return out;
 }

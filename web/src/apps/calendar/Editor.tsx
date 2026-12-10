@@ -1,7 +1,7 @@
 // The full editor: every property of an event, for a new one or an existing
 // one (or one occurrence of a repeat). People who were invited (not the
 // organiser) change only their own copy: reminders, colour and busy/free.
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getEngine } from '@engine';
 import { Button, IconButton } from '@kit/button';
 import { DateField, TimeField } from '@kit/datetime';
@@ -25,10 +25,11 @@ import { spanText } from './format';
 import { copyOf, planEdit } from './model/edit';
 import type { Scope } from './model/edit';
 import { busyFromOccurrences } from './model/freebusy';
+import type { BusyBlock } from './model/freebusy';
 import type { Occurrence } from './model/occurrences';
 import { iOrganize, organizerAddress } from './model/people';
 import { isRecurring } from './model/recur';
-import { formatLocal } from './model/time';
+import { DAY_MS, formatLocal } from './model/time';
 import type { CalendarEvent } from './model/types';
 import { askNotify, report, runPlan } from './ops';
 import { FreeBusy, workHoursOf } from './pickers/FreeBusy';
@@ -37,6 +38,7 @@ import { GuestField } from './pickers/GuestField';
 import { ReminderPicker } from './pickers/ReminderPicker';
 import { RepeatPicker } from './pickers/RepeatPicker';
 import { ZonePicker } from './pickers/ZonePicker';
+import { fetchBusy } from './server';
 
 export interface EditorRequest {
   readonly draft: Draft;
@@ -82,11 +84,38 @@ function overlapsOf(cal: CalendarCtx, occurrence: Occurrence | null, span: { sta
 }
 
 /** Me (with my busy times from the calendar) and the guests (theirs come from the server). */
-function peopleOf(cal: CalendarCtx, occurrence: Occurrence | null, draft: Draft, myAddress: string | null): PersonBusy[] {
+type GuestBusy = ReadonlyMap<string, readonly BusyBlock[] | null>;
+
+function peopleOf(cal: CalendarCtx, occurrence: Occurrence | null, draft: Draft, myAddress: string | null, guestBusy: GuestBusy): PersonBusy[] {
   const list: PersonBusy[] = [{ address: myAddress ?? 'me', name: t('calendar.fb.you'), busy: busyFromOccurrences(cal.occurrences, occurrence?.key) }];
   const me = myAddress?.toLowerCase();
-  for (const guest of draft.guests) if (guest.address !== me) list.push({ address: guest.address, name: guest.name, busy: null });
+  for (const guest of draft.guests) if (guest.address !== me) list.push({ address: guest.address, name: guest.name, busy: guestBusy.get(guest.address) ?? null });
   return list;
+}
+
+/** Days of busy times fetched around the event: the grid's days and the suggestions' fortnight. */
+const BUSY_BEFORE_MS = DAY_MS;
+const BUSY_AFTER_MS = 16 * DAY_MS;
+
+/**
+ * Guests' busy times from Aird's calendar server while the grid is open (busy
+ * blocks only; people it can't read stay unknown, and so does everyone while
+ * the server lacks the part).
+ */
+function useGuestBusy(addresses: readonly string[], around: number, open: boolean): GuestBusy {
+  const [found, setFound] = useState<GuestBusy>(new Map());
+  const key = addresses.join(',');
+  const day = Math.floor(around / DAY_MS) * DAY_MS;
+  useEffect(() => {
+    if (!open || !addresses.length) return;
+    const controller = new AbortController();
+    void fetchBusy(addresses, day - BUSY_BEFORE_MS, day + BUSY_AFTER_MS, controller.signal).then(
+      (busy) => setFound(busy),
+      () => setFound(new Map()),
+    );
+    return () => controller.abort();
+  }, [key, day, open]);
+  return found;
 }
 
 // ---- saving -----------------------------------------------------------------------
@@ -392,14 +421,16 @@ interface PeopleProps {
 function PeopleSection({ draft, set, occurrence, organizer, myAddress, span, settings }: PeopleProps) {
   const cal = useCal();
   const [findTime, setFindTime] = useState(false);
-  const people = useMemo(() => peopleOf(cal, occurrence, draft, myAddress), [cal.occurrences, draft.guests, occurrence?.key, myAddress]);
+  const me = myAddress?.toLowerCase();
+  const others = draft.guests.flatMap((guest) => (guest.address === me ? [] : [guest.address]));
+  const guestBusy = useGuestBusy(others, span.start, findTime);
+  const people = useMemo(() => peopleOf(cal, occurrence, draft, myAddress, guestBusy), [cal.occurrences, draft.guests, occurrence?.key, myAddress, guestBusy]);
   const invited = draft.guests.length > 0;
   return (
     <section class="flex flex-col gap-2" aria-label={t('calendar.editor.people')}>
       <GuestField
         guests={draft.guests}
         onChange={(guests) => set({ guests })}
-        domain={myAddress ? myAddress.slice(myAddress.indexOf('@') + 1) : null}
         contactsAccount={cal.contactsAccount}
         organizer={invited ? organizer : null}
         editable
