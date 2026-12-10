@@ -1,0 +1,962 @@
+/* Chat: list, thread, messages, composer, dock and the ringing call.
+   Colours come from the theme (src/themes.css) and the shared tokens; motion
+   uses the --motion-* tokens, which reduced motion and Simple mode set to 0. */
+
+.chat-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.chat-panes {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ── Conversation list ─────────────────────────────────────────────── */
+.chat-list {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.chat-list-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.75rem 0.25rem;
+}
+.chat-list-title {
+  flex: 1;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.chat-list-tools {
+  display: flex;
+  gap: 0.25rem;
+}
+.chat-list-search {
+  padding: 0.25rem 0.75rem 0.5rem;
+}
+.chat-list-rows {
+  flex: 1;
+  min-height: 0;
+}
+.chat-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 4.25rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-field);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.chat-row:hover {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.chat-row-open,
+.chat-row-open:hover {
+  background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+}
+.chat-row-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.chat-row-top,
+.chat-row-bottom {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.chat-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-row-time {
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+.chat-row-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-row-unread .chat-row-name,
+.chat-row-unread .chat-row-preview {
+  font-weight: 700;
+  color: var(--color-base-content);
+}
+.chat-secure-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-warning) 22%, var(--color-base-100));
+  color: var(--fg-warning);
+}
+
+/* ── Thread ────────────────────────────────────────────────────────── */
+.chat-thread {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--color-base-100);
+}
+.chat-thread-empty {
+  align-items: center;
+  justify-content: center;
+}
+.chat-thread-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3.5rem;
+  padding: 0.375rem 0.75rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+.chat-thread-who {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.25rem 0.375rem;
+  border-radius: var(--radius-field);
+  text-align: start;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.chat-thread-who:hover {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.chat-thread-who:focus-visible,
+.chat-shelf-open:focus-visible,
+.chat-quote:focus-visible,
+.chat-reaction:focus-visible,
+.chat-quick-react:focus-visible,
+.chat-pinbar-main:focus-visible,
+.chat-att-image:focus-visible,
+.chat-dock-fab:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.chat-thread-names {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.chat-thread-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-thread-sub {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-thread-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.125rem;
+}
+.chat-thread-loading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0.75rem 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-info) 12%, var(--color-base-100));
+  font-size: 0.875rem;
+}
+.chat-banner p {
+  flex: 1;
+  min-width: 12rem;
+}
+.chat-banner-secure {
+  background: color-mix(in oklab, var(--color-warning) 14%, var(--color-base-100));
+}
+.chat-banner-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.chat-share-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+  font-size: 0.875rem;
+}
+
+.chat-pinbar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.75rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+}
+.chat-pinbar-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  padding: 0.25rem 0.5rem;
+  border-left: 3px solid var(--color-primary);
+  border-radius: 0.25rem;
+  text-align: start;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.chat-pinbar-main:hover {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.chat-pinbar-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--fg-accent);
+}
+.chat-pinbar-text {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Messages ──────────────────────────────────────────────────────── */
+.chat-messages-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.chat-messages {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem;
+}
+.chat-older {
+  display: flex;
+  justify-content: center;
+  min-height: 1.5rem;
+}
+.chat-start {
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+.chat-day {
+  display: flex;
+  justify-content: center;
+  margin: 0.75rem 0 0.25rem;
+}
+.chat-day span {
+  padding: 0.125rem 0.625rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100));
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.chat-msg {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.0625rem 0;
+  border-radius: var(--radius-box);
+  outline: none;
+  transition: background-color var(--motion-medium) var(--ease-standard);
+}
+.chat-msg-first {
+  margin-top: 0.5rem;
+}
+.chat-msg-mine {
+  flex-direction: row-reverse;
+}
+.chat-msg:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-primary);
+}
+.chat-msg-highlight {
+  background: color-mix(in oklab, var(--color-warning) 22%, transparent);
+}
+.chat-msg-ticked {
+  background: color-mix(in oklab, var(--color-primary) 12%, transparent);
+}
+.chat-msg-check {
+  align-self: center;
+}
+.chat-msg-avatar {
+  flex: none;
+  width: 1.75rem;
+}
+.chat-msg-stack {
+  display: flex;
+  min-width: 0;
+  max-width: min(75%, 40rem);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1875rem;
+}
+.chat-msg-mine .chat-msg-stack {
+  align-items: flex-end;
+}
+.chat-msg-name {
+  padding-inline: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--fg-accent);
+}
+.chat-bubble {
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 1.125rem;
+  overflow-wrap: anywhere;
+}
+.chat-bubble-theirs {
+  background: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100));
+  color: var(--color-base-content);
+}
+.chat-bubble-mine {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
+.chat-msg-theirs:not(.chat-msg-first) .chat-bubble {
+  border-top-left-radius: 0.375rem;
+}
+.chat-msg-theirs:not(.chat-msg-last) .chat-bubble {
+  border-bottom-left-radius: 0.375rem;
+}
+.chat-msg-mine:not(.chat-msg-first) .chat-bubble {
+  border-top-right-radius: 0.375rem;
+}
+.chat-msg-mine:not(.chat-msg-last) .chat-bubble {
+  border-bottom-right-radius: 0.375rem;
+}
+.chat-msg-local .chat-bubble {
+  opacity: 0.85;
+}
+.chat-msg-failed .chat-bubble {
+  outline: 2px solid var(--color-error);
+  outline-offset: 1px;
+}
+.chat-msg-text {
+  white-space: normal;
+  line-height: 1.4;
+}
+.chat-msg-text code {
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+  background: color-mix(in oklab, currentColor 14%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875em;
+}
+.chat-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.chat-bubble-theirs .chat-link {
+  color: var(--fg-accent);
+}
+.chat-link:hover {
+  text-decoration-thickness: 2px;
+}
+.chat-mention {
+  font-weight: 700;
+}
+.chat-token {
+  display: inline;
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+  background: color-mix(in oklab, currentColor 14%, transparent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.chat-token:hover {
+  background: color-mix(in oklab, currentColor 22%, transparent);
+}
+.chat-msg-note {
+  font-size: 0.875rem;
+  font-style: italic;
+}
+.chat-msg-note-error {
+  color: var(--fg-error);
+}
+.chat-bubble-mine .chat-msg-note-error {
+  color: inherit;
+}
+.chat-forwarded,
+.chat-edited {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+.chat-quote {
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  padding: 0.25rem 0.5rem;
+  border-left: 3px solid currentColor;
+  border-radius: 0.375rem;
+  background: color-mix(in oklab, currentColor 10%, transparent);
+  font-size: 0.8125rem;
+  text-align: start;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+button.chat-quote:hover {
+  background: color-mix(in oklab, currentColor 18%, transparent);
+}
+.chat-quote-name {
+  font-weight: 700;
+}
+.chat-quote-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.chat-quote-missing {
+  font-style: italic;
+}
+
+.chat-atts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.chat-atts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* "Download all" and "Save all": a row of their own, under the grid too. */
+.chat-att-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  grid-column: 1 / -1;
+}
+.chat-att-image {
+  display: block;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  cursor: zoom-in;
+}
+.chat-att-image img {
+  display: block;
+  width: 100%;
+  max-height: 20rem;
+  object-fit: cover;
+  transition: transform var(--motion-medium) var(--ease-standard);
+}
+.chat-att-image:hover img {
+  transform: scale(1.02);
+}
+.chat-att-video {
+  max-width: 100%;
+  max-height: 20rem;
+  border-radius: 0.75rem;
+}
+.chat-att-voice {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.chat-att-voice audio {
+  max-width: 16rem;
+  height: 2.25rem;
+}
+.chat-att-file {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 12rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.625rem;
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}
+.chat-att-file-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.chat-att-name {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-att-size {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+.chat-gif img {
+  display: block;
+  max-width: 100%;
+  max-height: 16rem;
+  height: auto;
+  border-radius: 0.75rem;
+}
+.chat-card {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 14rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.75rem;
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}
+.chat-card-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.chat-card-title {
+  font-weight: 700;
+}
+.chat-card-meta {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+.chat-local-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  font-size: 0.875rem;
+}
+.chat-local-files li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.chat-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.chat-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  border-radius: 999px;
+  background: var(--color-base-100);
+  font-size: 0.8125rem;
+  transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-instant) var(--ease-standard);
+}
+.chat-reaction:hover {
+  background: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100));
+}
+.chat-reaction:active,
+.chat-quick-react:active {
+  transform: scale(0.94);
+}
+.chat-reaction-mine {
+  border-color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 14%, var(--color-base-100));
+}
+.chat-msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.25rem;
+  font-size: 0.6875rem;
+  color: var(--fg-muted);
+}
+.chat-receipt-failed {
+  color: var(--fg-error);
+  font-weight: 600;
+}
+
+/* Hover toolbar: shown on hover and keyboard focus; long-press or the menu on touch. */
+.chat-msg-tools {
+  position: absolute;
+  top: -0.875rem;
+  z-index: var(--layer-sticky);
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border-radius: 999px;
+  background: var(--color-base-100);
+  box-shadow: var(--elevation-2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.chat-msg-theirs .chat-msg-tools {
+  right: 0.5rem;
+}
+.chat-msg-mine .chat-msg-tools {
+  left: 0.5rem;
+}
+.chat-msg:hover .chat-msg-tools,
+.chat-msg:focus-within .chat-msg-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .chat-msg-tools {
+    display: none;
+  }
+}
+.chat-quick-react {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  font-size: 1rem;
+  transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-instant) var(--ease-standard);
+}
+.chat-quick-react:hover {
+  background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+
+.chat-callnote {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 0.375rem;
+  margin: 0.5rem 0;
+  padding: 0.25rem 0.375rem 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100));
+  font-size: 0.8125rem;
+}
+.chat-msg-time {
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+}
+
+.chat-selectbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+  font-size: 0.875rem;
+}
+.chat-selectbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.chat-latest {
+  position: absolute;
+  right: 1rem;
+  bottom: 0.75rem;
+  z-index: var(--layer-sticky);
+  box-shadow: var(--elevation-2);
+}
+
+/* ── Composer ──────────────────────────────────────────────────────── */
+.chat-composer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  background: var(--color-base-100);
+}
+.chat-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+.chat-composer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+  max-width: 50%;
+}
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.5rem;
+  max-height: 12.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 18%, transparent);
+  border-radius: 1.25rem;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font: inherit;
+  line-height: 1.4;
+  resize: none;
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+.chat-input:hover {
+  border-color: color-mix(in oklab, var(--color-base-content) 32%, transparent);
+}
+.chat-input:focus-visible {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 25%, transparent);
+}
+.chat-input::placeholder {
+  color: var(--fg-muted);
+}
+.chat-contextbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-left: 3px solid var(--color-primary);
+  border-radius: 0.375rem;
+  background: color-mix(in oklab, var(--color-primary) 8%, var(--color-base-100));
+  font-size: 0.8125rem;
+}
+.chat-contextbar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-pending,
+.chat-shelf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.chat-shelf {
+  padding: 0.375rem 0.75rem 0;
+}
+.chat-chip {
+  display: inline-flex;
+  max-width: 16rem;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.125rem 0.125rem 0.5rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+  font-size: 0.8125rem;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.chat-chip:hover {
+  background: color-mix(in oklab, var(--color-base-content) 9%, var(--color-base-100));
+}
+.chat-chip-folder {
+  border-style: dashed;
+}
+.chat-chip-thumb {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.25rem;
+  object-fit: cover;
+}
+.chat-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-shelf-open {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+}
+.chat-suggest {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 100%;
+  left: 0.75rem;
+  z-index: var(--layer-popover);
+}
+.chat-suggest-list,
+.chat-suggest-note {
+  max-height: 16rem;
+  overflow-y: auto;
+  margin-bottom: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box);
+  background: var(--color-base-100);
+  box-shadow: var(--elevation-3);
+}
+.chat-suggest-note {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--fg-muted);
+}
+.chat-suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-field);
+  cursor: pointer;
+}
+.chat-suggest-item:hover {
+  background: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+}
+.chat-suggest-active,
+.chat-suggest-active:hover {
+  background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+}
+.chat-suggest-lead {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-primary) 18%, var(--color-base-100));
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.chat-suggest-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-suggest-hint {
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+.chat-drop {
+  position: absolute;
+  inset: 0.5rem;
+  z-index: var(--layer-popover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--color-primary);
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-primary) 10%, color-mix(in oklab, var(--color-base-100) 85%, transparent));
+  font-weight: 700;
+  pointer-events: none;
+}
+
+/* ── Dock, ring, in-call chat ──────────────────────────────────────── */
+.chat-dock-fab {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: var(--layer-panel);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+  box-shadow: var(--elevation-3);
+  transition: transform var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+.chat-dock-fab:hover {
+  transform: translateY(-2px);
+}
+.chat-dock-fab:active {
+  transform: scale(0.95);
+}
+.chat-dock-badge {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.25rem;
+  min-width: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--color-error);
+  color: var(--color-error-content);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+}
+.chat-dock {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.chat-dock-foot {
+  padding: 0.25rem 0.75rem 0.5rem;
+}
+.chat-ring-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  text-align: center;
+}
+.chat-ring-name {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.chat-ring-what {
+  color: var(--fg-muted);
+}
+.chat-callchat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+}
