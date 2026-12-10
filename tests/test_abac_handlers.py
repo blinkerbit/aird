@@ -344,6 +344,43 @@ class TestPolicyDecisionsWebSocket:
         handler._on_decision(event)
         handler.write_message.assert_called_once()
 
+    def test_a_closed_socket_leaves_the_bus(self):
+        from aird.core.events import EventBus, PolicyDecisionEvent, now_ts
+        from aird.handlers.abac_handlers import PolicyDecisionsWebSocket
+
+        bus = EventBus()
+        app = MagicMock()
+        app.settings = {"services": _default_services(), "event_bus": bus}
+        event = PolicyDecisionEvent("alice", "read", "/a", "permit", "ok", 1, "policy", "127.0.0.1", now_ts())
+        sockets = []
+        for _ in range(3):  # three page loads, or reconnects
+            handler = PolicyDecisionsWebSocket(app, MagicMock())
+            handler.get_current_user = MagicMock(return_value={"username": "adam", "role": "admin"})
+            handler.register_connection = MagicMock(return_value=True)
+            handler.write_message = MagicMock()
+            handler.open()
+            sockets.append(handler)
+        bus.publish(event)
+        assert all(s.write_message.call_count == 1 for s in sockets)
+        for handler in sockets[:2]:
+            handler.on_close()
+        handler.on_close()  # a second close changes nothing
+        bus.publish(event)
+        assert [s.write_message.call_count for s in sockets] == [1, 1, 2]
+        sockets[2].on_close()
+        assert bus.unsubscribe(PolicyDecisionEvent, sockets[2]._on_decision) is False
+
+    def test_a_refused_socket_closes_cleanly(self):
+        from aird.handlers.abac_handlers import PolicyDecisionsWebSocket
+
+        app = MagicMock()
+        app.settings = {"services": _default_services()}
+        handler = PolicyDecisionsWebSocket(app, MagicMock())
+        handler.get_current_user = MagicMock(return_value=None)
+        handler.close = MagicMock()
+        handler.open()
+        handler.on_close()  # never subscribed: nothing to undo
+
 
 class TestAdminHtmlHandlers:
     def test_admin_policies_page(self, admin_app, admin_request, db_conn):
