@@ -75,9 +75,10 @@ setup(
         "static/img/*",
         "static/img/**/*",
         "static/favicon.*",
+        "static/*.html",  # pwa-shell.html, the offline page
         "static/manifest.webmanifest",
         "static/vendor/swagger/*",
-        "next/contracts/*.json",
+        "next/**/*.json",  # wire contracts, and data such as calendar holidays
     ]},
     entry_points={
         "console_scripts": [

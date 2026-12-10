@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   addMonths,
+  currentZoneName,
+  formerZoneName,
+  isKnownZone,
+  RENAMED_ZONES,
   dateOrder,
   dayOfWeek,
   formatDate,
@@ -135,6 +139,18 @@ describe('parseTime', () => {
 });
 
 describe('time zones', () => {
+  it('names zones by their current names, and finds the old ones', () => {
+    expect(currentZoneName('Asia/Calcutta')).toBe('Asia/Kolkata');
+    expect(currentZoneName('Europe/Kiev')).toBe('Europe/Kyiv');
+    expect(currentZoneName('Asia/Kolkata')).toBe('Asia/Kolkata');
+    expect(currentZoneName('Mars/Olympus_Mons')).toBe('Mars/Olympus_Mons');
+    expect(formerZoneName('Asia/Kolkata')).toBe('Asia/Calcutta');
+    expect(formerZoneName('UTC')).toBeNull();
+    expect(isKnownZone('Mars/Olympus_Mons')).toBe(false);
+    // Every current name is one this runtime knows.
+    expect(Object.values(RENAMED_ZONES).filter((zone) => !isKnownZone(zone))).toEqual([]);
+  });
+
   it('converts wall time to instants', () => {
     const instant = toInstant({ year: 2026, month: 12, day: 9 }, { hour: 9, minute: 0 }, 'Asia/Kolkata');
     expect(new Date(instant).toISOString()).toBe('2026-12-09T03:30:00.000Z');

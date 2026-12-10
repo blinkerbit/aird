@@ -198,8 +198,26 @@ export class FakeJmap {
     return this.#route(method, url, body, headers);
   };
 
+  /**
+   * Laid out as Stalwart 1.2.2's behind the gateway (web/tests/fixtures/jmap/session.json):
+   * Stalwart lists its own capability (urn:stalwart:jmap, the x: methods) and
+   * principals:owner per account only.
+   */
   session(): JmapSession {
-    const caps = [CAPABILITIES.mail, CAPABILITIES.submission, CAPABILITIES.contacts, CAPABILITIES.calendars, CAPABILITIES.blob, CAPABILITIES.vacation, CAPABILITIES.sieve, CAPABILITIES.quota];
+    const caps = [
+      CAPABILITIES.mail,
+      'urn:ietf:params:jmap:mail:share',
+      CAPABILITIES.submission,
+      CAPABILITIES.contacts,
+      CAPABILITIES.calendars,
+      'urn:ietf:params:jmap:calendars:parse',
+      CAPABILITIES.principals,
+      'urn:ietf:params:jmap:principals:availability',
+      CAPABILITIES.blob,
+      CAPABILITIES.vacation,
+      CAPABILITIES.sieve,
+      CAPABILITIES.quota,
+    ];
     const capabilities: Record<string, unknown> = {
       [CAPABILITIES.core]: { ...this.#limits, maxSizeUpload: 50_000_000, maxConcurrentUpload: 4, maxConcurrentRequests: 4, maxSizeRequest: 10_000_000, collationAlgorithms: [] },
       [CAPABILITIES.gateway]: { ...this.#limits, maxSizeRequest: 10_000_000, maxSizeUpload: 50_000_000, maxConcurrentUpload: 4, requestsPerMinute: 600 },
@@ -212,10 +230,10 @@ export class FakeJmap {
           name: `${this.username}@example.com`,
           isPersonal: true,
           isReadOnly: false,
-          accountCapabilities: Object.fromEntries(caps.map((cap) => [cap, {}])),
+          accountCapabilities: Object.fromEntries([...caps, CAPABILITIES.stalwart, 'urn:ietf:params:jmap:principals:owner'].map((cap) => [cap, {}])),
         },
       },
-      primaryAccounts: Object.fromEntries(caps.map((cap) => [cap, this.accountId])),
+      primaryAccounts: Object.fromEntries([...caps, CAPABILITIES.stalwart].map((cap) => [cap, this.accountId])),
       username: this.username,
       apiUrl: '/api/mail/jmap',
       downloadUrl: '/api/mail/download/{accountId}/{blobId}/{name}?accept={type}',

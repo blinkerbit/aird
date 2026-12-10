@@ -1404,6 +1404,63 @@
       "additionalProperties": false,
       "required": ["subscriptionId"],
       "properties": { "subscriptionId": { "type": "string", "maxLength": 64 } }
+    },
+    "CalendarPrincipal": {
+      "title": "CalendarPrincipal",
+      "description": "Someone a calendar can be shared with: an active Aird person with a mailbox. id is the JMAP principal id of their Stalwart account, the key in Calendar.shareWith; name is their display name, else their username.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "username": { "type": "string" },
+        "name": { "type": "string" },
+        "address": { "type": "string" }
+      }
+    },
+    "CalendarPrincipalList": {
+      "title": "CalendarPrincipalList",
+      "description": "GET /api/calendar/principals?q=<2-128 characters: username, display name or mailbox address, case-insensitive> or ?ids=<principal ids, comma-separated, at most 20>. At most 20 people, by username; a q outside 2-128 characters gives an empty list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["principals"],
+      "properties": {
+        "principals": { "type": "array", "maxItems": 20, "items": { "$ref": "#/definitions/CalendarPrincipal" } }
+      }
+    },
+    "CalendarHoliday": {
+      "title": "CalendarHoliday",
+      "description": "One public holiday. kind: national (the country's own list; for India the central government's gazetted holidays), state (a state's or union territory's public holiday) or optional (a restricted or optional holiday).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["date", "name", "kind"],
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "kind": { "type": "string", "enum": ["national", "state", "optional"] }
+      }
+    },
+    "CalendarHolidayRegion": {
+      "title": "CalendarHolidayRegion",
+      "description": "A region with its own holiday list: for India, a state or union territory by its ISO 3166-2:IN code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "name"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z0-9]{1,3}$" },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "CalendarHolidayList": {
+      "title": "CalendarHolidayList",
+      "description": "GET /api/calendar/holidays?country=IN&region=<code, or empty for the national list>&year=<yyyy>. holidays: the region's own list (plus a national day it leaves out), or the national list when region is empty; sorted by date; empty when there is no list for that country, region and year. regions: the country's regions that have a list for any year.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["holidays", "regions"],
+      "properties": {
+        "holidays": { "type": "array", "maxItems": 400, "items": { "$ref": "#/definitions/CalendarHoliday" } },
+        "regions": { "type": "array", "maxItems": 100, "items": { "$ref": "#/definitions/CalendarHolidayRegion" } }
+      }
     }
   }
 }

@@ -6,7 +6,7 @@ import type { ComponentChildren, ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import lazy, { ErrorBoundary } from 'preact-iso/lazy';
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso/router';
-import type { RouteProps } from '@contracts/section';
+import type { RouteDef, RouteProps } from '@contracts/section';
 import { actionContext, actionsFor, createShortcuts, loadSectionActions, runAction, setLocation } from '@actions';
 import type { Binding } from '@actions';
 import { isEngineError, startEngine } from '@engine';
@@ -21,7 +21,7 @@ import { chatSocketTransport } from './live';
 import { startNotices } from './notices';
 import { startServiceWorker } from './pwa';
 import { loadSettings, registerSettings } from './settings';
-import { SHELL_ROUTES, bindRouter, boot, loadMe, mayUse, me, movedTo, readBoot, routerScope, sectionAt, sections } from './state';
+import { SHELL_ROUTES, bindRouter, boot, linkTarget, loadMe, mayUse, me, movedTo, navigate, readBoot, sectionAt, sections } from './state';
 
 const RELOADED_KEY = 'shell.reloadedFor';
 
@@ -38,14 +38,47 @@ function ChunkFailed(_props: Readonly<Partial<RouteProps>>) {
   return <ErrorState title={t('core.shell.chunkFailed')} body={t('core.shell.reload')} onRetry={() => globalThis.location.reload()} />;
 }
 
-/** A section screen that loads on first visit, and fails visibly instead of hanging. */
-function screen(load: () => Promise<{ default: ComponentType<RouteProps> }>): ComponentType<RouteProps> {
-  return lazy(() =>
-    load().catch(() => {
-      if (reloadOnce()) return new Promise<never>(() => undefined);
-      return { default: ChunkFailed };
-    }),
-  );
+const screens = new WeakMap<RouteDef['load'], ComponentType<RouteProps>>();
+
+/**
+ * A section screen that loads on first visit, and fails visibly instead of
+ * hanging. One per route: a new one each time the app draws would make the
+ * router mount the screen on show again at the next URL change.
+ */
+function screen(load: RouteDef['load']): ComponentType<RouteProps> {
+  let found = screens.get(load);
+  if (!found) {
+    found = lazy(() =>
+      load().catch(() => {
+        if (reloadOnce()) return new Promise<never>(() => undefined);
+        return { default: ChunkFailed };
+      }),
+    );
+    screens.set(load, found);
+  }
+  return found;
+}
+
+/**
+ * The router's own link handling, which pushes a link that handled its own
+ * click a second time, never matches: the shell follows links itself (useLinks).
+ */
+const NO_LINKS = /^(?!)/;
+
+/** Follows clicks on links to pages the app shows, in place, with one history entry each. */
+function useLinks(): void {
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const to = linkTarget(event);
+      if (to === null) return;
+      event.preventDefault();
+      navigate(to);
+    };
+    globalThis.addEventListener('click', onClick);
+    return () => {
+      globalThis.removeEventListener('click', onClick);
+    };
+  }, []);
 }
 
 /** Keeps a screen's crash inside the frame, with a way out (Try again, or going elsewhere). */
@@ -179,6 +212,7 @@ function AlwaysOn() {
 
 export function App() {
   useShortcuts();
+  useLinks();
   const routes = [
     ...SHELL_ROUTES.map((route) => ({ key: `shell:${route.path}`, path: route.path, component: screen(route.load) })),
     ...sections.value.flatMap((section) =>
@@ -186,7 +220,7 @@ export function App() {
     ),
   ];
   return (
-    <LocationProvider scope={routerScope.value}>
+    <LocationProvider scope={NO_LINKS}>
       <RouterBridge />
       <AppFrame>
         <ErrorBoundary>

@@ -1,6 +1,7 @@
 // The shell: which sections run here, the frame, the command bar, settings,
 // themes and browser storage.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { useEffect } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActionDef } from '@contracts/actions';
 import type { SearchProvider } from '@contracts/search';
@@ -13,7 +14,7 @@ import { readCookie, readRaw, readStored, removeStored, writeRaw, writeStored } 
 import { closeCommandBar, matchScore, openCommandBar } from '@shell/command-bar';
 import { App } from '@shell/main';
 import { getSetting, loadSettings, registerSettings, setSetting } from '@shell/settings';
-import { bindRouter, manifests, me, movedTo, navigate, routerScope, setBadge } from '@shell/state';
+import { bindRouter, boot, linkTarget, manifests, me, movedTo, navigate, readBoot, routerScope, setBadge } from '@shell/state';
 
 const view = (name: string) => () => Promise.resolve({ default: () => <p>{name} screen</p> });
 
@@ -88,6 +89,114 @@ describe('sections', () => {
     navigate('/files/docs?x=1');
     expect(route).toHaveBeenCalledWith('/files/docs?x=1', undefined);
     bindRouter(null);
+  });
+});
+
+describe('routing', () => {
+  let mounts = 0;
+  function Counted() {
+    useEffect(() => {
+      mounts += 1;
+    }, []);
+    return <p>Counted screen</p>;
+  }
+  const counted = () => Promise.resolve({ default: Counted });
+
+  it('keeps the screen on show when the app draws again (as when /api/me arrives)', async () => {
+    mounts = 0;
+    manifests.value = [{ ...MAIL, routes: [{ path: '/mail', load: counted }] }, CHAT, FILES, SECRET];
+    startTestEngine();
+    render(<App />);
+    await screen.findByText('Counted screen');
+    act(() => {
+      manifests.value = [...manifests.value];
+    });
+    act(() => navigate('/mail?view=starred'));
+    await waitFor(() => expect(globalThis.location.search).toBe('?view=starred'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.getByText('Counted screen')).toBeTruthy();
+    expect(mounts).toBe(1);
+  });
+
+  it('adds one history entry per link, also for links that navigate themselves', async () => {
+    startTestEngine();
+    render(<App />);
+    await screen.findByText('Mail screen');
+    const push = vi.spyOn(history, 'pushState');
+    const own = document.createElement('a');
+    own.href = '/mail/t1';
+    own.textContent = 'Own';
+    own.addEventListener('click', (event) => {
+      event.preventDefault();
+      navigate('/mail/t1');
+    });
+    const plain = document.createElement('a');
+    plain.setAttribute('href', '?view=starred');
+    plain.textContent = 'Plain';
+    document.body.append(own, plain);
+    try {
+      fireEvent.click(own);
+      await screen.findByText('Thread screen');
+      expect(push).toHaveBeenCalledTimes(1);
+      // A relative link to a page the app shows also stays in the app.
+      fireEvent.click(plain);
+      await waitFor(() => expect(globalThis.location.search).toBe('?view=starred'));
+      expect(globalThis.location.pathname).toBe('/mail/t1');
+      expect(push).toHaveBeenCalledTimes(2);
+    } finally {
+      own.remove();
+      plain.remove();
+    }
+  });
+
+  it('leaves the browser the links that are not for the app', () => {
+    const target = (attrs: Record<string, string>, init: MouseEventInit = {}) => {
+      const link = document.createElement('a');
+      for (const [name, value] of Object.entries(attrs)) link.setAttribute(name, value);
+      let found: string | null = 'unset';
+      // Capture runs first: read the answer, then stop the browser going anywhere.
+      const spy = (event: MouseEvent) => {
+        found = linkTarget(event);
+        event.preventDefault();
+      };
+      globalThis.addEventListener('click', spy, { capture: true });
+      document.body.append(link);
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+      globalThis.removeEventListener('click', spy, { capture: true });
+      link.remove();
+      return found;
+    };
+    expect(target({ href: '/mail/t1' })).toBe('/mail/t1');
+    expect(target({ href: '?view=all' })).toBe('/mail?view=all');
+    expect(target({ href: '/mail/t1', target: '_blank' })).toBeNull();
+    expect(target({ href: '/mail/t1', download: '' })).toBeNull();
+    expect(target({ href: '/mail/t1' }, { ctrlKey: true })).toBeNull();
+    expect(target({ href: '/mail/t1' }, { button: 1 })).toBeNull();
+    expect(target({ href: 'https://example.com/mail' })).toBeNull();
+    expect(target({ href: '/chat' })).toBeNull(); // switched off: the old page
+    expect(target({ href: '#top' })).toBeNull();
+    expect(target({})).toBeNull();
+  });
+
+  it('shows the sections the server named, before /api/me loads', () => {
+    expect(readBoot(document.createElement('div')).scope).toEqual([]);
+    const page = document.createElement('div');
+    page.dataset.scope = 'next,mail';
+    expect(readBoot(page).scope).toEqual(['next', 'mail']);
+    me.value = null;
+    const before = boot.value;
+    boot.value = { ...before, scope: ['next', 'mail'] };
+    const route = vi.fn();
+    try {
+      expect(routerScope.value.test('/mail/1')).toBe(true);
+      expect(routerScope.value.test('/files/a')).toBe(false);
+      bindRouter(route);
+      navigate('/mail?view=starred');
+      expect(route).toHaveBeenCalledWith('/mail?view=starred', undefined);
+    } finally {
+      bindRouter(null);
+      boot.value = before;
+    }
   });
 });
 

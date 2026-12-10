@@ -23,6 +23,11 @@ export type CoreEvent =
   /** New values for records the page watches; null: gone (deleted, or hidden by a pending change). */
   | { readonly type: 'records'; readonly records: readonly (readonly [key: string, value: DataRecord | null])[] }
   | { readonly type: 'view'; readonly sub: number; readonly view: QueryView }
+  /**
+   * Nothing the page has open shows these records any more: it may let go of its
+   * copies. The core sends a record again whenever something shows it after this.
+   */
+  | { readonly type: 'dropped'; readonly keys: readonly string[] }
   /** How loading watched records went. */
   | { readonly type: 'watch'; readonly sub: number; readonly status: 'loading' | 'ready' | 'error'; readonly error: EngineErrorInfo | null }
   | { readonly type: 'outbox'; readonly items: readonly OutboxItem[] }

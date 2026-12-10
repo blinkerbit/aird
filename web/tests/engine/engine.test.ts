@@ -61,6 +61,38 @@ describe('engine', () => {
     expect(engine.status.value).toMatchObject({ ready: true, leader: true, storage: 'memory' });
   });
 
+  it('keeps the records when a screen swaps a list for one that shows them too', async () => {
+    // A screen that mounts again opens its new query before the old one closes.
+    const { engine } = startTestEngine({ server: seeded() });
+    const first = await openInbox(engine);
+    const second = engine.query(INBOX);
+    first.close();
+    await vi.waitFor(() => expect(second.view.value.status).toBe('ready'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(second.view.value.ids).toEqual(['e2', 'e1']);
+    expect(engine.record(EMAIL, 'e2').value).toMatchObject({ subject: 'Lunch' });
+    expect(engine.record(EMAIL, 'e1').value).toMatchObject({ subject: 'Hello' });
+  });
+
+  it('lets go of records once nothing shows them', async () => {
+    const { engine } = startTestEngine({ server: seeded() });
+    const inbox = await openInbox(engine);
+    const before = engine.record(EMAIL, 'e2');
+    inbox.close();
+    await vi.waitFor(() => expect(engine.record(EMAIL, 'e2')).not.toBe(before));
+    expect(engine.record(EMAIL, 'e2').value).toBeUndefined();
+  });
+
+  it('sends a record again when a list shows it after nothing did', async () => {
+    const { engine } = startTestEngine({ server: seeded() });
+    const first = await openInbox(engine);
+    first.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const second = await openInbox(engine);
+    expect(second.view.value.ids).toEqual(['e2', 'e1']);
+    await vi.waitFor(() => expect(engine.record(EMAIL, 'e2').value).toMatchObject({ subject: 'Lunch' }));
+  });
+
   it('sends the query and its records in one request', async () => {
     const server = seeded();
     const { engine } = startTestEngine({ server });
