@@ -17,11 +17,22 @@ export function L(key: string, params: Readonly<Record<string, string | number>>
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in params ? String(params[name]) : whole));
 }
 
-/** A regular expression for a catalog text, with each {placeholder} matching anything. */
+const PLURAL_FORMS = ['zero', 'one', 'two', 'few', 'many', 'other'];
+
+/**
+ * A regular expression for a catalog text, with each {placeholder} matching
+ * anything. A plural key matches any of its forms: "changed 1 message" and
+ * "changed 2 messages" are both rules.ran.
+ */
 export function R(key: string): RegExp {
-  const text = catalog[key] ?? catalog[`${key}.other`] ?? key;
-  const parts = text.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return new RegExp(parts.join('.*'));
+  const texts = [catalog[key], ...PLURAL_FORMS.map((form) => catalog[`${key}.${form}`])].filter((text) => text !== undefined);
+  if (!texts.length) throw new Error(`mail catalog has no "${key}"`);
+  const pattern = (text: string) =>
+    text
+      .split(/\{\w+\}/)
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*');
+  return new RegExp(texts.map(pattern).join('|'));
 }
 
 export function address(who: Person): string {
