@@ -29,6 +29,7 @@ from typing import Any, Protocol
 
 from aird.next.booking.timeutil import UTC, duration_text, to_iso, zone
 from aird.next.calendar.busy import BusyReader, BusyTime
+from aird.next.calendar.busy import reader as shared_reader
 from aird.next.calendar.jmap import CALENDARS, PRINCIPALS, PersonJmap, Session
 from aird.next.calendar.jmap import JmapError as HostCalendarError
 
@@ -142,7 +143,10 @@ class StalwartHostCalendar:
     ) -> None:
         self._executor = executor or ThreadPoolExecutor(max_workers=4, thread_name_prefix="aird-booking-cal")
         self._jmap = PersonJmap(credentials=credentials, base_url=base_url, client_factory=client_factory)
-        self._busy = BusyReader(self._jmap)
+        if credentials is None and base_url is None and client_factory is None:
+            self._busy = shared_reader()  # the worker's one copy of each person's events, shared with free/busy
+        else:
+            self._busy = BusyReader(self._jmap)
 
     # -- the four operations (blocking) ----------------------------------------------
 

@@ -12,14 +12,16 @@ Only 127.0.0.1:28xxx is used (AIRD_STAGING=1). Everything made is removed.
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 from datetime import datetime
+from unittest import mock
 
 import pytest
 
-from aird.next import flags
-from aird.next.calendar import busy, feeds
+from aird.next import contracts, flags
+from aird.next.calendar import busy, feeds, freebusy
 from aird.next.calendar.busy import BusyReader
 from aird.next.calendar.jmap import CALENDARS, PersonJmap
 from aird.next.core.timers import TimerDefer
@@ -132,6 +134,37 @@ def test_busy_times_on_stalwart(host):
     assert ("2027-03-19T00:00:00Z", "2027-03-20T00:00:00Z", "confirmed", "off") in theirs
     assert ("2027-03-22T12:00:00Z", "2027-03-22T13:00:00Z", "unavailable", "declined") in theirs
     assert not [row for row in theirs if row[3] == "plural"]
+
+
+async def test_free_busy_on_stalwart(host):
+    jmap, session, made = host
+    run = secrets.token_hex(3)
+    utc_ = {"timeZone": "Etc/UTC"}
+    create(jmap, session, made, uid=f"a-{run}", title="Private A", start="2027-04-05T09:00:00", duration="PT1H", **utc_)
+    create(jmap, session, made, uid=f"b-{run}", title="Private B", start="2027-04-05T09:30:00", duration="PT1H", **utc_)
+    create(jmap, session, made, uid=f"c-{run}", title="Private C", start="2027-04-05T10:30:00", duration="PT30M", **utc_)
+    create(jmap, session, made, uid=f"f-{run}", title="Private free", start="2027-04-05T13:00:00", duration="PT1H",
+           freeBusyStatus="free", **utc_)  # fmt: skip
+    create(jmap, session, made, uid=f"w-{run}", title="Private weekly", start="2027-03-01T15:00:00", duration="PT1H",
+           recurrenceRule={"@type": "RecurrenceRule", "frequency": "weekly"}, **utc_)  # fmt: skip
+    freebusy.use(reader=BusyReader(jmap))
+    try:
+        with mock.patch.object(freebusy, "_resolve_all", lambda entries: dict.fromkeys(entries, "host")):  # resolve: unit-tested
+            reply = await freebusy.answer("host", [f"host@{staging_kit.DOMAIN}"], "2027-04-05T00:00:00Z", "2027-04-13T00:00:00Z")
+    finally:
+        freebusy.use()
+    try:
+        import fastjsonschema
+
+        fastjsonschema.compile(contracts.definition("FreeBusy"))(reply)
+    except ImportError:
+        pass
+    assert reply["people"][f"host@{staging_kit.DOMAIN}"] == {"status": "ok", "busy": [
+        {"start": "2027-04-05T09:00:00Z", "end": "2027-04-05T11:00:00Z"},  # overlapping and touching: one block
+        {"start": "2027-04-05T15:00:00Z", "end": "2027-04-05T16:00:00Z"},
+        {"start": "2027-04-12T15:00:00Z", "end": "2027-04-12T16:00:00Z"},
+    ]}  # fmt: skip
+    assert "Private" not in json.dumps(reply) and run not in json.dumps(reply)
 
 
 def ics(run: str, version: int) -> bytes:

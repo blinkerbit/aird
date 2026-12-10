@@ -1,4 +1,9 @@
-"""The calendar server's HTTP API (JSON; flag ``calendar_feeds``, plugin ``calendar``).
+"""The calendar server's HTTP API (JSON, plugin ``calendar``).
+
+``GET /api/calendar/freebusy?people=&from=&to=`` → FreeBusy (flag ``calendar_freebusy``;
+see :mod:`aird.next.calendar.freebusy`)
+
+ICS feeds (flag ``calendar_feeds``):
 
 ``GET  /api/calendar/subscriptions`` → ``{"subscriptions": [CalendarSubscription…]}``
 ``POST /api/calendar/subscriptions`` ``{url, name?, calendarId?, refreshMinutes?, color?}`` → 201 CalendarSubscription
@@ -14,10 +19,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from aird.next.calendar import feeds
+from aird.next import flags
+from aird.next.calendar import feeds, freebusy
 from aird.next.core.http import ApiError, NextJsonHandler
 
 ID = r"([A-Za-z0-9_-]{1,64})"
+
+
+class FreeBusyHandler(NextJsonHandler):
+    flag = flags.CALENDAR_FREEBUSY
+    plugin = freebusy.PLUGIN
+
+    async def get(self) -> None:
+        query = self.get_query_argument
+        self.send_json(await freebusy.answer(self.username, self.get_query_arguments("people"), query("from", None), query("to", None)))
 
 
 class _FeedsHandler(NextJsonHandler):
@@ -66,6 +81,7 @@ class ImportUrlHandler(_FeedsHandler):
 
 def routes() -> list[tuple[str, type]]:
     return [
+        (r"/api/calendar/freebusy", FreeBusyHandler),
         (r"/api/calendar/subscriptions", SubscriptionsHandler),
         (rf"/api/calendar/subscriptions/{ID}", SubscriptionHandler),
         (rf"/api/calendar/subscriptions/{ID}/refresh", SubscriptionRefreshHandler),
