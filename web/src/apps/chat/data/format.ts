@@ -1,5 +1,5 @@
-// Message bodies on the wire, as the old chat page writes and reads them
-// (pages/chat.js chatPlain, sanitizeMessageHtml, chatBodyHtml):
+// Message bodies on the wire, as the old chat page wrote and read them (its
+// chatPlain, sanitizeMessageHtml, chatBodyHtml):
 // * a body with formatting is a small HTML subset (strong, em, a, code, br);
 // * a body without formatting is plain text, sent as typed (not escaped).
 // The new composer is a plain textarea with Markdown-style marks (**bold**,

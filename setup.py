@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parent
 
 
 def _build_frontend_bundles() -> None:
-    """Generate the git-ignored JS bundles before packaging (fail closed).
+    """Build the git-ignored web app before packaging (fail closed).
 
-    Templates reference ``aird-core.js`` and ``share/app.js``; both are build
-    artifacts produced from ``aird/static/js`` sources, so every sdist/wheel
-    build regenerates them instead of relying on committed copies.
+    Pages load the web app under ``aird/static/app/``, a build artifact made
+    from ``web/``, so every sdist/wheel build regenerates it instead of
+    relying on a committed copy.
     """
     subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "build_frontend.py")],

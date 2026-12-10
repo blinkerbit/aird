@@ -1,4 +1,4 @@
-// Adding a passkey, as the old page did (aird/static/js/webauthn.js): options
+// Adding a passkey, as the old page did: options
 // from /api/webauthn/register/options, the browser's create(), then
 // /api/webauthn/register/verify. The PRF extension is asked for where the
 // browser has it (not on Android), so the passkey can unlock chat keys later.

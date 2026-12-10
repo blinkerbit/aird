@@ -2,9 +2,6 @@
  * Network/transfer predicates — canonical implementations.
  *
  * Main-thread transfer code uses these via `globalThis.AirdCore`.
- * NOTE: `transfer-engine/worker-lib.js` keeps small worker-realm copies of
- * `isRetryableError`/`chunkRangeCovered` because Worker `importScripts`
- * cannot load ES modules; keep them in sync with this file.
  */
 
 /** True when a failed transfer attempt is worth retrying. */

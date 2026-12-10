@@ -552,44 +552,41 @@ def http_ok(url: str) -> bool:
         return False
 
 
-BUNDLES = ("aird-core.js", "core/shim.js", "share/app.js")
+WEB_MANIFEST = Path("aird") / "static" / "app" / "manifest.json"
 
 
 def ensure_bundles(kit: Kit) -> bool:
-    """Build the checkout's generated frontend bundles when missing or stale.
+    """Build the checkout's web app when missing or stale.
 
-    aird-core.js, core/shim.js and share/app.js are git-ignored build outputs
-    (scripts/build_frontend.py, like `npm run js:build`). Production has them; a
-    fresh worktree does not, and without them today's pages half-load (chat's
-    socket helper is undefined). True when something was built.
+    aird/static/app/ is a git-ignored build output (scripts/build_frontend.py,
+    like `npm run web:build`). Production has it; a fresh worktree does not, and
+    without it the app's pages do not load. True when something was built.
     """
     script = kit.checkout / "scripts" / "build_frontend.py"
     if not script.is_file():
         return False
-    outputs = [kit.checkout / "aird" / "static" / "js" / name for name in BUNDLES]
+    manifest = kit.checkout / WEB_MANIFEST
     def digest(path: Path) -> str | None:  # contents, not mtimes: esbuild output is deterministic
         return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
-    before = [digest(p) for p in outputs]
+    before = digest(manifest)
     result = subprocess.run(["nice", "-n", "10", sys.executable, "-I", str(script)], cwd=kit.checkout,
                             capture_output=True, text=True, timeout=300)
-    after = [digest(p) for p in outputs]
-    built = [name for name, old, new in zip(BUNDLES, before, after) if new is not None and new != old]
+    after = digest(manifest)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         lines = [line.strip() for line in detail.splitlines()]
         reason = next((line for line in lines if ": ERROR: " in line), None) \
             or next((line for line in lines if "ERROR" in line or "missing" in line), lines[-1] if lines else "")
-        if after[0] is None or after[1] is None:  # aird-core.js and core/shim.js: every page needs them
-            fail(f"could not build {kit.checkout}'s frontend bundles ({', '.join(BUNDLES)}):\n{detail[-800:]}\n"
+        if after is None:
+            fail(f"could not build {kit.checkout}'s web app ({WEB_MANIFEST.parent}):\n{detail[-800:]}\n"
                  f"Run this in the checkout first: nice -n 10 npm ci --ignore-scripts --prefer-offline")
-        missing = [name for name, digest_now in zip(BUNDLES, after) if digest_now is None]
         log(f"WARNING: scripts/build_frontend.py failed: {reason}\n         "
-            + (f"{', '.join(missing)} is missing, so the pages that load it will not work" if missing
-               else "serving the bundles already there, which may be stale"))
+            "serving the web app already there, which may be stale")
+    built = after is not None and after != before
     if built:
-        log(f"built {', '.join(built)} in {kit.checkout}")
-    return bool(built)
+        log(f"built the web app in {kit.checkout}")
+    return built
 
 
 def stalwart_up() -> None:

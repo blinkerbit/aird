@@ -1,6 +1,6 @@
 // Lists, polls and meetings in chat: `#name` (list), `$$name` (poll) and
 // `//name` (meeting) tokens, optionally with a list:/poll:/meet: prefix, as
-// chat-collab-mentions.js reads them. Tokens are linked to the conversation
+// the old chat page read them. Tokens are linked to the conversation
 // on send; clicking one opens the item.
 import { getEngine } from '@engine';
 

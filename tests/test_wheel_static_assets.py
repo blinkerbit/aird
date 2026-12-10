@@ -1,6 +1,6 @@
 """Ensure release wheels ship all package data and template-referenced static assets.
 
-Marked slow: the default fixture runs ``npm run js:share`` and ``python -m build``.
+Marked slow: the default fixture runs ``python -m build`` (which builds the web app).
 Local/default pytest excludes ``slow`` (see pytest.ini). CI re-enables them and can
 pass ``AIRD_TEST_WHEEL`` to reuse the wheel already built in the workflow.
 """
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -68,10 +67,7 @@ def _source_python_modules() -> set[str]:
     for path in PKG.rglob("*.py"):
         if "__pycache__" in path.parts:
             continue
-        rel = path.relative_to(ROOT).as_posix()
-        if rel.startswith("aird/ms/"):
-            continue
-        modules.add(rel)
+        modules.add(path.relative_to(ROOT).as_posix())
     return modules
 
 
@@ -141,16 +137,6 @@ def built_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     pytest.importorskip("build")
     lock = Path(tempfile.gettempdir()) / "aird-pytest-wheel.lockdir"
     with _build_lock(lock):
-        if (ROOT / "package.json").is_file():
-            npm = shutil.which("npm")
-            if npm:
-                subprocess.run(
-                    [npm, "run", "js:share"],
-                    cwd=ROOT,
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
         out = tmp_path_factory.mktemp("dist")
         subprocess.run(
             [sys.executable, "-m", "build", "--wheel", "-o", str(out)],

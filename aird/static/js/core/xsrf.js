@@ -1,9 +1,8 @@
 /**
  * XSRF helpers — canonical implementation.
  *
- * Classic (non-module) pages keep using `globalThis.AirdCore.getXSRFToken()`;
- * the classic facade (`aird/static/js/aird-core.js`) is generated from this
- * module via `npm run js:core`, so both stay in sync.
+ * The classic transfer scripts call `globalThis.AirdCore.getXSRFToken()`; the
+ * web app puts this function there (web/src/lib/legacy/transfers/engine.ts).
  */
 
 /** Read the `_xsrf` cookie value, or '' when absent. */

@@ -112,7 +112,7 @@ interface OldEdit {
   readonly hlc: string;
 }
 
-/** What the old Lists page (aird/static/js/collab/blocks/local-db.js) left: one unsent edit, pins and preferences. */
+/** What the old Lists page left: one unsent edit, pins and preferences. */
 function leaveOldPageData(edit: OldEdit): Promise<void> {
   localStorage.setItem('aird-list-actor', 'ana:old');
   localStorage.setItem('aird-list-pins', JSON.stringify({ lists: [edit.listId], tags: ['shop'] }));
