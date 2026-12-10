@@ -385,6 +385,8 @@
     saveConfiguredPath,
     tryRestoreFromConfiguredPath,
     restoreFromConfiguredPath,
+    // For the new shell's key backup dialog (it passes null for statusEl).
+    backupToConfiguredOneDrive,
   };
 
   if (document.readyState === 'loading') {
