@@ -250,6 +250,21 @@ def test_mailbox_failure_keeps_the_account(conn, after):
     assert conn.execute("SELECT COUNT(*) FROM users WHERE username = 'ada'").fetchone()[0] == 1
 
 
+def test_welcome_letter_points_to_mail_in_aird(monkeypatch):
+    from aird.email.invite_letters import AIR_DOMAIN, welcome_letter
+
+    monkeypatch.setattr("aird.email.invite_letters.public_base_url", lambda: "https://myaird.example/")
+    _subject, text, html_body = welcome_letter(first_name="Ada", username="ada", estate=True, email="ada@example.com")
+    assert "\nMail: https://myaird.example/mail\n" in text
+    assert 'Mail: <a href="https://myaird.example/mail">https://myaird.example/mail</a>' in html_body
+    for part in (text, html_body):
+        # mail.<domain> is Stalwart's own host, not a webmail any more.
+        assert "webmail" not in part.lower() and f"mail.{AIR_DOMAIN}" not in part
+    # No mailbox, no Mail link.
+    _subject, text, html_body = welcome_letter(first_name="Ada", username="ada", estate=False, email="ada@example.com")
+    assert "/mail" not in text and "/mail" not in html_body
+
+
 # --- retired AIRD-hosted sign-up and the admin buttons -------------------------
 
 
