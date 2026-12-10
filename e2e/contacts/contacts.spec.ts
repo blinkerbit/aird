@@ -38,6 +38,8 @@ async function titlesOf(page: Page, accountId: string, id: string): Promise<unkn
 test.beforeAll(async ({ playwright }) => switchOn(playwright, ['contacts']));
 
 test('ana edits a contact, and the change is kept after a reload', async ({ page }) => {
+  // The kit's server is shared and can be slow; the list alone took 13 s under load.
+  test.setTimeout(90_000);
   const title = `Head of design ${Date.now()}`;
   await signIn(page, 'ana', '/contacts');
   const session = await page.request.get('/api/mail/jmap', { headers: { Accept: 'application/json' } });
@@ -62,15 +64,16 @@ test('ana edits a contact, and the change is kept after a reload', async ({ page
     await editor.getByRole('textbox', { name: 'Job title' }).fill(title);
     await editor.getByRole('button', { name: 'Save' }).click();
     await expect(editor).toBeHidden();
-    await expect(person.getByText(title)).toBeVisible();
+    // The job title shows in the card's details (and in the header's work line).
+    await expect(person.getByText(title, { exact: true })).toBeVisible();
 
     // Saved on the server, not just shown: it is still there after a reload.
     await expect.poll(async () => JSON.stringify(await titlesOf(page, accountId, cardId)), { timeout: 15_000 }).toContain(title);
     await page.reload();
     const reloaded = page.getByRole('article', { name: 'Priya Nair' });
-    await expect(reloaded.getByText(title)).toBeVisible({ timeout: 20_000 });
+    await expect(reloaded.getByText(title, { exact: true })).toBeVisible({ timeout: 20_000 });
     // The rest of the card is as it was.
-    await expect(reloaded.getByRole('button', { name: 'priya@client.example' })).toBeVisible();
+    await expect(reloaded.getByRole('button', { name: 'priya@client.example', exact: true })).toBeVisible();
     await expect(reloaded.getByText('Client Example Ltd').first()).toBeVisible();
   } finally {
     await jmap(page, [['ContactCard/set', { accountId, update: { [cardId]: { titles: before } } }, 's']]);
