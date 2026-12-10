@@ -186,9 +186,31 @@ def deliver(username: str, payload: dict[str, Any]) -> None:
         logger.debug("live bus publish failed", exc_info=True)
 
 
+# Bus ops another package handles: op -> module whose on_bus_frame(frame) takes
+# them, on the bus thread. It hops to its own IO loop: this worker may have no
+# live socket, so this module may not know the loop.
+BUS_ROUTES: dict[str, str] = {
+    "next_share_p2p": "aird.next.share.p2p",
+}
+
+
+def _route(module: str, frame: dict[str, Any]) -> None:
+    from aird.next.hooks import optional
+
+    try:
+        handle = optional(module, "on_bus_frame")
+        if handle is not None:
+            handle(frame)
+    except Exception:
+        logger.exception("bus frame for %s failed", module)
+
+
 def on_bus_frame(frame: dict[str, Any]) -> None:
     """A frame from another worker (called on the bus thread)."""
     op = frame.get("op")
+    if isinstance(op, str) and op in BUS_ROUTES:
+        _route(BUS_ROUTES[op], frame)
+        return
     payload = frame.get("payload")
     if not isinstance(payload, dict):
         return

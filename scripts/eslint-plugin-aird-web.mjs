@@ -2,8 +2,10 @@
 //
 //   apps/<id>    its own folder, kit, contracts, lib, '@engine', '@actions',
 //                '@query', '@shell' and the shell's parts ('@shell/parts/<name>',
-//                imported on their own like kit parts). Never another section,
-//                engine or shell internals, or the kept engines in aird/static/js.
+//                imported on their own like kit parts), and its own guest
+//                page's modules (public/<id>/**, not the page's main). Never
+//                another section, engine or shell internals, or the kept
+//                engines in aird/static/js.
 //   apps/<id>/source.ts and apps/<id>/source/**  (data sources, run in the
 //                engine worker) only '@engine/source', contracts, lib (not
 //                lib/legacy) and the section's own source files; no Preact.
@@ -11,7 +13,8 @@
 //                page may also run) only contracts, lib (not lib/legacy) and
 //                the section's own workers/ files; no Preact.
 //   public/<id>  its own folder, kit, contracts, lib, '@engine/guest' (not
-//                '@engine': guest pages start no engine).
+//                '@engine': guest pages start no engine). Never its section:
+//                that would pull the section into the guest bundle.
 //   kit          kit, contracts, lib.
 //   engine       engine, contracts, lib; only the generated source registry
 //                imports apps/<id>/source.
@@ -118,6 +121,15 @@ function check(fromRel, target) {
     case 'apps':
     case 'public': {
       if (same && tSub === sub) return null;
+      // A section may run its own guest page's code (P2P runs on both): guest
+      // modules import only kit, contracts, lib and '@engine/guest', so they
+      // are safe in a section. Not the page's entry, which mounts the page.
+      if (area === 'apps' && tArea === 'public' && tSub === sub) {
+        return t === `public/${sub}/main` ? `public/${sub}/main mounts the guest page; import the module it uses instead.` : null;
+      }
+      if (area === 'public' && tArea === 'apps' && tSub === sub) {
+        return 'Guest pages do not import their section: it would come into the guest bundle. Put what both use in the guest folder.';
+      }
       if (tArea === 'apps' || tArea === 'public') return 'Sections do not import each other. Share through contracts, actions or search providers.';
       if (['kit', 'contracts', 'lib'].includes(tArea)) return null;
       if (area === 'public') return checkGuest(t, tArea);
