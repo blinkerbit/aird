@@ -68,7 +68,7 @@ items:
     from: catalog 13. Booking (Calendly-style, new)
     sources: []
     status: done
-    test: 'web/src/apps/booking/booking.test.tsx › booking screen › declares its route, nav place and the copy-link action; meeting types › shares the first page that takes bookings with a public type'
+    test: 'web/src/apps/booking/booking.test.tsx › booking screen › declares its route, nav place and the copy-link action; web/src/apps/booking/booking.test.tsx › meeting types › shares the first page that takes bookings with a public type'
     note: 'Booking offers the action booking.copyLink ("Copy my booking link") from the command bar or while writing; it copies the first page taking bookings. Putting times into the message is Mail''s composer (section 3), which can call this action.'
     detail: (section 3).
   - id: booking.13.scheduling-polls

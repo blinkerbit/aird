@@ -10,7 +10,7 @@ items:
     sources:
       - B
     status: done
-    test: 'web/src/apps/calendar/views.test.tsx › views › shows the %s view from its link, with %i day columns; web/src/apps/calendar/views.test.tsx › views › shows the month as a grid of days with their events; web/src/apps/calendar/views.test.tsx › views › shows the agenda as a list of days; web/src/apps/calendar/views.test.tsx › views › shows only Aird list items in the tasks view; web/src/apps/calendar/views.test.tsx › views › changes the view from the view menu, keeping the day; web/src/apps/calendar/calendar.test.tsx › calendar screen › opens an event from its link and answers the invitation'
+    test: 'web/src/apps/calendar/views.test.tsx › views › shows the %s view from its link, with %i day columns; web/src/apps/calendar/views.test.tsx › views › shows the month as weeks of days with their events; web/src/apps/calendar/views.test.tsx › views › shows the agenda as a list of days; web/src/apps/calendar/views.test.tsx › views › shows only Aird list items in the tasks view; web/src/apps/calendar/views.test.tsx › views › changes the view from the view menu, keeping the day; web/src/apps/calendar/calendar.test.tsx › calendar screen › opens an event from its link and answers the invitation'
     note: 'Day, 3 days, work week, week, month, year, agenda and tasks, each at /calendar?view=<view>&date=<day>; phones open 3 days. An event''s link is /calendar?account=<id>&event=<id> (plus &rid= for one occurrence), which opens its card.'
     detail: |-
       - Month, week, day, agenda, tasks; work week; 3 days on narrow screens.
@@ -57,8 +57,9 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › creating events › saves an all-day event from the all-day lane through the quick form; web/src/apps/calendar/editing.test.tsx › creating events › offers new, full, all-day and out-of-office in an empty slot''s menu, and marks the day out of office; web/src/apps/calendar/editing.test.tsx › creating events › opens the full editor at a double-clicked time, on the quarter hour; web/src/apps/calendar/editing.test.tsx › creating events › makes an event of a dragged stretch, in quarter hours'
+    note: 'Click a slot for the quick form, double-click for the full editor, drag in quarter hours, or right-click a slot. Dragging across days in the month is built but has no unit test (pointer drags across cells).'
     detail: >-
       - Click, double-click, or drag with 15-minute snapping, into a quick editor or the full
       editor.
@@ -70,8 +71,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › the editor › saves the place, notes, busy or free, privacy and a reminder of an event; web/src/apps/calendar/editing.test.tsx › the editor › takes a typed start time, keeps the length, and warns about an overlap; web/src/apps/calendar/description.test.tsx › HTML descriptions › are edited as text, and become plain text only when edited'
+    note: 'HTML descriptions from Outlook and Google invites are edited as their text, and become plain text only when edited.'
     detail: |-
       - Title, all-day, start and end, time zone per event, calendar.
       - Location, meeting link, description, people, repeat, reminders, attachments, colour.
@@ -82,8 +84,9 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › the event card › shows where it is with a map link, and Join for its meeting link; web/src/apps/calendar/editing.test.tsx › the event card › copies its link, exports it, copies it to another calendar and duplicates it from its menu; web/src/apps/calendar/editing.test.tsx › the event card › deletes a plain event at once, and Undo brings it back; web/src/apps/calendar/editing.test.tsx › the event card › asks which events before deleting from a repeat; web/src/apps/calendar/description.test.tsx › HTML descriptions › show formatted on the card, with nothing that loads or runs'
+    note: 'HTML descriptions show through the kit''s RichText. Deletes wait while Undo shows (8 s), so Undo cancels them.'
     detail: |-
       - Shows "your time", a map link, and a Join button for Aird Meet and other services.
       - RSVP, edit, duplicate, forward, copy to another calendar or account.
@@ -93,16 +96,16 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › moving and resizing › moves an event by dragging it, and Undo puts it back; web/src/apps/calendar/editing.test.tsx › moving and resizing › moves an event to another day; web/src/apps/calendar/editing.test.tsx › moving and resizing › changes the length by dragging the bottom edge; web/src/apps/calendar/editing.test.tsx › moving and resizing › asks before moving a meeting with guests, and tells them'
     detail: '"move and notify" or "move my copy"; undo. (B)'
   - id: calendar.7.edit-rights
     title: Edit rights
     from: catalog 7. Calendar and tasks
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › edit rights › follows the calendar: write all, write own (mine and what I organise), never a copy of an Aird item; web/src/apps/calendar/editing.test.tsx › edit rights › doesn''t let me edit, delete or drag an event on a calendar shared with me to read'
     detail: "follow sharing: write all, or write own. (S)"
   - id: calendar.7.repeat
     title: Repeat
@@ -110,8 +113,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › custom repeats › makes "every 2 weeks on Monday and Wednesday" from Custom…, and says so; web/src/apps/calendar/editing.test.tsx › custom repeats › ends after a number of times; web/src/apps/calendar/model/model.test.ts › edit and delete plans › splits the series for "this and following"; web/src/apps/calendar/model/model.test.ts › edit and delete plans › writes Stalwart''s single rule, clearing an RFC 8984 list the event had; web/src/apps/calendar/model/recurrence-cases.test.ts › the repeat cases shared with the server; e2e/calendar/calendar.spec.ts › ana makes a weekly event and changes one week only'
+    note: 'Written as Stalwart 1.2.2''s single recurrenceRule (it stores an RFC 8984 recurrenceRules list but doesn''t repeat by it); both are read. The expander gives the server''s answers on the 59 shared cases in tests/next/calendar/recurrence_cases.json, which run here once that file is merged.'
     detail: presets and custom rules, a plain summary, and edit this / this and following / all. (B, S)
   - id: calendar.7.invitations
     title: Invitations
@@ -119,8 +123,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › guests › adds a typed address, and switches it between required, optional and room; web/src/apps/calendar/editing.test.tsx › guests › adds every member of a contact group at once; web/src/apps/calendar/editing.test.tsx › guests › sends a cancellation when I delete a meeting I organise; e2e/calendar/calendar.spec.ts › ana invites ben, ben says yes from the card, and ana sees his answer'
+    note: 'Guests come from contacts, groups and Aird people (the shell''s peopleSearch). Stalwart sends the invitations and cancellations.'
     detail: |-
       - People from contacts and groups, required or optional, with answer counts.
       - Stalwart emails the invitations (iMIP) and sends a cancellation on delete. (B, S)
@@ -130,8 +135,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › answering invitations › answers with a note from the card; web/src/apps/calendar/editing.test.tsx › answering invitations › answers from the list waiting for an answer; web/src/apps/calendar/editing.test.tsx › answering invitations › answers from the event''s menu; e2e/calendar/calendar.spec.ts › ana invites ben, ben says yes from the card, and ana sees his answer'
     detail: ", with a comment, from the card, the editor, the grid, the menu or a pending list. (B, S)"
   - id: calendar.7.invitation-banner-in-mail
     title: Invitation banner in mail
@@ -152,15 +157,16 @@ items:
     sources:
       - S
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › change notices › lists others'' changes and new shares; opening one opens its event; web/src/apps/calendar/calendars.test.tsx › calendars › change notices › dismisses one, then clears the rest'
     detail: others' changes (CalendarEventNotification) and new shares (ShareNotification). (S, B)
   - id: calendar.7.reminders
     title: Reminders
     from: catalog 7. Calendar and tasks
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › reminders › builds minutes, hours or days before, as a notification or an email; web/src/apps/calendar/AlwaysOn.test.tsx › calendar reminders › show the event with Join for its meeting link, and Snooze; web/src/apps/calendar/AlwaysOn.test.tsx › calendar reminders › offer Open when there is no meeting link, and come back after Snooze'
+    note: 'Stalwart fires the alarms; the server passes them on as notices, following calendarAlerts in mail.notifications (aird/next/mail/live.py). One tab shows each as a toast with Join (or Open) and Snooze; hidden tabs leave it to web push.'
     detail: |-
       - Minutes, hours or days before, as a notification or an email.
       - Defaults per calendar.
@@ -172,8 +178,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › managing calendars › adds a calendar from the side column; web/src/apps/calendar/calendars.test.tsx › calendars › managing calendars › renames a calendar and sets its default reminders in its settings; web/src/apps/calendar/calendars.test.tsx › calendars › managing calendars › recolours, makes default and reorders from the options menu; web/src/apps/calendar/calendars.test.tsx › calendars › managing calendars › keeps my own colour for a calendar I can''t change; web/src/apps/calendar/calendars.test.tsx › calendars › managing calendars › hides a calendar''s events with its checkbox and shows them again; web/src/apps/calendar/calendars.test.tsx › calendars › managing calendars › deletes a calendar only once its name is typed; web/src/apps/calendar/calendars.test.tsx › calendars › managing calendars › offers no delete for the default calendar'
     detail: |-
       - Create, rename, colour, set default, default reminders, delete, reorder.
       - Your own colour for shared calendars; subscribe or hide them. (B, S)
@@ -183,16 +189,18 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › sharing › changes, adds and removes who a calendar is shared with; web/src/apps/calendar/calendars.test.tsx › calendars › sharing › says when the server can''t find people to share with yet'
+    note: 'Finding people to add uses /api/calendar/principals, which the booking server is building; until it''s here the dialog says so, and existing shares can still be changed.'
     detail: free/busy only, read, read & write, or manager. (B, S)
   - id: calendar.7.working-hours
     title: Working hours
     from: catalog 7. Calendar and tasks
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › working hours › saves working hours in Stalwart''s calendar settings; web/src/apps/calendar/calendars.test.tsx › calendars › working hours › reads working hours, and falls back to 9 to 5 on work days; web/src/apps/calendar/calendars.test.tsx › calendars › working hours › leaves working hours alone when other settings are saved; web/src/apps/calendar/calendars.test.tsx › calendars › working hours › says when working hours can''t be set on this server'
+    note: 'Kept in Stalwart''s x:CalendarSettings. Stalwart lists its capability per account only, and the engine then refuses x: methods (asked of the foundation); until that''s fixed the settings say working hours can''t be set yet.'
     detail: a Stalwart setting; free/busy reports time outside them as unavailable. (S)
   - id: calendar.7.ics-subscriptions
     title: ICS subscriptions
@@ -200,8 +208,9 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › subscriptions › subscribes to a webcal link, checked on a schedule; web/src/apps/calendar/calendars.test.tsx › calendars › subscriptions › lists how each feed''s last check went, and words the server''s refusals; web/src/apps/calendar/calendars.test.tsx › calendars › subscriptions › says when the server can''t subscribe yet, and offers a one-off import'
+    note: 'Built to the CalendarSubscription contract. The server part (flag calendar_feeds) is on next/booking-server; until it''s merged the dialog offers a one-off import.'
     detail: "with a refresh interval; webcal links; import once or subscribe. (B, A: Aird fetches the
       feeds)"
   - id: calendar.7.extra-calendars
@@ -209,8 +218,9 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows contacts'' birthdays when Birthdays is on; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows India''s national holidays when the server has no holiday list; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows the server''s holiday list, optional ones marked; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › marks a day out of office from the month view''s day menu'
+    note: 'State holiday lists come from /api/calendar/holidays, which the booking server is building; until then India''s national holidays are built in.'
     detail: |-
       - Birthdays from contacts, company calendars, an out-of-office block. (B)
       - Holiday calendars for India, national and by state. (New)
@@ -220,16 +230,17 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › free/busy › shows a guest''s busy time from the server and suggests five free times; web/src/apps/calendar/calendars.test.tsx › calendars › free/busy › shows a guest the server can''t read as not known, never free; web/src/apps/calendar/calendars.test.tsx › calendars › free/busy › says it can''t tell when the server has no free/busy yet; web/src/apps/calendar/model/model.test.ts › free/busy › merges busy blocks and suggests free times in working hours'
+    note: 'Busy blocks only, from GET /api/calendar/freebusy (flag calendar_freebusy; on next/booking-server). Asked for by week, 400 ms after a change, as the server answers 30 asks a minute.'
     detail: per attendee; "suggest times" (5 slots); a scheduling grid. (B, S)
   - id: calendar.7.time-zones
     title: Time zones
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › time zones › finds a zone by its city, under either of its names; web/src/apps/calendar/calendars.test.tsx › calendars › time zones › shows times in a pinned zone, and floating times as they are'
     detail: display zone automatic or pinned; a searchable zone per event; floating times kept. (B)
   - id: calendar.7.second-time-zone
     title: Second time zone
@@ -259,8 +270,9 @@ items:
     title: Import and export
     from: catalog 7. Calendar and tasks
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › import and export › imports the events chosen from an .ics file, sending no invitations; web/src/apps/calendar/calendars.test.tsx › calendars › import and export › makes a parsed event a new one: the server''s fields dropped, the repeat as Stalwart repeats by it; web/src/apps/calendar/calendars.test.tsx › calendars › import and export › exports a whole calendar as an .ics file; web/src/apps/calendar/editing.test.tsx › the event card › copies its link, exports it, copies it to another calendar and duplicates it from its menu'
+    note: 'Importing from a URL uses /api/calendar/import-url (on next/booking-server); until it''s merged the dialog says so and file imports work.'
     detail: |-
       - Import .ics from a file or a URL, choosing which events; no invitations are sent. (B, S)
       - Export a single event (B) or a whole calendar (New).
