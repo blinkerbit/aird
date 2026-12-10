@@ -14,6 +14,7 @@ from typing import Protocol, Callable, Any
 from aird.handlers.base_handler import (
     BaseHandler,
     XSRFTokenMixin,
+    _check_and_deny_action,
     require_action,
     require_feature_flag,
     require_modify_access,
@@ -25,6 +26,7 @@ from aird.core.content_disposition import attachment_content_disposition
 from aird.core.fast_upload import FastUploadWriter
 from aird.core.transfer_native import try_start_native_socket_upload
 from aird.core.browse_paths import mounts_for_username, write_blocked_reason
+from aird.core.folder_size import compute_folder_size
 from aird.core.mmap_handler import MMapFileHandler
 from aird.core.zip_download import ZipDownloadError, build_zip_file, collect_zip_entries
 from aird.utils.util import sanitize_cloud_filename, is_feature_enabled, get_file_size_safe
@@ -128,6 +130,12 @@ def _strip_tag_owner_prefix(rel: str) -> str:
     if first.startswith("@") and len(first) > 1:
         return rest
     return rel
+
+
+def _is_a_root(abspath: str, confine: str) -> bool:
+    """A person's home folder, or a mount's or tag owner's top folder: never deleted,
+    renamed or moved away, however the path is spelled ("", "/", "a/..", "@owner")."""
+    return os.path.normpath(abspath) == os.path.normpath(confine)
 
 
 def _deny_write_rel(handler, *rels, as_target: bool = False) -> bool:
@@ -310,6 +318,29 @@ def _query_arg(query_args: dict, name: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
+# Storage quota on deletes
+# ---------------------------------------------------------------------------
+
+
+def _quota_bytes_freed(abspath: str) -> int:
+    """What deleting *abspath* (a file or a whole folder) gives back to the storage quota.
+
+    0 while storage quotas are off, so nothing walks a folder for no reason.
+    """
+    if not is_feature_enabled("storage_quotas", False):
+        return 0
+    if os.path.isdir(abspath):
+        return compute_folder_size(abspath)[0]
+    return get_file_size_safe(abspath)
+
+
+def _give_back_quota(get_service, db_conn, login: str | None, freed: int) -> None:
+    """Credit *freed* bytes back to *login* (quota is kept under the login, as uploads reserve it)."""
+    if freed > 0 and login:
+        get_service("quota_service").update_used_bytes(db_conn, login, -freed)
+
+
+# ---------------------------------------------------------------------------
 # Helpers for bulk actions (reduce cognitive complexity)
 # ---------------------------------------------------------------------------
 
@@ -317,10 +348,15 @@ def _query_arg(query_args: dict, name: str) -> str | None:
 def _bulk_delete_one(
     abspath, _path, db_conn, get_display_username, remote_ip, get_service, root_dir=None
 ):
-    """Perform delete for one path. Return None on success, error message string on failure."""
+    """Perform delete for one path. Return None on success, error message string on failure.
+
+    *get_display_username* gives the person's login here (_run_bulk_path_action's
+    _actor), which the audit log and the storage quota both use.
+    """
     if os.path.isdir(abspath):
         if not is_feature_enabled("folder_delete", True):
             return FOLDER_DELETE_DISABLED_LOWER
+        freed = _quota_bytes_freed(abspath)
         try:
             shutil.rmtree(abspath)
             get_service("audit_service").log(
@@ -335,6 +371,7 @@ def _bulk_delete_one(
     else:
         if not is_feature_enabled("file_delete", True):
             return FILE_DELETE_DISABLED_LOWER
+        freed = _quota_bytes_freed(abspath)
         try:
             os.remove(abspath)
             get_service("audit_service").log(
@@ -346,6 +383,7 @@ def _bulk_delete_one(
             )
         except OSError as e:
             return str(e)
+    _give_back_quota(get_service, db_conn, get_display_username(), freed)
     return None
 
 
@@ -951,7 +989,9 @@ class DeleteHandler(BaseHandler):
             self.set_status(400)
             self.write(FOLDER_NOT_EMPTY)
             return False
+        freed = _quota_bytes_freed(abspath)
         shutil.rmtree(abspath)
+        _give_back_quota(self.get_service, self.db_conn, get_username_string_for_db(self) or self.get_display_username(), freed)
         self.audit("folder_delete", path_to_rel(abspath, get_user_root(self)))
         return True
 
@@ -959,12 +999,9 @@ class DeleteHandler(BaseHandler):
         """Delete a file. Returns True if handled (caller should return early on failure)."""
         if not self.require_feature("file_delete", True, body=FILE_DELETE_DISABLED):
             return False
-        file_size = get_file_size_safe(abspath)
+        freed = _quota_bytes_freed(abspath)
         os.remove(abspath)
-        if is_feature_enabled("storage_quotas", False) and file_size > 0:
-            self.get_service("quota_service").update_used_bytes(
-                self.db_conn, get_username_string_for_db(self) or self.get_display_username(), -file_size
-            )
+        _give_back_quota(self.get_service, self.db_conn, get_username_string_for_db(self) or self.get_display_username(), freed)
         self.audit("file_delete", path_to_rel(abspath, get_user_root(self)))
         return True
 
@@ -976,7 +1013,12 @@ class DeleteHandler(BaseHandler):
         if _deny_write_rel(self, path, as_target=True):
             return
         abspath, confine = resolve_handler_rel(self, path)
-        if not abspath or not confine or not is_within_root(abspath, confine):
+        if (
+            not abspath
+            or not confine
+            or not is_within_root(abspath, confine)
+            or _is_a_root(abspath, confine)
+        ):
             self.set_status(403)
             self.write(ACCESS_DENIED)
             return
@@ -1036,6 +1078,7 @@ class RenameHandler(BaseHandler):
             or not new_confine
             or not is_within_root(abspath, confine)
             or not is_within_root(new_abspath, new_confine)
+            or _is_a_root(abspath, confine)
         ):
             self.set_status(403)
             self.write(ACCESS_DENIED)
@@ -1058,8 +1101,14 @@ class RenameHandler(BaseHandler):
         self.respond_mutation(FILES_URL_STRING + parent if parent else FILES_URL_STRING)
 
 
-def _resolve_copy_move_paths(handler, path: str, dest: str) -> tuple[str, str] | None:
-    """Validate copy/move path pair; write error response and return None on failure."""
+def _resolve_copy_move_paths(
+    handler, path: str, dest: str, *, source_may_be_root: bool = True
+) -> tuple[str, str] | None:
+    """Validate copy/move path pair; write error response and return None on failure.
+
+    A move passes source_may_be_root=False: a home or mount's top folder can be
+    copied, never moved away.
+    """
     if not path or not dest:
         handler.set_status(400)
         handler.write(INVALID_REQUEST_PATH_DEST)
@@ -1075,6 +1124,7 @@ def _resolve_copy_move_paths(handler, path: str, dest: str) -> tuple[str, str] |
         or not dest_confine
         or not is_within_root(src_abs, src_confine)
         or not is_within_root(dest_abs, dest_confine)
+        or (not source_may_be_root and _is_a_root(src_abs, src_confine))
     ):
         handler.set_status(403)
         handler.write(ACCESS_DENIED_SHORT)
@@ -1150,7 +1200,7 @@ class MoveHandler(BaseHandler):
     def post(self):
         path = self.get_argument("path", "").strip()
         dest = self.get_argument("dest", "").strip()
-        resolved = _resolve_copy_move_paths(self, path, dest)
+        resolved = _resolve_copy_move_paths(self, path, dest, source_may_be_root=False)
         if resolved is None:
             return
         src_abs, dest_abs = resolved
@@ -1231,8 +1281,14 @@ class DownloadZipHandler(XSRFTokenMixin, BaseHandler):
             self.write("Failed to create zip archive")
 
 
-def _validate_bulk_path(path, root: str, mounts=None) -> tuple[str | None, str | None]:
-    """Return (abspath, error) — error is non-None if path is invalid."""
+def _validate_bulk_path(
+    path, root: str, mounts=None, *, as_target: bool = False
+) -> tuple[str | None, str | None]:
+    """Return (abspath, error) — error is non-None if path is invalid.
+
+    *as_target*: the action changes the path itself (delete), so it must not be
+    a home or mount's top folder, nor inside a read-only mount, as for /delete.
+    """
     from aird.core.browse_paths import resolve_rel
 
     if not isinstance(path, str):
@@ -1240,6 +1296,10 @@ def _validate_bulk_path(path, root: str, mounts=None) -> tuple[str | None, str |
     path = path.strip().strip("/")
     abspath, confine = resolve_rel(root, path, mounts or [])
     if not abspath or not confine or not is_within_root(abspath, confine):
+        return None, ACCESS_DENIED_LOWER
+    if as_target and (
+        _is_a_root(abspath, confine) or write_blocked_reason(path, mounts or [], as_target=True)
+    ):
         return None, ACCESS_DENIED_LOWER
     if not os.path.exists(abspath):
         return None, NOT_FOUND_LOWER
@@ -1255,7 +1315,7 @@ def _run_bulk_path_action(
     mounts,
     remote_ip: str,
 ) -> dict:
-    abspath, path_err = _validate_bulk_path(path, root, mounts)
+    abspath, path_err = _validate_bulk_path(path, root, mounts, as_target=action == "delete")
     display_path = path.strip().strip("/") if isinstance(path, str) else path
     if path_err:
         return {"path": display_path, "ok": False, "error": path_err}
@@ -1296,6 +1356,9 @@ class BulkHandler(BaseHandler):
             self.write(INVALID_JSON)
             return
         action = (data.get("action") or "").strip().lower()
+        # Deleting is its own permission, as on /delete (this route checks file.write).
+        if action == "delete" and _check_and_deny_action(self, "file.delete", None):
+            return
         paths = data.get("paths")
         if not isinstance(paths, list) or not paths:
             self.set_status(400)

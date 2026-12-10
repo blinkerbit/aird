@@ -802,6 +802,41 @@ class TestFileStreamHandlerExtended:
             await handler.open("missing.txt")
         handler.close.assert_called_with(code=1003, reason="File not found")
 
+    def _open_patches(self, lines, denied=False):
+        return (
+            patch.object(FileStreamHandler.connection_manager, "add_connection", return_value=True),
+            patch("os.path.abspath", return_value="/root/log"),
+            patch("aird.handlers.api_handlers.is_within_root", return_value=True),
+            patch("os.path.isfile", return_value=True),
+            patch("aird.handlers.api_handlers.aiofiles.open", return_value=_MockAioLinesCM(lines)),
+            patch("aird.handlers.base_handler.ws_access_denied", return_value=denied),
+        )
+
+    @pytest.mark.asyncio
+    async def test_open_needs_file_read(self):
+        # As /api/files and downloads: the policy engine has its say on file.read.
+        handler = make_file_stream_ws_handler()
+        handler.get_current_user = MagicMock(return_value={"username": "u"})
+        handler.get_argument = MagicMock(side_effect=lambda key, default=None: default)
+        patches = self._open_patches(["secret\n"], denied=True)
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as check:
+            await handler.open("log.txt")
+        handler.close.assert_called_with(code=1008, reason="Access denied")
+        check.assert_called_once_with(handler, "file.read", resource_path="log.txt")
+        handler.write_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_lines_keep_their_indentation(self):
+        handler = make_file_stream_ws_handler()
+        handler.get_current_user = MagicMock(return_value={"username": "u"})
+        handler.get_argument = MagicMock(side_effect=lambda key, default=None: default)
+        patches = self._open_patches(["def f():\n", "    return 1\r\n", "\tdone \n"])
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
+            await handler.open("log.txt")
+            await _cancel_stream_task(handler)
+        sent = [json.loads(call.args[0])["data"] for call in handler.write_message.call_args_list]
+        assert sent == ["def f():", "    return 1", "\tdone "]
+
     @pytest.mark.asyncio
     async def test_open_invalid_n_lines_uses_default(self):
         handler = make_file_stream_ws_handler()
@@ -953,6 +988,20 @@ class TestFileStreamHandlerExtended:
                 json.dumps({"action": "stream_file", "file_path": "x"})
             )
         handler.write_message.assert_called_with(
+            json.dumps({"type": "error", "message": "Forbidden path"})
+        )
+
+    @pytest.mark.asyncio
+    async def test_handle_stream_file_needs_file_read(self):
+        handler = make_file_stream_ws_handler()
+        handler.get_current_user = MagicMock(return_value={"username": "u"})
+        with patch(
+            "aird.handlers.api_handlers.resolve_handler_rel", return_value=("/root/a.txt", "/root")
+        ), patch("aird.handlers.api_handlers.is_within_root", return_value=True), patch(
+            "aird.handlers.base_handler.ws_access_denied", return_value=True
+        ):
+            await handler._handle_stream_file_action({"file_path": "a.txt"})
+        handler.write_message.assert_called_once_with(
             json.dumps({"type": "error", "message": "Forbidden path"})
         )
 
@@ -1297,3 +1346,141 @@ class TestSuperSearchWebSocketHandlerExtended:
             "aird.handlers.api_handlers.is_valid_websocket_origin", return_value=True
         ):
             assert handler.check_origin("http://h") is True
+
+
+class TestSuperSearchLimits:
+    """/search/ws: the super_search flag, file.read, idle time, caps, and error text."""
+
+    @staticmethod
+    def _signed_in():
+        handler = make_ws_handler(SuperSearchWebSocketHandler)
+        handler.get_current_user = MagicMock(return_value={"username": "u"})
+        return handler
+
+    @staticmethod
+    def _frames(handler):
+        return [json.loads(c[0][0]) for c in handler.write_message.call_args_list if c[0]]
+
+    def test_off_refuses_at_open(self):
+        from aird.handlers.api_handlers import SEARCH_OFF
+
+        handler = self._signed_in()
+        with patch("aird.handlers.api_handlers.is_feature_enabled", return_value=False), patch.object(
+            SuperSearchWebSocketHandler.connection_manager, "add_connection"
+        ) as add:
+            handler.open()
+        assert self._frames(handler) == [{"type": "error", "message": SEARCH_OFF}]
+        handler.close.assert_called_once_with(code=1008, reason="Super Search is off")
+        add.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_off_refuses_a_search_on_an_open_socket(self):
+        handler = self._signed_in()
+        with patch("aird.handlers.api_handlers.is_feature_enabled", return_value=False):
+            await handler.on_message(json.dumps({"pattern": "*.txt", "search_text": "q"}))
+        handler.close.assert_called_once_with(code=1008, reason="Super Search is off")
+        assert handler.search_task is None
+
+    @pytest.mark.asyncio
+    async def test_a_message_and_a_sent_frame_count_as_activity(self):
+        handler = self._signed_in()
+        with patch.object(SuperSearchWebSocketHandler.connection_manager, "update_activity") as seen:
+            await handler.on_message("not-json{")
+            assert seen.call_count == 1
+            handler.send_match("a.txt", 1, "a line", "line")
+            assert seen.call_count == 2
+
+    def test_long_lines_are_cut_around_the_match(self):
+        from aird.handlers.api_handlers import SEARCH_MAX_LINE_CHARS, _search_line_excerpt
+
+        line = "a" * 3000 + "needle" + "b" * 3000 + "\n"
+        cut = _search_line_excerpt(line, "needle")
+        assert "needle" in cut and cut.startswith("…") and cut.endswith("…")
+        assert len(cut) <= SEARCH_MAX_LINE_CHARS + 2
+        assert _search_line_excerpt("  short line \n", "line") == "short line"
+        assert _search_line_excerpt("needle" + "x" * 3000, "needle").startswith("needle")
+
+    @pytest.mark.asyncio
+    async def test_binary_files_are_skipped(self, tmp_path):
+        handler = self._signed_in()
+        (tmp_path / "blob.bin").write_bytes(b"\x89PNG\x00\x00needle\n")
+        (tmp_path / "notes.txt").write_text("a needle here\n")
+        assert await handler._search_file_content(tmp_path / "blob.bin", "blob.bin", "needle") == 0
+        assert await handler._search_file_content(tmp_path / "notes.txt", "notes.txt", "needle") == 1
+
+    @pytest.mark.asyncio
+    async def test_a_search_stops_at_the_cap(self, tmp_path):
+        handler = self._signed_in()
+        (tmp_path / "a.txt").write_text("needle\n" * 2)
+        (tmp_path / "b.txt").write_text("needle\n" * 5)
+        (tmp_path / "c.txt").write_text("needle\n" * 5)
+        with patch("aird.handlers.api_handlers.SEARCH_MAX_MATCHES", 3):
+            matches, _files = await handler._run_search_walk(pathlib.Path(tmp_path), "*.txt", "needle")
+            handler._send_search_completion(matches, _files)
+        sent = [f for f in self._frames(handler) if f["type"] == "match"]
+        assert matches == 3 and len(sent) == 3
+        assert self._frames(handler)[-1]["capped"] is True
+
+    @pytest.mark.asyncio
+    async def test_files_the_policy_wont_let_them_read_are_left_out(self, tmp_path):
+        handler = self._signed_in()
+        (tmp_path / "secret.txt").write_text("needle\n")
+        (tmp_path / "open.txt").write_text("needle\n")
+        handler._read_denied = lambda action, path: action == "file.read" and path == "secret.txt"
+        root = pathlib.Path(tmp_path)
+        assert await handler._search_one_file(root / "secret.txt", root, "secret.txt", "*", "needle", 0) == (0, False)
+        assert await handler._search_one_file(root / "open.txt", root, "open.txt", "*", "needle", 0) == (1, True)
+        assert {f.get("file_path") for f in self._frames(handler)} == {"open.txt"}
+
+    @pytest.mark.asyncio
+    async def test_each_search_asks_for_a_fresh_policy_check(self):
+        handler = self._signed_in()
+        checker = MagicMock(return_value=False)
+        handler._sent = 7
+        with patch("aird.handlers.api_handlers.ws_access_checker", return_value=checker), patch.object(
+            handler, "_run_search_walk", new_callable=AsyncMock, return_value=(0, 0)
+        ):
+            await handler.perform_search("*.txt", "q", "content")
+        assert handler._read_denied is checker and handler._sent == 0
+
+    @pytest.mark.asyncio
+    async def test_a_failed_search_keeps_its_details_in_the_log(self):
+        from aird.handlers.api_handlers import SEARCH_FAILED
+
+        handler = self._signed_in()
+        with patch.object(
+            handler, "_run_search_walk", new_callable=AsyncMock, side_effect=OSError("/srv/aird/alice/private: denied")
+        ):
+            await handler.perform_search("*.txt", "q", "content")
+        assert self._frames(handler)[-1] == {"type": "error", "message": SEARCH_FAILED}
+
+
+class TestWsAccessChecker:
+    def test_nothing_to_check_while_the_policy_engine_is_off(self):
+        from aird.handlers.base_handler import ws_access_checker
+
+        with patch("aird.handlers.base_handler.is_feature_enabled", return_value=False):
+            assert ws_access_checker(MagicMock()) is None
+
+    def test_one_lookup_object_answers_many_paths(self):
+        from aird.handlers.base_handler import ws_access_checker
+
+        pep = MagicMock()
+        pep.check_access.side_effect = lambda action, resource_path=None: MagicMock(is_deny=resource_path == "no.txt")
+        with patch("aird.handlers.base_handler.is_feature_enabled", return_value=True), patch(
+            "aird.handlers.base_handler._WebSocketPEP", return_value=pep
+        ) as made:
+            denied = ws_access_checker(MagicMock())
+            assert denied("file.read", "no.txt") is True
+            assert denied("file.read", "yes.txt") is False
+        made.assert_called_once()
+
+    def test_a_failing_check_counts_as_allowed(self):
+        from aird.handlers.base_handler import ws_access_checker
+
+        pep = MagicMock()
+        pep.check_access.side_effect = RuntimeError("pdp down")
+        with patch("aird.handlers.base_handler.is_feature_enabled", return_value=True), patch(
+            "aird.handlers.base_handler._WebSocketPEP", return_value=pep
+        ):
+            assert ws_access_checker(MagicMock())("file.read", "a.txt") is False

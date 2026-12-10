@@ -1,7 +1,7 @@
 // openSocket: one set of rules for every socket a section opens.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSocket, SOCKET_AUTH_REFUSED, type SocketClose } from '@engine';
-import { retryDelay, socketUrl } from '@engine/socket';
+import { retryDelay, socketUrl, SOCKET_TRY_LATER } from '@engine/socket';
 import { fakeSockets, type FakeSockets } from '@engine/testing';
 
 let sockets: FakeSockets;
@@ -35,6 +35,13 @@ describe('retryDelay', () => {
     expect(retryDelay(3, () => 1)).toBe(4000);
     expect(retryDelay(10, () => 1)).toBe(30_000);
     expect(retryDelay(10, () => 0)).toBe(15_000);
+  });
+
+  it('doubles from 1 min up to 5 min when the server is full', () => {
+    expect(retryDelay(1, () => 1, true)).toBe(60_000);
+    expect(retryDelay(1, () => 0, true)).toBe(30_000);
+    expect(retryDelay(3, () => 1, true)).toBe(240_000);
+    expect(retryDelay(10, () => 1, true)).toBe(300_000);
   });
 });
 
@@ -93,9 +100,104 @@ describe('openSocket', () => {
 
     sockets.last().accept();
     expect(opens).toHaveBeenCalledTimes(2);
-    sockets.last().drop(1001); // opened: back to the first delay
+    sockets.last().push({ hello: true }); // a frame proves it works: back to the first delay
+    sockets.last().drop(1001);
     vi.advanceTimersByTime(1000);
     expect(sockets.opened).toHaveLength(4);
+  });
+
+  it('keeps backing off while the server accepts and drops it at once', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    openSocket('/ws/policy-decisions');
+    for (const wait of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]) {
+      sockets.last().accept();
+      sockets.last().drop(1011);
+      const count = sockets.opened.length;
+      vi.advanceTimersByTime(wait - 1);
+      expect(sockets.opened).toHaveLength(count);
+      vi.advanceTimersByTime(1);
+      expect(sockets.opened).toHaveLength(count + 1);
+    }
+  });
+
+  it('keeps backing off when the server sends an error frame and closes on purpose', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    openSocket('/ws/policy-decisions');
+    for (const wait of [1000, 2000, 4000, 8000]) {
+      sockets.last().accept();
+      sockets.last().push({ type: 'error', message: 'Database unavailable' });
+      sockets.last().drop(1011, 'Database unavailable');
+      const count = sockets.opened.length;
+      vi.advanceTimersByTime(wait - 1);
+      expect(sockets.opened).toHaveLength(count);
+      vi.advanceTimersByTime(1);
+      expect(sockets.opened).toHaveLength(count + 1);
+    }
+  });
+
+  it('starts the waits over once a connection stayed open a while or sent a frame', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    openSocket('/ws/policy-decisions');
+    sockets.last().drop(1006);
+    vi.advanceTimersByTime(1000);
+    sockets.last().drop(1006);
+    vi.advanceTimersByTime(2000);
+    expect(sockets.opened).toHaveLength(3); // the next wait would be 4 s
+
+    sockets.last().accept();
+    vi.advanceTimersByTime(10_000); // open long enough to count as working
+    sockets.last().drop(1006);
+    vi.advanceTimersByTime(1000);
+    expect(sockets.opened).toHaveLength(4);
+
+    sockets.last().accept();
+    vi.advanceTimersByTime(9000); // not long enough, and silent: the wait grows
+    sockets.last().drop(1006);
+    vi.advanceTimersByTime(1999);
+    expect(sockets.opened).toHaveLength(4);
+    vi.advanceTimersByTime(1);
+    expect(sockets.opened).toHaveLength(5);
+
+    sockets.last().accept();
+    sockets.last().pushBinary(new ArrayBuffer(1)); // any frame proves it works
+    sockets.last().drop(1006);
+    vi.advanceTimersByTime(1000);
+    expect(sockets.opened).toHaveLength(6);
+  });
+
+  it('waits minutes, not seconds, when the server is full (1013)', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    const closes: SocketClose[] = [];
+    openSocket('/ws/policy-decisions', { onClose: (info) => closes.push(info) });
+    sockets.last().drop(1006);
+    vi.advanceTimersByTime(1000);
+    // The server says it is full the way Aird does: an error frame, then 1013.
+    for (const wait of [60_000, 120_000, 240_000, 300_000, 300_000]) {
+      sockets.last().accept();
+      sockets.last().push({ type: 'error', message: 'Connection limit exceeded. Please try again later.' });
+      sockets.last().drop(SOCKET_TRY_LATER, 'Connection limit exceeded');
+      const count = sockets.opened.length;
+      vi.advanceTimersByTime(wait - 1);
+      expect(sockets.opened).toHaveLength(count);
+      vi.advanceTimersByTime(1);
+      expect(sockets.opened).toHaveLength(count + 1);
+    }
+    expect(closes.every((info) => info.retrying)).toBe(true);
+
+    // Let in at last: after a while there, being turned away waits 1 min again,
+    sockets.last().accept();
+    vi.advanceTimersByTime(10_000);
+    sockets.last().drop(SOCKET_TRY_LATER);
+    vi.advanceTimersByTime(59_999);
+    expect(sockets.opened).toHaveLength(7);
+    vi.advanceTimersByTime(1);
+    expect(sockets.opened).toHaveLength(8);
+    // and once it works, an ordinary drop waits 1 s.
+    sockets.last().accept();
+    sockets.last().push({ hello: true });
+    sockets.last().drop(1006);
+    vi.advanceTimersByTime(1000);
+    expect(sockets.opened).toHaveLength(9);
   });
 
   it('stops for good when the server refuses who we are (1008)', () => {
@@ -134,6 +236,24 @@ describe('openSocket', () => {
     again.close();
     vi.advanceTimersByTime(60_000);
     expect(sockets.opened).toHaveLength(2);
+  });
+
+  it('stays closed when onClose itself calls close()', () => {
+    const closes: SocketClose[] = [];
+    const socket = openSocket('/ws/policy-decisions', {
+      onClose: (info) => {
+        closes.push(info);
+        socket.close();
+      },
+    });
+    sockets.last().accept();
+    sockets.last().drop(1006);
+    expect(closes).toEqual([{ code: 1006, reason: '', retrying: true }]);
+    expect(socket.state).toBe('closed');
+    expect(vi.getTimerCount()).toBe(0); // no reconnect waiting
+    vi.advanceTimersByTime(10 * 60_000);
+    globalThis.dispatchEvent(new Event('online'));
+    expect(sockets.opened).toHaveLength(1);
   });
 
   it('reconnects at once when the browser comes back online', () => {

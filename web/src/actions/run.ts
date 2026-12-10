@@ -5,7 +5,7 @@ import type { ActionContext, ActionDef } from '@contracts/actions';
 import { confirmDialog } from '@kit/dialog';
 import { toast } from '@kit/toast';
 import { t } from '@lib/i18n';
-import { actionContext, applies } from './registry';
+import { actionContext, applies, ensureAction } from './registry';
 
 /** Ids of actions running now: their buttons show a spinner. */
 export const runningActions = signal<ReadonlySet<string>>(new Set());
@@ -47,4 +47,14 @@ export async function runAction(def: ActionDef, ctx: ActionContext = actionConte
   } finally {
     setRunning(def.id, false);
   }
+}
+
+/**
+ * Run an action by id, also another section's ('share.create' from Files): loads
+ * that section's actions first when nobody has yet. Resolves false when no
+ * section the person may use has it, and otherwise as runAction does.
+ */
+export async function runActionById(id: string, ctx: ActionContext = actionContext.value): Promise<boolean> {
+  const def = await ensureAction(id);
+  return def ? runAction(def, ctx) : false;
 }

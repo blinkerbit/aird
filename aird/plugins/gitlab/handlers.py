@@ -57,7 +57,6 @@ _TOKEN_ONLY = frozenset({"token_user", "admin_token"})
 _ERR_ACCESS_DENIED = "Access denied"
 _ERR_NO_BINDING = "No GitLab binding for this folder"
 _ERR_NO_TOKEN = "Configure a GitLab token for this account"
-_ERR_BINDING_OR_TOKEN = "GitLab binding or token missing"
 _ERR_COMMENT_NOT_FOUND = "Comment not found"
 
 
@@ -213,8 +212,14 @@ def _enrich_board_issue(
     notes = []
     events = []
     if iid:
-        notes = list_issue_notes(host, token, project, int(iid)) or []
-        events = list_label_events(host, token, project, int(iid)) or []
+        try:
+            notes = list_issue_notes(host, token, project, int(iid)) or []
+            events = list_label_events(host, token, project, int(iid)) or []
+        except GitlabError as exc:
+            if exc.status not in (403, 404):
+                raise  # a refused token, rate limit or GitLab down fails the board at once
+            # One issue's history missing or hidden leaves its ages blank, not the board.
+            notes, events = [], []
     labels = [
         (lab.get("name") if isinstance(lab, dict) else str(lab))
         for lab in (issue.get("labels") or [])
@@ -270,12 +275,56 @@ def _refresh_other_board_caches(
     return extra
 
 
+def _gitlab_failed(handler: BaseHandler, exc: GitlabError) -> None:
+    """The reply for an error from GitLab. Never 401: the web app reads 401 as
+    "signed out of Aird", and here it only means GitLab refused the token."""
+    if exc.status == 401:
+        handler.set_status(409)
+        handler.write({"error": "GitLab refused this account's token", "code": "gitlab_token_refused"})
+        return
+    if 400 <= exc.status < 500:
+        handler.set_status(exc.status)
+        handler.write({"error": exc.message, "code": "gitlab_error"})
+        return
+    handler.set_status(502)
+    handler.write({"error": exc.message, "code": "gitlab_unavailable"})
+
+
+def _no_token(handler: BaseHandler) -> None:
+    # 409, not 401: a missing GitLab token is setup to do, not a signed-out session.
+    handler.set_status(409)
+    handler.write({"error": _ERR_NO_TOKEN, "code": "gitlab_token_missing"})
+
+
+def _no_binding_or_token(handler: BaseHandler, binding) -> None:
+    if not binding:
+        handler.set_status(404)
+        handler.write({"error": _ERR_NO_BINDING, "code": "gitlab_no_binding"})
+    else:
+        _no_token(handler)
+
+
+def _json_body(handler: BaseHandler) -> dict | None:
+    """The request's JSON object, or None after answering (413 when too large)."""
+    try:
+        body = handler.parse_json_body()
+    except tornado.web.HTTPError as exc:
+        handler.set_status(exc.status_code)
+        handler.write(
+            {
+                "error": exc.reason or "Invalid request",
+                "code": "too_large" if exc.status_code == 413 else "bad_request",
+            }
+        )
+        return None
+    return body if isinstance(body, dict) else {}
+
+
 def _gl_call(handler: BaseHandler, fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
     except GitlabError as exc:
-        handler.set_status(exc.status if 400 <= exc.status < 500 else 502)
-        handler.write({"error": exc.message})
+        _gitlab_failed(handler, exc)
         return None
 
 
@@ -324,9 +373,8 @@ class GitlabTokenHandler(BaseHandler, XSRFTokenMixin):
         access = _need_access(self, owner_proxy=True)
         if not access:
             return
-        try:
-            body = self.parse_json_body()
-        except tornado.web.HTTPError:
+        body = _json_body(self)
+        if body is None:
             return
         token = str(body.get("token") or "").strip()
         if not token or len(token) > GITLAB_TOKEN_MAX_LEN:
@@ -372,9 +420,8 @@ class GitlabBindingHandler(BaseHandler, XSRFTokenMixin):
         access = _need_access(self, write=True)
         if not access:
             return
-        try:
-            body = self.parse_json_body()
-        except tornado.web.HTTPError:
+        body = _json_body(self)
+        if body is None:
             return
         fields, err = _binding_fields_from_body(body)
         if err:
@@ -448,8 +495,7 @@ class GitlabPipelinesHandler(BaseHandler):
             self.write({"error": _ERR_NO_BINDING})
             return
         if not token:
-            self.set_status(401)
-            self.write({"error": _ERR_NO_TOKEN})
+            _no_token(self)
             return
         pipes = _gl_call(
             self, list_pipelines, binding["gitlab_host"], token, binding["code_project"]
@@ -496,8 +542,7 @@ class GitlabIssuesForPathHandler(BaseHandler):
             self.write({"error": _ERR_NO_BINDING})
             return
         if not token:
-            self.set_status(401)
-            self.write({"error": _ERR_NO_TOKEN})
+            _no_token(self)
             return
         self.write({"issues_by_name": mapped, "cache": gitlab_cache.cache_meta(
             self.db_conn,
@@ -521,8 +566,7 @@ class GitlabCachedIssuesHandler(BaseHandler):
             self.write({"error": _ERR_NO_BINDING})
             return
         if not token:
-            self.set_status(401)
-            self.write({"error": _ERR_NO_TOKEN})
+            _no_token(self)
             return
         project = binding.get("issues_project") or binding.get("code_project")
         key = gitlab_cache.project_key(binding["gitlab_host"], project)
@@ -568,18 +612,21 @@ class GitlabRefreshHandler(BaseHandler, XSRFTokenMixin):
             self.write({"error": _ERR_NO_BINDING})
             return
         if not token:
-            self.set_status(401)
-            self.write({"error": _ERR_NO_TOKEN})
+            _no_token(self)
             return
         host = binding["gitlab_host"]
         project = binding.get("issues_project") or binding.get("code_project")
-        result = gitlab_cache.refresh_project_cache(
-            self.db_conn,
-            owner_username=access.owner_username,
-            host=host,
-            issues_project=project,
-            token=token,
-        )
+        try:
+            result = gitlab_cache.refresh_project_cache(
+                self.db_conn,
+                owner_username=access.owner_username,
+                host=host,
+                issues_project=project,
+                token=token,
+            )
+        except GitlabError as exc:
+            _gitlab_failed(self, exc)
+            return
         admin_boards = gitlab_settings.get_settings(self.db_conn).get("boards") or []
         extra = _refresh_other_board_caches(
             self.db_conn,
@@ -669,8 +716,7 @@ class GitlabMrsHandler(BaseHandler):
             return
         binding, token = _binding_and_token(self, access)
         if not binding or not token:
-            self.set_status(404 if not binding else 401)
-            self.write({"error": _ERR_BINDING_OR_TOKEN})
+            _no_binding_or_token(self, binding)
             return
         data = _gl_call(
             self, list_mrs, binding["gitlab_host"], token, binding["code_project"]
@@ -691,8 +737,7 @@ class GitlabMrItemHandler(BaseHandler):
             return
         binding, token = _binding_and_token(self, access)
         if not binding or not token:
-            self.set_status(404 if not binding else 401)
-            self.write({"error": _ERR_BINDING_OR_TOKEN})
+            _no_binding_or_token(self, binding)
             return
         try:
             mr_iid = int(iid)
@@ -730,13 +775,14 @@ class GitlabMrNotesHandler(BaseHandler, XSRFTokenMixin):
             return
         binding, token = _binding_and_token(self, access)
         if not binding or not token:
-            self.set_status(404 if not binding else 401)
-            self.write({"error": _ERR_BINDING_OR_TOKEN})
+            _no_binding_or_token(self, binding)
+            return
+        body = _json_body(self)
+        if body is None:
             return
         try:
-            body = self.parse_json_body()
             mr_iid = int(iid)
-        except (tornado.web.HTTPError, TypeError, ValueError):
+        except (TypeError, ValueError):
             self.set_status(400)
             self.write({"error": "Invalid request"})
             return
@@ -779,8 +825,7 @@ class GitlabBoardHandler(BaseHandler):
             return
         binding, token = _binding_and_token(self, access)
         if not binding or not token:
-            self.set_status(404 if not binding else 401)
-            self.write({"error": _ERR_BINDING_OR_TOKEN})
+            _no_binding_or_token(self, binding)
             return
         host = binding["gitlab_host"]
         project = binding.get("issues_project") or binding["code_project"]
@@ -794,16 +839,20 @@ class GitlabBoardHandler(BaseHandler):
         aird_comments = gitlab_db.list_comments(
             self.db_conn, access.owner_username, access.rel_path
         )
-        enriched = [
-            _enrich_board_issue(
-                host=host,
-                token=token,
-                project=project,
-                issue=issue,
-                aird_comments=aird_comments,
-            )
-            for issue in issues
-        ]
+        try:
+            enriched = [
+                _enrich_board_issue(
+                    host=host,
+                    token=token,
+                    project=project,
+                    issue=issue,
+                    aird_comments=aird_comments,
+                )
+                for issue in issues
+            ]
+        except GitlabError as exc:
+            _gitlab_failed(self, exc)
+            return
         self.write(
             {
                 "board": board or None,
@@ -842,9 +891,8 @@ class GitlabCommentsHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(403)
             self.write({"error": "A logged-in user account is required to comment"})
             return
-        try:
-            body = self.parse_json_body()
-        except tornado.web.HTTPError:
+        body = _json_body(self)
+        if body is None:
             return
         text = str(body.get("body") or "")
         issue_iid = body.get("gitlab_issue_iid")
@@ -873,6 +921,23 @@ class GitlabCommentsHandler(BaseHandler, XSRFTokenMixin):
         self.write({"comment": comment})
 
 
+def _comment_access(handler: BaseHandler, comment: dict) -> PathAccess | None:
+    """Access to the file *comment* is on: its owner's own folder, or a share of it.
+
+    resolve_access() without a share gives every signed-in person their own
+    folder at that path, so the comment's owner has to match too; otherwise
+    anyone who knows a comment id could edit, delete or promote it.
+    """
+    access = resolve_access(
+        handler,
+        path=comment["file_rel_path"],
+        share_id=(handler.get_argument("share_id", "") or "").strip() or None,
+    )
+    if not access or access.owner_username != comment.get("owner_username"):
+        return None
+    return access
+
+
 class GitlabCommentItemHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db
@@ -885,18 +950,13 @@ class GitlabCommentItemHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(404)
             self.write({"error": _ERR_COMMENT_NOT_FOUND})
             return
-        access = resolve_access(
-            self,
-            path=comment["file_rel_path"],
-            share_id=(self.get_argument("share_id", "") or "").strip() or None,
-        )
+        access = _comment_access(self, comment)
         if not access or not access.can_write:
             self.set_status(403)
             self.write({"error": _ERR_ACCESS_DENIED})
             return
-        try:
-            body = self.parse_json_body()
-        except tornado.web.HTTPError:
+        body = _json_body(self)
+        if body is None:
             return
         author = _username(self)
         set_promote = "gitlab_note_id" in body or "gitlab_issue_iid" in body
@@ -937,11 +997,7 @@ class GitlabCommentItemHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(404)
             self.write({"error": _ERR_COMMENT_NOT_FOUND})
             return
-        access = resolve_access(
-            self,
-            path=comment["file_rel_path"],
-            share_id=(self.get_argument("share_id", "") or "").strip() or None,
-        )
+        access = _comment_access(self, comment)
         author = _username(self)
         if not access or not access.can_write:
             self.set_status(403)
@@ -972,26 +1028,23 @@ class GitlabPromoteHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(404)
             self.write({"error": _ERR_COMMENT_NOT_FOUND})
             return
-        access = resolve_access(
-            self,
-            path=comment["file_rel_path"],
-            share_id=(self.get_argument("share_id", "") or "").strip() or None,
-        )
+        access = _comment_access(self, comment)
         if not access or not access.is_self:
             self.set_status(403)
             self.write({"error": "Only the folder owner can promote via Aird GitLab token"})
             return
+        body = _json_body(self)
+        if body is None:
+            return
         try:
-            body = self.parse_json_body()
             iid = int(body.get("gitlab_issue_iid") or comment.get("gitlab_issue_iid"))
-        except (tornado.web.HTTPError, TypeError, ValueError):
+        except (TypeError, ValueError):
             self.set_status(400)
             self.write({"error": "gitlab_issue_iid is required"})
             return
         binding, token = _binding_and_token(self, access)
         if not binding or not token:
-            self.set_status(401)
-            self.write({"error": _ERR_BINDING_OR_TOKEN})
+            _no_binding_or_token(self, binding)
             return
         project = binding.get("issues_project") or binding.get("code_project")
         note_body = f"**Aird comment** on `{comment['file_rel_path']}` by {comment['author_username']}:\n\n{comment['body']}"

@@ -81,6 +81,45 @@ export function loadSectionActions(section: SectionManifest): Promise<void> {
   return pending;
 }
 
+/**
+ * Finds a section by id for the person signed in: undefined when there is no
+ * such section or they may not use it. Actions can't see the shell's manifests,
+ * so the shell sets this at start; until then only registered actions are known.
+ */
+export type SectionLookup = (sectionId: string) => SectionManifest | undefined | Promise<SectionManifest | undefined>;
+
+let lookup: SectionLookup | null = null;
+
+/** Where other sections' actions come from (the shell, at start). Returns a function that puts the previous lookup back. */
+export function setSectionLookup(find: SectionLookup): () => void {
+  const before = lookup;
+  lookup = find;
+  return () => {
+    lookup = before;
+  };
+}
+
+/**
+ * The action with this id, loading its section's actions first when nobody has
+ * yet: another section's action, before the person visited that section or
+ * opened the command bar. The section is the id's prefix ('share.create' is
+ * Share's). Undefined when no section the person may use defines it, or when
+ * its actions fail to load (a later call tries again).
+ */
+export async function ensureAction(id: string): Promise<ActionDef | undefined> {
+  const known = getAction(id);
+  if (known) return known;
+  const dot = id.indexOf('.');
+  if (dot <= 0 || !lookup) return undefined;
+  try {
+    const section = await lookup(id.slice(0, dot));
+    if (section) await loadSectionActions(section);
+  } catch {
+    return undefined;
+  }
+  return getAction(id);
+}
+
 /** Where the shell is: clears the selection when the section changes. */
 export function setLocation(section: string, route: string): void {
   const current = actionContext.value;

@@ -5,6 +5,7 @@
 //   <Button busy={archive.running} onClick={archive.run}>{archive.label}</Button>
 //   const bulk = useActions({ bulk: true });             // for the selection bar
 //   setSelection([{ kind: 'mail.thread', id }]);          // what the section has selected
+//   runActionById('share.create', { ...actionContext.value, selection: refs }); // another section's
 import type { ActionContext, ActionDef } from '@contracts/actions';
 import { t } from '@lib/i18n';
 import { actionContext, actionsFor, getAction } from './registry';
@@ -12,9 +13,20 @@ import type { ActionFilter } from './registry';
 import { runAction, runningActions } from './run';
 import { shortcutLabels } from './keys';
 
-export { actionContext, actionsFor, getAction, listActions, loadSectionActions, registerActions, setLocation, setSelection } from './registry';
-export type { ActionFilter } from './registry';
-export { runAction, runningActions } from './run';
+export {
+  actionContext,
+  actionsFor,
+  ensureAction,
+  getAction,
+  listActions,
+  loadSectionActions,
+  registerActions,
+  setLocation,
+  setSectionLookup,
+  setSelection,
+} from './registry';
+export type { ActionFilter, SectionLookup } from './registry';
+export { runAction, runActionById, runningActions } from './run';
 export { isApple, isTyping, parseShortcut, shortcutLabels, strokeMatches } from './keys';
 export type { Sequence, Stroke } from './keys';
 export { actionBindings, createShortcuts } from './shortcuts';

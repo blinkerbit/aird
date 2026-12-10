@@ -295,6 +295,18 @@ class TestP2PTransferHandler:
         self.mock_app.ui_methods = {}
         # Clear room manager for each test
         room_manager.rooms.clear()
+        # These test the old page's own path: Share's guest page and room table
+        # (aird/next/share, once merged) stay out unless a test lets them in.
+        self._share_out = [
+            patch("aird.handlers.p2p_handlers.served_by", return_value=False),
+            patch("aird.handlers.p2p_handlers.optional", return_value=None),
+        ]
+        for patcher in self._share_out:
+            patcher.start()
+
+    def teardown_method(self):
+        for patcher in self._share_out:
+            patcher.stop()
 
     def _create_handler(self):
         """Create a handler instance for testing."""
@@ -342,6 +354,16 @@ class TestP2PTransferHandler:
         assert call_args[1]["is_anonymous"] is True
         assert call_args[1]["room_id"] is None
         handler.redirect.assert_not_called()
+
+    def test_get_unauthenticated_lets_share_answer_first(self):
+        """A guest gets Share's page when it answers; the old page otherwise."""
+        handler = self._create_handler()
+        handler.get_current_user = MagicMock(return_value=None)
+        handler.get_argument = MagicMock(return_value="room-9")
+        with patch("aird.handlers.p2p_handlers.served_by", return_value=True) as served:
+            handler.get()
+        served.assert_called_once_with("aird.next.share.guest", "serve_p2p", handler, "room-9")
+        handler.render.assert_not_called()
 
     def test_get_unauthenticated_with_anonymous_room(self):
         """Test GET request with anonymous room allows access."""

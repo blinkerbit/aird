@@ -218,6 +218,13 @@ from aird.handlers.p2p_handlers import (
     P2PTransferHandler,
     P2PSignalingHandler,
 )
+from aird.next.hooks import optional as _next_optional
+
+
+def p2p_signal_handler():
+    """Share's signaling (rooms shared by every worker) once aird/next/share is merged;
+    until then the old one, whose rooms live in one worker's memory."""
+    return _next_optional("aird.next.share.p2p", "P2PSignalHandler") or P2PSignalingHandler
 
 # Set up module logger
 logger = logging.getLogger(__name__)
@@ -412,7 +419,7 @@ def make_app(
         (r"/search", SuperSearchHandler),
         (r"/search/ws", SuperSearchWebSocketHandler),
         (r"/p2p", P2PTransferHandler),
-        (r"/p2p/signal", P2PSignalingHandler),
+        (r"/p2p/signal", p2p_signal_handler()),
         (r"/files/(.*)", MainHandler),
     ]
 

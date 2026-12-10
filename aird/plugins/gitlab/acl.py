@@ -60,6 +60,7 @@ def _share_path_access(handler, *, rel: str, share_id: str, username: str) -> Pa
         handler.request,
         handler.get_cookie,
         handler.get_secure_cookie,
+        username or None,
     )
     if not allowed:
         return None
@@ -74,7 +75,7 @@ def _share_path_access(handler, *, rel: str, share_id: str, username: str) -> Pa
             username
             and login_matches_share_creator_field(share.get("created_by"), username)
         )
-        or _is_user_allowed_for_modify(share, handler.get_secure_cookie)[0]
+        or _is_user_allowed_for_modify(share, handler.get_secure_cookie, username or None)[0]
     )
     return PathAccess(
         owner_username=owner,
