@@ -5,6 +5,7 @@ import { initials } from '@kit/avatar';
 import { Button, IconButton } from '@kit/button';
 import { Chip } from '@kit/chip';
 import { Check, TextField } from '@kit/field';
+import { hasIcon } from '@kit/icons';
 import { Tabs } from '@kit/tabs';
 import { toast, Toaster, toasts } from '@kit/toast';
 
@@ -182,5 +183,11 @@ describe('chips and avatars', () => {
     expect(initials({ email: 'ben.ray@example.com' })).toBe('BR');
     expect(initials({ username: 'cleo' })).toBe('C');
     expect(initials({})).toBe('?');
+  });
+});
+
+describe('icons', () => {
+  it('has git-merge in the core set (GitLab merge requests)', () => {
+    expect(hasIcon('git-merge')).toBe(true);
   });
 });
