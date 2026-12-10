@@ -7,8 +7,12 @@
 //   const slots = await http.get<Slots>('/api/book/ana/intro/slots?from=…');
 //
 // The server sets the _xsrf cookie on the guest page; POSTs send it back.
+// openSocket (see socket.ts) is here too, for guest protocols such as P2P
+// signalling.
 export { EngineError, isEngineError, isTransient } from './errors';
 export { createHttp } from './http';
 export type { Http, HttpOptions, RequestOptions } from './http';
 export type { EngineErrorCode, EngineErrorInfo } from './types';
 export { readXsrfCookie } from './xsrf';
+export { openSocket, SOCKET_AUTH_REFUSED } from './socket';
+export type { Socket, SocketClose, SocketOptions, SocketState } from './socket';
