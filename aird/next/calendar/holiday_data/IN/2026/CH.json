@@ -1,0 +1,264 @@
+{
+ "country": "IN",
+ "region": "CH",
+ "year": 2026,
+ "sources": [
+  {
+   "title": "Notification declaring Public Holidays (Schedule-I), Restricted Holidays (Schedule-II) and NI Act holidays (Schedule-III) in the Union Territory of Chandigarh for 2026",
+   "issuer": "Home Department, Chandigarh Administration (signed by the Home Secretary)",
+   "reference": "No. 6/1/1-IH(I)-2025/17488 dated 30 December 2025",
+   "url": "https://chandigarh.gov.in/files/updation2025/home25-17488-3012.pdf"
+  },
+  {
+   "title": "Amendment: 18 June 2026 (Martyrdom day of Sri Guru Arjun Dev Ji) to be a Public Holiday instead of a Restricted Holiday (notification text published on the Chandigarh Administration PR website)",
+   "issuer": "Chandigarh Administration (published by the Department of Public Relations, Chandigarh Administration)",
+   "reference": "Partial modification of Notification No. 6/1/1-IH(I)-2025/17488-95 dated 30.12.2025; posted 16 June 2026 (no number shown)",
+   "url": "https://chdpr.gov.in/order/675"
+  },
+  {
+   "title": "Amendment: 15 September 2026 to be a Restricted Holiday on account of Samvatsari (notification text published on the Chandigarh Administration PR website)",
+   "issuer": "Chandigarh Administration (published by the Department of Public Relations, Chandigarh Administration)",
+   "reference": "Partial modification of Notification No. 6/1/1-IH(I)-2025/17488-95 dated 30.12.2025; posted 13 September 2026 (no number shown)",
+   "url": "https://chdpr.gov.in/order/692"
+  },
+  {
+   "title": "Amendment: 9 November 2026 (Govardhan Pooja/Vishwakarma Day) to be a Public Holiday instead of a Restricted Holiday (notification text published on the Chandigarh Administration PR website)",
+   "issuer": "Chandigarh Administration (published by the Department of Public Relations, Chandigarh Administration)",
+   "reference": "Partial modification of Notification No. 6/1/1-IH(I)-2025/17488-95 dated 30.12.2025; posted 5 November 2026 (no number shown)",
+   "url": "https://chdpr.gov.in/order/709"
+  },
+  {
+   "title": "Amendment: 16 November 2026 to be a Restricted Holiday on account of Chhath Puja (notification text published on the Chandigarh Administration PR website)",
+   "issuer": "Chandigarh Administration (published by the Department of Public Relations, Chandigarh Administration)",
+   "reference": "Partial modification of Notification No. 6/1/1-IH(II)-2025/17488-95 dated 30.12.2025 (as printed); posted 15 November 2026 (no number shown)",
+   "url": "https://chdpr.gov.in/order/716"
+  }
+ ],
+ "notes": [
+  "Base notification (Home Department, Chandigarh Administration, No. 6/1/1-IH(I)-2025/17488, 30 Dec 2025): Schedule-I declares all Sundays and all Saturdays plus 16 dated public holidays. Schedule-II lists 24 restricted holidays (any two). A second scan of the same notification is on the PR department site (https://chdpr.gov.in/cadmin/uploads/filemanagers/Holiday_2026.pdf, downloaded to IN-CH/chdpr_Holiday_2026.pdf).",
+  "Schedule-I item 17 says the holiday for Sri Guru Gobind Singh Ji's birthday 'will be declared as announced by the Government of Punjab'. No dated Chandigarh notification for it in 2026 was found, so it is not listed.",
+  "Amendments applied. They were published as notification text on the Chandigarh Administration's PR website (chdpr.gov.in, 'Notifications'), not as PDFs, and the pages show no notification number. 18 Jun 2026: Martyrdom day of Sri Guru Arjun Dev Ji becomes a Public Holiday instead of a Restricted Holiday (base Schedule-II printed 'Sri Guru Arjan Dev's Martydom Day', June-18). 15 Sep 2026: Samvatsari added as a Restricted Holiday. 9 Nov 2026: 'Govardhan Pooja/Vishwakarma Day' becomes a Public Holiday instead of a Restricted Holiday (base Schedule-II printed 'Govardhan Puja/Vishwakarma Day', November-09). 16 Nov 2026: Restricted Holiday on account of Chhath Puja.",
+  "The 16 Nov 2026 notice (chdpr.gov.in order 716) adds a restricted holiday for Chhath Puja on 16 November. It does not withdraw the base list's restricted holiday 'Pratihar Shashthi or Surya Shashthi (Chhat Puja)' on 15 November (a Sunday), so both are listed.",
+  "The 9 Nov holiday 'Govardhan Pooja/Vishwakarma Day' joins two occasions and is split into two 'state' entries. Names come from the amendment's text.",
+  "UNVERIFIED: news reports say the Chandigarh Administration (Home Department) moved Id-ul-Zuha (Bakrid) from 27 May to 28 May 2026 by partial modification of the base notification. No official copy was found: it is not on chdpr.gov.in 'Notifications', the chandigarh.gov.in order lists, or the recent-gazette list of egazette.chd.gov.in, and that site's search needs a captcha. The date is therefore kept as printed (May-27).",
+  "Left out: Schedule-III (public holidays under Section 25 of the Negotiable Instruments Act, 1881, for banks; it differs from Schedule-I, e.g. 'Annual Closing of Bank Accounts' on April-01 and Govardhan Puja/Vishwakarma Day).",
+  "Weekday check: every date matches the printed weekday."
+ ],
+ "holidays": [
+  {
+   "date": "2026-01-13",
+   "name": "Lohri",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-14",
+   "name": "Makar Sankranti",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-23",
+   "name": "Basant Panchami",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-26",
+   "name": "Republic Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-02-01",
+   "name": "Guru Ravi Das's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-02-15",
+   "name": "Maha Shivratri",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-03",
+   "name": "Holika Dahan",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-04",
+   "name": "Holi",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Id-ul-Fitr",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-26",
+   "name": "Ram Navami",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-31",
+   "name": "Mahavir Jayanti",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-03",
+   "name": "Good Friday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-05",
+   "name": "Easter Sunday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Vaisakhi",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Budha Purnima",
+   "kind": "state"
+  },
+  {
+   "date": "2026-05-27",
+   "name": "Id-ul-Zuha(Bakrid)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-06-18",
+   "name": "Martyrdom day of Sri Guru Arjun Dev Ji",
+   "kind": "state"
+  },
+  {
+   "date": "2026-06-26",
+   "name": "Muharram",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-06-29",
+   "name": "Sant Kabir Jayanti",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Independence Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Milad-un-Nabi or Id-e-Milad (Birthday of Prophet Mohammad)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Raksha Bandhan",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-09-04",
+   "name": "Janmashtami (Vaishnva)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-09-14",
+   "name": "Ganesh Chaturthi / Vinayaka Chaturthi",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-09-15",
+   "name": "Samvatsari (Festival of the Jain Community)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-02",
+   "name": "Mahatma Gandhi's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-11",
+   "name": "Maharaja Agarsain Jayanti",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dussehra",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "Maharishi Valmiki's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-29",
+   "name": "Karaka Chaturthi (Karwa Chouth)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Diwali(Deepavali)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "Govardhan Pooja",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "Vishwakarma Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "Bhai Duj",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "Pratihar Shashthi or Surya Shashthi (Chhat Puja)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "Chhath Puja",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Nanak's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-12-14",
+   "name": "Sri Guru Teg Bahadur Ji Martyrdom Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-24",
+   "name": "Christmas Eve",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-25",
+   "name": "Christmas",
+   "kind": "state"
+  },
+  {
+   "date": "2026-12-26",
+   "name": "Jor Mela Fatehgarh Sahib",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-27",
+   "name": "Jor Mela Fatehgarh Sahib",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-28",
+   "name": "Jor Mela Fatehgarh Sahib",
+   "kind": "optional"
+  }
+ ]
+}
