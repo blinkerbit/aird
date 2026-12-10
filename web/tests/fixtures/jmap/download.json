@@ -1,0 +1,20 @@
+{
+  "name": "download",
+  "description": "Download the attachment \"Q3 plan.pdf\" of E-q3-plan-1 (fake PDF).",
+  "request": {
+    "method": "GET",
+    "path": "/api/mail/download/A-ana/B-q3-plan-1-q3-plan-pdf/Q3%20plan.pdf?accept=application%2Fpdf"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/octet-stream",
+      "content-disposition": "attachment; filename=\"Q3 plan.pdf\"",
+      "content-length": "1054",
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "bodyBase64": "JVBERi0xLjQKJeLjz9MKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAzOTUgPj4Kc3RyZWFtCkJUCi9GMSAyMCBUZgo3MiA3NjAgVGQKKFEzIHBsYW4gXChmYWtlXCkpIFRqCi9GMSAxMiBUZgowIC0zMiBUZAooR29hbHM6IHNoaXAgdGhlIG5ldyBNYWlsIHNlY3Rpb24gdG8gc3RhZ2luZzsgdHJpbSBwYWdlIHdlaWdodCBieSBhIHRoaXJkLikgVGoKMCAtMTggVGQKKE93bmVyczogQmVuIFwocGxhblwpLCBBbmEgXChtYWlsXCksIENsZW8gXChjYWxlbmRhclwpLikgVGoKMCAtMTggVGQKKE1pbGVzdG9uZXM6IGtpdCByZWFkeSwgZ2F0ZXdheSBvbiBzdGFnaW5nLCBmaXJzdCBzZWN0aW9uIGxpdmUgZm9yIHRoZSB0ZWFtLikgVGoKMCAtMTggVGQKKEV2ZXJ5dGhpbmcgaW4gdGhpcyBkb2N1bWVudCBpcyBmYWtlIGRhdGEgZnJvbSB0aGUgQWlyZCBzdGFnaW5nIGtpdC4pIFRqCjAgLTE4IFRkCkVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCjYgMCBvYmoKPDwgL1RpdGxlIChRMyBwbGFuIFwoZmFrZVwpKSAvUHJvZHVjZXIgKEFpcmQgc3RhZ2luZyBraXQpID4+CmVuZG9iagp4cmVmCjAgNwowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMTUgMDAwMDAgbiAKMDAwMDAwMDA2NCAwMDAwMCBuIAowMDAwMDAwMTIxIDAwMDAwIG4gCjAwMDAwMDAyNDcgMDAwMDAgbiAKMDAwMDAwMDY5MyAwMDAwMCBuIAowMDAwMDAwNzYzIDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNyAvUm9vdCAxIDAgUiAvSW5mbyA2IDAgUiA+PgpzdGFydHhyZWYKODM5CiUlRU9GCg==",
+    "sha256": "8b401b2249ad494887d3943cbdfcd1c738ea38d2db0b0c524a6e39ce42cec7a8"
+  }
+}

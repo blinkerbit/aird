@@ -13,7 +13,9 @@
 // Limits come from the session (the gateway lowers them to its own): requests
 // hold at most maxCallsInRequest calls, and a lone /get or /set over
 // maxObjectsInGet or maxObjectsInSet is split into several calls whose results
-// are merged. A 429 waits for the server's Retry-After and tries again.
+// are merged. At most maxConcurrentRequests requests are out at once. A 429, or
+// Stalwart's "too many requests at once", waits (Retry-After, else 1, 2, 4 s) and
+// tries again.
 import { EngineError } from '../errors';
 import { errorFromResponse } from '../http';
 import type { Http } from '../http';
@@ -278,13 +280,16 @@ class Gate {
   readonly #waiting: (() => void)[] = [];
 
   async run<T>(limit: number, work: () => Promise<T>): Promise<T> {
+    // A finished run hands its slot straight to the next in line, so a newcomer
+    // can never slip in between and go over the limit.
     if (this.#active >= limit) await new Promise<void>((resolve) => this.#waiting.push(resolve));
-    this.#active += 1;
+    else this.#active += 1;
     try {
       return await work();
     } finally {
-      this.#active -= 1;
-      this.#waiting.shift()?.();
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#active -= 1;
     }
   }
 }
@@ -327,6 +332,7 @@ export class JmapClient {
   #scheduled = false;
   #seq = 0;
   readonly #uploads = new Gate();
+  readonly #requests = new Gate();
 
   constructor(private readonly options: JmapClientOptions) {}
 
@@ -415,7 +421,7 @@ export class JmapClient {
     const methodCalls = units.flatMap((unit) => unit.invocations);
     let response: JmapResponse;
     try {
-      response = await this.#post(session.apiUrl, { using: usingFor(methodCalls), methodCalls });
+      response = await this.#post(session, { using: usingFor(methodCalls), methodCalls });
     } catch (error) {
       const failure = EngineError.from(error);
       for (const unit of units) unit.fail(failure);
@@ -428,11 +434,13 @@ export class JmapClient {
   }
 
   /** POST one request, waiting out the server's rate limit a few times. */
-  async #post(url: string, body: { readonly using: readonly string[]; readonly methodCalls: readonly Invocation[] }): Promise<JmapResponse> {
+  async #post(session: JmapSession, body: { readonly using: readonly string[]; readonly methodCalls: readonly Invocation[] }): Promise<JmapResponse> {
     const maxRetries = this.options.maxRetries ?? 3;
+    const most = coreLimits(session).maxConcurrentRequests;
     for (let attempt = 0; ; attempt += 1) {
       try {
-        const response = await this.options.http.post<JmapResponse>(url, body);
+        // The slot is held while the request is out, never while waiting to retry.
+        const response = await this.#requests.run(most, () => this.options.http.post<JmapResponse>(session.apiUrl, body));
         if (!Array.isArray(response?.methodResponses)) throw new EngineError({ code: 'invalid', message: 'Not a JMAP response.' });
         return response;
       } catch (error) {

@@ -102,6 +102,7 @@ export interface CoreLimits {
   readonly maxObjectsInGet: number;
   readonly maxObjectsInSet: number;
   readonly maxConcurrentUpload: number;
+  readonly maxConcurrentRequests: number;
 }
 
 /** The limits to respect, from the session (the gateway lowers them to its own). */
@@ -113,5 +114,6 @@ export function coreLimits(session: JmapSession | null): CoreLimits {
     maxObjectsInGet: pick(core.maxObjectsInGet, 500),
     maxObjectsInSet: pick(core.maxObjectsInSet, 500),
     maxConcurrentUpload: pick(core.maxConcurrentUpload, 4),
+    maxConcurrentRequests: pick(core.maxConcurrentRequests, 4),
   };
 }

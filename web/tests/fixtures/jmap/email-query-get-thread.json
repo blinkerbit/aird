@@ -1,0 +1,336 @@
+{
+  "name": "email-query-get-thread",
+  "description": "The inbox list: newest first, one row per thread, then those emails and their threads, by back-reference.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Email/query",
+          {
+            "accountId": "A-ana",
+            "filter": {
+              "inMailbox": "M-inbox"
+            },
+            "sort": [
+              {
+                "property": "receivedAt",
+                "isAscending": false
+              }
+            ],
+            "collapseThreads": true,
+            "position": 0,
+            "limit": 20,
+            "calculateTotal": true
+          },
+          "q"
+        ],
+        [
+          "Email/get",
+          {
+            "accountId": "A-ana",
+            "#ids": {
+              "resultOf": "q",
+              "name": "Email/query",
+              "path": "/ids"
+            },
+            "properties": [
+              "id",
+              "threadId",
+              "mailboxIds",
+              "keywords",
+              "from",
+              "to",
+              "subject",
+              "receivedAt",
+              "size",
+              "preview",
+              "hasAttachment"
+            ]
+          },
+          "e"
+        ],
+        [
+          "Thread/get",
+          {
+            "accountId": "A-ana",
+            "#ids": {
+              "resultOf": "e",
+              "name": "Email/get",
+              "path": "/list/*/threadId"
+            }
+          },
+          "t"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "methodResponses": [
+        [
+          "Email/query",
+          {
+            "accountId": "A-ana",
+            "queryState": "st-3",
+            "canCalculateChanges": true,
+            "position": 0,
+            "ids": [
+              "E-design-review-invite",
+              "E-lunch-1",
+              "E-harbour-weekly-2-ana",
+              "E-tooling-updates-1-ana",
+              "E-q3-plan-3",
+              "E-harbour-weekly-1-ana"
+            ],
+            "total": 6
+          },
+          "q"
+        ],
+        [
+          "Email/get",
+          {
+            "accountId": "A-ana",
+            "state": "st-3",
+            "list": [
+              {
+                "id": "E-design-review-invite",
+                "threadId": "T-design-review-invite",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasattachment": true
+                },
+                "from": [
+                  {
+                    "name": "Ben Brooks",
+                    "email": "ben@staging.test"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "subject": "Invitation: Design review @ Fri 11 Dec 10:00 UTC",
+                "receivedAt": "2026-12-08T09:00:00Z",
+                "size": 2201,
+                "preview": "Ben Brooks invited you to Design review on Fri 11 Dec 10:00 UTC in Room 2.\n\nAccept, maybe or decline in your calendar.\n",
+                "hasAttachment": true
+              },
+              {
+                "id": "E-lunch-1",
+                "threadId": "T-lunch-1",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasnoattachment": true
+                },
+                "from": [
+                  {
+                    "name": "Cleo Chen",
+                    "email": "cleo@staging.test"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "subject": "Lunch on Friday?",
+                "receivedAt": "2026-12-07T12:30:00Z",
+                "size": 326,
+                "preview": "Noodles at 12:30? I can book.\n\nCleo\n",
+                "hasAttachment": false
+              },
+              {
+                "id": "E-harbour-weekly-2-ana",
+                "threadId": "T-harbour-weekly-2-ana",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasnoattachment": true
+                },
+                "from": [
+                  {
+                    "name": "The Weekly Harbour",
+                    "email": "news@harbour-weekly.example"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "subject": "The Weekly Harbour #42: tides and stew",
+                "receivedAt": "2026-12-07T07:00:00Z",
+                "size": 1434,
+                "preview": "Boats, tides and a recipe for fish stew. Read online: https://harbour-weekly.example/read/2\nUnsubscribe: https://harbour-weekly.example/unsubscribe/ana\n",
+                "hasAttachment": false
+              },
+              {
+                "id": "E-tooling-updates-1-ana",
+                "threadId": "T-tooling-updates-1-ana",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasnoattachment": true,
+                  "$seen": true
+                },
+                "from": [
+                  {
+                    "name": "Tooling Updates",
+                    "email": "updates@tooling.example"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "subject": "Product updates for December",
+                "receivedAt": "2026-12-05T18:45:00Z",
+                "size": 473,
+                "preview": "New: dark mode. Fixed: the export button.\n",
+                "hasAttachment": false
+              },
+              {
+                "id": "E-q3-plan-3",
+                "threadId": "T-q3-plan-1",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasattachment": true,
+                  "$seen": true
+                },
+                "from": [
+                  {
+                    "name": "Ben Brooks",
+                    "email": "ben@staging.test"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "subject": "Re: Q3 planning",
+                "receivedAt": "2026-12-04T08:05:00Z",
+                "size": 2865,
+                "preview": "Agreed. Budget attached; numbers are rough.\n\nBen\n",
+                "hasAttachment": true
+              },
+              {
+                "id": "E-harbour-weekly-1-ana",
+                "threadId": "T-harbour-weekly-1-ana",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasnoattachment": true,
+                  "$seen": true
+                },
+                "from": [
+                  {
+                    "name": "The Weekly Harbour",
+                    "email": "news@harbour-weekly.example"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "subject": "The Weekly Harbour #41: tides and stew",
+                "receivedAt": "2026-11-30T07:00:00Z",
+                "size": 1434,
+                "preview": "Boats, tides and a recipe for fish stew. Read online: https://harbour-weekly.example/read/1\nUnsubscribe: https://harbour-weekly.example/unsubscribe/ana\n",
+                "hasAttachment": false
+              }
+            ],
+            "notFound": []
+          },
+          "e"
+        ],
+        [
+          "Thread/get",
+          {
+            "accountId": "A-ana",
+            "state": "st-4",
+            "list": [
+              {
+                "id": "T-design-review-invite",
+                "emailIds": [
+                  "E-design-review-invite"
+                ]
+              },
+              {
+                "id": "T-lunch-1",
+                "emailIds": [
+                  "E-lunch-1",
+                  "E-lunch-2"
+                ]
+              },
+              {
+                "id": "T-harbour-weekly-2-ana",
+                "emailIds": [
+                  "E-harbour-weekly-2-ana"
+                ]
+              },
+              {
+                "id": "T-tooling-updates-1-ana",
+                "emailIds": [
+                  "E-tooling-updates-1-ana"
+                ]
+              },
+              {
+                "id": "T-q3-plan-1",
+                "emailIds": [
+                  "E-q3-plan-1",
+                  "E-q3-plan-2",
+                  "E-q3-plan-3"
+                ]
+              },
+              {
+                "id": "T-harbour-weekly-1-ana",
+                "emailIds": [
+                  "E-harbour-weekly-1-ana"
+                ]
+              }
+            ],
+            "notFound": []
+          },
+          "t"
+        ]
+      ],
+      "sessionState": "st-2"
+    }
+  }
+}

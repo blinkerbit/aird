@@ -1,0 +1,358 @@
+{
+  "name": "session",
+  "description": "The JMAP session ana gets (accounts: her own and the shared team mailbox).",
+  "request": {
+    "method": "GET",
+    "path": "/api/mail/jmap"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "content-length": "6349",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "capabilities": {
+        "urn:ietf:params:jmap:core": {
+          "maxSizeUpload": 50000000,
+          "maxConcurrentUpload": 4,
+          "maxSizeRequest": 5000000,
+          "maxConcurrentRequests": 4,
+          "maxCallsInRequest": 16,
+          "maxObjectsInGet": 500,
+          "maxObjectsInSet": 500,
+          "collationAlgorithms": [
+            "i;ascii-numeric",
+            "i;ascii-casemap",
+            "i;unicode-casemap"
+          ]
+        },
+        "urn:ietf:params:jmap:mail": {},
+        "urn:ietf:params:jmap:mail:share": {},
+        "urn:ietf:params:jmap:calendars": {},
+        "urn:ietf:params:jmap:calendars:parse": {},
+        "urn:ietf:params:jmap:contacts": {},
+        "urn:ietf:params:jmap:principals": {},
+        "urn:ietf:params:jmap:principals:availability": {},
+        "urn:ietf:params:jmap:submission": {},
+        "urn:ietf:params:jmap:vacationresponse": {},
+        "urn:ietf:params:jmap:sieve": {
+          "implementation": "Stalwart v1.0.0"
+        },
+        "urn:ietf:params:jmap:blob": {},
+        "urn:ietf:params:jmap:quota": {},
+        "urn:aird:gateway": {
+          "maxCallsInRequest": 16,
+          "maxObjectsInGet": 500,
+          "maxObjectsInSet": 500,
+          "maxSizeRequest": 5000000,
+          "maxSizeUpload": 50000000,
+          "maxConcurrentUpload": 4,
+          "requestsPerMinute": 300
+        }
+      },
+      "accounts": {
+        "A-ana": {
+          "name": "ana@staging.test",
+          "isPersonal": true,
+          "isReadOnly": false,
+          "accountCapabilities": {
+            "urn:ietf:params:jmap:mail": {
+              "maxMailboxesPerEmail": 100,
+              "maxMailboxDepth": 10,
+              "maxSizeMailboxName": 255,
+              "maxSizeAttachmentsPerEmail": 50000000,
+              "emailQuerySortOptions": [
+                "receivedAt",
+                "size",
+                "from",
+                "to",
+                "subject",
+                "sentAt",
+                "hasKeyword",
+                "allInThreadHaveKeyword",
+                "someInThreadHaveKeyword"
+              ],
+              "mayCreateTopLevelMailbox": true
+            },
+            "urn:ietf:params:jmap:submission": {
+              "maxDelayedSend": 2592000,
+              "submissionExtensions": {
+                "FUTURERELEASE": [],
+                "SIZE": [],
+                "DSN": [],
+                "DELIVERYBY": [],
+                "MT-PRIORITY": [
+                  "MIXER"
+                ],
+                "REQUIRETLS": []
+              }
+            },
+            "urn:ietf:params:jmap:vacationresponse": {},
+            "urn:ietf:params:jmap:contacts": {
+              "maxAddressBooksPerCard": 10,
+              "mayCreateAddressBook": true
+            },
+            "urn:ietf:params:jmap:calendars": {
+              "maxCalendarsPerEvent": 10,
+              "minDateTime": "0001-01-01T00:00:00Z",
+              "maxDateTime": "9999-12-31T23:59:59Z",
+              "maxExpandedQueryDuration": "P52W1D",
+              "maxParticipantsPerEvent": 20,
+              "mayCreateCalendar": true
+            },
+            "urn:ietf:params:jmap:calendars:parse": {},
+            "urn:ietf:params:jmap:sieve": {
+              "maxSizeScriptName": 512,
+              "maxSizeScript": 524288,
+              "maxNumberScripts": 100,
+              "maxNumberRedirects": 1,
+              "sieveExtensions": [
+                "body",
+                "comparator-elbonia",
+                "comparator-i;ascii-casemap",
+                "comparator-i;ascii-numeric",
+                "comparator-i;octet",
+                "convert",
+                "copy",
+                "date",
+                "duplicate",
+                "editheader",
+                "enclose",
+                "encoded-character",
+                "enotify",
+                "envelope",
+                "envelope-deliverby",
+                "envelope-dsn",
+                "environment",
+                "ereject",
+                "extlists",
+                "extracttext",
+                "fcc",
+                "fileinto",
+                "foreverypart",
+                "ihave",
+                "imap4flags",
+                "include",
+                "index",
+                "mailbox",
+                "mailboxid",
+                "mboxmetadata",
+                "mime",
+                "redirect-deliverby",
+                "redirect-dsn",
+                "regex",
+                "reject",
+                "relational",
+                "replace",
+                "servermetadata",
+                "spamtest",
+                "spamtestplus",
+                "special-use",
+                "subaddress",
+                "vacation",
+                "vacation-seconds",
+                "variables",
+                "virustest"
+              ],
+              "notificationMethods": [
+                "mailto"
+              ],
+              "externalLists": null
+            },
+            "urn:ietf:params:jmap:blob": {
+              "maxSizeBlobSet": 7499488,
+              "maxDataSources": 16,
+              "supportedTypeNames": [
+                "Email",
+                "Thread",
+                "SieveScript",
+                "CalendarEvent",
+                "ContactCard"
+              ],
+              "supportedDigestAlgorithms": [
+                "sha",
+                "sha-256",
+                "sha-512"
+              ]
+            },
+            "urn:ietf:params:jmap:quota": {},
+            "urn:ietf:params:jmap:principals": {
+              "currentUserPrincipalId": "v"
+            },
+            "urn:ietf:params:jmap:principals:availability": {
+              "maxAvailabilityDuration": "P52W1D"
+            },
+            "urn:ietf:params:jmap:mail:share": {},
+            "urn:stalwart:jmap": {},
+            "urn:ietf:params:jmap:principals:owner": {
+              "accountIdForPrincipal": "v",
+              "principalId": "v"
+            }
+          }
+        },
+        "A-team": {
+          "name": "team@staging.test",
+          "isPersonal": false,
+          "isReadOnly": false,
+          "accountCapabilities": {
+            "urn:ietf:params:jmap:mail": {
+              "maxMailboxesPerEmail": 100,
+              "maxMailboxDepth": 10,
+              "maxSizeMailboxName": 255,
+              "maxSizeAttachmentsPerEmail": 50000000,
+              "emailQuerySortOptions": [
+                "receivedAt",
+                "size",
+                "from",
+                "to",
+                "subject",
+                "sentAt",
+                "hasKeyword",
+                "allInThreadHaveKeyword",
+                "someInThreadHaveKeyword"
+              ],
+              "mayCreateTopLevelMailbox": true
+            },
+            "urn:ietf:params:jmap:submission": {
+              "maxDelayedSend": 2592000,
+              "submissionExtensions": {
+                "FUTURERELEASE": [],
+                "SIZE": [],
+                "DSN": [],
+                "DELIVERYBY": [],
+                "MT-PRIORITY": [
+                  "MIXER"
+                ],
+                "REQUIRETLS": []
+              }
+            },
+            "urn:ietf:params:jmap:vacationresponse": {},
+            "urn:ietf:params:jmap:contacts": {
+              "maxAddressBooksPerCard": 10,
+              "mayCreateAddressBook": true
+            },
+            "urn:ietf:params:jmap:calendars": {
+              "maxCalendarsPerEvent": 10,
+              "minDateTime": "0001-01-01T00:00:00Z",
+              "maxDateTime": "9999-12-31T23:59:59Z",
+              "maxExpandedQueryDuration": "P52W1D",
+              "maxParticipantsPerEvent": 20,
+              "mayCreateCalendar": true
+            },
+            "urn:ietf:params:jmap:calendars:parse": {},
+            "urn:ietf:params:jmap:sieve": {
+              "maxSizeScriptName": 512,
+              "maxSizeScript": 524288,
+              "maxNumberScripts": 100,
+              "maxNumberRedirects": 1,
+              "sieveExtensions": [
+                "body",
+                "comparator-elbonia",
+                "comparator-i;ascii-casemap",
+                "comparator-i;ascii-numeric",
+                "comparator-i;octet",
+                "convert",
+                "copy",
+                "date",
+                "duplicate",
+                "editheader",
+                "enclose",
+                "encoded-character",
+                "enotify",
+                "envelope",
+                "envelope-deliverby",
+                "envelope-dsn",
+                "environment",
+                "ereject",
+                "extlists",
+                "extracttext",
+                "fcc",
+                "fileinto",
+                "foreverypart",
+                "ihave",
+                "imap4flags",
+                "include",
+                "index",
+                "mailbox",
+                "mailboxid",
+                "mboxmetadata",
+                "mime",
+                "redirect-deliverby",
+                "redirect-dsn",
+                "regex",
+                "reject",
+                "relational",
+                "replace",
+                "servermetadata",
+                "spamtest",
+                "spamtestplus",
+                "special-use",
+                "subaddress",
+                "vacation",
+                "vacation-seconds",
+                "variables",
+                "virustest"
+              ],
+              "notificationMethods": [
+                "mailto"
+              ],
+              "externalLists": null
+            },
+            "urn:ietf:params:jmap:blob": {
+              "maxSizeBlobSet": 7499488,
+              "maxDataSources": 16,
+              "supportedTypeNames": [
+                "Email",
+                "Thread",
+                "SieveScript",
+                "CalendarEvent",
+                "ContactCard"
+              ],
+              "supportedDigestAlgorithms": [
+                "sha",
+                "sha-256",
+                "sha-512"
+              ]
+            },
+            "urn:ietf:params:jmap:quota": {},
+            "urn:ietf:params:jmap:principals": {
+              "currentUserPrincipalId": "v"
+            },
+            "urn:ietf:params:jmap:principals:availability": {
+              "maxAvailabilityDuration": "P52W1D"
+            },
+            "urn:ietf:params:jmap:mail:share": {},
+            "urn:stalwart:jmap": {},
+            "urn:ietf:params:jmap:principals:owner": {
+              "accountIdForPrincipal": "v",
+              "principalId": "y"
+            }
+          }
+        }
+      },
+      "primaryAccounts": {
+        "urn:ietf:params:jmap:mail": "A-ana",
+        "urn:ietf:params:jmap:submission": "A-ana",
+        "urn:ietf:params:jmap:vacationresponse": "A-ana",
+        "urn:ietf:params:jmap:contacts": "A-ana",
+        "urn:ietf:params:jmap:calendars": "A-ana",
+        "urn:ietf:params:jmap:calendars:parse": "A-ana",
+        "urn:ietf:params:jmap:sieve": "A-ana",
+        "urn:ietf:params:jmap:blob": "A-ana",
+        "urn:ietf:params:jmap:quota": "A-ana",
+        "urn:ietf:params:jmap:principals": "A-ana",
+        "urn:ietf:params:jmap:principals:availability": "A-ana",
+        "urn:ietf:params:jmap:mail:share": "A-ana",
+        "urn:stalwart:jmap": "A-ana"
+      },
+      "username": "ana@staging.test",
+      "apiUrl": "/api/mail/jmap",
+      "downloadUrl": "/api/mail/download/{accountId}/{blobId}/{name}?accept={type}",
+      "uploadUrl": "/api/mail/upload/{accountId}/",
+      "state": "st-2"
+    }
+  }
+}

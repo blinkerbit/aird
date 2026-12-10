@@ -45,7 +45,9 @@ class BulkTcpServer:
 
     def start(self) -> None:
         global _bulk_tcp_port, _server
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        # The host is AIRD_BIND_ADDRESS (blank: every IPv4 interface, as before).
+        family = socket.AF_INET6 if ":" in self._host else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((self._host, self._port))
         sock.listen(128)
@@ -57,7 +59,7 @@ class BulkTcpServer:
             target=self._accept_loop, name="aird-bulk-tcp", daemon=True
         )
         self._thread.start()
-        logger.info("Bulk TCP transfer listening on 0.0.0.0:%d", self._port)
+        logger.info("Bulk TCP transfer listening on %s:%d", self._host or "0.0.0.0", self._port)
 
     def stop(self) -> None:
         self._stop.set()

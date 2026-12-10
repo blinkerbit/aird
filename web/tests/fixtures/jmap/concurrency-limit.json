@@ -1,0 +1,57 @@
+{
+  "name": "concurrency-limit",
+  "description": "Stalwart's own limit, passed through: more than maxConcurrentRequests (4) at once gets HTTP 400 urn:ietf:params:jmap:error:limit (no Retry-After). Retry when an earlier request finishes.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Email/query",
+          {
+            "accountId": "A-ana",
+            "limit": 500
+          },
+          "q"
+        ],
+        [
+          "Email/get",
+          {
+            "accountId": "A-ana",
+            "#ids": {
+              "resultOf": "q",
+              "name": "Email/query",
+              "path": "/ids"
+            },
+            "fetchAllBodyValues": true
+          },
+          "g"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/problem+json",
+      "content-length": "162",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "type": "urn:ietf:params:jmap:error:limit",
+      "status": 400,
+      "detail": "The request exceeds the maximum number of concurrent requests.",
+      "limit": "maxConcurrentRequests"
+    }
+  }
+}

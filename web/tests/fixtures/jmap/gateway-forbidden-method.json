@@ -1,0 +1,43 @@
+{
+  "name": "gateway-forbidden-method",
+  "description": "A method the gateway never forwards (urn:aird:gateway:forbiddenMethod).",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "x:Account/get",
+          {
+            "accountId": "A-ana"
+          },
+          "0"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/problem+json",
+      "content-length": "128",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "type": "urn:aird:gateway:forbiddenMethod",
+      "status": 403,
+      "detail": "x:Account/get is not available here",
+      "method": "x:Account/get"
+    }
+  }
+}

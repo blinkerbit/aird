@@ -85,6 +85,8 @@ class Build:
     worker_js: str | None
     sections: tuple[Section, ...]
     public: tuple[PublicEntry, ...] = ()
+    #: Section workers (web/src/apps/<id>/workers/<name>.worker.ts) as (name, file) pairs.
+    workers: tuple[tuple[str, str], ...] = ()
 
     def section(self, section_id: str) -> Section | None:
         return next((s for s in self.sections if s.id == section_id), None)
@@ -137,6 +139,11 @@ def _parse_build(data: dict[str, Any]) -> Build | None:
         pid = name[len("public-"):] if isinstance(name, str) and name.startswith("public-") else ""
         if SECTION_ID_RE.match(pid) and isinstance(entry, dict) and entry.get("js"):
             public.append(PublicEntry(id=pid, js=str(entry["js"]), preload=tuple(str(p) for p in entry.get("preload") or ())))
+    workers = []
+    for name, entry in sorted(entries.items()):
+        wid = name[len("worker-"):] if isinstance(name, str) and name.startswith("worker-") else ""
+        if SECTION_ID_RE.match(wid) and isinstance(entry, dict) and entry.get("js"):
+            workers.append((wid, str(entry["js"])))
     sections = []
     for item in data.get("sections") or []:
         sid = str(item.get("id") or "")
@@ -159,6 +166,7 @@ def _parse_build(data: dict[str, Any]) -> Build | None:
         worker_js=worker.get("js") or None,
         sections=tuple(sections),
         public=tuple(public),
+        workers=tuple(workers),
     )
 
 
@@ -462,6 +470,8 @@ def render_page(handler: Any) -> None:
         "next_shell.html",
         build=build,
         app_url=APP_URL,
+        # workerUrl() in '@shell' reads this; the template escapes it for the attribute.
+        workers_json=json.dumps({name: APP_URL + js for name, js in build.workers}, separators=(",", ":")) if build.workers else "",
         username=username,
         chat_user=username if chat else "",
         calls_enabled=chat and plugin_on(PLUGIN_CALLS, username, conn),
