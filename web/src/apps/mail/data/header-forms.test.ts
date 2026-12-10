@@ -1,8 +1,9 @@
 // Every header property Mail asks the server for ('header:Name:asForm:all')
 // uses a form RFC 8621 (section 4.1.2) allows for that header. Stalwart rejects
 // the whole method call over one wrong form (the reader once lost every
-// message's attachments that way), while FakeJmap accepts anything, so only
-// this test catches it. It reads the source, like i18n-keys.test.ts.
+// message's attachments that way). FakeJmap refuses those too now, but only
+// for calls a test makes; this test reads the source, like i18n-keys.test.ts,
+// so it also covers properties no test asks for.
 import { describe, expect, it } from 'vitest';
 
 // web/tsconfig.json leaves out Node's types, so these are loaded untyped.

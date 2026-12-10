@@ -686,6 +686,10 @@ class AdminOneDriveDevicePollHandler(BaseHandler, XSRFTokenMixin):
 
 
 class WebSocketStatsHandler(BaseHandler):
+    def shell_eligible(self) -> bool:
+        """JSON: never the new web app's page."""
+        return False
+
     @tornado.web.authenticated
     @require_admin(deny_status=HTTP_FORBIDDEN, deny_body="Forbidden")
     def get(self):
@@ -703,6 +707,10 @@ class WebSocketStatsHandler(BaseHandler):
 
 
 class AdminAuditHandler(BaseHandler):
+    def shell_eligible(self) -> bool:
+        """The audit page may be the new web app's; its CSV export never."""
+        return self.get_query_argument("format", "") != "csv"
+
     @tornado.web.authenticated
     @require_admin(redirect_url=URL_ADMIN_LOGIN)
     def get(self):
