@@ -1,0 +1,217 @@
+{
+ "country": "IN",
+ "region": "PY",
+ "year": 2027,
+ "sources": [
+  {
+   "title": "Holidays for the Calendar Year 2027: Public Holidays (Appendix-I), bank holidays (Appendix-II) and Restricted Holidays (Appendix-III); Gazette of Puducherry, Part-I, Extraordinary No. 192, 6 November 2026",
+   "issuer": "Home Department, Government of Puducherry",
+   "reference": "G.O. Ms. No. 109, Home Department, dated 05th November 2026 (Gazette of Puducherry Part-I Extraordinary No. 192, 6 November 2026)",
+   "url": "https://py.gov.in/sites/default/files/homepholiday2027_0.pdf"
+  }
+ ],
+ "notes": [
+  "\"state\" is Appendix-I, list (i) \"Puducherry and Karaikal regions\" (both regions share one list). Mahe and Yanam regions have their own lists and are not included.",
+  "\"optional\" is Appendix-III, Restricted Holidays (any 2 per employee). Entries are included when unqualified or when stated for regions that include both Puducherry and Karaikal (Telugu New Year Day and Deepavali Eve/Deepavali on 27 and 29 Oct: Puducherry, Karaikal and Mahe; Vishu 2nd Day and Onam 1st Day: Puducherry, Karaikal and Yanam). Left out as one-region entries: Mahe only (Shab-e-Mihraj, Pongal, Shab-e-Barath, Karkidaka Amavasi, Vinayagar Chathurthi, Sree Narayana Guru Jayanthi, Sree Narayana Guru Samadhi); Mahe/Yanam (Thiruvalluvar Day/Mattu Pongal/Kanuma, 16 Jan); Karaikal only (Kandhoori Festival, Sandana Koodu, Mangani Festival); Yanam only (Durgashtami, Dussehra, Deepavali Eve 28 Oct, Sri Subramanya Sashti); Puducherry region only (Villianur Car Festival, 18 May).",
+  "The restricted list has Deepavali on Friday 29 October 2027 (for Puducherry, Karaikal and Mahe regions) while the public-holiday list has Deepavali on Thursday 28 October 2027; both are given as printed.",
+  "Left out: Appendix-II (banks) adds Thursday 01 April 2027, Annual Closing of Bank Accounts (banks only).",
+  "Asterisks in the source (moon-dependent dates) are dropped from names. Entries joining different occasions with \"/\" are split; \"Saraswathi Pooja / Ayudha Pooja\" is kept as one occasion. No amending order for 2027 was found on py.gov.in as of 2026-12-10."
+ ],
+ "holidays": [
+  {
+   "date": "2027-01-01",
+   "name": "New Year",
+   "kind": "state"
+  },
+  {
+   "date": "2027-01-14",
+   "name": "Bhogi",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-01-15",
+   "name": "Pongal",
+   "kind": "state"
+  },
+  {
+   "date": "2027-01-16",
+   "name": "Thiruvalluvar Day",
+   "kind": "state"
+  },
+  {
+   "date": "2027-01-16",
+   "name": "Mattu Pongal",
+   "kind": "state"
+  },
+  {
+   "date": "2027-01-26",
+   "name": "Republic Day",
+   "kind": "state"
+  },
+  {
+   "date": "2027-03-06",
+   "name": "Mahasivarathri",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-03-06",
+   "name": "Lailathul Qadr",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-03-10",
+   "name": "Ramzan (Id-ul-Fitr)",
+   "kind": "state"
+  },
+  {
+   "date": "2027-03-19",
+   "name": "Feast of St. Joseph",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-03-22",
+   "name": "Holi",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-03-26",
+   "name": "Good Friday",
+   "kind": "state"
+  },
+  {
+   "date": "2027-03-29",
+   "name": "Easter Monday",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-04-07",
+   "name": "Telugu New Year Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-04-14",
+   "name": "Tamil New Year",
+   "kind": "state"
+  },
+  {
+   "date": "2027-04-14",
+   "name": "Dr. Ambedkar's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2027-04-15",
+   "name": "Sri Rama Navami",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-04-15",
+   "name": "Vishu 2nd Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-05-01",
+   "name": "May Day",
+   "kind": "state"
+  },
+  {
+   "date": "2027-05-17",
+   "name": "Bakrid (Id-ul-Alha)",
+   "kind": "state"
+  },
+  {
+   "date": "2027-05-20",
+   "name": "Buddha Purnima",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-06-15",
+   "name": "Muharram",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-08-15",
+   "name": "Independence Day",
+   "kind": "state"
+  },
+  {
+   "date": "2027-08-15",
+   "name": "Milad-Un-Nabi (Birthday of Prophet Mohammad)",
+   "kind": "state"
+  },
+  {
+   "date": "2027-08-16",
+   "name": "De Jure Transfer day",
+   "kind": "state"
+  },
+  {
+   "date": "2027-08-20",
+   "name": "Veerampattinam Car Festival",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-08-25",
+   "name": "Janmashtami",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-09-04",
+   "name": "Vinayagar Chathurthi",
+   "kind": "state"
+  },
+  {
+   "date": "2027-09-11",
+   "name": "Onam 1st Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-02",
+   "name": "Gandhi Jayanthi",
+   "kind": "state"
+  },
+  {
+   "date": "2027-10-08",
+   "name": "Saraswathi Pooja / Ayudha Pooja",
+   "kind": "state"
+  },
+  {
+   "date": "2027-10-27",
+   "name": "Deepavali Eve",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-28",
+   "name": "Deepavali",
+   "kind": "state"
+  },
+  {
+   "date": "2027-10-29",
+   "name": "Deepavali",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-11-01",
+   "name": "Puducherry Liberation Day",
+   "kind": "state"
+  },
+  {
+   "date": "2027-11-02",
+   "name": "All Souls Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-12-08",
+   "name": "Immaculate Conception of Blessed Virgin Mary",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-12-24",
+   "name": "Christmas Eve",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-12-25",
+   "name": "Christmas",
+   "kind": "state"
+  }
+ ]
+}
