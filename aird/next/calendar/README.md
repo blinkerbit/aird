@@ -75,7 +75,7 @@ says which check failed (`bad_url`, `bad_scheme`, `bad_port`, `userinfo`,
 `bad_refresh_minutes`, `bad_calendar`, `unknown_calendar`, `calendar_read_only`,
 `already_subscribed`, `too_many_subscriptions`, `no_mailbox`,
 `calendar_unavailable`, `not_icalendar`, `http_<status>`, `feed_too_large`,
-`unknown_account`, `bad_keep_events`).
+`bad_account`, `unknown_account`, `bad_keep_events`).
 
 * A subscription makes its own calendar (`includeInAvailability: "none"`, so
   feed events never block booking slots), or fills one the person names
