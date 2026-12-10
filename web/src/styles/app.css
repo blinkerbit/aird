@@ -10,5 +10,9 @@
 @import "../shell/settings.css";
 @import "../shell/files-pick.css";
 @import "./sections.generated.css";
+@import "../lib/legacy/onedrive.css";
 
 @source "../";
+/* The one kept engine whose own markup the new app shows with these classes
+   (OneDrive's sign-in and pickers; see lib/legacy/onedrive.css). */
+@source "../../../aird/static/js/onedrive-fe";
