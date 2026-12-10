@@ -26,13 +26,13 @@ from aird.constants import WS_TRANSFER_FRAME_BYTES
 from aird.core.mmap_handler import MMapFileHandler
 from aird.core.security import is_valid_websocket_origin, is_within_root
 from aird.handlers.base_handler import (
-    BaseHandler,
     ManagedWebSocketMixin,
     _display_username_from_dict,
     authenticate_handler,
     get_user_root,
     get_username_string_for_db,
     resolve_handler_rel,
+    ws_access_denied,
 )
 from aird.handlers.constants import AUTH_REQUIRED
 from aird.handlers.file_op_handlers import finalize_upload_to_disk
@@ -74,25 +74,9 @@ def _ws_get_service(handler, name: str, default=None):
     return handler.settings.get("services", {}).get(name, default)
 
 
-class _WebSocketPEP(BaseHandler):
-    """Reuse BaseHandler.check_access from WebSocket handlers."""
-
-    def __init__(self, ws_handler):
-        super().__init__(ws_handler.application, ws_handler.request)
-        self._ws_handler = ws_handler
-
-    def get_current_user(self):
-        return self._ws_handler.get_current_user()
-
-
 def _ws_check_access(handler, action: str, resource_path: str | None = None) -> bool:
     """Return True if access is denied."""
-    try:
-        decision = _WebSocketPEP(handler).check_access(action, resource_path=resource_path)
-        return decision is not None and decision.is_deny
-    except Exception:
-        logger.debug("WS ABAC check failed", exc_info=True)
-        return False
+    return ws_access_denied(handler, action, resource_path)
 
 
 class FileTransferWebSocketHandler(

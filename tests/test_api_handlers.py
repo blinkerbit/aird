@@ -802,6 +802,41 @@ class TestFileStreamHandlerExtended:
             await handler.open("missing.txt")
         handler.close.assert_called_with(code=1003, reason="File not found")
 
+    def _open_patches(self, lines, denied=False):
+        return (
+            patch.object(FileStreamHandler.connection_manager, "add_connection", return_value=True),
+            patch("os.path.abspath", return_value="/root/log"),
+            patch("aird.handlers.api_handlers.is_within_root", return_value=True),
+            patch("os.path.isfile", return_value=True),
+            patch("aird.handlers.api_handlers.aiofiles.open", return_value=_MockAioLinesCM(lines)),
+            patch("aird.handlers.base_handler.ws_access_denied", return_value=denied),
+        )
+
+    @pytest.mark.asyncio
+    async def test_open_needs_file_read(self):
+        # As /api/files and downloads: the policy engine has its say on file.read.
+        handler = make_file_stream_ws_handler()
+        handler.get_current_user = MagicMock(return_value={"username": "u"})
+        handler.get_argument = MagicMock(side_effect=lambda key, default=None: default)
+        patches = self._open_patches(["secret\n"], denied=True)
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as check:
+            await handler.open("log.txt")
+        handler.close.assert_called_with(code=1008, reason="Access denied")
+        check.assert_called_once_with(handler, "file.read", resource_path="log.txt")
+        handler.write_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_lines_keep_their_indentation(self):
+        handler = make_file_stream_ws_handler()
+        handler.get_current_user = MagicMock(return_value={"username": "u"})
+        handler.get_argument = MagicMock(side_effect=lambda key, default=None: default)
+        patches = self._open_patches(["def f():\n", "    return 1\r\n", "\tdone \n"])
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
+            await handler.open("log.txt")
+            await _cancel_stream_task(handler)
+        sent = [json.loads(call.args[0])["data"] for call in handler.write_message.call_args_list]
+        assert sent == ["def f():", "    return 1", "\tdone "]
+
     @pytest.mark.asyncio
     async def test_open_invalid_n_lines_uses_default(self):
         handler = make_file_stream_ws_handler()
@@ -953,6 +988,20 @@ class TestFileStreamHandlerExtended:
                 json.dumps({"action": "stream_file", "file_path": "x"})
             )
         handler.write_message.assert_called_with(
+            json.dumps({"type": "error", "message": "Forbidden path"})
+        )
+
+    @pytest.mark.asyncio
+    async def test_handle_stream_file_needs_file_read(self):
+        handler = make_file_stream_ws_handler()
+        handler.get_current_user = MagicMock(return_value={"username": "u"})
+        with patch(
+            "aird.handlers.api_handlers.resolve_handler_rel", return_value=("/root/a.txt", "/root")
+        ), patch("aird.handlers.api_handlers.is_within_root", return_value=True), patch(
+            "aird.handlers.base_handler.ws_access_denied", return_value=True
+        ):
+            await handler._handle_stream_file_action({"file_path": "a.txt"})
+        handler.write_message.assert_called_once_with(
             json.dumps({"type": "error", "message": "Forbidden path"})
         )
 

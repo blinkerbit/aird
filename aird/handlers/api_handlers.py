@@ -167,6 +167,13 @@ class RuntimeConfigAPIHandler(BaseHandler):
         self.write(json.dumps(runtime_config))
 
 
+def _stream_read_denied(handler, rel_path: str) -> bool:
+    """file.read for a path the stream socket sends, as /api/files and downloads check."""
+    from aird.handlers.base_handler import ws_access_denied
+
+    return ws_access_denied(handler, "file.read", resource_path=rel_path)
+
+
 class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandler):
     # Use connection manager with configurable limits for file streaming
     connection_manager = WebSocketConnectionManager(
@@ -202,6 +209,9 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
             or not os.path.isfile(abspath)
         ):
             self.close(code=1003, reason="File not found")
+            return
+        if _stream_read_denied(self, unquote(path)):
+            self.close(code=1008, reason="Access denied")
             return
         self.file_path = abspath
 
@@ -239,7 +249,7 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
                     self.line_buffer.append(line)
             for line in self.line_buffer:
                 await self.write_message(
-                    json.dumps({"type": "line", "data": line.strip()})
+                    json.dumps({"type": "line", "data": line.rstrip("\r\n")})
                 )
         except Exception as e:
             logging.exception("Error reading file: %s", self.file_path)
@@ -258,7 +268,12 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
             )
             return
         abs_path, confine = resolve_handler_rel(self, rel_path)
-        if not abs_path or not confine or not is_within_root(abs_path, confine):
+        if (
+            not abs_path
+            or not confine
+            or not is_within_root(abs_path, confine)
+            or _stream_read_denied(self, rel_path)
+        ):
             self.write_message(
                 json.dumps({"type": "error", "message": "Forbidden path"})
             )
@@ -361,7 +376,7 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
                     "Filter match error for line, sending anyway: %s", match_err
                 )
         if should_send:
-            await self.write_message(json.dumps({"type": "line", "data": line.strip()}))
+            await self.write_message(json.dumps({"type": "line", "data": line.rstrip("\r\n")}))
         return expr, last_filter_str
 
     async def stream_file(self):
