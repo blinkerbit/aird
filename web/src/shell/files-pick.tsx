@@ -3,6 +3,7 @@
 // load on first use, and open in the folder the last pick was made in.
 //
 //   const folder = await pickFolder({ title: t('mail.attachment.saveToFolderTitle', { name }) });
+//   (with "New folder" in it, unless newFolder: false)
 //   const files = await pickFiles({ title: t('…'), confirmLabel: (count) => t('…', { count }) });
 import { openDialog } from '@kit/dialog';
 
@@ -23,6 +24,11 @@ export interface PickFolderOptions {
   readonly confirmLabel?: string;
   /** The folder to open in ('' is the top); default where the last pick was made. */
   readonly start?: string;
+  /**
+   * Offer "New folder" (made where the person is, then opened). Default true;
+   * hidden anyway when the admin turned folder creation off.
+   */
+  readonly newFolder?: boolean;
 }
 
 export interface PickFilesOptions {
