@@ -4,11 +4,16 @@
 import { expect, type Page, test } from '@playwright/test';
 import { signIn, xsrfToken } from '../staging/auth';
 import { stagingBaseURL } from '../staging/kit';
+import { switchOn } from '../calendar/switch-on';
 
 const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
 const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
+// Until the foundation fixes it: once /sw.js controls a tab, it re-fetches page
+// loads with Sec-Fetch-Dest: empty, and the server answers new-UI-only URLs
+// with 404 (reported to the foundation). Remove serviceWorkers: 'block' then.
+test.use({ serviceWorkers: 'block' });
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:contacts'];
 
@@ -29,6 +34,8 @@ async function titlesOf(page: Page, accountId: string, id: string): Promise<unkn
   const list = (get?.[1].list ?? []) as { titles?: unknown }[];
   return list[0]?.titles ?? null;
 }
+
+test.beforeAll(async ({ playwright }) => switchOn(playwright, ['contacts']));
 
 test('ana edits a contact, and the change is kept after a reload', async ({ page }) => {
   const title = `Head of design ${Date.now()}`;

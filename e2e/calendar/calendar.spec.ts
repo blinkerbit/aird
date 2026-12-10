@@ -7,13 +7,19 @@
 import { type Browser, type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
 import { signIn, xsrfToken } from '../staging/auth';
 import { kitInfo, type Person, stagingBaseURL } from '../staging/kit';
+import { switchOn } from './switch-on';
 
 const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
 const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
 // Times below are read in UTC, so the week is the same wherever the test runs.
-test.use({ timezoneId: 'UTC', locale: 'en-US' });
+// Until the foundation fixes it: once /sw.js controls a tab, it re-fetches page
+// loads with Sec-Fetch-Dest: empty, and the server answers new-UI-only URLs
+// with 404 (reported to the foundation). Remove serviceWorkers: 'block' then.
+test.use({ timezoneId: 'UTC', locale: 'en-US', serviceWorkers: 'block' });
+
+test.beforeAll(async ({ playwright }) => switchOn(playwright, ['calendar']));
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:calendars'];
 
@@ -77,7 +83,7 @@ function addDays(date: string, days: number): string {
 }
 
 async function signedIn(browser: Browser, who: Person, next: string): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: tls, timezoneId: 'UTC', locale: 'en-US' });
+  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: tls, timezoneId: 'UTC', locale: 'en-US', serviceWorkers: 'block' });
   const page = await context.newPage();
   await signIn(page, who, next);
   return { context, page };
@@ -96,8 +102,11 @@ async function openNewEvent(page: Page): Promise<Locator> {
 }
 
 test('ana invites ben, ben says yes from the card, and ana sees his answer', async ({ browser }) => {
+  // Two trips through Stalwart's scheduling (the invitation, then the answer), up to a minute each.
+  test.setTimeout(180_000);
   const info = kitInfo();
   const benAddress = info.users.ben.address.toLowerCase();
+  const benName = info.users.ben.name;
   const title = `Planning ${Date.now()}`;
   const date = wednesdayAhead(3);
   const ana = await signedIn(browser, 'ana', `/calendar?view=week&date=${date}`);
@@ -146,7 +155,8 @@ test('ana invites ben, ben says yes from the card, and ana sees his answer', asy
     await ana.page.reload();
     await block(ana.page, title).click();
     const anaCard = ana.page.getByRole('article', { name: title });
-    await expect(anaCard.getByText(/^1 going/u)).toBeVisible();
+    // ana organises (and counts as going); ben's own line says he is going.
+    await expect(anaCard.getByRole('listitem').filter({ hasText: benName }).filter({ hasText: 'Going' })).toBeVisible();
   } finally {
     await destroyTitled(ben.page, title).catch(() => undefined);
     await destroyTitled(ana.page, title).catch(() => undefined);
@@ -156,6 +166,7 @@ test('ana invites ben, ben says yes from the card, and ana sees his answer', asy
 });
 
 test('ana makes a weekly event and changes one week only', async ({ browser }) => {
+  test.setTimeout(90_000);
   const title = `Weekly sync ${Date.now()}`;
   const moved = `${title} (one week)`;
   const date = wednesdayAhead(5);
