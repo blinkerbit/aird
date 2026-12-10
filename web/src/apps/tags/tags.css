@@ -1,0 +1,255 @@
+/* Tags (web/src/apps/tags): the list of tags, one tag with what it's on, the tag form. */
+@layer utilities {
+@layer tags {
+  .tags-screen {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .tags-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+  .tags-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+  .tags-lead {
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+  }
+  .tags-panes {
+    min-height: 0;
+    flex: 1;
+  }
+  .tags-quiet {
+    padding: 0.5rem;
+    color: var(--fg-muted);
+    font-size: 0.875rem;
+  }
+  .tags-dot {
+    width: 0.75rem;
+    height: 0.75rem;
+    flex: none;
+    border-radius: 999px;
+    background: var(--tone);
+  }
+  .tags-link {
+    color: inherit;
+    text-decoration: none;
+    border-radius: 0.125rem;
+  }
+  .tags-link:hover {
+    color: var(--color-primary);
+    text-decoration: underline;
+  }
+  .tags-link:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  /* ── Rail ─────────────────────────────────────────────────────────── */
+  .tags-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.5rem;
+  }
+  .tags-rail-top {
+    padding: 0.25rem;
+  }
+  .tags-rail-heading {
+    padding: 0 0.5rem 0.25rem;
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+  .tags-rail-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+  .tags-rail-row {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.5rem;
+    border-radius: var(--radius-field);
+    color: inherit;
+    text-decoration: none;
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+  .tags-rail-row:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+  }
+  .tags-rail-row:active {
+    background: color-mix(in oklab, var(--color-base-content) 11%, var(--color-base-100));
+  }
+  .tags-rail-row:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+  .tags-rail-row[aria-current='page'] {
+    background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+  }
+  .tags-rail-row[aria-current='page']:hover {
+    background: color-mix(in oklab, var(--color-primary) 17%, var(--color-base-100));
+  }
+  .tags-rail-title {
+    display: block;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tags-rail-sub {
+    display: block;
+    overflow: hidden;
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tags-rail-icon {
+    flex: none;
+    color: var(--fg-muted);
+  }
+  .tags-rail-foot {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0.25rem;
+  }
+
+  /* ── A tag ────────────────────────────────────────────────────────── */
+  .tags-view {
+    display: flex;
+    width: 100%;
+    max-width: 48rem;
+    flex-direction: column;
+    gap: 1rem;
+    margin-inline: auto;
+    padding: 1rem;
+  }
+  .tags-view[aria-busy='true'] .tags-items {
+    opacity: 0.7;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+  .tags-view-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.5rem 0.75rem;
+  }
+  .tags-view-title {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 16rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.375rem;
+  }
+  .tags-view-sub {
+    color: var(--fg-muted);
+    font-size: 0.875rem;
+  }
+  .tags-view-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  /* The list is beside the tag except on phones. */
+  .kit-panes:not([data-layout='phone']) .tags-back {
+    display: none;
+  }
+  .tags-back {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .tags-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .tags-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .tags-section-title {
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .tags-items {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-box);
+  }
+  .tags-item {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.375rem 0.5rem 0.375rem 0.75rem;
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+  .tags-item + .tags-item {
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .tags-item:hover {
+    background: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+  }
+  .tags-item[data-gone] .tags-item-title {
+    color: var(--fg-muted);
+    text-decoration: line-through;
+  }
+  .tags-item-icon {
+    flex: none;
+    color: var(--fg-muted);
+  }
+  .tags-item-title {
+    display: block;
+    overflow: hidden;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .tags-item-sub {
+    display: block;
+    overflow: hidden;
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── The form ─────────────────────────────────────────────────────── */
+  .tags-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .tags-colors {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+  .tags-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .tags-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+}
+}
