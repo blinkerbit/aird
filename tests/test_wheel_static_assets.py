@@ -41,7 +41,7 @@ PACKAGE_DATA_SUFFIXES = {
 PACKAGE_DATA = (
     (PKG / "templates", PACKAGE_DATA_SUFFIXES),
     (PKG / "static", PACKAGE_DATA_SUFFIXES),
-    # Wire contracts and the data the new server packages read, such as calendar holidays.
+    # Wire contracts, which the new server packages read.
     (PKG / "next", {".json"}),
 )
 
