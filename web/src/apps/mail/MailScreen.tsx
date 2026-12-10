@@ -9,24 +9,21 @@ import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { Button } from '@kit/button';
 import { t, useMe, getSetting } from '@shell';
 import { loadSession, useMailAccounts } from './data/accounts';
-import { useMailboxes } from './data/mailboxes';
-import { loadIdentitiesFor, myAddresses } from './data/identities';
-import { mailboxSets, mailView, publishMailboxes } from './state/context';
+import { MailLoaders } from './data/loaders';
+import { myAddresses } from './data/identities';
+import { MailDialogs } from './pickers/host';
+import { mailboxSets, mailView } from './state/context';
 import { go, readRoute, type MailRoute } from './state/route';
 import { stopPresence, watchPresence } from './state/presence';
 import { composeValue } from './state/compose-route';
 import { ListPane } from './list/ListPane';
+import { ScheduledPane } from './list/ScheduledPane';
 import { Sidebar } from './sidebar/Sidebar';
 import { Reader } from './reader/Reader';
 import { Composer } from './compose/Composer';
+import { registerMailIcons } from './icons';
 
-/** Loads one account's folders and shares them (one per account, rendered invisibly). */
-function MailboxLoader({ account }: Readonly<{ account: string }>) {
-  const set = useMailboxes(account);
-  const fingerprint = `${set.status}|${set.stale}|${set.list.map((box) => `${box.id}:${box.name}:${box.parentId}:${box.role}:${box.unreadEmails}:${box.totalEmails}:${box.unreadThreads}:${box.sortOrder}:${box.isSubscribed}`).join(',')}`;
-  useEffect(() => publishMailboxes(set), [fingerprint]);
-  return null;
-}
+registerMailIcons();
 
 function EmptyReader() {
   return <EmptyState icon="mail-open" title={t('mail.reader.nothingOpen')} body={t('mail.reader.nothingOpenHint')} />;
@@ -46,7 +43,6 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
   }, []);
   useEffect(() => {
     if (!accounts.length) return;
-    loadIdentitiesFor(accounts.map((account) => account.id));
     const shared = accounts.filter((account) => !account.isPersonal).map((account) => account.id);
     if (shared.length && me) watchPresence(shared, me.user.username);
   }, [accountIds]);
@@ -101,13 +97,17 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
     />
   );
   const full = detail && (route.reader === 'full' || noPane);
-  const list = <ListPane route={route} accounts={accounts} sets={sets} me={meSet} onMenu={() => setAsideOpen(true)} onCompose={compose} />;
+  const list =
+    route.view === 'all:scheduled' ? (
+      <ScheduledPane route={route} accounts={accounts} sets={sets} onMenu={() => setAsideOpen(true)} />
+    ) : (
+      <ListPane route={route} accounts={accounts} sets={sets} me={meSet} onMenu={() => setAsideOpen(true)} onCompose={compose} />
+    );
 
   return (
     <div class="mail-screen">
-      {accounts.map((account) => (
-        <MailboxLoader key={account.id} account={account.id} />
-      ))}
+      <MailLoaders accounts={accounts} />
+      <MailDialogs />
       <Panes
         class="mail-panes"
         aside={sidebar}

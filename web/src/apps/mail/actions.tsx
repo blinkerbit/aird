@@ -539,7 +539,7 @@ async function printDoc(ref: EntityRef): Promise<void> {
   if (!doc) {
     // Not on screen: print it the way the reader would show it, without remote images.
     const body = await loadBody(accountOf(ref), ref.id);
-    const cleaned = cleanHtml(body.html || textToHtml(body.text), { images: { kind: 'block' }, inline: () => null, origin: location.origin });
+    const cleaned = cleanHtml(body.html || textToHtml(body.text), { images: { kind: 'block' }, inline: () => null });
     doc = new DOMParser().parseFromString(`<!doctype html><html><head><style>${cleaned.css}</style></head><body>${cleaned.html}</body></html>`, 'text/html');
   }
   printMessage(accountOf(ref), email, doc);

@@ -7,8 +7,8 @@
 import { getEngine, type ChangeHandle } from '@engine';
 import type { Timer } from '@contracts/wire.generated';
 import { MAX_SERVER_HOLD_S } from '../data/accounts';
-import { KEYWORD, whereOf } from '../data/types';
-import { emailObject, envelopeRecipients, type Draft } from './model';
+import { KEYWORD, whereOf, type Email, type EmailAddress } from '../data/types';
+import { emailObject, envelopeRecipients, type Draft, type Recipient } from './model';
 
 export interface Boxes {
   readonly drafts: string;
@@ -167,6 +167,31 @@ export async function cancelScheduled(account: string, emailId: string, boxes: B
     await engine.change({ ...whereOf(account, 'EmailSubmission'), update: { [submissionId]: { undoStatus: 'canceled' } }, label }).done;
     await backToDrafts(account, emailId, boxes, label).done;
   }
+}
+
+/** Send a message that is already saved (Drafts or Sent) at a new time: rescheduling. */
+export async function scheduleSaved(account: string, emailId: string, identityId: string, sendAt: number, boxes: Boxes, serverHold: number, label: string): Promise<Sent> {
+  const [result] = await getEngine().jmap([['Email/get', { accountId: account, ids: [emailId], properties: ['from', 'to', 'cc', 'bcc'] }]]);
+  const email = (result?.list as readonly Pick<Email, 'from' | 'to' | 'cc' | 'bcc'>[] | undefined)?.[0];
+  if (!email) throw new Error('not found');
+  const people = (list: readonly EmailAddress[] | null | undefined): Recipient[] => (list ?? []).map((item) => ({ email: item.email, ...(item.name ? { name: item.name } : {}) }));
+  const draft: Draft = {
+    from: people(email.from)[0] ?? { email: '' },
+    sender: null,
+    to: people(email.to),
+    cc: people(email.cc),
+    bcc: people(email.bcc),
+    replyTo: [],
+    subject: '',
+    html: null,
+    text: '',
+    attachments: [],
+    inReplyTo: [],
+    references: [],
+    receipt: false,
+    priority: 'normal',
+  };
+  return sendDraft({ account, identityId, emailId, draft, boxes, undoSeconds: 0, serverHold, sendAt, label });
 }
 
 /** Remind me if nobody answers by then. */

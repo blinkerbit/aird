@@ -165,6 +165,14 @@ function signatureOf(identity: Identity | null): { html: string; text: string } 
   return { html: html || escapeHtml(text).replace(/\n/g, '<br>'), text: text || htmlToText(html) };
 }
 
+const FONTS: Readonly<Record<string, string>> = { sans: "Arial, Helvetica, sans-serif", serif: "Georgia, 'Times New Roman', serif", mono: "'Courier New', Courier, monospace" };
+const SIZES: Readonly<Record<string, string>> = { small: '13px', normal: '14px', large: '17px' };
+
+/** The writing font and size (settings), for the editor and for what is sent. */
+function composeStyle(): string {
+  return `font-family:${FONTS[getSetting<string>('mail.compose_font')] ?? FONTS.sans};font-size:${SIZES[getSetting<string>('mail.compose_size')] ?? SIZES.normal}`;
+}
+
 /** Send-later presets: later today, tomorrow morning, next Monday. */
 function presets(now = Date.now()): { id: string; label: string; at: number }[] {
   const zone = localTimeZone();
@@ -373,8 +381,11 @@ export function Composer({ route, accounts, sets, onClose }: Readonly<ComposerPr
     const ownText = plain ? text : (editor.current?.getText() ?? text);
     const sigHtml = sig ? `<div class="aird-signature">${delimiter ? '-- <br>' : ''}${sig.html}</div>` : '';
     const sigText = sig ? `${delimiter ? '-- \n' : ''}${sig.text}` : '';
-    const parts = placement === 'bottom' ? [ownHtml, quote?.html ?? '', sigHtml] : [ownHtml, sigHtml, quote?.html ?? ''];
-    const textParts = placement === 'bottom' ? [ownText, quote?.text ?? '', sigText] : [ownText, sigText, quote?.text ?? ''];
+    const footer = getSetting<{ html: string; text: string } | null>('mail.company_signature');
+    const footerHtml = footer?.text ? `<div class="aird-footer">${footer.html}</div>` : '';
+    const styled = ownHtml && !plain ? `<div style="${composeStyle()}">${ownHtml}</div>` : ownHtml;
+    const parts = placement === 'bottom' ? [styled, quote?.html ?? '', sigHtml, footerHtml] : [styled, sigHtml, quote?.html ?? '', footerHtml];
+    const textParts = placement === 'bottom' ? [ownText, quote?.text ?? '', sigText, footer?.text ?? ''] : [ownText, sigText, quote?.text ?? '', footer?.text ?? ''];
     bodyText = textParts.filter(Boolean).join('\n\n');
     if (!plain) {
       html = parts.filter(Boolean).join('<br>');
@@ -385,7 +396,7 @@ export function Composer({ route, accounts, sets, onClose }: Readonly<ComposerPr
     const inline: Part[] = plain ? [] : [...imageParts.current.entries()].filter(([url]) => html?.includes(`cid:${imageParts.current.get(url)?.cid}`)).map(([, part]) => ({ blobId: part.blobId, type: part.type, name: part.name, size: part.size, cid: part.cid }));
     const fromAddress: Recipient = identity ? { ...(identity.name ? { name: identity.name } : {}), email: identity.email ?? '' } : { email: me?.mail.primary ?? '' };
     const sharedAccount = accountInfo && !accountInfo.isPersonal;
-    const senderAddress = sharedAccount && me?.mail.primary && me.mail.primary.toLowerCase() !== fromAddress.email.toLowerCase() && getSetting<string>(`mail.send_mode.${account}`) === 'behalf' ? { email: me.mail.primary, ...(me.user.displayName ? { name: me.user.displayName } : {}) } : null;
+    const senderAddress = sharedAccount && me?.mail.primary && me.mail.primary.toLowerCase() !== fromAddress.email.toLowerCase() && (getSetting<Readonly<Record<string, string>>>('mail.send_mode') ?? {})[account] === 'behalf' ? { email: me.mail.primary, ...(me.user.displayName ? { name: me.user.displayName } : {}) } : null;
     bodyText = bodyText.trim();
     return {
       from: fromAddress,
@@ -507,7 +518,16 @@ export function Composer({ route, accounts, sets, onClose }: Readonly<ComposerPr
       const original = initial?.original;
       if (original && target && ['reply', 'replyAll', 'forward', 'redirect'].includes(target.mode)) {
         const keyword = target.mode === 'forward' || target.mode === 'redirect' ? KEYWORD.forwarded : KEYWORD.answered;
-        applyUpdates(account, new Map([[original.id, { [`keywords/${keyword}`]: true }]]), label);
+        const patch: Record<string, unknown> = { [`keywords/${keyword}`]: true };
+        const replying = target.mode === 'reply' || target.mode === 'replyAll';
+        if (replying && getSetting<boolean>('mail.mark_read_on_reply')) patch['keywords/$seen'] = true;
+        const inbox = set?.byRole.get('inbox')?.id;
+        const archive = set?.byRole.get('archive')?.id;
+        if (replying && getSetting<boolean>('mail.archive_on_reply') && inbox && archive && original.mailboxIds?.[inbox]) {
+          patch[`mailboxIds/${inbox}`] = null;
+          patch[`mailboxIds/${archive}`] = true;
+        }
+        applyUpdates(account, new Map([[original.id, patch]]), label);
       }
       if (remindDays) void followUp(account, emailId, Date.now() + remindDays * 86_400_000).catch(() => toast({ message: t('mail.compose.reminderFailed'), tone: 'warning' }));
       const message = sendAt ? t('mail.compose.scheduled', { when: formatInstant(sendAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : t('mail.compose.sent');
@@ -540,6 +560,16 @@ export function Composer({ route, accounts, sets, onClose }: Readonly<ComposerPr
   }
 
   function insertTemplate(template: Template): void {
+    const first = to[0];
+    const fields: Readonly<Record<string, string>> = {
+      name: first?.name ?? first?.email ?? '',
+      first_name: (first?.name ?? '').split(/\s+/)[0] ?? '',
+      my_name: identity?.name || me?.user.displayName || '',
+      date: formatInstant(Date.now(), { dateStyle: 'long' }),
+    };
+    const fill = (value: string, html: boolean) => value.replace(/\{\{\s*(name|first_name|my_name|date)\s*\}\}/g, (_, key: string) => (html ? escapeHtml(fields[key] ?? '') : (fields[key] ?? '')));
+    template = { ...template, subject: fill(template.subject, false), html: fill(template.html, true) };
+    if (template.identityId && identities.some((item) => item.id === template.identityId)) setIdentityId(template.identityId);
     if (template.subject && !subject) setSubject(template.subject);
     if (template.to && !to.length) setTo(parseRecipientsSafe(template.to));
     if (template.cc) {
@@ -745,7 +775,6 @@ export function Composer({ route, accounts, sets, onClose }: Readonly<ComposerPr
               setTo(value);
               changed();
             }}
-            account={account}
             ownDomains={ownDomains}
             autoFocus={!to.length}
             trailing={
@@ -771,7 +800,6 @@ export function Composer({ route, accounts, sets, onClose }: Readonly<ComposerPr
                 setCc(value);
                 changed();
               }}
-              account={account}
               ownDomains={ownDomains}
             />
           ) : null}
@@ -783,7 +811,6 @@ export function Composer({ route, accounts, sets, onClose }: Readonly<ComposerPr
                 setBcc(value);
                 changed();
               }}
-              account={account}
               ownDomains={ownDomains}
             />
           ) : null}
@@ -826,7 +853,7 @@ export function Composer({ route, accounts, sets, onClose }: Readonly<ComposerPr
               }}
             />
           ) : (
-            <div class="mail-editor" ref={editorHost}>
+            <div class="mail-editor" ref={editorHost} style={composeStyle()}>
               {!editorReady ? <span class="mail-editor-wait">{t('mail.compose.loadingEditor')}</span> : null}
             </div>
           )}
