@@ -16,6 +16,10 @@
       tenant: {% raw json_encode_for_script(od_browser['tenant']) %}
     };
   </script>
-  <script nonce="{{ csp_nonce }}" type="module" src="{{ static_url('js/onedrive-fe/index.js') }}"></script>
+  {# Loading the module does nothing by itself: initOneDriveFeUi() finishes the sign-in on this page and goes back. #}
+  <script nonce="{{ csp_nonce }}" type="module">
+    import { initOneDriveFeUi } from "{{ static_url('js/onedrive-fe/index.js') }}";
+    void initOneDriveFeUi();
+  </script>
 </body>
 </html>
