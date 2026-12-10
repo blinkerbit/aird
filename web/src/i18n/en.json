@@ -128,5 +128,6 @@
   "newLook.optIn": "People can switch this themselves",
   "newLook.loadFailed": "Couldn't load your sections",
   "newLook.none": "No sections have a new look yet.",
-  "notify.open": "Open"
+  "notify.open": "Open",
+  "people.search": "People"
 }

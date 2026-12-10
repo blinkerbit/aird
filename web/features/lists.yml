@@ -1,0 +1,16 @@
+# Features owned by "lists".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: lists
+items:
+  - id: lists.open-item-by-id
+    title: Open a list item from its id alone
+    from: Calendar session, 2026-12-10
+    sources:
+      - A
+    status: todo
+    test: ""
+    note: "Calendar copies of list items carry only the item id (UID aird-list-<itemId>-<user>@…), so Calendar links them to /lists?note=<itemId>. The Lists screen must find the item's list and open it."
+    detail: |-
+      - /lists?note=<itemId> without id=: look the item up, open its list, scroll to and show the item.
+      - An item the person can't see, or that is gone: say so, and open the lists overview.

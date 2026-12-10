@@ -75,7 +75,8 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
    Every interactive element shows hover, press, focus, loading, success, error
    and disabled states: every action, hover included, gets visible feedback.
 5. **Words.** Every visible string goes through `t('<section>.<key>')`, with
-   English in `i18n/en.json`.
+   English in `i18n/en.json`. Guest pages load only their own namespaces:
+   `setLanguage(lang, { spaces: ['core', 'public-booking'] })`.
 6. **URLs.** Old URLs keep working: `/chat`, `/files/…`, `/lists?id=…`, `/polls?id=…`,
    public share links and the rest. A section maps its old forms in `legacyUrls`.
 7. **Kept engines.** Chat crypto and key backup, Secure Chat, LiveKit calls,
@@ -126,14 +127,40 @@ await change.undo(); // cancels it if not sent yet (holdMs: undo send), else sen
 - `change.done` settles after the page shows the result; it rejects with
   `aborted` when undone or discarded.
 - `engine.jmap([...calls])` for what isn't a record (search snippets, parsing);
-  `engine.http` for Aird's JSON APIs. Errors are always `EngineError` with a
-  `code` (`offline`, `auth_expired`, `rate_limited`, `jmap`, …).
+  `'#ids': { resultOf: 0, path: '/ids' }` uses an earlier call's result in the
+  same request. `engine.http` for Aird's JSON APIs. Errors are always
+  `EngineError` with a `code` (`offline`, `auth_expired`, `rate_limited`,
+  `jmap`, …).
+- Guest pages (`src/public/<id>`) start no engine: they import
+  `'@engine/guest'` (`createHttp({ xsrf: readXsrfCookie })`, `EngineError`).
 - A section with its own data writes `apps/<id>/source.ts` exporting a
   `SourceDef` (`get`, and as it can `query`, `queryChanges`, `changes`, `set`,
   live `topics`) as `default`; the build registers it.
 - Tests use `@engine/testing`: `startTestEngine()` runs the engine against
   `FakeJmap`, a JMAP server in memory; `startTestTab()` with `fakeLocks()` and
-  `fakeChannels()` gives a second tab sharing the cache.
+  `fakeChannels()` gives a second tab sharing the cache. `FakeJmap` answers
+  `unknownMethod` where Stalwart does.
+
+### What Stalwart 1.2.2 does (checked on staging, 2026-12-10)
+
+Check these again when Stalwart is upgraded.
+
+- No `/query`: Thread, Identity, VacationResponse, ParticipantIdentity. No
+  `/queryChanges`: those, Calendar, AddressBook, SieveScript. No `/changes`:
+  VacationResponse, SieveScript.
+- The engine lists Calendar, AddressBook, Identity, VacationResponse and
+  ParticipantIdentity whole with `/get ids:null` (`useQuery` works as usual;
+  `filter` takes `{ property: value }` pairs; `sort` is applied on the page),
+  and reloads types without `/changes` when they change.
+- `CalendarEvent/query`'s `after`/`before` and `Principal/getAvailability`
+  look only at an event's first occurrence; `expandRecurrences: true` returns
+  the master ids. Expand repeats yourself (busy times, agenda ranges).
+- A `/get` that names `recurrenceRules` in `properties` gets none back; ask with
+  `properties: null` for events that may repeat.
+- `Principal/get` shows only the principals the person can reach;
+  `Principal/query` is forbidden for people who aren't admins.
+- `ContactCard/query`'s `text` filter matches names and addresses; `email`
+  matches part of an address; `name` doesn't match a prefix.
 
 ## Actions
 
@@ -179,6 +206,14 @@ command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
 - `useSetting(key)`, from the manifest's `settings` (`account` ones follow the
   person through `/api/settings`; `device` ones stay in the browser).
 - `useMe()`, `setBadge(topic, count)`, `openCommandBar(text)`, `theme`.
+- `peopleSearch`: the shared people provider for pickers (contacts in every
+  address book the person can read, and Aird users). One hit per address;
+  `hit.person` has the address, Aird username, name and picture as known.
+- `registerNoticeRenderer(kind, render)`: show a notify kind (`calendar.alert`)
+  your own way instead of the toast, from the always-on layer; return false to
+  get the toast. One tab in front shows each notice; hidden tabs leave it to
+  the web push. A toast takes up to two buttons (`action`, then `actions`) and
+  stays until closed with `timeoutMs: 0`.
 - `Panes` (`@kit/layout`) for list | item screens: one pane at a time on
   phones, two on tablets, three with the aside on desktops.
 - A manifest's `alwaysOn()` component is mounted on every page for people who

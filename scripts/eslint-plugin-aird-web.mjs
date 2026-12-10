@@ -9,7 +9,8 @@
 //   apps/<id>/workers/**  (section workers and the jobs they run, which the
 //                page may also run) only contracts, lib (not lib/legacy) and
 //                the section's own workers/ files; no Preact.
-//   public/<id>  its own folder, kit, contracts, lib, '@engine'.
+//   public/<id>  its own folder, kit, contracts, lib, '@engine/guest' (not
+//                '@engine': guest pages start no engine).
 //   kit          kit, contracts, lib.
 //   engine       engine, contracts, lib; only the generated source registry
 //                imports apps/<id>/source.
@@ -86,6 +87,13 @@ function checkWorker(fromRel, t) {
   return "Section workers run off the page: import only contracts, lib and the section's own workers/ files.";
 }
 
+/** Guest pages (public/<id>) start no engine, shell or actions. */
+function checkGuest(t, tArea) {
+  if (t === 'engine/guest') return null;
+  if (t === 'engine/index') return "Guest pages import '@engine/guest' (createHttp, readXsrfCookie, EngineError): '@engine' brings the whole engine.";
+  return `Guest pages may import only their own folder, kit, contracts, lib and '@engine/guest', not ${tArea}.`;
+}
+
 function check(fromRel, target) {
   const [area, sub] = fromRel.split('/');
   const t = stripExt(target);
@@ -106,7 +114,8 @@ function check(fromRel, target) {
       if (same && tSub === sub) return null;
       if (tArea === 'apps' || tArea === 'public') return 'Sections do not import each other. Share through contracts, actions or search providers.';
       if (['kit', 'contracts', 'lib'].includes(tArea)) return null;
-      if (PUBLIC_ENTRY.has(t) && !(area === 'public' && tArea === 'shell')) return null;
+      if (area === 'public') return checkGuest(t, tArea);
+      if (PUBLIC_ENTRY.has(t)) return null;
       return `Use the public entry ('@engine', '@actions', '@query', '@shell') instead of ${tArea} internals.`;
     }
     case 'kit':
