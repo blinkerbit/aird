@@ -210,7 +210,9 @@ class AuthentikClient:
         self.token = token
         self._http = session or requests
 
-    def _request(self, method: str, path: str, body: dict | None = None) -> Any:
+    def _request(
+        self, method: str, path: str, body: dict | None = None, *, timeout: float = 20
+    ) -> Any:
         url = self.base_url + "/api/v3" + path
         try:
             resp = self._http.request(
@@ -222,7 +224,7 @@ class AuthentikClient:
                     "Content-Type": "application/json",
                 },
                 json=body,
-                timeout=20,
+                timeout=timeout,
             )
         except requests.RequestException as exc:
             logger.warning("Authentik request failed for %s", path)
@@ -267,6 +269,22 @@ class AuthentikClient:
             if str(item.get("username") or "") == username:
                 return item
         return None
+
+    def list_users(self, *, timeout: float = 8) -> list[dict]:
+        """Every Authentik user, read 200 at a time without their groups."""
+        users: list[dict] = []
+        page = 1
+        for _ in range(_MAX_USER_PAGES):
+            payload = self._request(
+                "GET",
+                f"/core/users/?ordering=pk&include_groups=false&page_size=200&page={page}",
+                timeout=timeout,
+            )
+            users.extend(_results(payload))
+            page = _next_page(payload)
+            if not page:
+                break
+        return users
 
     def email_confirmed(self, user_pk: int, email: str) -> bool:
         """Did this person prove they own ``email``?
@@ -375,6 +393,7 @@ def client_from_conn(conn) -> AuthentikClient:
 
 
 _MAX_DEVICE_PAGES = 50
+_MAX_USER_PAGES = 25
 
 
 def _next_page(payload: Any) -> int:
