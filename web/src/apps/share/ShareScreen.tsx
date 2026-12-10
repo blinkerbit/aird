@@ -5,7 +5,7 @@
 //   /share?path=<path>         only the shares of that file or folder (Files links here)
 // The old Files page's Share buttons land here with airdShareCreatePrefill in
 // sessionStorage: the share dialog opens on those paths.
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { RouteProps } from '@contracts/section';
 import { useEngineStatus } from '@engine';
 import { Button } from '@kit/button';
@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { TabPanel, Tabs } from '@kit/tabs';
 import { readRaw, writeRaw } from '@lib/storage';
 import { navigate, t } from '@shell';
+import { sharesForPath } from './api';
 import type { Shareable } from './CreateDialog';
 import type { Share } from './model';
 import { registerShareIcons } from './icons';
@@ -145,8 +146,46 @@ interface MineAreaProps {
   readonly onOpen: (id: string | null) => void;
 }
 
+/**
+ * For /share?path=…: the ids of the shares that include the path by the rule
+ * behind Files' "shared" marks (tag shares and file filters count). Undefined
+ * while asking; null with no path, or when the server couldn't say.
+ */
+export function usePathMatches(path: string): ReadonlySet<string> | null | undefined {
+  const [ids, setIds] = useState<ReadonlySet<string> | null | undefined>(undefined);
+  useEffect(() => {
+    if (!path) return;
+    setIds(undefined);
+    const stop = new AbortController();
+    sharesForPath(path, stop.signal).then(
+      (found) => {
+        if (!stop.signal.aborted) setIds(new Set(found.map((share) => share.id)));
+      },
+      () => {
+        if (!stop.signal.aborted) setIds(null);
+      },
+    );
+    return () => stop.abort();
+  }, [path]);
+  return path ? ids : null;
+}
+
 function MineArea({ mine, selected, path, view, onOpen }: Readonly<MineAreaProps>) {
-  if (mine) return <MineList shares={mine} selected={selected} onOpen={onOpen} onNew={() => void newShare()} path={path} onClearPath={() => navigate(shareUrl({ view, id: selected }))} />;
+  const only = usePathMatches(path);
+  if (mine && only === undefined) return <Loading />;
+  if (mine) {
+    return (
+      <MineList
+        shares={mine}
+        selected={selected}
+        onOpen={onOpen}
+        onNew={() => void newShare()}
+        path={path}
+        only={only ?? null}
+        onClearPath={() => navigate(shareUrl({ view, id: selected }))}
+      />
+    );
+  }
   if (sharesError.value) return <ErrorState title={t('share.mine.failed')} onRetry={() => loadShares(true)} />;
   return <Loading />;
 }

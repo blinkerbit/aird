@@ -24,6 +24,8 @@ interface Props {
   readonly onNew: () => void;
   /** Only shares of this path (from /share?path=…). */
   readonly path: string;
+  /** The shares the server says include `path`; without it, `covers` decides here. */
+  readonly only?: ReadonlySet<string> | null;
   readonly onClearPath: () => void;
 }
 
@@ -61,10 +63,11 @@ export function shareMenu(share: Share, onOpen: (id: string) => void, onRevoked?
   return entries;
 }
 
-export function MineList({ shares, selected, onOpen, onNew, path, onClearPath }: Readonly<Props>) {
+export function MineList({ shares, selected, onOpen, onNew, path, only = null, onClearPath }: Readonly<Props>) {
   const [text, setText] = useState('');
   const menu = useContextMenu();
-  const shown = shares.filter((share) => covers(share, path) && matches(share, text));
+  const ofPath = (share: Share) => !path || (only ? only.has(share.id) : covers(share, path));
+  const shown = shares.filter((share) => ofPath(share) && matches(share, text));
   return (
     <div class="share-list-pane">
       <SearchField label={t('share.mine.search')} hideLabel placeholder={t('share.mine.search')} value={text} onValue={setText} size="sm" />
@@ -111,31 +114,50 @@ function MineRows({ shares, shown, selected, onOpen, onNew, openMenu }: Readonly
   return (
     <ul class="share-rows" aria-label={t('share.tab.mine')}>
       {shown.map((share) => (
-        <li
-          key={share.id}
-          class={cx('share-row', share.id === selected && 'share-row-open')}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            openMenu({ x: event.clientX, y: event.clientY }, share);
-          }}
-        >
-          <button type="button" class="share-row-main" aria-current={share.id === selected ? 'true' : undefined} onClick={() => onOpen(share.id)}>
-            <Icon name={shareIcon(share)} size={20} />
-            <span class="share-row-text">
-              <span class="share-row-title">{shareTitle(share)}</span>
-              <span class="share-row-sub">
-                <span>{accessLabel(share)}</span>
-                <span aria-hidden="true">·</span>
-                <span class={cx(isExpired(share) && 'text-fg-error')}>{expiryLabel(share)}</span>
-              </span>
-            </span>
-          </button>
-          <span class="share-row-actions">
-            <IconButton icon="copy" size="sm" variant="ghost" label={t('share.action.copyLink')} onClick={() => copyLink(share)} />
-            <MenuButton entries={shareMenu(share, onOpen)} label={t('share.action.more')} size="sm" variant="ghost" />
-          </span>
-        </li>
+        <ShareRow key={share.id} share={share} selected={share.id === selected} onOpen={onOpen} onMenu={(at) => openMenu(at, share)} />
       ))}
     </ul>
+  );
+}
+
+interface RowProps {
+  readonly share: Share;
+  readonly selected?: boolean;
+  readonly onOpen: (id: string) => void;
+  /** Right click; without it the browser's own menu shows. */
+  readonly onMenu?: (at: { x: number; y: number }) => void;
+  readonly onRevoked?: () => void;
+}
+
+/** One of your shares in a list: open it, copy its link, or the rest from its menu. */
+export function ShareRow({ share, selected = false, onOpen, onMenu, onRevoked }: Readonly<RowProps>) {
+  return (
+    <li
+      class={cx('share-row', selected && 'share-row-open')}
+      onContextMenu={
+        onMenu
+          ? (event) => {
+              event.preventDefault();
+              onMenu({ x: event.clientX, y: event.clientY });
+            }
+          : undefined
+      }
+    >
+      <button type="button" class="share-row-main" aria-current={selected ? 'true' : undefined} onClick={() => onOpen(share.id)}>
+        <Icon name={shareIcon(share)} size={20} />
+        <span class="share-row-text">
+          <span class="share-row-title">{shareTitle(share)}</span>
+          <span class="share-row-sub">
+            <span>{accessLabel(share)}</span>
+            <span aria-hidden="true">·</span>
+            <span class={cx(isExpired(share) && 'text-fg-error')}>{expiryLabel(share)}</span>
+          </span>
+        </span>
+      </button>
+      <span class="share-row-actions">
+        <IconButton icon="copy" size="sm" variant="ghost" label={t('share.action.copyLink')} onClick={() => copyLink(share)} />
+        <MenuButton entries={shareMenu(share, onOpen, onRevoked)} label={t('share.action.more')} size="sm" variant="ghost" />
+      </span>
+    </li>
   );
 }

@@ -1,19 +1,35 @@
 // /p2p signed in: send files straight to another browser, or receive them.
 // The session outlives the screen while it is in a room, so you can look
 // around the app while someone receives (a reload or closing the tab still
-// ends it; the browser asks first).
+// ends it; the browser asks first, and the shell holds its own automatic
+// reloads and app updates until it is over).
 import { useEffect, useState } from 'preact/hooks';
 import type { RouteProps } from '@contracts/section';
 import { isEngineError } from '@engine';
 import { Button } from '@kit/button';
 import { EmptyState, ErrorState, Spinner } from '@kit/states';
-import { navigate, t } from '@shell';
+import { navigate, registerBusy, t } from '@shell';
 import { P2PView } from '../../public/share/p2p/P2PView';
 import { P2PSession } from '../../public/share/p2p/session';
 import { p2pAccess } from './api';
 import { registerShareIcons } from './icons';
 
 let kept: P2PSession | null = null;
+let unhold: (() => void) | null = null;
+
+function keep(session: P2PSession): P2PSession {
+  unhold?.();
+  kept = session;
+  // Waiting in a room, linking or sending: a reload would cut it off.
+  unhold = registerBusy(() => !session.isClosed && session.busy());
+  return session;
+}
+
+function forget(): void {
+  unhold?.();
+  unhold = null;
+  kept = null;
+}
 
 export interface Pick {
   readonly session: P2PSession | null;
@@ -29,21 +45,20 @@ export function sessionFor(room: string | null, make: (room: string | null) => P
     if (room && !current) kept.join(room);
     return { session: kept, busyElsewhere: false };
   }
-  kept = make(room);
-  return { session: kept, busyElsewhere: false };
+  return { session: keep(make(room)), busyElsewhere: false };
 }
 
 /** Let the session go when nothing is happening in it. */
 export function release(session: P2PSession): void {
   if (session.roomId.value || session.transfer.value) return;
   session.close();
-  if (kept === session) kept = null;
+  if (kept === session) forget();
 }
 
 /** Stop the session that is going (to open another link). */
 export function stopKept(): void {
   kept?.close();
-  kept = null;
+  forget();
 }
 
 type Access = 'checking' | 'ok' | 'disabled' | 'forbidden' | 'failed';

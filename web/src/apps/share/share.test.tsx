@@ -7,6 +7,7 @@ import type * as Engine from '@engine';
 import type { EngineStatus, Http } from '@engine';
 import { DialogHost } from '@kit/dialog';
 import { toasts, Toaster } from '@kit/toast';
+import { isBusy } from '@lib/busy';
 import { readRaw, writeRaw } from '@lib/storage';
 import { FakePeer, FakeSignal } from '../../public/share/p2p/fakes';
 import { P2PSession } from '../../public/share/p2p/session';
@@ -23,7 +24,7 @@ import { changesOf } from './ShareDetail';
 import { expiryOf, formOf, newForm } from './ShareForm';
 import ShareScreen, { PREFILL_KEY, shareUrl, takePrefill } from './ShareScreen';
 import { received, resetStore } from './store';
-import { FakeServer } from './test-server';
+import { FakeServer, refusal } from './test-server';
 
 const engine = vi.hoisted(() => ({
   http: null as Http | null,
@@ -53,6 +54,9 @@ const ROW = {
   can_edit_paths: true,
 };
 
+/** A share of whatever is tagged 'invoices'. */
+const TAGGED = { ...ROW, id: 's3', paths: [], share_type: 'tag', tag_name: 'invoices', created: '2026-11-01T10:00:00' };
+
 function shareOf(more: Record<string, unknown> = {}): Share {
   const share = toShare({ ...ROW, ...more });
   if (!share) throw new Error('bad row');
@@ -78,12 +82,18 @@ afterEach(() => {
 });
 
 describe('the section', () => {
-  it('has /share and /p2p, and Share… and Add to a share… for files', async () => {
+  it('has /share and /p2p, and Share…, Add to a share… and Show links… for files', async () => {
     expect(manifest.routes.map((route) => route.path)).toEqual(['/share', '/p2p']);
     const list = await manifest.actions?.();
-    expect(list?.map((action) => action.id)).toEqual(['share.create', 'share.add']);
-    expect(actions.every((action) => action.when?.(ctx([{ kind: 'files.path', id: 'a.txt' }])) !== false)).toBe(true);
-    expect(actions.every((action) => action.when?.(ctx([{ kind: 'mail.email', id: 'm1' }])) === false)).toBe(true);
+    expect(list?.map((action) => action.id)).toEqual(['share.create', 'share.add', 'share.details']);
+    const two = ctx([
+      { kind: 'files.path', id: 'a.txt' },
+      { kind: 'files.path', id: 'Work' },
+    ]);
+    expect(actions.every((action) => action.when(ctx([{ kind: 'files.path', id: 'a.txt' }])))).toBe(true);
+    expect(actions.filter((action) => action.when(two)).map((action) => action.id)).toEqual(['share.create', 'share.add']);
+    expect(actions.some((action) => action.when(ctx([{ kind: 'mail.email', id: 'm1' }])))).toBe(false);
+    expect(actions.some((action) => action.when(ctx([{ kind: 'files.path', id: 'a.txt' }, { kind: 'mail.email', id: 'm1' }])))).toBe(false);
   });
 
   it('reads the selection Files hands over', () => {
@@ -195,6 +205,21 @@ describe('the Share screen', () => {
     expect(within(detail).getByDisplayValue('CODE1234')).toBeTruthy();
     expect(within(detail).getByRole<HTMLInputElement>('textbox', { name: 'Link' }).value).toMatch(/\/shared\/s1$/);
     expect(within(detail).getByText('3')).toBeTruthy();
+  });
+
+  it("lists a path's shares by the rule behind Files' marks, or by its own when the server can't say", async () => {
+    server.route('GET', '/share/list', () => ({ shares: { s1: ROW, s3: TAGGED }, shared_with_me: [] }));
+    server.route('GET', '/api/share/details', () => ({ shares: [{ id: 's3', paths: [], share_type: 'tag', tag_name: 'invoices' }] }));
+    const view = render(<ShareScreen params={{}} query={{ path: 'Work/report.pdf' }} />);
+    expect(await screen.findByText('Shares of Work/report.pdf')).toBeTruthy();
+    const rows = () => within(screen.getByRole('list', { name: 'Shared by me' })).getAllByRole('listitem').map((row) => row.textContent);
+    await waitFor(() => expect(rows()).toEqual([expect.stringMatching(/^Tag: invoices/)]));
+    view.unmount();
+    server.route('GET', '/api/share/details', () => {
+      throw refusal(503, 'down');
+    });
+    render(<ShareScreen params={{}} query={{ path: 'Work/report.pdf' }} />);
+    await waitFor(() => expect(rows()).toEqual([expect.stringMatching(/^Work/)]));
   });
 
   it('stops sharing after asking', async () => {
@@ -325,6 +350,138 @@ describe('Add to a share…', () => {
   });
 });
 
+const action = (id: string) => {
+  const found = actions.find((one) => one.id === id);
+  if (!found) throw new Error(`no ${id}`);
+  return found;
+};
+
+describe('Share… from Files', () => {
+  it('learns a picked folder is one, makes it a live link, and says what it shared', async () => {
+    server.route('GET', '/api/files/Work', () => ({ files: [{ name: 'Q1', is_dir: true }, { name: 'report.pdf', is_dir: false, size_bytes: 10 }] }));
+    server.route('POST', '/share/create', () => ({ id: 'new1', url: '/shared/new1', secret_token: 'CODE9876' }));
+    render(<DialogHost />);
+    const running = action('share.create').run(ctx([{ kind: 'files.path', id: 'Work/Q1', title: 'Q1', url: '/files/Work/Q1' }]));
+    const dialog = await screen.findByRole('dialog', { name: 'Share' });
+    const live = within(dialog).getByRole<HTMLInputElement>('switch', { name: /Live folder/ });
+    await waitFor(() => expect(live.disabled).toBe(false));
+    fireEvent.click(live);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
+    const ready = await screen.findByRole('dialog', { name: 'Link ready' });
+    fireEvent.click(within(ready).getByRole('button', { name: 'Done' }));
+    expect(await running).toEqual({ message: 'Shared Q1' });
+    expect(server.writes()).toMatchObject([{ path: '/share/create', body: { paths: ['Work/Q1'], share_type: 'dynamic' } }]);
+    expect(server.requests.filter((request) => request.path.startsWith('/api/files/')).map((request) => request.path)).toEqual(['/api/files/Work']);
+  });
+
+  it('still shares when it cannot tell, only not as a live folder', async () => {
+    server.route('GET', '/api/files/', () => {
+      throw refusal(503, 'busy');
+    });
+    server.route('POST', '/share/create', () => ({ id: 'new2', url: '/shared/new2', secret_token: 'CODE5555' }));
+    render(<DialogHost />);
+    const running = action('share.create').run(
+      ctx([
+        { kind: 'files.path', id: 'todo.txt', title: 'todo.txt', url: '/files/todo.txt' },
+        { kind: 'files.path', id: 'Photos', title: 'Photos', url: '/files/Photos' },
+      ]),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Share' });
+    await waitFor(() => expect(server.requests.some((request) => request.path === '/api/files/')).toBe(true));
+    expect(within(dialog).getByRole<HTMLInputElement>('switch', { name: /Live folder/ }).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Link ready' })).getByRole('button', { name: 'Done' }));
+    expect(await running).toEqual({ message: 'Shared 2 items' });
+    expect(server.writes()).toMatchObject([{ path: '/share/create', body: { paths: ['todo.txt', 'Photos'], share_type: 'static' } }]);
+  });
+
+  it('resolves with nothing when the person cancels', async () => {
+    render(<DialogHost />);
+    const running = action('share.create').run(ctx([{ kind: 'files.path', id: 'Work/report.pdf', title: 'report.pdf', url: '/files/Work/report.pdf' }]));
+    const dialog = await screen.findByRole('dialog', { name: 'Share' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await running).toBeUndefined();
+    expect(server.writes()).toEqual([]);
+  });
+});
+
+describe('Show links… (the "shared" mark in Files)', () => {
+  beforeEach(() => {
+    server.route('GET', '/share/list', () => ({ shares: { s1: ROW, s2: { ...ROW, id: 's2', paths: ['Photos'] }, s3: TAGGED }, shared_with_me: [] }));
+    // The server's rule, the one behind the marks: the Work share, and the tag share (report.pdf is tagged).
+    // Its rows are lean (no expiry or owner flags); the dialog takes the full ones from /share/list.
+    server.route('GET', '/api/share/details', (request) => ({
+      shares: (request.query.get('path') ?? '').startsWith('Work') ? [{ id: 's1', paths: ROW.paths, has_token: true }, { id: 's3', paths: [], share_type: 'tag', tag_name: 'invoices' }] : [],
+    }));
+  });
+
+  it('lists the links that include the path, a tag share too, and turns one off', async () => {
+    server.route('POST', '/share/revoke', () => ({ ok: true }));
+    render(
+      <>
+        <DialogHost />
+        <Toaster />
+      </>,
+    );
+    const running = action('share.details').run(ctx([{ kind: 'files.path', id: 'Work/report.pdf', title: 'report.pdf', url: '/files/Work/report.pdf' }]));
+    const dialog = await screen.findByRole('dialog', { name: 'Links to report.pdf' });
+    const list = await within(dialog).findByRole('list', { name: 'Links that include report.pdf' });
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringMatching(/^Work/), expect.stringMatching(/^Tag: invoices/)]);
+    expect(server.requests.find((request) => request.path === '/api/share/details')?.query.get('path')).toBe('Work/report.pdf');
+    fireEvent.click(within(list).getAllByRole('button', { name: 'More' })[0]!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Stop sharing' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Stop sharing?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Stop sharing' }));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
+    expect(server.writes()).toEqual([{ method: 'POST', path: '/share/revoke', query: 'id=s1', body: undefined }]);
+    await waitFor(() => expect(toasts.value.map((toast) => toast.message)).toContain('Link turned off'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(await running).toBeUndefined();
+  });
+
+  it("says so when no link includes it", async () => {
+    render(<DialogHost />);
+    const running = action('share.details').run(ctx([{ kind: 'files.path', id: 'todo.txt', title: 'todo.txt' }]));
+    const dialog = await screen.findByRole('dialog', { name: 'Links to todo.txt' });
+    expect(await within(dialog).findByText("todo.txt isn't shared")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(await running).toBeUndefined();
+  });
+
+  it('opens a link, or all of them, in Share', async () => {
+    const assign = vi.spyOn(globalThis.location, 'assign').mockImplementation(() => undefined);
+    render(<DialogHost />);
+    const folder = ctx([{ kind: 'files.path', id: 'Work', title: 'Work', url: '/files/Work' }]);
+    const first = action('share.details').run(folder);
+    const dialog = await screen.findByRole('dialog', { name: 'Links to Work' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^Work/ }));
+    await first;
+    expect(assign).toHaveBeenLastCalledWith(expect.stringMatching(/\/share\?id=s1$/));
+    const second = action('share.details').run(folder);
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Links to Work' })).getByRole('button', { name: 'Open in Share' }));
+    await second;
+    expect(assign).toHaveBeenLastCalledWith(expect.stringMatching(/\/share\?path=Work$/));
+    assign.mockRestore();
+  });
+
+  it('offers to try again when it cannot ask', async () => {
+    let down = true;
+    server.route('GET', '/api/share/details', () => {
+      if (down) throw refusal(503, 'down');
+      return { shares: [{ id: 's1', paths: ROW.paths, has_token: true }] };
+    });
+    render(<DialogHost />);
+    const running = action('share.details').run(ctx([{ kind: 'files.path', id: 'Work/plan.txt', title: 'plan.txt' }]));
+    const dialog = await screen.findByRole('dialog', { name: 'Links to plan.txt' });
+    expect(await within(dialog).findByText("Couldn't load your shares.")).toBeTruthy();
+    down = false;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(within(await within(dialog).findByRole('list', { name: 'Links that include plan.txt' })).getAllByRole('listitem')).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(await running).toBeUndefined();
+  });
+});
+
 describe('P2P signed in', () => {
   it('says so when P2P is off', async () => {
     const { default: Screen } = await manifest.routes[1]!.load();
@@ -346,5 +503,21 @@ describe('P2P signed in', () => {
     expect(sessionFor('anotherroom1', make)).toEqual({ session: null, busyElsewhere: true });
     release(second.session!);
     expect(second.session!.isClosed).toBe(false);
+  });
+
+  it("holds the shell's reloads and updates while a transfer could be cut off", () => {
+    const signal = new FakeSignal();
+    const make = (room: string | null) => new P2PSession({ room, open: signal.open, makePeer: FakePeer.make });
+    const { session } = sessionFor(null, make);
+    expect(isBusy()).toBe(false);
+    session!.roomId.value = 'roomsending1';
+    expect(isBusy()).toBe(true);
+    stopKept();
+    expect(isBusy()).toBe(false);
+    const next = sessionFor(null, make).session!;
+    next.roomId.value = 'roomsending2';
+    expect(isBusy()).toBe(true);
+    next.close();
+    expect(isBusy()).toBe(false);
   });
 });
