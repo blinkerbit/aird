@@ -126,6 +126,7 @@ function TagsDialog({ slot, entries }: Readonly<{ slot: DialogSlot<boolean>; ent
   const [initial] = useState(() => (single !== null ? tagsOn(single).own : commonTags(paths)).map((tag) => tag.id));
   const tags = useUserTags(initial);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const first = entries[0];
 
   const save = async () => {
@@ -134,6 +135,7 @@ function TagsDialog({ slot, entries }: Readonly<{ slot: DialogSlot<boolean>; ent
       slot.done(false);
       return;
     }
+    setSaving(true);
     try {
       const ids = await tags.ids();
       const add = ids.filter((id) => !initial.includes(id));
@@ -145,20 +147,25 @@ function TagsDialog({ slot, entries }: Readonly<{ slot: DialogSlot<boolean>; ent
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : t('core.error.generic'));
       throw problem;
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
     <Dialog
       open={slot.open}
-      onClose={() => slot.done(null)}
+      onClose={() => {
+        // Escape (and ×) wait while the tags are being saved.
+        if (!saving) slot.done(null);
+      }}
       onClosed={slot.closed}
       title={single !== null && first ? t('files.tags.titleOne', { name: first.name }) : t('files.tags.titleMany', { count: entries.length })}
       size="md"
       dismissable={false}
       footer={
         <>
-          <Button variant="ghost" onClick={() => slot.done(null)}>
+          <Button variant="ghost" disabled={saving} onClick={() => slot.done(null)}>
             {t('core.action.cancel')}
           </Button>
           <Button variant="primary" onClick={save}>

@@ -286,11 +286,9 @@ test('stars and tags a file, then finds it both ways', async ({ page }) => {
   // Enter once the suggestions caught up, so it picks "new tag" at once.
   await expect(page.getByRole('option', { name: new RegExp(tag) })).toBeVisible();
   await field.press('Enter');
-  // The new tag is in the field (it is made when the dialog saves).
+  // The new tag is in the field (it is made when the dialog saves), and the
+  // suggestions stay shut until asked for, so nothing covers Save.
   await expect(dialog.getByText(tag, { exact: true })).toBeVisible();
-  // The suggestions come back for another pick and cover the buttons: click
-  // away from the field, as a person would.
-  await dialog.getByRole('heading', { name: 'Tags for plan.md' }).click();
   await expect(field).not.toHaveAttribute('aria-expanded', 'true');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
