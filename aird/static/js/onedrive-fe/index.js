@@ -3,6 +3,8 @@
 import { clearTokens, isSignedIn } from './tokens.js';
 import { ensureSignedIn, ensureAccessToken, finishCallback, startRedirectLogin, startDeviceCode, pollDeviceCode } from './auth.js';
 import {
+  getAuthMode,
+  setAuthMode,
   getDefaultSave,
   setDefaultSave,
   getConflictPolicy,
@@ -208,6 +210,9 @@ globalThis.AirdOneDriveFe = {
   isSignedInSync,
   ensureSignedIn,
   ensureAccessToken,
+  ensureFolderPath,
+  getAuthMode,
+  setAuthMode,
   getDefaultSave,
   setDefaultSave,
   getConflictPolicy,
