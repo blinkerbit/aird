@@ -310,6 +310,22 @@ class TestP2PTransferHandler:
         page.assert_called_once_with(handler)
         guest_page.assert_not_called()
 
+    def test_page_loads_go_through_the_checks(self):
+        handler = self._create_handler()
+        assert handler.shell_eligible() is False
+        authenticate(handler, role="user", username="testuser")
+        handler.get_argument = MagicMock(return_value=None)
+        handler.require_feature = MagicMock(return_value=False)
+        with patch("aird.next.shell.serve_page") as page:
+            handler.get()
+        page.assert_not_called()
+        handler.require_feature = MagicMock(return_value=True)
+        handler.check_access = MagicMock(return_value=MagicMock(is_deny=True, reason="No"))
+        with patch("aird.next.shell.serve_page") as page:
+            handler.get()
+        page.assert_not_called()
+        handler.set_status.assert_called_with(403)
+
     def test_get_signed_out_gets_shares_guest_page(self):
         handler = self._create_handler()
         handler.get_current_user = MagicMock(return_value=None)
