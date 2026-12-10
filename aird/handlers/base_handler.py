@@ -1325,3 +1325,27 @@ def ws_access_denied(handler, action: str, resource_path: str | None = None) -> 
     except Exception:
         logger.debug("WS ABAC check failed", exc_info=True)
         return False
+
+
+def ws_access_checker(handler):
+    """A ``denied(action, resource_path)`` check for many paths on one socket (a
+    search walking a folder tree), or None while the access policy engine is off
+    and there is nothing to check. Like :func:`ws_access_denied`, a check that
+    fails counts as allowed."""
+    if not is_feature_enabled("abac_engine", False):
+        return None
+    try:
+        pep = _WebSocketPEP(handler)
+    except Exception:
+        logger.debug("WS ABAC checker unavailable", exc_info=True)
+        return None
+
+    def denied(action: str, resource_path: str | None = None) -> bool:
+        try:
+            decision = pep.check_access(action, resource_path=resource_path)
+            return decision is not None and decision.is_deny
+        except Exception:
+            logger.debug("WS ABAC check failed", exc_info=True)
+            return False
+
+    return denied
