@@ -1,5 +1,5 @@
 // Pieces every guest view uses: waiting, failing, and nothing to show.
-import { isEngineError } from '@engine';
+import { isEngineError } from '@engine/guest';
 import { Button } from '@kit/button';
 import { Icon } from '@kit/icons';
 import { Spinner } from '@kit/states';

@@ -13,6 +13,8 @@ const manifest: SectionManifest = {
   search: () => import('./search').then((module) => module.default),
   settings: SETTINGS,
   liveTopics: ['mail'],
+  // Reminders with Join and Snooze, on every page (not only the calendar's).
+  alwaysOn: () => import('./AlwaysOn'),
 };
 
 export default manifest;

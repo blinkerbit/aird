@@ -1,5 +1,6 @@
-// People on an event: add from Aird users, contacts or contact groups (or type
-// an address); each is required or optional, or a room; with their answers.
+// People on an event: add from contacts and Aird users (the shell's
+// peopleSearch), contact groups, or a typed address; each is required or
+// optional, or a room; with their answers.
 import { useMemo } from 'preact/hooks';
 import type { SearchHit } from '@contracts/search';
 import { Avatar } from '@kit/avatar';
@@ -7,11 +8,11 @@ import { IconButton } from '@kit/button';
 import { Chip } from '@kit/chip';
 import { Icon } from '@kit/icons';
 import { Picker } from '@kit/picker';
-import { t } from '@shell';
+import { peopleSearch, t } from '@shell';
 import type { GuestDraft } from '../draft';
 import { guestDraft } from '../draft';
 import type { ParticipationStatus } from '../model/types';
-import { contactsProvider, groupMembers, isEmail, personHit, usersProvider } from './people';
+import { groupsProvider, isEmail, membersOfHit, personHit } from './people';
 
 const STATUS_ICON: Readonly<Record<ParticipationStatus, { icon: string; tone: string }>> = {
   accepted: { icon: 'check', tone: 'text-fg-success' },
@@ -49,8 +50,6 @@ export function StatusIcon({ status }: Readonly<{ status: ParticipationStatus }>
 export interface GuestFieldProps {
   readonly guests: readonly GuestDraft[];
   readonly onChange: (guests: GuestDraft[]) => void;
-  /** Mail domain for Aird users. */
-  readonly domain: string | null;
   /** The account whose contacts to search. */
   readonly contactsAccount: string | null;
   /** The organiser's address (shown first, can't be removed). */
@@ -90,8 +89,8 @@ function GuestRow({ guest, editable, onChange }: Readonly<{ guest: GuestDraft; e
   );
 }
 
-export function GuestField({ guests, onChange, domain, contactsAccount, organizer, editable }: Readonly<GuestFieldProps>) {
-  const providers = useMemo(() => [usersProvider(domain), contactsProvider(contactsAccount)], [domain, contactsAccount]);
+export function GuestField({ guests, onChange, contactsAccount, organizer, editable }: Readonly<GuestFieldProps>) {
+  const providers = useMemo(() => [peopleSearch, groupsProvider(contactsAccount)], [contactsAccount]);
   const counts = useMemo(() => {
     const out = { accepted: 0, declined: 0, tentative: 0, waiting: 0 };
     for (const guest of guests) {
@@ -108,8 +107,7 @@ export function GuestField({ guests, onChange, domain, contactsAccount, organize
     const next = [...guests];
     const have = new Set(next.map((guest) => guest.address));
     for (const hit of hits) {
-      const members = hit.ref.kind === 'contacts.card' ? (groupMembers.get(hit.ref.id) ?? []) : [{ address: hit.ref.id, name: hit.title === hit.ref.id ? '' : hit.title }];
-      for (const member of members) {
+      for (const member of membersOfHit(hit)) {
         const address = member.address.toLowerCase();
         if (!address || have.has(address)) continue;
         have.add(address);

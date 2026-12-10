@@ -10,18 +10,13 @@ import type {
   BookingReschedule,
   BookingSlots,
 } from '@contracts/wire.generated';
-import { type Http, startEngine } from '@engine';
+import { createHttp, type Http, readXsrfCookie } from '@engine/guest';
 
 let client: Http | null = null;
 
-/**
- * The page's HTTP client, made on first use.
- * Switch to createHttp once @engine exports it, so the guest page stops
- * loading the engine core (one line):
- *   client ??= createHttp({ xsrf: readXsrfCookie });
- */
+/** The page's HTTP client, made on first use (no engine: guests only call /api/book). */
 function http(): Http {
-  client ??= startEngine({ user: 'guest', memoryOnly: true }).http;
+  client ??= createHttp({ xsrf: readXsrfCookie });
   return client;
 }
 
