@@ -8,6 +8,8 @@ export { useEngine, useEngineStatus, useQuery, useRecord, useRow } from './hooks
 export type { QueryState, RecordState } from './hooks';
 export { EngineError, isEngineError, isTransient } from './errors';
 export { createHttp } from './http';
+export { openSocket, SOCKET_AUTH_REFUSED } from './socket';
+export type { Socket, SocketClose, SocketOptions, SocketState } from './socket';
 export type { Http, HttpOptions, RequestOptions } from './http';
 export { readXsrfCookie } from './xsrf';
 export { CAPABILITIES } from './jmap/types';

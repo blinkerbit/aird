@@ -59,7 +59,8 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
    only contracts, lib and other `workers/` files of the section. Only tests
    import `@engine/testing`.
 2. **Network and storage.** Only `engine/` uses `fetch`, WebSocket, IndexedDB and
-   cookies; only `lib/storage` uses localStorage. Sections ask the engine.
+   cookies; only `lib/storage` uses localStorage. Sections ask the engine: a
+   socket of a section's own protocol is `openSocket(path, …)` (see Data).
 3. **HTML.** No `innerHTML` or `dangerouslySetInnerHTML`. Other people's HTML goes
    through `@lib/sanitize`: mail through `createFrameSanitizer({ url })`, into the
    `srcdoc` of a frame sandboxed without scripts, its `url()` deciding every link,
@@ -83,10 +84,13 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
    transfers, P2P, OneDrive sign-in and lists sync stay in `aird/static/js/` and keep
    their behaviour and wire formats. Changes to them are small additive hooks, and
    the golden tests recorded from `main` must keep passing.
-8. **Browser storage names never change** (people's keys and unsent edits live
-   there): IndexedDB `aird-chat-e2e`, `aird-enhanced-media`, `aird-list-blocks`,
+8. **Browser storage names change only with a ledger entry** (people's keys and
+   unsent edits live there, so a renamed or dropped key loses them; write the loss
+   in `docs/cutover-ledger.md` first, or migrate the data). The names in use:
+   IndexedDB `aird-chat-e2e`, `aird-enhanced-media`, `aird-list-blocks`,
    `aird-onedrive-fe`, `aird-transfer`; localStorage `aird.chat.*`, `aird.call.*`,
-   `aird.onedriveFe.*`, `aird-enhanced-device-id`, `aird-list-actor`; sessionStorage
+   `aird.gitlab.token.<host>`, `aird.gitlab.bridge`, `aird.onedriveFe.*`,
+   `aird-enhanced-device-id`, `aird-list-actor`; sessionStorage
    `aird-enhanced-session-id`, `aird-enhanced-secure-v2`, `aird-identity-pin:*`,
    `share_token_<sid>`, `airdShareCreatePrefill`; also `aird-enhanced-alive`,
    `aird-lists-meta`, `aird-silenced-calls` and the `aird_theme` cookie.
@@ -131,15 +135,24 @@ await change.undo(); // cancels it if not sent yet (holdMs: undo send), else sen
   same request. `engine.http` for Aird's JSON APIs. Errors are always
   `EngineError` with a `code` (`offline`, `auth_expired`, `rate_limited`,
   `jmap`, …).
+- A protocol of a section's own (super search, P2P signalling, GitLab file
+  comments, the admin policy feed, file streaming) gets
+  `openSocket<In, Out>(path, { onMessage, onOpen, onClose, retry })`: a
+  same-origin path, JSON frames (binary ones as `ArrayBuffer`), reconnects with
+  growing delays and at once when back online, stops on `close()`, on 1008
+  (signed out or refused) and after any close with `retry: false`. Records'
+  live updates don't need one: they ride `/ws/chat` through the engine.
 - Guest pages (`src/public/<id>`) start no engine: they import
-  `'@engine/guest'` (`createHttp({ xsrf: readXsrfCookie })`, `EngineError`).
+  `'@engine/guest'` (`createHttp({ xsrf: readXsrfCookie })`, `EngineError`,
+  `openSocket`).
 - A section with its own data writes `apps/<id>/source.ts` exporting a
   `SourceDef` (`get`, and as it can `query`, `queryChanges`, `changes`, `set`,
   live `topics`) as `default`; the build registers it.
 - Tests use `@engine/testing`: `startTestEngine()` runs the engine against
   `FakeJmap`, a JMAP server in memory; `startTestTab()` with `fakeLocks()` and
   `fakeChannels()` gives a second tab sharing the cache. `FakeJmap` answers
-  `unknownMethod` where Stalwart does.
+  `unknownMethod` where Stalwart does. `fakeSockets()` records every
+  `openSocket` and lets the test play the server (`accept`, `push`, `drop`).
 
 ### What Stalwart 1.2.2 does (checked on staging, 2026-12-10)
 

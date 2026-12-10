@@ -9,6 +9,8 @@ export { FakeJmap } from './fake-jmap';
 export { DEFINED_HEADER_FORMS, headerFormProblem } from './header-forms';
 export type { HeaderForm } from './header-forms';
 export { fakeChannels, fakeLocks } from './browser';
+export { FakeWebSocket, fakeSockets } from './sockets';
+export type { FakeSockets } from './sockets';
 export type { FailMode, FakeJmapOptions, FakeRequest, FakeRoute } from './fake-jmap';
 
 export interface TestEngineOptions {
