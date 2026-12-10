@@ -129,7 +129,14 @@ export interface CalendarEvent {
   readonly links?: Readonly<Record<string, EventLink>>;
   readonly participants?: Readonly<Record<string, Participant>>;
   readonly organizerCalendarAddress?: string;
+  /**
+   * How it repeats. Stalwart 1.2.2 keeps JSCalendar 2.0's single rule here, and
+   * stores RFC 8984's lists below without repeating by them. Read with rulesOf
+   * and excludedRulesOf, write with rulesProps (model/recur).
+   */
+  readonly recurrenceRule?: RecurrenceRule | null;
   readonly recurrenceRules?: readonly RecurrenceRule[] | null;
+  readonly excludedRecurrenceRule?: RecurrenceRule | null;
   readonly excludedRecurrenceRules?: readonly RecurrenceRule[] | null;
   /** Recurrence id (a LocalDateTime) to a patch for that occurrence; { excluded: true } removes it. */
   readonly recurrenceOverrides?: Readonly<Record<LocalDateTime, EventPatch>> | null;

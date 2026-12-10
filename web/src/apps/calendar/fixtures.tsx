@@ -87,7 +87,7 @@ export function seedCalendar(server: FakeServer): void {
       start: '2026-12-14T09:00:00',
       timeZone: 'UTC',
       duration: 'PT15M',
-      recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly', count: 4 }],
+      recurrenceRule: { '@type': 'RecurrenceRule', frequency: 'weekly', count: 4 },
     },
     {
       id: 'e3',

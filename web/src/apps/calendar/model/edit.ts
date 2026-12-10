@@ -2,7 +2,7 @@
 // it and the ones after ("following", which splits the series in two) or the
 // whole series ("all").
 import { addLocalMinutes, compareLocal, localMinutesBetween, parseLocal } from './time';
-import { ruleStarts, without } from './recur';
+import { eventZone, rulesOf, rulesProps, ruleStarts, without } from './recur';
 import type { CalendarEvent, EventPatch, LocalDateTime, RecurrenceRule } from './types';
 
 export type Scope = 'this' | 'following' | 'all';
@@ -70,15 +70,15 @@ function countBefore(base: CalendarEvent, rule: RecurrenceRule, recurrenceId: Lo
   const stop = parseLocal(recurrenceId);
   if (!start || !stop) return 0;
   const wall = Date.UTC(stop.date.year, stop.date.month - 1, stop.date.day, stop.time.hour, stop.time.minute, stop.second) - 1000;
-  return ruleStarts(rule, start, Number.NEGATIVE_INFINITY, wall, 100_000).length;
+  return ruleStarts(rule, start, Number.NEGATIVE_INFINITY, wall, { limit: 100_000, zone: eventZone(base, 'UTC') }).length;
 }
 
 function rulesBefore(base: CalendarEvent, recurrenceId: LocalDateTime): RecurrenceRule[] {
-  return (base.recurrenceRules ?? []).map((rule) => ({ ...without(rule, ['count']), until: justBefore(recurrenceId) }));
+  return rulesOf(base).map((rule) => ({ ...without(rule, ['count']), until: justBefore(recurrenceId) }));
 }
 
 function rulesFrom(base: CalendarEvent, recurrenceId: LocalDateTime, minutes: number): RecurrenceRule[] {
-  return (base.recurrenceRules ?? []).map((rule) => {
+  return rulesOf(base).map((rule) => {
     if (rule.count) return { ...rule, count: Math.max(1, rule.count - countBefore(base, rule, recurrenceId)) };
     if (rule.until) return { ...rule, until: addLocalMinutes(rule.until, minutes) };
     return rule;
@@ -94,8 +94,9 @@ function planWhole(base: CalendarEvent, minutes: number, changes: Readonly<Recor
   }
   patch.start = addLocalMinutes(base.start, minutes);
   if (base.recurrenceOverrides) patch.recurrenceOverrides = shiftOverrides(base.recurrenceOverrides, minutes, () => true);
-  if (base.recurrenceRules?.some((rule) => rule.until)) {
-    patch.recurrenceRules = base.recurrenceRules.map((rule) => (rule.until ? { ...rule, until: addLocalMinutes(rule.until, minutes) } : rule));
+  const rules = rulesOf(base);
+  if (rules.some((rule) => rule.until)) {
+    Object.assign(patch, rulesProps(rules.map((rule) => (rule.until ? { ...rule, until: addLocalMinutes(rule.until, minutes) } : rule)), base));
   }
   return { update: { id: base.id, patch } };
 }
@@ -103,13 +104,13 @@ function planWhole(base: CalendarEvent, minutes: number, changes: Readonly<Recor
 /** This and following: end the series before this occurrence, start a new one here. */
 function planFollowing(base: CalendarEvent, recurrenceId: LocalDateTime, minutes: number, changes: Readonly<Record<string, unknown>>): EditPlan {
   const earlier = Object.fromEntries(Object.entries(base.recurrenceOverrides ?? {}).filter(([id]) => compareLocal(id, recurrenceId) < 0));
-  const update: EventPatch = { recurrenceRules: rulesBefore(base, recurrenceId), recurrenceOverrides: Object.keys(earlier).length ? earlier : null };
+  const update: EventPatch = { ...rulesProps(rulesBefore(base, recurrenceId), base), recurrenceOverrides: Object.keys(earlier).length ? earlier : null };
   const later = shiftOverrides(base.recurrenceOverrides, minutes, (id) => compareLocal(id, recurrenceId) >= 0);
   const create: Record<string, unknown> = {
     ...copyOf(base),
     ...changes,
     start: addLocalMinutes(recurrenceId, minutes),
-    recurrenceRules: rulesFrom(base, recurrenceId, minutes),
+    ...rulesProps(rulesFrom(base, recurrenceId, minutes), base),
     recurrenceOverrides: Object.keys(later).length ? later : null,
   };
   return { update: { id: base.id, patch: update }, create };
@@ -117,7 +118,7 @@ function planFollowing(base: CalendarEvent, recurrenceId: LocalDateTime, minutes
 
 /** The plan for changing an event (or one of its occurrences) to show `changes`. */
 export function planEdit(base: CalendarEvent, recurrenceId: LocalDateTime | null, scope: Scope, changes: Readonly<Record<string, unknown>>): EditPlan {
-  const repeating = Boolean(base.recurrenceRules?.length || base.recurrenceOverrides);
+  const repeating = Boolean(rulesOf(base).length || base.recurrenceOverrides);
   if (!repeating || recurrenceId === null) return { update: { id: base.id, patch: changes } };
   if (scope === 'this') {
     const current = Object.entries(base.recurrenceOverrides ?? {}).find(([id]) => id.slice(0, 19) === recurrenceId)?.[1] ?? {};
@@ -132,12 +133,12 @@ export function planEdit(base: CalendarEvent, recurrenceId: LocalDateTime | null
 
 /** The plan for deleting an event, one occurrence, or it and the ones after. */
 export function planDelete(base: CalendarEvent, recurrenceId: LocalDateTime | null, scope: Scope): EditPlan {
-  const repeating = Boolean(base.recurrenceRules?.length || base.recurrenceOverrides);
+  const repeating = Boolean(rulesOf(base).length || base.recurrenceOverrides);
   if (!repeating || recurrenceId === null || scope === 'all') return { destroy: base.id };
   if (scope === 'this') return { update: { id: base.id, patch: overridesPatch(base, recurrenceId, { excluded: true }) } };
   if (base.start && compareLocal(recurrenceId, base.start) <= 0) return { destroy: base.id };
   const earlier = Object.fromEntries(Object.entries(base.recurrenceOverrides ?? {}).filter(([id]) => compareLocal(id, recurrenceId) < 0));
-  return { update: { id: base.id, patch: { recurrenceRules: rulesBefore(base, recurrenceId), recurrenceOverrides: Object.keys(earlier).length ? earlier : null } } };
+  return { update: { id: base.id, patch: { ...rulesProps(rulesBefore(base, recurrenceId), base), recurrenceOverrides: Object.keys(earlier).length ? earlier : null } } };
 }
 
 /** The patch that moves an occurrence by `minutes` (and resizes it by `grow` minutes). */

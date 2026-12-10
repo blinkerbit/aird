@@ -26,7 +26,7 @@ import type { AirdCopy } from './model/links';
 import { joinLink, linkify, mapLink, placeName } from './model/links';
 import type { Occurrence } from './model/occurrences';
 import { addressOf, answerCounts, guests, iOrganize, isOptional, myStatus, newGuest, organizerAddress, participantKey } from './model/people';
-import { eventZone, isRecurring } from './model/recur';
+import { eventZone, isRecurring, rulesOf } from './model/recur';
 import { describeRules } from './model/repeat';
 import type { EventLink, Participant, ParticipationStatus } from './model/types';
 import { answer, copyLink, copyTo, download, remove, report, saveBlob } from './ops';
@@ -189,7 +189,7 @@ function WhenRow({ occurrence }: Readonly<{ occurrence: Occurrence }>) {
       {isRecurring(occurrence.base) ? (
         <p class="text-fg-muted flex items-center gap-1 text-sm">
           <Icon name="repeat" size={14} />
-          {describeRules(occurrence.base.recurrenceRules, occurrence.base.start)}
+          {describeRules(rulesOf(occurrence.base), occurrence.base.start)}
         </p>
       ) : null}
     </Row>

@@ -143,7 +143,8 @@ async function changeScope(occurrence: Occurrence, changes: Readonly<Record<stri
     { value: 'all', label: t('calendar.scope.all'), icon: 'calendar-clock' },
   ];
   // A new repeat or another calendar can't apply to one occurrence alone.
-  if (!('recurrenceRules' in changes) && !('calendarIds' in changes)) choices.unshift({ value: 'this', label: t('calendar.scope.this'), icon: 'calendar' });
+  const newRepeat = 'recurrenceRule' in changes || 'recurrenceRules' in changes;
+  if (!newRepeat && !('calendarIds' in changes)) choices.unshift({ value: 'this', label: t('calendar.scope.this'), icon: 'calendar' });
   return choose<Scope>(t('calendar.scope.editTitle'), choices);
 }
 
