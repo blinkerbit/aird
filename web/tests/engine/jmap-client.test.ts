@@ -148,6 +148,13 @@ describe('JmapClient', () => {
     expect(server.requests).toHaveLength(1);
   });
 
+  it("refuses Stalwart's methods on a server that isn't Stalwart", async () => {
+    const { server, client } = setup({ stalwart: false });
+    await client.session();
+    await expect(client.call('x:CalendarSettings/get', { accountId: 'a1', ids: null })).rejects.toMatchObject({ jmapType: 'unknownMethod' });
+    expect(server.requests).toHaveLength(0);
+  });
+
   it('lays out the fake session the way the recorded one is', () => {
     const recorded = (sessionFixture as { response: { body: JmapSession } }).response.body;
     const fake = new FakeJmap().session();
