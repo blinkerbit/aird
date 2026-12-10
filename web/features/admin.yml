@@ -393,14 +393,18 @@ items:
     from: old Aird admin pages (/admin/audit)
     sources:
       - A
-    status: redesigned
+    status: done
     test: web/src/apps/admin/admin.test.tsx › audit log page › pages through the log, filters by action,
       downloads the CSV from the old address, and shows policy decisions;
+      web/src/apps/admin/admin.test.tsx › audit log page › adds decisions as they happen, newest first and
+      filtered like the rest, and closes the feed with the tab;
+      web/src/apps/admin/admin.test.tsx › audit log page › says when the feed drops, reconnects, and stops
+      for good when the server refuses it;
       tests/next/admin/test_audit.py › AuditTest › test_decisions
-    note: A tab with recent decisions, filtered by permit or refuse, with Refresh. The old page also
-      showed new decisions live over /ws/policy-decisions; sections can't open sockets of their own,
-      so that waits for an engine topic (ledger). It says when the engine is off or decisions aren't
-      being stored.
+    note: A tab with the recorded decisions, filtered by permit or refuse, with Refresh. While the policy
+      engine is on, new decisions come in live over the old page's /ws/policy-decisions (the newest 200,
+      as before), marked for a moment, with a Live, Reconnecting or stopped sign. It says when the engine
+      is off or decisions aren't being recorded.
   - id: admin.aird.network-shares
     title: Network shares (WebDAV and SMB)
     from: old Aird admin pages (/admin/network-shares)

@@ -122,7 +122,8 @@ Every break or loss this area's rebuild causes. The format is in
 - **What changes:** the new Admin talks JSON under `/api/admin/*`, plus the JSON
   calls the old pages already used: `/admin/api/abac/*` for path rules, policies
   and user attributes, `/share/create` for a tag share and `/api/onedrive-host/*`
-  for host sync. It never posts the old forms: `POST /admin` (Save configuration),
+  for host sync, and the old audit page's `/ws/policy-decisions` socket for live
+  decisions. It never posts the old forms: `POST /admin` (Save configuration),
   `/admin/users/create`, `/admin/users/edit/<id>`, `/admin/users/delete`,
   `/admin/users/reset-password`, `/admin/users/invite`, `/admin/invites`,
   `/admin/mailboxes`, `/admin/plugins`, `/admin/network-shares` (and its
@@ -147,17 +148,6 @@ Every break or loss this area's rebuild causes. The format is in
   app pages and turning on the policy engine ask first.
 - **Who is affected:** admins.
 - **Data:** the same settings, nothing moves.
-- **To port by hand:** nothing.
-
-### Policy decisions no longer appear live
-- **What changes:** the old audit page's Policy decisions list listened on
-  `/ws/policy-decisions` and added each decision as it happened. The new Policy
-  decisions tab loads the recent ones and has Refresh. Sections can't open sockets
-  of their own, so a live list needs an engine topic from the foundation. The
-  socket stays for the old page.
-- **Who is affected:** admins who watch decisions while trying out policies.
-- **Data:** nothing changes: decisions are stored as before while
-  `abac_audit_decisions` is on.
 - **To port by hand:** nothing.
 
 ### LDAP "Sync users" is not offered

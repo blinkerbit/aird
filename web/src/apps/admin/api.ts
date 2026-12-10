@@ -8,6 +8,7 @@ import type {
   AdminAudit,
   AdminAuthentikSso,
   AdminCreateOptions,
+  AdminDecision,
   AdminDecisions,
   AdminDeleted,
   AdminDeviceLogin,
@@ -74,6 +75,7 @@ export type GitLabBoard = AdminGitLabBoard;
 export type GitLabSettings = AdminGitLab;
 export type DeviceLogin = AdminDeviceLogin;
 export type AuditPage = AdminAudit;
+export type Decision = AdminDecision;
 export type Decisions = AdminDecisions;
 export type Share = AdminShare;
 export type Shares = AdminShares;
@@ -140,6 +142,21 @@ export interface NewPath {
 export type LdapFields = Pick<LdapConfig, 'name' | 'server' | 'baseDn' | 'memberAttribute' | 'userTemplate'> & { readonly active?: boolean };
 
 // The old /admin/api/abac/* formats.
+/** A frame from /ws/policy-decisions, the old audit page's live feed (aird/handlers/abac_handlers.py). */
+export interface DecisionFrame {
+  readonly type: string;
+  readonly username: string;
+  readonly action: string;
+  readonly resource: string | null;
+  readonly decision: string;
+  readonly reason: string | null;
+  readonly policy_id: number | null;
+  readonly policy_name: string | null;
+  readonly ip: string | null;
+  /** Seconds since 1970. */
+  readonly decided_at: number;
+}
+
 /** /admin/api/abac/tags: a glob that gives matching paths a tag. */
 export interface TagRule {
   readonly id: number;

@@ -1,6 +1,10 @@
 // The audit log a page at a time, filtered by person and action, and the
-// access-policy decisions. The CSV export is the old address, opened as a download.
+// access-policy decisions, with new ones added as they happen over the old
+// page's socket. The CSV export is the old address, opened as a download.
 import { useEffect, useState } from 'preact/hooks';
+import type { MessageKey } from '@contracts/ui';
+import type { TagColor } from '@contracts/wire.generated';
+import { openSocket } from '@engine';
 import { Button } from '@kit/button';
 import { Chip } from '@kit/chip';
 import { Select, TextField } from '@kit/field';
@@ -9,7 +13,7 @@ import { ErrorState, Skeleton } from '@kit/states';
 import { TabPanel, Tabs } from '@kit/tabs';
 import { t } from '@shell';
 import { SettingsGroup } from '@shell/parts/settings';
-import { loadAudit, loadDecisions, type AuditPage as AuditData, type Decisions } from '../api';
+import { loadAudit, loadDecisions, type AuditPage as AuditData, type Decision, type DecisionFrame, type Decisions } from '../api';
 import { EngineNote, whenText } from '../common';
 
 const PAGE = 100;
@@ -137,25 +141,98 @@ function Pager({ offset, limit, total, onOffset }: Readonly<{ offset: number; li
   );
 }
 
+/** The old page kept the newest 200 decisions that came in live; so does this. */
+const LIVE_MAX = 200;
+
+type Feed = 'connecting' | 'live' | 'retrying' | 'off';
+
+interface LiveRow {
+  readonly key: string;
+  readonly row: Decision;
+}
+
+function fromFrame(frame: DecisionFrame): Decision {
+  return {
+    id: 0,
+    at: Number.isFinite(frame.decided_at) ? new Date(frame.decided_at * 1000).toISOString() : null,
+    username: frame.username,
+    action: frame.action,
+    resource: frame.resource ?? '',
+    decision: frame.decision === 'permit' ? 'permit' : 'deny',
+    reason: frame.reason ?? '',
+    policyId: frame.policy_id,
+    policyName: frame.policy_name,
+    ip: frame.ip ?? '',
+  };
+}
+
+/** Decisions as they happen, while `on` (the policy engine is on and this tab is open). */
+function useLiveDecisions(on: boolean) {
+  const [rows, setRows] = useState<readonly LiveRow[]>([]);
+  const [feed, setFeed] = useState<Feed>('connecting');
+  useEffect(() => {
+    if (!on) return undefined;
+    let count = 0;
+    setFeed('connecting');
+    const socket = openSocket<DecisionFrame | null, never>('/ws/policy-decisions', {
+      onOpen: () => setFeed('live'),
+      // 1008: the server refused who we are; the socket stops for good.
+      onClose: ({ retrying }) => setFeed(retrying ? 'retrying' : 'off'),
+      onMessage: (frame) => {
+        if (frame?.type !== 'policy_decision') return;
+        count += 1;
+        const item = { key: `live-${count}`, row: fromFrame(frame) };
+        setRows((list) => [item, ...list].slice(0, LIVE_MAX));
+      },
+    });
+    return () => socket.close();
+  }, [on]);
+  return { rows, feed, clear: () => setRows([]) };
+}
+
+const FEED: Record<Feed, { readonly label: MessageKey; readonly color: TagColor }> = {
+  connecting: { label: 'admin.audit.feedConnecting', color: 'neutral' },
+  live: { label: 'admin.audit.feedLive', color: 'green' },
+  retrying: { label: 'admin.audit.feedRetrying', color: 'amber' },
+  off: { label: 'admin.audit.feedOff', color: 'red' },
+};
+
 function DecisionLog() {
   const [data, setData] = useState<Decisions | null>(null);
   const [failed, setFailed] = useState(false);
   const [offset, setOffset] = useState(0);
   const [decision, setDecision] = useState('');
+  const live = useLiveDecisions(data?.engine ?? false);
   const load = () => {
     setFailed(false);
-    loadDecisions({ limit: PAGE, offset, ...(decision ? { decision } : {}) }).then(setData, () => setFailed(true));
+    loadDecisions({ limit: PAGE, offset, ...(decision ? { decision } : {}) }).then(
+      (next) => {
+        // Recorded decisions include the ones that came in live; unrecorded ones stay until the tab closes.
+        if (next.storing) live.clear();
+        setData(next);
+      },
+      () => setFailed(true),
+    );
   };
   useEffect(load, [offset, decision]);
+  const fresh = offset === 0 ? live.rows.filter((item) => !decision || item.row.decision === decision) : [];
+  const feed = FEED[live.feed];
 
   return (
     <SettingsGroup
       title={t('admin.audit.decisionsTitle')}
       hint={t('admin.audit.decisionsHint')}
       actions={
-        <Button size="sm" variant="ghost" icon="refresh" onClick={load}>
-          {t('admin.refresh')}
-        </Button>
+        <>
+          {data?.engine ? (
+            <span class="admin-feed" role="status">
+              <Chip size="sm" label={t(feed.label)} color={feed.color} />
+            </span>
+          ) : null}
+          <Button size="sm" variant="ghost" icon="refresh" onClick={load}>
+            {t('admin.refresh')}
+          </Button>
+        </>
       }
     >
       <EngineNote />
@@ -181,22 +258,31 @@ function DecisionLog() {
       {data ? (
         <>
           <ul class="settings-list">
+            {fresh.map((item) => (
+              <DecisionRow key={item.key} row={item.row} fresh />
+            ))}
             {data.decisions.map((row) => (
-              <li key={row.id} class="settings-item">
-                <Chip size="sm" label={row.decision === 'permit' ? t('admin.audit.permit') : t('admin.audit.deny')} color={row.decision === 'permit' ? 'green' : 'red'} />
-                <div class="settings-item-main">
-                  <span>
-                    {row.username} · <code>{row.action}</code> {row.resource ? <code>{row.resource}</code> : null}
-                  </span>
-                  <span class="settings-item-sub">{[whenText(row.at), row.policyName ?? '', row.reason, row.ip].filter(Boolean).join(' · ')}</span>
-                </div>
-              </li>
+              <DecisionRow key={row.id} row={row} />
             ))}
           </ul>
-          {data.decisions.length ? null : <p class="settings-row settings-hint">{t('admin.audit.noDecisions')}</p>}
+          {data.decisions.length || fresh.length ? null : <p class="settings-row settings-hint">{t('admin.audit.noDecisions')}</p>}
           <Pager offset={data.offset} limit={data.limit} total={data.decisions.length < data.limit ? data.offset + data.decisions.length : null} onOffset={setOffset} />
         </>
       ) : null}
     </SettingsGroup>
+  );
+}
+
+function DecisionRow({ row, fresh = false }: Readonly<{ row: Decision; fresh?: boolean }>) {
+  return (
+    <li class={fresh ? 'settings-item admin-decision-new' : 'settings-item'}>
+      <Chip size="sm" label={row.decision === 'permit' ? t('admin.audit.permit') : t('admin.audit.deny')} color={row.decision === 'permit' ? 'green' : 'red'} />
+      <div class="settings-item-main">
+        <span>
+          {row.username} · <code>{row.action}</code> {row.resource ? <code>{row.resource}</code> : null}
+        </span>
+        <span class="settings-item-sub">{[whenText(row.at), row.policyName ?? '', row.reason, row.ip].filter(Boolean).join(' · ')}</span>
+      </div>
+    </li>
   );
 }

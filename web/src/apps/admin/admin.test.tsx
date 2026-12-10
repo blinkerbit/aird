@@ -4,12 +4,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stopEngine } from '@engine';
-import { startTestEngine } from '@engine/testing';
+import { fakeSockets, startTestEngine, type FakeSockets } from '@engine/testing';
 import { DialogHost } from '@kit/dialog';
 import { toasts, Toaster } from '@kit/toast';
 import type * as ShellApi from '@shell';
 import AdminScreen from './AdminScreen';
-import type { AdminPlugins, AdminSettings, AdminUserDetail, AdminUsers, Invite, Mailboxes } from './api';
+import type { AdminPlugins, AdminSettings, AdminUserDetail, AdminUsers, Decision, Invite, Mailboxes } from './api';
 import { codeText, parseStamp } from './common';
 import manifest from './manifest';
 import { resetAdminState } from './state';
@@ -104,10 +104,7 @@ beforeEach(() => {
   nav.urls = [];
 });
 
-afterEach(async () => {
-  // A dialog lets go of the toast layer in a passive effect: give a dialog that
-  // opened at the end of a test time to run it, or later toasts render nowhere.
-  await new Promise((resolve) => setTimeout(resolve, 150));
+afterEach(() => {
   cleanup(); // unmount before the engine stops
   stopEngine();
   toasts.value = [];
@@ -681,6 +678,124 @@ describe('user attributes page', () => {
 });
 
 describe('audit log page', () => {
+  const stored = {
+    id: 3,
+    at: '2026-12-09T09:00:00+00:00Z',
+    username: 'bo',
+    action: 'file.read',
+    resource: 'pii/list.csv',
+    decision: 'deny' as const,
+    reason: 'outside hours',
+    policyId: 2,
+    policyName: 'time-gated-pii',
+    ip: 'home',
+  };
+  /** A decision as /ws/policy-decisions sends it. */
+  const frame = (resource: string, decision: 'permit' | 'deny') => ({
+    type: 'policy_decision',
+    username: 'cleo',
+    action: 'file.write',
+    resource,
+    decision,
+    reason: 'owner',
+    policy_id: null,
+    policy_name: null,
+    ip: '192.0.2.7',
+    decided_at: 1_765_000_000,
+  });
+  let sockets: FakeSockets;
+
+  beforeEach(() => {
+    sockets = fakeSockets();
+  });
+
+  afterEach(() => {
+    sockets.restore();
+  });
+
+  /** Opens the Policy decisions tab; `reply` answers GET /api/admin/decisions. */
+  async function decisionsTab(reply: () => object) {
+    const server = show({ page: 'audit' });
+    server.route('GET', '/api/admin/audit', () => ({ entries: [], total: 0, limit: 100, offset: 0, actions: [] }));
+    server.route('GET', '/api/admin/decisions', reply);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Policy decisions' }));
+  }
+
+  /** The resources of the decision rows, top to bottom, in the list that shows `text`. */
+  function resources(text: string) {
+    const list = screen.getByText(text).closest('ul');
+    if (!list) throw new Error(`${text} is not in a list`);
+    return within(list)
+      .getAllByRole('listitem')
+      .map((row) => row.querySelectorAll('code')[1]?.textContent);
+  }
+
+  const isNew = (text: string) => screen.getByText(text).closest('li')?.classList.contains('admin-decision-new');
+
+  it('adds decisions as they happen, newest first and filtered like the rest, and closes the feed with the tab', async () => {
+    await decisionsTab(() => ({ decisions: [stored], limit: 100, offset: 0, engine: true, storing: false }));
+    expect(await screen.findByText('pii/list.csv')).toBeTruthy();
+    expect(screen.getByText('Connecting…')).toBeTruthy();
+    const socket = await waitFor(() => sockets.last('/ws/policy-decisions'));
+    socket.accept();
+    expect(await screen.findByText('Live')).toBeTruthy();
+
+    socket.push(frame('team/plan.md', 'permit'));
+    socket.push({ type: 'feature_flag' });
+    socket.push(null);
+    socket.push(frame('team/budget.xlsx', 'deny'));
+    expect(await screen.findByText('team/budget.xlsx')).toBeTruthy();
+    expect(resources('team/budget.xlsx')).toEqual(['team/budget.xlsx', 'team/plan.md', 'pii/list.csv']);
+    expect([isNew('team/budget.xlsx'), isNew('team/plan.md'), isNew('pii/list.csv')]).toEqual([true, true, false]);
+
+    // This server doesn't record decisions, so the live ones stay; the filter applies to them too.
+    fireEvent.change(screen.getByLabelText('Decision'), { target: { value: 'deny' } });
+    await waitFor(() => expect(screen.queryByText('team/plan.md')).toBeNull());
+    expect(resources('team/budget.xlsx')).toEqual(['team/budget.xlsx', 'pii/list.csv']);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Actions' }));
+    expect(socket.closedWith).toBe(1000);
+  });
+
+  it('lets the recorded list take over the live rows on Refresh where decisions are recorded', async () => {
+    let recorded: Decision[] = [stored];
+    await decisionsTab(() => ({ decisions: recorded, limit: 100, offset: 0, engine: true, storing: true }));
+    const socket = await waitFor(() => sockets.last('/ws/policy-decisions'));
+    socket.accept();
+    socket.push(frame('team/plan.md', 'permit'));
+    expect(await screen.findByText('team/plan.md')).toBeTruthy();
+    expect(isNew('team/plan.md')).toBe(true);
+
+    recorded = [{ ...stored, id: 4, username: 'cleo', action: 'file.write', resource: 'team/plan.md', decision: 'permit' }, stored];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(isNew('team/plan.md')).toBe(false));
+    expect(resources('team/plan.md')).toEqual(['team/plan.md', 'pii/list.csv']);
+  });
+
+  it('says when the feed drops, reconnects, and stops for good when the server refuses it', async () => {
+    await decisionsTab(() => ({ decisions: [], limit: 100, offset: 0, engine: true, storing: true }));
+    const first = await waitFor(() => sockets.last('/ws/policy-decisions'));
+    first.accept();
+    expect(await screen.findByText('Live')).toBeTruthy();
+    first.drop(1006);
+    expect(await screen.findByText('Reconnecting…')).toBeTruthy();
+    await waitFor(() => expect(sockets.opened).toHaveLength(2), { timeout: 3000 });
+    const second = sockets.last('/ws/policy-decisions');
+    second.accept();
+    expect(await screen.findByText('Live')).toBeTruthy();
+    second.drop(1008, 'admin only');
+    expect(await screen.findByText('Live updates stopped')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(sockets.opened).toHaveLength(2);
+  });
+
+  it('opens no feed while the policy engine is off', async () => {
+    await decisionsTab(() => ({ decisions: [], limit: 100, offset: 0, engine: false, storing: false }));
+    expect(await screen.findByText('No decisions recorded.')).toBeTruthy();
+    expect(sockets.opened).toHaveLength(0);
+    expect(screen.queryByText('Connecting…')).toBeNull();
+  });
+
   it('pages through the log, filters by action, downloads the CSV from the old address, and shows policy decisions', async () => {
     const server = show({ page: 'audit' });
     const log = vi.fn((request: { url: URL }) => ({
@@ -692,7 +807,7 @@ describe('audit log page', () => {
     }));
     server.route('GET', '/api/admin/audit', log);
     server.route('GET', '/api/admin/decisions', () => ({
-      decisions: [{ id: 3, at: '2026-12-09T09:00:00+00:00Z', username: 'bo', action: 'file.read', resource: 'pii/list.csv', decision: 'deny', reason: 'outside hours', policyId: 2, policyName: 'time-gated-pii', ip: 'home' }],
+      decisions: [stored],
       limit: 100,
       offset: 0,
       engine: true,
