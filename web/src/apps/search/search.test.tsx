@@ -103,6 +103,16 @@ describe('search screen', () => {
     expect(list.querySelector('mark')).toBeNull();
   });
 
+  it('says so when the server stopped at its cap', async () => {
+    await renderScreen('/search?q=tax');
+    const socket = sockets.last('/search/ws');
+    socket.accept();
+    socket.push({ type: 'match', file_path: 'a.txt', line_number: 1, line_content: 'tax' });
+    socket.push({ type: 'search_complete', matches: 1, files_searched: 9, capped: true });
+    await waitFor(() => expect(status().textContent).toMatch(/Stopped at 5,?000 matches\./));
+    expect(within(await results()).getByRole('link', { name: 'a.txt' })).toBeTruthy();
+  });
+
   it('says when nothing matched, when the server refuses, and when you are signed out', async () => {
     await renderScreen('/search');
     let socket = search('zebra');

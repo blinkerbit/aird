@@ -63,6 +63,8 @@ class PollsHttpTest(tornado.testing.AsyncHTTPTestCase):
         self.published: list[tuple[str, str, dict[str, str], str | None]] = []
         #: (kind, id, poll still there) of every old-style collab_update fan-out.
         self.fanned: list[tuple[str, str, bool]] = []
+        #: Whether each fan-out asked notify_changed to publish the new topics too.
+        self.fanned_new_topics: list[bool] = []
         #: (poll id, actor, preview, recipients) of every chat notification.
         self.told: list[tuple[str, str, str, set[str]]] = []
 
@@ -70,9 +72,10 @@ class PollsHttpTest(tornado.testing.AsyncHTTPTestCase):
             self.published.append((username, topic, dict(changed), account_id))
             return True
 
-        def fan(conn, kind, artifact_id):
+        def fan(conn, kind, artifact_id, *, new_topics=True):
             there = conn.execute("SELECT 1 FROM polls WHERE id = ?", (artifact_id,)).fetchone() is not None
             self.fanned.append((kind, artifact_id, there))
+            self.fanned_new_topics.append(new_topics)
 
         def tell(_conn, *, kind, artifact_id, actor, preview, recipients=None):
             self.told.append((artifact_id, actor, preview, set(recipients or ())))

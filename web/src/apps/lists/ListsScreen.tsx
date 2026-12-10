@@ -9,7 +9,6 @@ import { Panes } from '@kit/layout';
 import { EmptyState } from '@kit/states';
 import { toast } from '@kit/toast';
 import { navigate, t, useMe } from '@shell';
-import { followOldFrames } from './data/live';
 import { adoptOldLists } from './data/migrate';
 import type { GroupRecord } from './data/model';
 import { useIndex } from './data/store';
@@ -28,7 +27,6 @@ export default function ListsScreen({ query }: Readonly<RouteProps>) {
   // undefined: closed; null: a new group.
   const [group, setGroup] = useState<GroupRecord | null | undefined>(undefined);
 
-  useEffect(() => followOldFrames(), []);
   // Edits and pins the old Lists page left in this browser.
   useEffect(() => {
     if (me) void adoptOldLists(me);

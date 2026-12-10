@@ -1073,7 +1073,7 @@ items:
     note: "Redesigned: /lists/<id>/preview is a small page of its own (web/src/public/lists) that reads
       GET /api/next/lists/<id>/preview: the first lines with their marks, \"and N more\", and Open
       in Aird (to ?id=&note=). Signed out it asks to sign in and come back; without access it says
-      so. Serving it needs foundation's ListPreviewHandler to render the page (asked)."
+      so. ListPreviewHandler serves it (through served_by: a build without it gets the old page)."
   - id: lists.live.updates
     title: Live updates
     from: Lists live updates
@@ -1083,13 +1083,14 @@ items:
     test: "web/src/apps/lists/data/source.test.ts › reads live frames for its topic only;
       tests/next/lists/test_api.py › test_changes_reach_everyone_who_can_open_the_list;
       tests/next/lists/test_api.py › test_a_deleted_list_reaches_everyone_who_could_open_it;
-      e2e/lists/lists.spec.ts › ana and ben edit one list from two devices and each sees the other's
-      changes"
+      tests/next/lists/test_api.py › test_old_writers_reach_the_same_people; e2e/lists/lists.spec.ts
+      › ana and ben edit one list from two devices and each sees the other's changes"
     note: >-
       Changes reach everyone who can open the list over the live hub (topic lists), and the engine
       fetches only what changed. A deleted list reaches everyone who could have had it open (people
-      on it, and anyone who could see a public one), and an open copy then says it is gone. Old-page
-      edits still send collab_update frames, which nudge a refresh.
+      on it, and anyone who could see a public one), and an open copy then says it is gone. Changes
+      through the old page, chat or reminders reach the same people through changed_elsewhere, which
+      notify_changed calls.
     detail: |-
       - Server frame on /ws/chat: {"type":"collab_update","kind":"list","id":<listId>}, plus
         conversation_ids for named people (organizer, participants, item members, chat members,
@@ -1108,8 +1109,7 @@ items:
     test: "tests/next/lists/test_api.py › test_changes_reach_everyone_who_can_open_the_list"
     note: >-
       List changes notify the people on the list ("Updated the list") as before; line edits don't
-      (the old editor's sync didn't either). Links are plain /lists until foundation's notify_event
-      links ?id= (asked).
+      (the old editor's sync didn't either). Their links open the list (/lists?id=<id>).
     detail: |-
       - notify_event sends "Updated the list", "Added an item", "Checked an item", "Unchecked an
         item", "Updated an item", "Removed an item", and "<text> is due" (plugins/lists/handlers.py;

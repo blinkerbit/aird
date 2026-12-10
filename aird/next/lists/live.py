@@ -6,8 +6,10 @@ this package, everyone who can open it and follows the topic gets
 and ``{accountId: "me", changed: {List: …}}`` (their index changed); the web
 engine then asks what changed. Group changes send ``ListGroup`` the same way.
 
-Changes made elsewhere (the old Lists page, events, reminders) still send the
-old ``collab_update`` frame, which the Lists screen also listens to.
+Changes made elsewhere (the old Lists page, events, reminders) reach the same
+topics through :func:`changed_elsewhere`, which ``notify_changed`` in
+aird.plugins.collab.live calls; old pages and chat cards get its
+``collab_update`` frame.
 """
 
 from __future__ import annotations
@@ -76,8 +78,8 @@ def area() -> next_live.TopicArea:
 
 
 def _followers(conn: sqlite3.Connection) -> set[str]:
+    # Read only (startup made the table; none yet means nobody follows): this also runs on old writers' connections.
     try:
-        ensure_schema(conn)
         rows = conn.execute(
             "SELECT username FROM next_lists_followers WHERE seen_at >= ?",
             (int(time.time()) - FOLLOW_SECONDS,),
@@ -147,13 +149,37 @@ def announce(ctx: Ctx) -> None:
     for name, types in index.values():
         next_live.publish_state(name, TOPIC, {kind: f"~{nonce}" for kind in sorted(types)}, account_id=records.ME)
     for list_id in ctx.touched:
-        # Old pages, other tabs that only listen to chat frames, and chat cards.
+        # Old pages and chat cards; the new topics went out above.
         try:
             from aird.plugins.collab.live import notify_changed
 
-            notify_changed(conn, "list", list_id)
+            notify_changed(conn, "list", list_id, new_topics=False)
         except Exception:
             logger.debug("lists: collab fan-out failed", exc_info=True)
+
+
+def changed_elsewhere(conn: sqlite3.Connection, list_id: str) -> None:
+    """A list changed outside this package (the old Lists page, chat, reminders): tell whoever could be looking.
+
+    Called by ``notify_changed`` (aird.plugins.collab.live) for old writers. It sends what
+    :func:`announce` sends for one list: the list's item state, and a new index state. A list
+    that is already gone can't say who could open it, so nobody is told; screens see it gone at
+    their next sync.
+    """
+    try:
+        people = _audience(conn, list_id, _followers(conn))
+        if not people:
+            return
+        once = {name.casefold(): name for name in sorted(people)}
+        # The state a reader then gets. Not remembered here: this is the old writer's connection,
+        # and the reader's own call remembers it.
+        state = states.snapshot_of(records.items(conn, list_id)).state
+        index = f"~{secrets.token_hex(6)}"
+        for name in once.values():
+            next_live.publish_state(name, TOPIC, {records.TYPE_ITEM: state}, account_id=list_id)
+            next_live.publish_state(name, TOPIC, {records.TYPE_LIST: index}, account_id=records.ME)
+    except Exception:
+        logger.debug("lists: live topics for %s failed", list_id, exc_info=True)
 
 
 def nudge(ctx: Ctx, list_ids: list[str]) -> list[str]:

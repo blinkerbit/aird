@@ -100,8 +100,3 @@ export function vote(id: string, picks: readonly string[]): ChangeHandle {
 export function deletePoll(id: string): ChangeHandle {
   return watch(getEngine().change({ ...pollsWhere, destroy: [id], label: t('polls.change.delete') }));
 }
-
-/** Polls changed elsewhere (the old page, chat): ask the server for a new state. */
-export async function nudge(): Promise<void> {
-  await getEngine().http.post('/api/next/polls/nudge', {});
-}

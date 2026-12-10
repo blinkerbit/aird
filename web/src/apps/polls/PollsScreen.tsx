@@ -7,7 +7,6 @@ import { Button } from '@kit/button';
 import { Panes } from '@kit/layout';
 import { EmptyState } from '@kit/states';
 import { navigate, t, useMe } from '@shell';
-import { followOldFrames } from './data/live';
 import type { PollRecord } from './data/model';
 import { usePolls } from './data/store';
 import { PollDialog } from './ui/PollDialog';
@@ -22,7 +21,6 @@ export default function PollsScreen({ query }: Readonly<RouteProps>) {
   // undefined: closed; null: a new poll.
   const [editing, setEditing] = useState<PollRecord | null | undefined>(undefined);
 
-  useEffect(() => followOldFrames(), []);
 
   // The command bar's "New poll" (?new=1): open the dialog, keep the open poll.
   useEffect(() => {

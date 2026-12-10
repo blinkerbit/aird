@@ -223,6 +223,8 @@ class LiveTest(ListsHttpTest):
         assert index_frames == {"ana", "Dee"}
         assert all(topic == "lists" for _name, topic, _changed, _account in self.published)
         assert ("list", shared["id"]) in self.fanned
+        # Old pages get the old frame; the new topics went out above, so not a second time.
+        assert self.fanned_new_topics and not any(self.fanned_new_topics)
 
         # The item state sent is the state a reader then gets.
         state = next(changed["ListItem"] for name, _t, changed, account in self.published if name == "Dee" and account == shared["id"])
@@ -237,6 +239,27 @@ class LiveTest(ListsHttpTest):
         self.engine("set", type="List", account="me", update={shared["id"]: {"participants": []}})
         assert any(name == "Dee" and account == "me" for name, _t, _c, account in self.published)
 
+
+    def test_old_writers_reach_the_same_people(self):
+        from aird.next.lists import live
+        from aird.plugins.collab.schema import collab_conn
+
+        shared = self.make_list("Shared", visibility="private", participants=["Dee"])
+        self.add_items(shared["id"], "One")
+        self.published.clear()
+        # What notify_changed calls after the old page, chat or a reminder changed a list.
+        conn = collab_conn()
+        try:
+            live.changed_elsewhere(conn, shared["id"])
+            live.changed_elsewhere(conn, "no-such-list")
+        finally:
+            conn.close()
+        item_frames = {(name, account) for name, _t, changed, account in self.published if "ListItem" in changed}
+        assert item_frames == {("ana", shared["id"]), ("Dee", shared["id"])}
+        index_frames = {name for name, _t, changed, account in self.published if account == "me" and "List" in changed}
+        assert index_frames == {"ana", "Dee"}
+        state = next(changed["ListItem"] for name, _t, changed, _account in self.published if name == "Dee" and "ListItem" in changed)
+        assert self.engine("query", user="Dee", type="ListItem", account=shared["id"])["queryState"] == state
 
     def test_a_deleted_list_reaches_everyone_who_could_open_it(self):
         from aird.next.lists import live

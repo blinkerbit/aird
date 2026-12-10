@@ -86,7 +86,7 @@ items:
     status: done
     test: "web/src/apps/search/search.test.tsx › says so when the admin has switched search off"
     note: |-
-      With super_search off the screen says "Search is off" and opens no socket. The socket itself still answers until foundation's /search/ws checks the flag (asked).
+      With super_search off, the Search nav entry, its actions and its command-bar search hide (the manifest's flag); /search says "Search is off" and opens no socket, and /search/ws itself refuses ("Super Search is turned off.", close 1008).
     detail: |-
       - The flag is super_search, on by default (constants/__init__.py:37). Admins toggle it with
         "Super search" in Admin → Feature flags (templates/admin.html:47-50,86-87;
@@ -258,7 +258,7 @@ items:
     test: "web/src/apps/search/search.test.tsx › marks what matched, cuts long lines, and round-trips
       the address"
     note: |-
-      Server rules unchanged. Long lines are cut to about 320 characters around the first hit, so a one-line file can't flood the page; binary detection and line caps on the server are asked of foundation.
+      Server rules unchanged. Long lines are cut to about 320 characters around the first hit, so a one-line file can't flood the page; The server skips binary files (a NUL byte in the first 8 KB) and cuts lines to 400 characters around the first match.
     detail: |-
       - Each file that matches the pattern is handled like this (api_handlers.py:742-763;
         constants/__init__.py:328):
@@ -296,7 +296,7 @@ items:
     test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
       hits by file"
     note: |-
-      Unchanged (the server walks your own files). ABAC read checks in /search/ws are asked of foundation.
+      The server walks your own files and, while the policy engine is on, checks file.read for each one; denied files are skipped without a word.
     detail: |-
       - The root is get_user_root (base_handler.py:76-100; api_handlers.py:948):
         - multi-user: ROOT_DIR/<username>/data
@@ -603,9 +603,9 @@ items:
       - A
     status: done
     test: "web/src/apps/search/search.test.tsx › marks what matched, cuts long lines, and round-trips
-      the address"
+      the address; web/src/apps/search/search.test.tsx › says so when the server stopped at its cap"
     note: |-
-      The screen caps what it keeps (5,000 matches, long lines cut) and closes its socket when done. The idle timeout that cuts long searches and the missing server caps are foundation's (asked).
+      The server stops at 5,000 matches (search_complete says capped, and the screen says where it stopped) and counts every frame as activity, so the idle timeout no longer cuts long searches. The screen keeps at most 5,000 matches, cuts long lines and closes its socket when done.
     detail: |-
       - Admin → WebSocket connections → Search sets two limits (constants/__init__.py:86-87;
         admin_handlers.py:189-194; templates/admin.html:352-365):

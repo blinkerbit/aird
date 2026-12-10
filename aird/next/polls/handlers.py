@@ -8,9 +8,6 @@ Engine calls (POST, JSON, XSRF header; ``polls`` flag and plugin), one type
 ``/api/next/polls/changes``      ``{type, account, sinceState}``
 ``/api/next/polls/queryChanges`` ``{type, account, sinceQueryState}``
 ``/api/next/polls/set``          ``{type, account, create?, update?, destroy?}``
-``/api/next/polls/nudge``        ``{}``: polls changed elsewhere (the old page and chat
-                                 still send only ``collab_update``); a new state comes
-                                 back as a live frame and the engine fetches what changed.
 
 ``changes`` and ``queryChanges`` answer ``{"cannotCalculateChanges": true}``
 for an unknown state; the engine then reloads.
@@ -120,14 +117,6 @@ class SetHandler(_PollsHandler):
         )
 
 
-class NudgeHandler(_PollsHandler):
-    """The page heard that polls changed elsewhere (the old ``collab_update``): send it a new state."""
-
-    def post(self) -> None:
-        self.json_body()
-        self.run(lambda ctx: (live.nudge(ctx), {"nudged": True})[1])
-
-
 class SearchHandler(_PollsHandler):
     """Polls whose question, short name or an option contains ``q`` (the app-wide search)."""
 
@@ -144,6 +133,5 @@ def routes() -> list[tuple[str, type]]:
         (r"/api/next/polls/changes", ChangesHandler),
         (r"/api/next/polls/queryChanges", QueryChangesHandler),
         (r"/api/next/polls/set", SetHandler),
-        (r"/api/next/polls/nudge", NudgeHandler),
         (r"/api/next/polls/search", SearchHandler),
     ]

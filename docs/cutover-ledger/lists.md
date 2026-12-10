@@ -118,13 +118,14 @@ Every break or loss this area's rebuild causes. The format is in
 
 ### Admin tags page
 - **What changes:** `/admin/tags` (ABAC tag rules, export/import, rename,
-  colours) is the admin console's page, not rebuilt by the Tags section. The
-  Tags screen links admins to it from an admin tag. If the old admin page is
-  deleted, admins lose it until the admin console has one.
+  colours) is not rebuilt by the Tags section: next/account's admin console
+  has a Tags page at the same address (route `/admin/:page`, on
+  `/admin/api/abac/tags`). The Tags screen links admins to it from an admin
+  tag. No loss once next/account is merged; until then the link opens the old
+  page, so the old page must not be deleted before it.
 - **Who is affected:** admins.
 - **Data:** nothing stored (the rules stay in `resource_tags`).
-- **To port by hand:** the account area's admin console needs an ABAC tag
-  rules page (see `web/features/tags.yml` tags.abac.admin-page).
+- **To port by hand:** nothing.
 
 ## Search
 

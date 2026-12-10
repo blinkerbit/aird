@@ -6,6 +6,8 @@ const manifest: SectionManifest = {
   title: 'search.title',
   icon: 'search',
   plugin: null,
+  // Off: the nav entry, actions and search hide; /search itself says "Search is off".
+  flag: 'super_search',
   nav: { order: 100, path: '/search' },
   // /search?q=<text>&mode=filename&pattern=<glob> runs a search; ?path=<folder> (from
   // Files) searches that folder.

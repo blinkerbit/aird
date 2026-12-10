@@ -3,9 +3,9 @@
 Hooks for ``aird.next.register``:
 
 ``routes()``
-    The engine's calls ``/api/next/polls/{get,query,changes,queryChanges,set}``,
-    ``/api/next/polls/nudge`` and the app-wide search
-    ``/api/next/polls/search`` (see :mod:`aird.next.polls.handlers`). They
+    The engine's calls ``/api/next/polls/{get,query,changes,queryChanges,set}``
+    and the app-wide search ``/api/next/polls/search`` (see
+    :mod:`aird.next.polls.handlers`). They
     answer ``404 disabled`` while the ``polls`` flag is off, and ``403`` for
     people without the ``polls`` plugin.
 ``ensure_schema(conn)``

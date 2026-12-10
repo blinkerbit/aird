@@ -343,8 +343,7 @@ items:
     status: done
     test: "tests/next/polls/test_api.py › test_who_hears_about_a_vote"
     note: >-
-      The organizer hears about votes as before; the link is plain /polls until foundation's
-      notify_event links ?id= (asked).
+      The organizer hears about votes as before; its link opens the poll (/polls?id=<id>).
     detail: |-
       - When someone else votes, the organizer gets chat_notify {kind:"collab", conversation_id
         (the newest chat it is linked to, or ""), sender, preview "Voted · <question>", title,
@@ -477,8 +476,9 @@ items:
     test: "tests/next/polls/test_api.py › test_who_hears_about_a_vote; e2e/polls/polls.spec.ts › ana
       makes a poll, ben votes, and ana sees the vote"
     note: >-
-      New: votes, edits and new polls reach everyone who can see them live (topic polls); the old
-      page's collab_update frames also refresh it.
+      New: votes, edits and new polls reach everyone who can see them live (topic polls); changes
+      through the old page or chat reach the same people through changed_elsewhere, which
+      notify_changed calls.
     detail: |-
       - After a vote, an edit, a delete, or linking it to or from a chat, the server sends on
         /ws/chat {type:"collab_update", kind:"poll", id} to everyone connected who may see the poll

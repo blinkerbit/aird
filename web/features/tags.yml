@@ -606,8 +606,9 @@ items:
     status: dropped
     test:
     note: >-
-      Not the Tags section's: /admin/tags is part of the admin console (account area). The Tags
-      screen links admins to it from an ABAC tag. Ledger: "Admin tags page".
+      Not the Tags section's: next/account's admin console has the Tags page at /admin/tags (route
+      /admin/:page, on /admin/api/abac/tags). The Tags screen links admins to it from an ABAC tag.
+      Ledger: "Admin tags page".
     detail: |-
       - /admin/tags "Resource tags": "Glob patterns map files to ABAC tags consumed by policies.";
         Export JSON and Import JSON; "Add a tag rule" (tag, glob, priority, colour); per tag

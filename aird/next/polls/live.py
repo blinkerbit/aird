@@ -9,9 +9,9 @@ people on its tags, plus, for a public poll, everyone who opened Polls lately
 (``next_polls_followers``): a public poll is open to every signed-in person,
 and telling all of them would wake tabs that will never show it.
 
-Changes made elsewhere (the old Polls page, chat) send only the old
-``collab_update`` frame; the Polls screen listens for it and asks for a nudge
-(:func:`nudge`).
+Changes made elsewhere (the old Polls page, chat) reach the topic through
+:func:`changed_elsewhere`, which ``notify_changed`` in aird.plugins.collab.live
+calls; old pages and chat cards get its ``collab_update`` frame.
 """
 
 from __future__ import annotations
@@ -76,8 +76,8 @@ def area() -> next_live.TopicArea:
 
 
 def _followers(conn: sqlite3.Connection) -> set[str]:
+    # Read only (startup made the table; none yet means nobody follows): this also runs on old writers' connections.
     try:
-        ensure_schema(conn)
         rows = conn.execute(
             "SELECT username FROM next_polls_followers WHERE seen_at >= ?",
             (int(time.time()) - FOLLOW_SECONDS,),
@@ -105,13 +105,29 @@ def audience(conn: sqlite3.Connection, poll_id: str, followers: set[str] | None 
 
 
 def fan_out(conn: sqlite3.Connection, poll_id: str) -> None:
-    """The old frame (``collab_update``) for old pages and chat cards."""
+    """The old frame (``collab_update``) for old pages and chat cards; this package publishes the new topics itself."""
     try:
         from aird.plugins.collab.live import notify_changed
 
-        notify_changed(conn, "poll", poll_id)
+        notify_changed(conn, "poll", poll_id, new_topics=False)
     except Exception:
         logger.debug("polls: collab fan-out failed", exc_info=True)
+
+
+def changed_elsewhere(conn: sqlite3.Connection, poll_id: str) -> None:
+    """A poll changed outside this package (the old Polls page, chat): tell whoever could be looking.
+
+    Called by ``notify_changed`` (aird.plugins.collab.live) for old writers. A poll that is
+    already gone can't say who could open it, so nobody is told; screens see it gone at their
+    next sync.
+    """
+    try:
+        names = audience(conn, poll_id)
+        once = {name.casefold(): name for name in sorted(names)}
+        if once:
+            _publish(set(once.values()))
+    except Exception:
+        logger.debug("polls: live topics for %s failed", poll_id, exc_info=True)
 
 
 def _publish(names: set[str]) -> None:
@@ -137,8 +153,3 @@ def announce(ctx: Ctx) -> None:
     _publish(set(once.values()))
     for poll_id in sorted(ctx.touched - ctx.deleted):
         fan_out(conn, poll_id)
-
-
-def nudge(ctx: Ctx) -> None:
-    """Send *ctx.username* a new Poll state: polls changed somewhere that sent only the old frame."""
-    _publish({ctx.username})

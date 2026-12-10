@@ -12,8 +12,6 @@ import manifest from './manifest';
 import source from './source';
 
 vi.mock('@shell', async (importOriginal) => (await import('./fixtures')).mockShell(await importOriginal()));
-// The old page's frames come over the chat socket; there is none here.
-vi.mock('./data/live', () => ({ followOldFrames: () => () => undefined }));
 
 let polls: FakePolls;
 
