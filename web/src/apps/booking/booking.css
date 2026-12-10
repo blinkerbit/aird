@@ -1,0 +1,965 @@
+/* Booking: the host's screens (.booking-*), the zone picker (.bk-zone-*) and the
+   guest pages (.bk-guest, public/booking). Theme tokens only; motion from the
+   shared tokens, so reduced motion and Simple mode apply. */
+
+/* ── Host screen ─────────────────────────────────────────────────────────── */
+.booking-screen {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+.booking-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem 0.5rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+.booking-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.booking-offline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: color-mix(in oklab, var(--color-warning) 14%, var(--color-base-100));
+  color: var(--color-base-content);
+  font-size: 0.875rem;
+}
+.booking-panel {
+  flex: 1;
+  min-height: 0;
+}
+.booking-panel[hidden] {
+  display: none;
+}
+.booking-panes {
+  height: 100%;
+}
+
+/* Lists */
+.booking-list-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.5rem;
+}
+.booking-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+  min-height: 2rem;
+}
+.booking-list-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.booking-filter {
+  margin-inline: 0.5rem;
+}
+.booking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.booking-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-field);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.booking-row:hover {
+  background: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+}
+.booking-row:active {
+  background: color-mix(in oklab, var(--color-base-content) 11%, transparent);
+}
+.booking-row:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.booking-row-current,
+.booking-row-current:hover {
+  background: color-mix(in oklab, var(--color-primary) 13%, var(--color-base-100));
+}
+.booking-row-current::before {
+  position: absolute;
+  inset-block: 0.5rem;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--color-primary);
+  content: '';
+}
+.booking-row-icon {
+  display: inline-flex;
+  color: var(--fg-accent);
+}
+.booking-row-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.booking-row-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.booking-row-sub {
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.booking-row-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.125rem;
+}
+.booking-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--tone-border);
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--tone) 12%, var(--color-base-100));
+  color: var(--tone-fg);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.booking-date {
+  display: flex;
+  width: 2.75rem;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.125rem 0;
+  border-radius: var(--radius-field);
+  background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+  line-height: 1.1;
+}
+.booking-date-month {
+  color: var(--fg-accent);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.booking-date-day {
+  font-size: 1.125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* An open page or booking */
+.booking-detail {
+  display: flex;
+  max-width: 56rem;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+}
+.booking-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem 0.75rem;
+}
+.booking-detail-titles {
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+.booking-detail-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.booking-detail-sub {
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.booking-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.booking-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-field);
+  background: color-mix(in oklab, var(--color-info) 10%, var(--color-base-100));
+  font-size: 0.875rem;
+}
+.booking-note > .kit-icon {
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+  color: var(--fg-info);
+}
+.booking-part[hidden] {
+  display: none;
+}
+.booking-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.booking-link {
+  color: var(--fg-accent);
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  transition: text-decoration-color var(--motion-fast) var(--ease-standard);
+}
+.booking-link:hover {
+  text-decoration-color: currentColor;
+}
+.booking-link:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.booking-link:disabled {
+  color: inherit;
+  cursor: default;
+}
+
+/* Meeting types */
+.booking-cards {
+  display: grid;
+  gap: 0.75rem;
+}
+.booking-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-inline-start: 4px solid var(--color-primary);
+  border-radius: var(--radius-box);
+  background: var(--color-base-100);
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+.booking-card:hover {
+  border-color: color-mix(in oklab, var(--color-base-content) 24%, transparent);
+  border-inline-start-color: var(--color-primary);
+  box-shadow: var(--elevation-1);
+}
+.booking-card[data-off] {
+  border-inline-start-color: color-mix(in oklab, var(--color-base-content) 25%, transparent);
+}
+.booking-card-main {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.booking-card-title {
+  font-weight: 600;
+}
+.booking-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+.booking-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.booking-card-url {
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.booking-card-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+/* Forms and editors */
+.booking-form,
+.booking-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.booking-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.booking-fieldset:disabled {
+  opacity: 0.75;
+}
+.booking-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  background: var(--color-base-100);
+}
+.booking-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+.booking-block-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.booking-block-description {
+  margin-top: -0.5rem;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.booking-grid-2 {
+  display: grid;
+  gap: 0.75rem 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 40rem) {
+  .booking-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.booking-pair {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.booking-unit {
+  width: 8rem;
+  margin-top: 1.5rem;
+}
+
+/* Questions */
+.booking-questions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.booking-question-list {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.booking-question {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box);
+}
+.booking-question-fields {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.booking-question-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+/* Hours */
+.booking-week {
+  display: flex;
+  flex-direction: column;
+}
+.booking-day {
+  display: grid;
+  align-items: start;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.booking-day-name {
+  grid-column: 1 / -1;
+}
+.booking-day-hours {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.booking-day-off {
+  padding-block: 0.25rem;
+  font-size: 0.875rem;
+}
+.booking-day-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+@media (min-width: 40rem) {
+  .booking-day {
+    grid-template-columns: 11rem minmax(0, 1fr) auto;
+  }
+  .booking-day-name {
+    grid-column: auto;
+    padding-top: 0.25rem;
+  }
+}
+.booking-intervals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.booking-interval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.booking-interval .kit-field {
+  width: 8.5rem;
+}
+.booking-problem {
+  font-size: 0.8125rem;
+}
+
+/* A booking */
+.booking-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.booking-fact {
+  display: grid;
+  gap: 0.125rem 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 40rem) {
+  .booking-fact {
+    grid-template-columns: 9rem minmax(0, 1fr);
+  }
+}
+.booking-fact > dt {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.booking-fact > dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.booking-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* ── Time-zone picker ────────────────────────────────────────────────────── */
+.bk-zone-button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+.bk-zone-button:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+  background: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+}
+.bk-zone-button:disabled {
+  cursor: not-allowed;
+}
+.bk-zone-popover {
+  display: flex;
+  width: min(24rem, calc(100vw - 2rem));
+  flex-direction: column;
+}
+.bk-zone-options {
+  max-height: 18rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 0.25rem 0.25rem;
+}
+
+/* ── Guest pages (/book/…, web/src/public/booking) ──────────────────────── */
+.bk-guest {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+}
+@media (min-width: 48rem) {
+  .bk-guest {
+    padding: 2.5rem 1.5rem;
+  }
+}
+.bk-guest .bk-card {
+  display: grid;
+  width: 100%;
+  max-width: 64rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box);
+  background: var(--color-base-100);
+  box-shadow: var(--elevation-1);
+  grid-template-columns: minmax(0, 1fr);
+}
+.bk-guest .bk-page,
+.bk-guest .bk-manage,
+.bk-guest .bk-confirm {
+  max-width: 44rem;
+}
+.bk-guest .bk-center {
+  max-width: 32rem;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+}
+.bk-guest .bk-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+@media (min-width: 56rem) {
+  .bk-guest .bk-type {
+    grid-template-columns: 17rem minmax(0, 1fr);
+  }
+  .bk-guest .bk-type > .bk-intro {
+    border-bottom: 0;
+    border-inline-end: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+}
+.bk-guest .bk-host {
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.bk-guest .bk-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.bk-guest .bk-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
+}
+.bk-guest .bk-facts > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.bk-guest .bk-description {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.bk-guest .bk-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+.bk-guest .bk-step-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.bk-guest .bk-step-title:focus {
+  outline: none;
+}
+.bk-guest .bk-step-title:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.bk-guest .bk-link {
+  color: var(--fg-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+  transition: text-decoration-color var(--motion-fast) var(--ease-standard);
+}
+.bk-guest .bk-link:hover {
+  text-decoration-color: currentColor;
+}
+.bk-guest .bk-link:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.bk-guest .bk-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-field);
+  background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+}
+.bk-guest .bk-message > .kit-icon {
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+}
+.bk-guest .bk-message-error {
+  background: color-mix(in oklab, var(--color-error) 10%, var(--color-base-100));
+}
+.bk-guest .bk-message-error > .kit-icon {
+  color: var(--fg-error);
+}
+.bk-guest .bk-message-warn {
+  background: color-mix(in oklab, var(--color-warning) 14%, var(--color-base-100));
+}
+.bk-guest .bk-message-ok {
+  background: color-mix(in oklab, var(--color-success) 12%, var(--color-base-100));
+}
+.bk-guest .bk-message-ok > .kit-icon {
+  color: var(--fg-success);
+}
+.bk-guest .bk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.bk-guest .bk-footer {
+  max-width: 40rem;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+/* Meeting types on a page */
+.bk-guest .bk-type-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.bk-guest .bk-type-link {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem 2.75rem 1rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  border-radius: var(--radius-box);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+.bk-guest .bk-type-link:hover {
+  border-color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 6%, var(--color-base-100));
+}
+.bk-guest .bk-type-link:active {
+  background: color-mix(in oklab, var(--color-primary) 11%, var(--color-base-100));
+}
+.bk-guest .bk-type-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.bk-guest .bk-type-name {
+  font-weight: 600;
+}
+.bk-guest .bk-type-description {
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  white-space: pre-line;
+}
+.bk-guest .bk-type-go {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 1rem;
+  color: var(--fg-accent);
+  transform: translateY(-50%);
+}
+
+/* Day and time */
+.bk-guest .bk-picker {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 40rem) {
+  .bk-guest .bk-picker {
+    grid-template-columns: minmax(0, auto) minmax(10rem, 1fr);
+  }
+}
+.bk-guest .bk-calendar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.bk-guest .bk-calendar .kit-day {
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 0.9375rem;
+}
+.bk-guest .bk-times {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.bk-guest .bk-slot-list {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+}
+@media (min-width: 40rem) {
+  .bk-guest .bk-slot-list {
+    max-height: 26rem;
+    overflow-y: auto;
+    padding: 2px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.bk-guest .bk-slot {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--color-primary) 55%, transparent);
+  border-radius: var(--radius-field);
+  color: var(--fg-accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), transform var(--motion-instant) var(--ease-standard);
+}
+.bk-guest .bk-slot:hover {
+  border-color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+}
+.bk-guest .bk-slot:active {
+  transform: scale(0.97);
+}
+.bk-guest .bk-slot:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.bk-guest .bk-slot[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
+
+/* Time zone */
+.bk-guest .bk-zone {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.bk-guest .bk-zone-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-field);
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+}
+.bk-guest .bk-zone-toggle:hover {
+  background: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+  color: var(--color-base-content);
+}
+.bk-guest .bk-zone-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.bk-guest .bk-zone-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  border-radius: var(--radius-box);
+}
+
+/* Details */
+.bk-guest .bk-form {
+  display: flex;
+  max-width: 32rem;
+  flex-direction: column;
+  gap: 1rem;
+}
+.bk-guest .bk-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.bk-guest .bk-chosen-when {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+  font-weight: 500;
+}
+.bk-guest .bk-chosen-when > .kit-icon {
+  flex-shrink: 0;
+  margin-top: 0.1875rem;
+  color: var(--fg-accent);
+}
+.bk-guest .bk-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+/* The field people never see (bots fill it). Off-screen rather than hidden. */
+.bk-guest .bk-hp {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  inset-inline-start: -10000px;
+}
+.bk-guest .bk-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+.bk-guest .bk-privacy > .kit-icon {
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+}
+
+/* Booked */
+.bk-guest .bk-done {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.bk-guest .bk-done-icon {
+  display: inline-flex;
+  width: 3rem;
+  height: 3rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--color-success) 16%, var(--color-base-100));
+  color: var(--fg-success);
+}
+.bk-guest .bk-done-wait {
+  background: color-mix(in oklab, var(--color-info) 16%, var(--color-base-100));
+  color: var(--fg-info);
+}
+.bk-guest .bk-done-muted {
+  background: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100));
+  color: var(--fg-muted);
+}
+.bk-guest .bk-done-error {
+  background: color-mix(in oklab, var(--color-error) 12%, var(--color-base-100));
+  color: var(--fg-error);
+}
+.bk-guest .bk-done-title {
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+.bk-guest .bk-done-title:focus {
+  outline: none;
+}
+.bk-guest .bk-summary {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+}
+.bk-guest .bk-summary > div {
+  display: grid;
+  gap: 0.125rem 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 36rem) {
+  .bk-guest .bk-summary > div {
+    grid-template-columns: 5rem minmax(0, 1fr);
+  }
+}
+.bk-guest .bk-summary dt {
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.bk-guest .bk-summary dd {
+  overflow-wrap: anywhere;
+}
+.bk-guest .bk-add {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.bk-guest .bk-add-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.bk-guest .bk-add-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.bk-guest .bk-confirm-move {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}

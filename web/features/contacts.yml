@@ -10,16 +10,18 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts tools › manages address books: create, rename, share and delete'
+    note: 'Create, rename, "Save new contacts here" (onSuccessSetIsDefault), delete with a confirm (onDestroyRemoveContents). Sharing shows who has a book and changes or stops it: Can view, Can edit, Can edit and share. Adding someone new needs their principal id, and Stalwart refuses Principal/query ("directory queries disabled"), so adding by email says so until Aird offers a username-to-principal lookup.'
     detail: create, rename, set default, share (read, read & write, manager), delete. (B, S)
   - id: contacts.8.list
     title: List
     from: catalog 8. Contacts
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts screen › lists people A–Z with letter headings, leaving groups to the side list; web/src/apps/contacts/contacts.test.tsx › contacts screen › searches as you type and filters by company; web/src/apps/contacts/model/sort.test.ts › sorting and A–Z groups; web/src/apps/contacts/model/form.test.ts › list filters'
+    note: 'Sorted in the browser by first or last name (setting contacts.sort), locale-aware letters with a jump bar, a virtual list. Search covers names, emails, phone digits and companies; filters for book, group, category, company, title, location, domain, birthday month, and has email, phone or photo.'
     detail: >-
       - A–Z groups; sort by first or last name. (B)
 
@@ -32,8 +34,9 @@ items:
     from: catalog 8. Contacts
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts tools › acts on ticked contacts: email them, and delete them with undo; web/src/apps/contacts/contacts.test.tsx › contacts tools › adds ticked contacts to a group, moves them, and starts a group, an export or a merge from them'
+    note: 'Selection bar: Email, New group, Export, Delete (with Undo); its menu adds Groups (add or remove), Categories, Move to (when there is more than one book), Export as vCard and Merge (opens the merge preview).'
     detail: email, add to group, new group, move, merge, export, delete. (B)
   - id: contacts.8.contact-details
     title: Contact details
@@ -41,8 +44,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts screen › opens a person page with every way to reach them; web/src/apps/contacts/contacts.test.tsx › contacts screen › shows every JSContact field on the person page, addresses in the country’s order'
+    note: 'Email opens Mail compose, Call is a tel: link, every value can be copied, Edit, Print (print styles show only the card). Shows emails, phones, online accounts, links, addresses in the country''s order with a map link and local time, organisations and titles, dates with ages, nickname, pronouns, languages, notes, groups, categories, book, related people, calendars, scheduling addresses and keys.'
     detail: >-
       - Email, call, edit, print.
 
@@ -54,16 +58,18 @@ items:
     from: catalog 8. Contacts
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts tools › shows recent mail, upcoming meetings and the local time on a person page'
+    note: 'Recent mail from or to any of their addresses and upcoming events where they are a participant, each linking to /mail?account=&email= and /calendar?account=&event=.'
     detail: recent mail with this person and upcoming events. (B)
   - id: contacts.8.editor
     title: Editor
     from: catalog 8. Contacts
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts screen › edits a contact, sending only what changed and keeping fields the form does not show; web/src/apps/contacts/contacts.test.tsx › contacts screen › creates a contact in the default book, suggesting companies already in the contacts; web/src/apps/contacts/model/form.test.ts › the editor form; e2e/contacts/contacts.spec.ts › ana edits a contact, and the change is kept after a reload'
+    note: 'Person or organisation; name parts with a display name that follows them until edited; nickname, pronouns; email and phone labels including custom ones; company suggestions from existing contacts; addresses laid out by country; dates without a year; notes, categories, book. A save sends only the changed properties, and fields the form doesn''t show are kept.'
     detail: |-
       - Person or organisation; name parts; phone labels.
       - Organisation autocomplete; address layout by country.
@@ -73,8 +79,9 @@ items:
     from: catalog 8. Contacts
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts tools › adds a photo: it is uploaded and set on the card; web/src/apps/contacts/data/photos.test.ts › contact photos'
+    note: 'Cropped to a centred square of at most 512 px and sent as JPEG, set in place of the old photo (logos are left alone), removable. Shown through the engine''s download and kept as object URLs for the visit (the 300 most recent).'
     detail: upload, resize, cache. (B)
   - id: contacts.8.groups
     title: Groups
@@ -82,40 +89,45 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts screen › shows a group with its members and mails all of them; web/src/apps/contacts/contacts.test.tsx › contacts tools › adds ticked contacts to a group, moves them, and starts a group, an export or a merge from them'
+    note: 'JSContact group cards (kind group, members by uid) in the side list; a group page with its members, add people, remove, rename, delete (members'' contacts are kept) and Email everyone.'
     detail: members; email the whole group. (B, S)
   - id: contacts.8.categories
     title: Categories
     from: catalog 8. Contacts
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts tools › renames a category on every card, and deletes it with undo'
+    note: 'Categories are the cards'' keywords, counted in the side list; rename and delete patch every card that has one, and delete has Undo.'
     detail: rename, or delete with undo. (B)
   - id: contacts.8.directory
     title: Directory
     from: catalog 8. Contacts
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts tools › finds people in Aird''s directory and adds one to contacts'
+    note: 'Searches Aird''s users (/api/users/search) and opens a new contact for one, with their address at the account''s mail domain. Stalwart''s own directory stays off.'
     detail: Aird's users. Stalwart's directory lookup is off by default. (A)
   - id: contacts.8.duplicates
     title: Duplicates
     from: catalog 8. Contacts
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts tools › finds duplicates and merges them, with undo; web/src/apps/contacts/model/dedupe.test.ts › duplicates'
+    note: 'Matches on email (any case), phone (digits) or full name, never groups. The preview picks whose details come first and shows the merged counts; the merge keeps that card, adds the others'' fields and group memberships, and waits out the Undo window before anything is sent.'
     detail: found and merged, with a preview and undo. (B)
   - id: contacts.8.import
     title: Import
     from: catalog 8. Contacts
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/model/vcard.test.ts › vCard import; web/src/apps/contacts/model/csv.test.ts › CSV import; web/src/apps/contacts/model/dedupe.test.ts › import plan; web/src/apps/contacts/contacts.test.tsx › contacts tools › imports a vCard file into the default book, skipping contacts already there'
+    note: 'Parsed in the browser (Stalwart has no ContactCard/parse): vCard 2.1 with quoted-printable and charsets, 3.0, 4.0, Apple and Android variants, Windows-1252; CSV from Google or Outlook, or mapped by hand. Duplicates are skipped, updated with only what the file adds, or added; sent in batches with progress.'
     detail: |-
       - vCard 2.1, 3.0 and 4.0, including Apple and Android variants.
       - CSV with Google and Outlook columns, or a manual mapping.
@@ -124,8 +136,9 @@ items:
     title: Export
     from: catalog 8. Contacts
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/model/vcard.test.ts › vCard export; web/src/apps/contacts/model/csv.test.ts › CSV export; web/src/apps/contacts/contacts.test.tsx › contacts tools › exports the contacts shown or all of them, as vCard or CSV'
+    note: 'The selected, shown or all contacts. vCard 4.0 with groups and, if asked, embedded photos; CSV in Google''s columns, people only, which imports back.'
     detail: vCard (B); CSV, which Bulwark lacks (New).
   - id: contacts.8.trusted-senders
     title: Trusted senders
@@ -133,8 +146,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts section › trusts a sender by adding them to a Trusted senders book made on first use'
+    note: 'The action contacts.trust takes person refs (from Mail) and adds them to a "Trusted senders" book made on first use (its id kept in the account setting contacts.trustedBooks), skipping addresses already in contacts, with Undo. Stalwart''s spam filter already trusts senders in contacts. Mail still has to offer the action and read the book for "load images".'
     detail: book, which drives "load images" and spam trust. Stalwart already trusts senders who are in
       your contacts. (B, S)
   - id: contacts.8.person-page-across-apps
@@ -142,6 +156,7 @@ items:
     from: catalog 8. Contacts
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/contacts/contacts.test.tsx › contacts tools › shows recent mail, upcoming meetings and the local time on a person page'
+    note: 'Mail, meetings and the person''s local time (from their address''s time zone) are on the page. Files, chats and bookings have no per-person API, so "Find everything with them" opens the command bar''s search with their address, where those sections'' search providers answer.'
     detail: mail, meetings, files, chats, bookings, and the person's local time. (New)
