@@ -77,5 +77,7 @@ class GitlabCommentsWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.We
         super().on_close()
 
     def on_message(self, message):
+        # Anything the client sends (a ping) keeps a quiet socket from the idle cleanup.
+        self.connection_manager.update_activity(self)
         if self.reject_oversized_ws_message(message):
             return
