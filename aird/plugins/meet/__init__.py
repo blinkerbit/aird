@@ -17,6 +17,7 @@ def register_meet(routes: list) -> None:
         MeetPageHandler,
         MeetRemoveHandler,
         MeetShareHandler,
+        MeetSlugDetailHandler,
         MeetTokenHandler,
     )
 
@@ -27,6 +28,8 @@ def register_meet(routes: list) -> None:
             (r"/meet", MeetPageHandler),
             (rf"/meet/{slug}", MeetJoinPageHandler),
             (r"/api/meet", MeetListHandler),
+            # Before the {mid} routes, which would take "by-slug" for an id.
+            (rf"/api/meet/by-slug/{slug}", MeetSlugDetailHandler),
             (rf"/api/meet/{mid}/remove", MeetRemoveHandler),
             (rf"/api/meet/{mid}", MeetDetailHandler),
             (rf"/api/meet/{mid}/token", MeetTokenHandler),

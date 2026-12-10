@@ -31,7 +31,7 @@ DESCRIPTIONS: dict[str, str] = {
     NEXT_TIMERS: "The timer queue: snooze, send later, follow-ups, booking reminders, feed refresh.",
     IMAGE_PROXY: "The proxy for remote images in mail (/api/mail/img).",
     CALENDAR_FREEBUSY: "When Aird people are busy, for scheduling (/api/calendar/freebusy): busy blocks only, no event details.",
-    CALENDAR_FEEDS: "Calendar subscriptions to outside ICS feeds, refreshed by the timer queue (/api/calendar/feeds).",
+    CALENDAR_FEEDS: "Subscribe to ICS feeds and import calendars from a URL. Needs next_timers.",
 }
 
 #: Short names for the admin page (admin.html, "New web app").
@@ -46,7 +46,7 @@ LABELS: dict[str, str] = {
     NEXT_TIMERS: "Timer queue",
     IMAGE_PROXY: "Mail image proxy",
     CALENDAR_FREEBUSY: "Busy times of people in Aird",
-    CALENDAR_FEEDS: "Calendar feed subscriptions",
+    CALENDAR_FEEDS: "Calendar subscriptions",
 }
 
 ALL: tuple[str, ...] = tuple(DESCRIPTIONS)
