@@ -1,30 +1,34 @@
+{#
+  The error page (BaseHandler.write_error and a few 404s): status_code and
+  error_message. No script.
+#}
+{% from aird.next.account.pages import head_tags, logo %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   {% include '_theme_early.html' %}
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="{{ static_url('favicon.png') }}" type="image/png" />
-  <title>Error {{ status_code }} · Aird</title>
+  {% raw head_tags(handler) %}
+  <title>{{ status_code }} · Aird</title>
 </head>
-<body class="min-h-screen flex items-center justify-center p-6 bg-base-200">
-  <div class="w-full max-w-lg animate-fade-in-up">
-    <div class="card bg-base-100 shadow-2xl border border-base-300 text-center">
-      <div class="card-body items-center">
-        {% set logo_uid = 'err' %}
-        {% set logo_height = 'h-10 mb-2 opacity-60 mx-auto' %}
-        {% include '_logo_mark.html' %}
-        <h1 class="aird-page-title aird-page-title--lg">{{ status_code }}</h1>
-        <p class="text-xl font-semibold mt-2">{{ escape(error_message or "") }}</p>
-        <p class="text-base-content/60 mb-4">Something went wrong. Please try again or contact your administrator.</p>
-        <div class="flex gap-2">
-          <a href="/files/" class="btn btn-primary">← Back to files</a>
-          <a href="/" class="btn btn-ghost">Go home</a>
-        </div>
-      </div>
+<body class="auth-page">
+  <main class="auth-card auth-card-center" aria-labelledby="auth-title">
+    {% raw logo(handler) %}
+    <p class="auth-code" aria-hidden="true">{{ status_code }}</p>
+    <div class="auth-head">
+      <h1 class="auth-title" id="auth-title">{{ error_message or "Something went wrong" }}</h1>
+      <p class="auth-lead">
+        {% if status_code == 404 %}That page isn't here. It may have moved, or the link may be wrong.
+        {% elif status_code == 403 %}You don't have access to this. Ask your admin if you think you should.
+        {% else %}Something went wrong on our side. Try again in a minute, or tell your admin if it keeps happening.{% end %}
+      </p>
     </div>
-  </div>
-  <script src="{{ static_url('js/theme.js') }}" defer></script>
+    <div class="auth-actions">
+      <a href="/files/" class="btn btn-primary">Back to your files</a>
+      <a href="/" class="btn btn-ghost">Home</a>
+    </div>
+  </main>
 </body>
 </html>

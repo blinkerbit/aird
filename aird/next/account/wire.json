@@ -1,0 +1,214 @@
+{
+  "$comment": "JSON formats of /api/account/* (aird/next/account). See aird/next/account/wire.py.",
+  "definitions": {
+    "AccountHelp": {
+      "description": "GET /api/account/help: facts the Help page shows. mail is null when Aird mail is off.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["support", "mail"],
+      "properties": {
+        "support": { "type": "string" },
+        "mail": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/HelpMail" }] }
+      }
+    },
+    "HelpMail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "domain", "imap", "smtp", "caldav", "quotaBytes", "sendPerDay"],
+      "properties": {
+        "address": { "type": ["string", "null"] },
+        "domain": { "type": "string" },
+        "imap": { "$ref": "#/definitions/HelpServer" },
+        "smtp": { "$ref": "#/definitions/HelpServer" },
+        "caldav": { "type": "string" },
+        "quotaBytes": { "type": "integer", "minimum": 0 },
+        "sendPerDay": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HelpServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "port", "security"],
+      "properties": {
+        "host": { "type": "string" },
+        "port": { "type": "integer" },
+        "security": { "enum": ["ssl", "starttls"] }
+      }
+    },
+    "AccountOverview": {
+      "description": "GET /api/account. token: signed in with an access token, so there is no account to manage and the account fields are null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username", "displayName", "role", "token", "createdAt", "lastLogin", "password", "recovery", "storage", "avatar", "passkeys", "mail"],
+      "properties": {
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "enum": ["admin", "user"] },
+        "token": { "type": "boolean" },
+        "createdAt": { "type": ["string", "null"] },
+        "lastLogin": { "type": ["string", "null"] },
+        "password": {
+          "description": "Where the password changes: here (local), in Authentik (url), with the directory (ldap), or nowhere (none, for access tokens).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "url"],
+          "properties": {
+            "kind": { "enum": ["local", "authentik", "ldap", "none"] },
+            "url": { "type": ["string", "null"] }
+          }
+        },
+        "recovery": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/RecoveryEmailState" }] },
+        "storage": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["usedBytes", "quotaBytes"],
+              "properties": { "usedBytes": { "type": "integer", "minimum": 0 }, "quotaBytes": { "type": "integer", "minimum": 0 } }
+            }
+          ]
+        },
+        "avatar": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["url", "hasPhoto", "color", "colors"],
+              "properties": {
+                "url": { "type": "string" },
+                "hasPhoto": { "type": "boolean" },
+                "color": { "type": "integer", "minimum": 0 },
+                "colors": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          ]
+        },
+        "passkeys": { "type": "boolean", "description": "Aird's own passkeys are on for this server (the webauthn flag, and Authentik isn't the only way in)." },
+        "mail": { "type": "boolean", "description": "Aird mail is on." }
+      }
+    },
+    "AccountPasswordChange": {
+      "description": "POST /api/account/password. Errors: 400 detail password_wrong, password_same, password_missing, password_short|upper|lower|digit|special, too_long; 409 managed_by_authentik|managed_by_ldap; 429 too_many_wrong.",
+      "type": "object",
+      "required": ["current", "new"],
+      "properties": { "current": { "type": "string" }, "new": { "type": "string" } }
+    },
+    "AccountPasswordChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signedOutOthers"],
+      "properties": { "signedOutOthers": { "type": "integer", "minimum": 0 } }
+    },
+    "RecoveryEmailState": {
+      "description": "GET /api/account/recovery-email, and the reply to its POST, /confirm and DELETE /pending. pending: the new address waiting for its code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["email", "pending", "domain"],
+      "properties": {
+        "email": { "type": ["string", "null"] },
+        "pending": { "type": ["string", "null"] },
+        "domain": { "type": "string" }
+      }
+    },
+    "AppPasswordList": {
+      "description": "GET /api/account/app-passwords. reachable false: the mail server did not answer, so items may be missing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hasMailbox", "reachable", "login", "items"],
+      "properties": {
+        "hasMailbox": { "type": "boolean" },
+        "reachable": { "type": "boolean" },
+        "login": { "type": ["string", "null"] },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "createdAt"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "createdAt": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "AppPasswordMade": {
+      "description": "201 reply to POST /api/account/app-passwords {label}. The secret is shown once; Aird does not keep it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "secret", "login"],
+      "properties": {
+        "label": { "type": "string" },
+        "secret": { "type": "string" },
+        "login": { "type": ["string", "null"] }
+      }
+    },
+    "AccountMail": {
+      "description": "GET /api/account/mail: the mailbox, the mailboxes shared with this person, the calendar feed and the calendars events are copied to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "hasMailbox", "quotaBytes", "sendPerDay", "shared", "feedUrl", "webcalUrl", "calendarCopies"],
+      "properties": {
+        "address": { "type": ["string", "null"] },
+        "hasMailbox": { "type": "boolean" },
+        "quotaBytes": { "type": "integer", "minimum": 0 },
+        "sendPerDay": { "type": "integer", "minimum": 0 },
+        "shared": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["address", "name"],
+            "properties": { "address": { "type": "string" }, "name": { "type": "string" } }
+          }
+        },
+        "feedUrl": { "type": "string" },
+        "webcalUrl": { "type": "string" },
+        "calendarCopies": { "type": "array", "items": { "$ref": "#/definitions/CalendarCopy" } }
+      }
+    },
+    "CalendarCopy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "host"],
+      "properties": { "id": { "type": "integer" }, "label": { "type": "string" }, "host": { "type": "string" } }
+    },
+    "AccountSessions": {
+      "description": "GET /api/account/sessions. handle names a session for DELETE /api/account/sessions/<handle>; it can't be used to sign in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["handle", "client", "device", "ip", "createdAt", "lastActiveAt", "expiresAt", "current"],
+            "properties": {
+              "handle": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+              "client": { "enum": ["web", "android"] },
+              "device": { "type": "string" },
+              "ip": { "type": ["string", "null"] },
+              "createdAt": { "type": ["string", "null"] },
+              "lastActiveAt": { "type": ["string", "null"] },
+              "expiresAt": { "type": ["string", "null"] },
+              "current": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "AccountNomination": {
+      "description": "POST /api/account/nominations {email} answers 201 with the address. Errors: 400 email_invalid, 409 email_taken|too_many_pending.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["email"],
+      "properties": { "email": { "type": "string" } }
+    }
+  }
+}
