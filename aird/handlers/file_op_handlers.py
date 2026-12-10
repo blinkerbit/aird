@@ -25,6 +25,7 @@ from aird.core.content_disposition import attachment_content_disposition
 from aird.core.fast_upload import FastUploadWriter
 from aird.core.transfer_native import try_start_native_socket_upload
 from aird.core.browse_paths import mounts_for_username, write_blocked_reason
+from aird.core.folder_size import compute_folder_size
 from aird.core.mmap_handler import MMapFileHandler
 from aird.core.zip_download import ZipDownloadError, build_zip_file, collect_zip_entries
 from aird.utils.util import sanitize_cloud_filename, is_feature_enabled, get_file_size_safe
@@ -310,6 +311,29 @@ def _query_arg(query_args: dict, name: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
+# Storage quota on deletes
+# ---------------------------------------------------------------------------
+
+
+def _quota_bytes_freed(abspath: str) -> int:
+    """What deleting *abspath* (a file or a whole folder) gives back to the storage quota.
+
+    0 while storage quotas are off, so nothing walks a folder for no reason.
+    """
+    if not is_feature_enabled("storage_quotas", False):
+        return 0
+    if os.path.isdir(abspath):
+        return compute_folder_size(abspath)[0]
+    return get_file_size_safe(abspath)
+
+
+def _give_back_quota(get_service, db_conn, login: str | None, freed: int) -> None:
+    """Credit *freed* bytes back to *login* (quota is kept under the login, as uploads reserve it)."""
+    if freed > 0 and login:
+        get_service("quota_service").update_used_bytes(db_conn, login, -freed)
+
+
+# ---------------------------------------------------------------------------
 # Helpers for bulk actions (reduce cognitive complexity)
 # ---------------------------------------------------------------------------
 
@@ -317,10 +341,15 @@ def _query_arg(query_args: dict, name: str) -> str | None:
 def _bulk_delete_one(
     abspath, _path, db_conn, get_display_username, remote_ip, get_service, root_dir=None
 ):
-    """Perform delete for one path. Return None on success, error message string on failure."""
+    """Perform delete for one path. Return None on success, error message string on failure.
+
+    *get_display_username* gives the person's login here (_run_bulk_path_action's
+    _actor), which the audit log and the storage quota both use.
+    """
     if os.path.isdir(abspath):
         if not is_feature_enabled("folder_delete", True):
             return FOLDER_DELETE_DISABLED_LOWER
+        freed = _quota_bytes_freed(abspath)
         try:
             shutil.rmtree(abspath)
             get_service("audit_service").log(
@@ -335,6 +364,7 @@ def _bulk_delete_one(
     else:
         if not is_feature_enabled("file_delete", True):
             return FILE_DELETE_DISABLED_LOWER
+        freed = _quota_bytes_freed(abspath)
         try:
             os.remove(abspath)
             get_service("audit_service").log(
@@ -346,6 +376,7 @@ def _bulk_delete_one(
             )
         except OSError as e:
             return str(e)
+    _give_back_quota(get_service, db_conn, get_display_username(), freed)
     return None
 
 
@@ -951,7 +982,9 @@ class DeleteHandler(BaseHandler):
             self.set_status(400)
             self.write(FOLDER_NOT_EMPTY)
             return False
+        freed = _quota_bytes_freed(abspath)
         shutil.rmtree(abspath)
+        _give_back_quota(self.get_service, self.db_conn, get_username_string_for_db(self) or self.get_display_username(), freed)
         self.audit("folder_delete", path_to_rel(abspath, get_user_root(self)))
         return True
 
@@ -959,12 +992,9 @@ class DeleteHandler(BaseHandler):
         """Delete a file. Returns True if handled (caller should return early on failure)."""
         if not self.require_feature("file_delete", True, body=FILE_DELETE_DISABLED):
             return False
-        file_size = get_file_size_safe(abspath)
+        freed = _quota_bytes_freed(abspath)
         os.remove(abspath)
-        if is_feature_enabled("storage_quotas", False) and file_size > 0:
-            self.get_service("quota_service").update_used_bytes(
-                self.db_conn, get_username_string_for_db(self) or self.get_display_username(), -file_size
-            )
+        _give_back_quota(self.get_service, self.db_conn, get_username_string_for_db(self) or self.get_display_username(), freed)
         self.audit("file_delete", path_to_rel(abspath, get_user_root(self)))
         return True
 
