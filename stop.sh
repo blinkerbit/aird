@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stop aird services (features, transfer, and caddy).
+# Stop aird: the pid start.sh wrote, any `python -m aird`, and whatever listens on the port.
 # Usage: ./stop.sh [--port 8001]
 
 set -u
@@ -7,14 +7,12 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_DIR="$ROOT/.aird/run"
 PID_FILE="$RUN_DIR/aird.pid"
-CADDY_PID_FILE="$RUN_DIR/caddy.pid"
 
-PORT="${AIRD_FEATURES_PORT:-${AIRD_PORT:-8001}}"
+PORT="${AIRD_PORT:-8001}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --port|-p) PORT="$2"; shift 2 ;;
-    --with-caddy|--no-caddy) shift ;; # accepted for compat; caddy always stopped
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -67,15 +65,14 @@ match_aird_pids() {
     case "$args" in
       *aird.cli*|*"stop.sh"*|*"start.sh"*) continue ;;
     esac
-    if [[ "$args" =~ python([0-9.]*)?\ -m\ aird([.]ms[.](features|transfer))?($|[[:space:]]) ]] \
-      || [[ "$args" =~ (^|[[:space:]])aird(-features|-transfer)?($|[[:space:]]) ]] \
-      || { [[ "$args" == *granian* ]] && [[ "$args" == *aird* ]]; }; then
+    if [[ "$args" =~ python([0-9.]*)?\ -m\ aird($|[[:space:]]) ]] \
+      || [[ "$args" =~ (^|[[:space:]])aird($|[[:space:]]) ]]; then
       echo "$pid"
     fi
   done
 }
 
-log "stopping aird services (features=:$PORT transfer=:$((PORT + 1)) native=:$((PORT + 2)) caddy=:8080)"
+log "stopping aird (port $PORT)"
 
 killed=0
 failed=0
@@ -89,15 +86,6 @@ if [[ -f "$PID_FILE" ]]; then
   rm -f "$PID_FILE"
 fi
 
-if [[ -f "$CADDY_PID_FILE" ]]; then
-  if kill_pid "$(tr -d '[:space:]' < "$CADDY_PID_FILE")" "caddy"; then
-    killed=$((killed + 1))
-  else
-    failed=$((failed + 1))
-  fi
-  rm -f "$CADDY_PID_FILE"
-fi
-
 while read -r pid; do
   [[ -z "$pid" ]] && continue
   if kill_pid "$pid" "aird-match"; then
@@ -107,35 +95,18 @@ while read -r pid; do
   fi
 done < <(match_aird_pids | sort -u)
 
-ports=("$PORT" "$((PORT + 1))" "$((PORT + 2))" 8000 8080)
-# unique
-ports=($(printf '%s\n' "${ports[@]}" | awk '!a[$0]++'))
-
-for p in "${ports[@]}"; do
-  while read -r pid; do
-    [[ -z "$pid" ]] && continue
-    name="$(ps -p "$pid" -o comm= 2>/dev/null || echo pid)"
-    if kill_pid "$pid" "port:$p ($name)"; then
-      killed=$((killed + 1))
-    else
-      failed=$((failed + 1))
-    fi
-  done < <(pids_on_port "$p" | sort -u)
-done
-
-# shellcheck disable=SC2009
-ps -eo pid=,args= 2>/dev/null | while read -r pid args; do
-  if [[ "$args" == *caddy* && "$args" == *Caddyfile* ]]; then
-    if kill_pid "$pid" "caddy"; then
-      killed=$((killed + 1))
-    else
-      failed=$((failed + 1))
-    fi
+while read -r pid; do
+  [[ -z "$pid" ]] && continue
+  name="$(ps -p "$pid" -o comm= 2>/dev/null || echo pid)"
+  if kill_pid "$pid" "port:$PORT ($name)"; then
+    killed=$((killed + 1))
+  else
+    failed=$((failed + 1))
   fi
-done
+done < <(pids_on_port "$PORT" | sort -u)
 
 if [[ "$killed" -eq 0 && "$failed" -eq 0 ]]; then
-  log "no aird/caddy processes found"
+  log "no aird processes found"
 else
   log "stop done: killed=$killed failed=$failed"
 fi

@@ -29,8 +29,6 @@ items:
       - The new web app's wire contract has one tag set, the user tags: TagRef {id, name, color,
         scope}, colours as theme token names (aird/next/contracts/wire.schema.json:19-45);
         web/src/shell/parts/tags.tsx already reads /api/user-tags.
-      - aird/ms/routers/user_tags.py repeats the user-tag routes for the Granian service, which
-        production doesn't run.
   - id: tags.access.flags
     title: Flags and who can use what
     from: Tags API
