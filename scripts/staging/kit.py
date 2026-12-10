@@ -90,6 +90,13 @@ UNAUTHENTICATED_PATHS = [
     r"^/manifest\.webmanifest$",
     r"^/sw\.js$",
 ]
+# AIRD_STAGING_FAKE_LIVEKIT=1 on up.sh gives Aird a fake LiveKit, so chat offers
+# calls: Aird signs the call tokens itself and never contacts LiveKit. The URL is
+# the slot's dead-end port, where nothing listens, so a browser that tries to join
+# is refused on loopback.
+FAKE_LIVEKIT_API_KEY = "staging"
+# Staging only, not a secret: a fixed dummy in plain sight, valid nowhere else.
+FAKE_LIVEKIT_API_SECRET = "staging-only-not-a-secret-fake-livekit-key"
 
 
 def log(message: str) -> None:
@@ -108,6 +115,14 @@ def last_line(path: Path) -> str:
     except OSError:
         return "?"
     return lines[-1].strip() if lines else "?"
+
+
+def livekit_wanted() -> str:
+    """The LiveKit that up.sh was asked for: "fake" (AIRD_STAGING_FAKE_LIVEKIT=1) or "off"."""
+    value = os.environ.get("AIRD_STAGING_FAKE_LIVEKIT", "").strip()
+    if value not in ("", "0", "1"):
+        fail(f"AIRD_STAGING_FAKE_LIVEKIT must be 1 or 0, not {value!r}")
+    return "fake" if value == "1" else "off"
 
 
 # ---- checkouts, slots and state -------------------------------------------------------
@@ -199,8 +214,22 @@ class Kit:
         safe = "".join(c if c.isalnum() or c in "-_." else "-" for c in self.name)
         self.caddy_name = f"aird-staging-caddy-{safe}"
         self.run = self.state / "run"
+        self.dead_end_port = self.edge_port + 9
+        self.livekit = self.saved_livekit()
 
     # -- files --
+    def saved_livekit(self) -> str:
+        """What the last up.sh chose, so seed.sh --reset starts Aird the same way."""
+        try:
+            saved = json.loads((self.state / "settings.json").read_text())
+        except (OSError, ValueError):
+            return "off"
+        return "fake" if isinstance(saved, dict) and saved.get("livekit") == "fake" else "off"
+
+    def save_livekit(self, livekit: str) -> None:
+        self.livekit = livekit
+        (self.state / "settings.json").write_text(json.dumps({"livekit": livekit}) + "\n")
+
     def prepare_state(self) -> None:
         for path in (self.state, self.run, self.state / "home", self.state / "data", self.state / "root",
                      self.state / "config", self.state / "cache", self.state / "tmp"):
@@ -255,7 +284,9 @@ class Kit:
             # dead_end: never listened on; the seed points Aird's invite relay at it.
             # The slot owns its whole decade (edge to edge+9); edge+8 is Caddy's pinned, unused HTTP port.
             "ports": {"edge": self.edge_port, "aird": self.aird_port, "fake_authentik": self.auth_port,
-                      "edge_tls": self.edge_tls_port, "dead_end": self.edge_port + 9},
+                      "edge_tls": self.edge_tls_port, "dead_end": self.dead_end_port},
+            # "fake" after up.sh with AIRD_STAGING_FAKE_LIVEKIT=1: calls ring, nobody can join. Else "off".
+            "livekit": self.livekit,
             "mail_domain": self.domain,
             "shared_mailbox": f"team@{self.domain}",
             "stalwart": {"http": sa.STALWART_URL, "smtp": "127.0.0.1:28025", "submission_tls": "127.0.0.1:28465",
@@ -333,14 +364,20 @@ class Kit:
             "AIRD_STALWART_URL": sa.STALWART_URL,
             "AIRD_STALWART_TOKEN": token,
             "AIRD_PUBLIC_BASE_URL": self.base_url,
+            # aird_launch.py writes every try Aird makes to reach past loopback here.
+            "AIRD_STAGING_OUTBOUND_LOG": str(self.run / "outbound.log"),
             # Outside services stay off in staging, whatever the caller's shell has.
             "AIRD_BREVO_API_KEY": "",
-            "LIVEKIT_URL": "",
-            "LIVEKIT_API_KEY": "",
-            "LIVEKIT_API_SECRET": "",
+            **self.livekit_env(),
             "KLIPY_API_KEY": "",
             "AIRD_STAGING_FLAGS": os.environ.get("AIRD_STAGING_FLAGS", ""),
         }
+
+    def livekit_env(self) -> dict[str, str]:
+        if self.livekit != "fake":
+            return {"LIVEKIT_URL": "", "LIVEKIT_API_KEY": "", "LIVEKIT_API_SECRET": ""}
+        return {"LIVEKIT_URL": f"ws://127.0.0.1:{self.dead_end_port}",
+                "LIVEKIT_API_KEY": FAKE_LIVEKIT_API_KEY, "LIVEKIT_API_SECRET": FAKE_LIVEKIT_API_SECRET}
 
     # -- processes --
     def _pid(self, name: str) -> int | None:
@@ -388,8 +425,20 @@ class Kit:
         return True
 
     def start_aird(self, token: str) -> None:
+        env = self.aird_env(token)
+        # Aird keeps the environment and launcher it started with, so a running one
+        # whose environment or launcher differs (another LiveKit choice, a newer
+        # kit) starts again. Only the seed reads AIRD_STAGING_FLAGS. A digest: the
+        # environment holds secrets.
+        launch = {k: v for k, v in env.items() if k != "AIRD_STAGING_FLAGS"}
+        launch["launcher"] = hashlib.sha256((KIT_DIR / "aird_launch.py").read_bytes()).hexdigest()
+        digest = hashlib.sha256(json.dumps(launch, sort_keys=True).encode()).hexdigest()
+        started_with = self.run / "aird.env.sha256"
         if self._pid("aird"):
-            return
+            if started_with.is_file() and started_with.read_text().strip() == digest:
+                return
+            log(f"restarting Aird: its launcher or environment changed (LiveKit: {self.livekit})")
+            self._stop("aird")
         if port_open(self.aird_port):
             fail(f"port {self.aird_port} is taken by something else")
         argv = [
@@ -399,8 +448,10 @@ class Kit:
             "--hostname", "127.0.0.1",
             "-mu", "--workers", str(WORKERS),
         ]
-        self._spawn("aird", argv, self.aird_env(token))
-        log(f"Aird starting on 127.0.0.1:{self.aird_port} ({WORKERS} workers)")
+        (self.run / "outbound.log").unlink(missing_ok=True)  # it covers the running Aird only
+        self._spawn("aird", argv, env)
+        started_with.write_text(digest + "\n")
+        log(f"Aird starting on 127.0.0.1:{self.aird_port} ({WORKERS} workers, LiveKit: {self.livekit})")
 
     def start_fake_auth(self) -> None:
         if self._pid("fakeauth"):
@@ -567,9 +618,11 @@ def kit_for(arg: str | None, *, assign: bool = True) -> Kit:
 # ---- commands ----------------------------------------------------------------------------
 
 def cmd_up(args) -> None:
+    livekit = livekit_wanted()
     kit = kit_for(args.checkout)
     with locked(f"kit-{kit.name}"):
         kit.prepare_state()
+        kit.save_livekit(livekit)
         with locked("stalwart"):  # the Stalwart, its API key and its routing are shared by every checkout
             stalwart_up()
             token = sa.ensure_api_token()
@@ -676,6 +729,8 @@ def print_summary(kit: Kit) -> None:
     log(f"  edge {kit.edge_port} (TLS, HTTP/2: {kit.edge_tls_port})  Aird {kit.aird_port}  fake Authentik {kit.auth_port}  "
         f"running: {', '.join(k for k, v in state.items() if v)}")
     log(f"  mail domain {kit.domain}; people: {', '.join(PEOPLE)} (admin: adam); shared mailbox team@{kit.domain}")
+    if kit.livekit == "fake":
+        log(f"  LiveKit: fake. Calls ring; joining one is refused at 127.0.0.1:{kit.dead_end_port}")
     log(f"  sign in: {kit.base_url}/__staging/login?user=ana&rd=/files/   state: {kit.state}")
 
 
