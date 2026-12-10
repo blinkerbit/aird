@@ -1047,14 +1047,27 @@ test('link: /shared/<sid> and /shared/<sid>/file/* open for ben, who it is share
   for (const [kind, headers] of PAGE_LOADS) await expectInlineFile(fx.ben, viewer, headers, `ben, ${kind} of /shared/<sid>/file/…`);
 });
 
-test('link: an HTML or SVG file opens in a sandbox, from Files and from a share', async () => {
+test('link: HTML, SVG and XML files open in a sandbox, from Files and from a share', async () => {
   const dir = need(fx.dir);
   const tag = randomBytes(3).toString('hex');
   const files: Record<string, string> = {
     [`probe page ${tag}.html`]: '<!doctype html><p>probe</p><script>document.title = document.cookie</script>',
     [`probe drawing ${tag}.svg`]: "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(document.cookie)</script></svg>",
+    [`probe data ${tag}.xml`]: "<html xmlns='http://www.w3.org/1999/xhtml'><script>alert(document.cookie)</script></html>",
   };
-  for (const [name, text] of Object.entries(files)) await putText(fx.ana, dir, name, text);
+  // /upload takes only listed types (XML yes, HTML and SVG not by default), but
+  // a rename can give any file any name: that is how such files get in.
+  for (const [name, text] of Object.entries(files)) {
+    if (name.endsWith('.xml')) {
+      await putText(fx.ana, dir, name, text);
+      continue;
+    }
+    await putText(fx.ana, dir, `${name}.txt`, text);
+    await ok(
+      fx.ana.post('/rename', { form: { path: `${dir}/${name}.txt`, new_name: name }, headers: await writeHeaders(fx.ana) }),
+      `rename to ${name}`,
+    );
+  }
   const paths = Object.keys(files).map((name) => `${dir}/${name}`);
   const created = await jsonOf<{ id: string }>(
     await fx.ana.post('/share/create', { data: { paths, allowed_users: ['ben'] }, headers: await writeHeaders(fx.ana) }),
