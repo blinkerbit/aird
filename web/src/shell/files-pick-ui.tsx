@@ -15,7 +15,10 @@ import { encodePath, fileIcon, formatSize, joinPath } from '@lib/files';
 import { t } from '@lib/i18n';
 import type { PickedFile, PickFilesOptions, PickFolderOptions } from './files-pick';
 
-registerIcons({ 'folder-down': FolderDown, square: Square, 'square-check': SquareCheck });
+/** The pickers' own icons; pickFiles() and pickFolder() call this before showing a dialog. */
+export function registerPickerIcons(): void {
+  registerIcons({ 'folder-down': FolderDown, square: Square, 'square-check': SquareCheck });
+}
 
 /** Folders longer than this get a filter box. */
 const FILTER_FROM = 12;

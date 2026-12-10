@@ -46,8 +46,9 @@ Run builds and tests with `nice`: the server also runs production.
 Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.config.mjs`).
 
 1. **Imports.** A section imports its own folder, kit parts (`@kit/button`,
-   `@kit/menu`, …), `@contracts/*`, `@lib/*`, and the public entries `@engine`,
-   `@actions`, `@query`, `@shell`. Never another section, never engine or shell
+   `@kit/menu`, …), `@contracts/*`, `@lib/*`, the public entries `@engine`,
+   `@actions`, `@query`, `@shell`, and shell parts (`@shell/parts/settings`,
+   `@shell/parts/tags`). Never another section, never engine or shell
    internals, never `aird/static/js` directly. Sections share through contracts,
    actions and search providers. The kit has no index file on purpose: esbuild
    can't split code through one, so a page would load every kit part.
@@ -239,15 +240,19 @@ command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
   and on pages from older builds, so keep a way to run the job on the page. Put
   the job's code under `workers/` too: the page may import it, the worker may
   import nothing that needs the page.
-- `SettingsFrame`, `SettingsGroup` and the rows bound to a setting
-  (`SwitchSetting`, `ChoiceSetting`, `NumberChoiceSetting`, `NumberSetting`,
-  `SavedNote`, `saveSetting`, `markSaved()` for forms that post to their own
-  API): every settings screen (Mail's, Profile's, Admin's) looks and works the
-  same, the page list beside the page, or a list then a page on phones.
-- `useUserTags(ids)` and `<UserTagField tags={…} />`: a person's own tags on
-  anything (files, lists, meetings); `tags.send` says whether to save them
-  (never when they couldn't be read and nothing changed), `tags.ids()` makes
-  the new ones first.
+- Shell parts, imported on their own (`@shell/parts/<name>`) so only the
+  sections that use one load it; a part with weight of its own goes there, not
+  in `@shell`, which every section loads:
+  - `@shell/parts/settings`: `SettingsFrame`, `SettingsGroup` and the rows bound
+    to a setting (`SwitchSetting`, `ChoiceSetting`, `NumberChoiceSetting`,
+    `NumberSetting`, `SavedNote`, `saveSetting`, `markSaved()` for forms that
+    post to their own API). Every settings screen (Mail's, Profile's, Admin's)
+    looks and works the same: the page list beside the page, or a list then a
+    page on phones.
+  - `@shell/parts/tags`: `useUserTags(ids)` and `<UserTagField tags={…} />`, a
+    person's own tags on anything (files, lists, meetings); `tags.send` says
+    whether to save them (never when they couldn't be read and nothing
+    changed), `tags.ids()` makes the new ones first.
 - `pickFiles({…})` and `pickFolder({…})`: pick in Files from anywhere (attach,
   share, save to). They open where the last pick was made; `confirm` runs with
   the dialog still open.

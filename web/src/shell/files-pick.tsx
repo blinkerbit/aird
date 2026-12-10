@@ -48,12 +48,14 @@ export interface PickFilesOptions {
 
 /** A folder in Files ('' is the top), or null when cancelled. */
 export async function pickFolder(options: PickFolderOptions): Promise<string | null> {
-  const { FolderDialog } = await import('./files-pick-ui');
+  const { FolderDialog, registerPickerIcons } = await import('./files-pick-ui');
+  registerPickerIcons();
   return openDialog<string>((slot) => <FolderDialog {...options} slot={slot} />);
 }
 
 /** What was picked in Files, or null when cancelled. */
 export async function pickFiles(options: PickFilesOptions): Promise<PickedFile[] | null> {
-  const { FilesDialog } = await import('./files-pick-ui');
+  const { FilesDialog, registerPickerIcons } = await import('./files-pick-ui');
+  registerPickerIcons();
   return openDialog<PickedFile[]>((slot) => <FilesDialog {...options} slot={slot} />);
 }

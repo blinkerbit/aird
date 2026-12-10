@@ -1,7 +1,8 @@
 // The everyday settings: how the list looks, reading, and writing.
 import { Button } from '@kit/button';
 import { Check } from '@kit/field';
-import { ChoiceSetting, NumberChoiceSetting, NumberSetting, saveSetting, SettingsGroup, SwitchSetting, t, toggleIn, useSetting } from '@shell';
+import { t, useSetting } from '@shell';
+import { ChoiceSetting, NumberChoiceSetting, NumberSetting, saveSetting, SettingsGroup, SwitchSetting, toggleIn } from '@shell/parts/settings';
 import type { ListAction } from '../defs';
 import { plural } from '../../i18n';
 import { ListExtraSettings, ReorganiseArchive } from '../../list/settings';

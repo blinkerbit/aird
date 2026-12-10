@@ -2,7 +2,8 @@
 // folders may notify. Stored as one setting (mail.notifications) that the
 // server reads too. Quiet hours are shared by every section, in Profile.
 import { Check } from '@kit/field';
-import { saveSetting, SettingsGroup, t, toggleIn, useSetting } from '@shell';
+import { t, useSetting } from '@shell';
+import { saveSetting, SettingsGroup, toggleIn } from '@shell/parts/settings';
 import type { MailNotifySettings } from '@contracts/wire.generated';
 import type { MailAccount } from '../../data/accounts';
 import { mailboxName } from '../../data/mailboxes';
