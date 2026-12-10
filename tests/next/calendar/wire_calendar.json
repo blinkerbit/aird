@@ -1,0 +1,357 @@
+{
+  "about": "Wire definitions proposed by the calendar server (branch next/booking-server) for aird/next/contracts/wire.schema.json. tests/next/calendar/test_wire.py checks they stay identical once added.",
+  "definitions": {
+    "CalendarSubscriptionState": {
+      "title": "CalendarSubscriptionState",
+      "description": "pending: not filled yet; ok: the last refresh worked; error: it failed (see lastError).",
+      "type": "string",
+      "enum": [
+        "pending",
+        "ok",
+        "error"
+      ]
+    },
+    "CalendarSubscription": {
+      "title": "CalendarSubscription",
+      "description": "An ICS feed the person subscribes to. Aird refreshes it into calendarId on the timer queue (calendar.feed_refresh).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "url",
+        "name",
+        "account",
+        "calendarId",
+        "refreshMinutes",
+        "color",
+        "state",
+        "lastFetched",
+        "lastError",
+        "eventCount",
+        "skippedCount",
+        "createdCalendar"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "http or https; webcal:// is stored as https://. May carry a secret token: shown only to its owner."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "account": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "JMAP account of the calendar."
+        },
+        "calendarId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "refreshMinutes": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 10080
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "state": {
+          "$ref": "#/definitions/CalendarSubscriptionState"
+        },
+        "lastFetched": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 40,
+          "description": "UTC time of the last successful fetch."
+        },
+        "lastError": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200,
+          "description": "Code of the last failure: a fetch code (network, timeout, too_large, bad_url, blocked_address, too_many_redirects, http_<status>), not_icalendar, too_many_events, calendar_missing, calendar_unavailable, calendar_rejected, no_mailbox or internal."
+        },
+        "eventCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skippedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Feed events not stored, usually because the account already holds an event with the same UID."
+        },
+        "createdCalendar": {
+          "type": "boolean",
+          "description": "Aird made the calendar for this feed (includeInAvailability none)."
+        }
+      }
+    },
+    "CalendarSubscriptionList": {
+      "title": "CalendarSubscriptionList",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptions"
+      ],
+      "properties": {
+        "subscriptions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/definitions/CalendarSubscription"
+          }
+        }
+      }
+    },
+    "CalendarSubscriptionCreate": {
+      "title": "CalendarSubscriptionCreate",
+      "description": "POST /api/calendar/subscriptions. Without calendarId Aird makes a calendar named name (required then).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "calendarId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "refreshMinutes": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 10080
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      }
+    },
+    "CalendarSubscriptionUpdate": {
+      "title": "CalendarSubscriptionUpdate",
+      "description": "PATCH /api/calendar/subscriptions/<id>. A new name or color also changes a calendar Aird made.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "refreshMinutes": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 10080
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      }
+    },
+    "CalendarImportUrlRequest": {
+      "title": "CalendarImportUrlRequest",
+      "description": "POST /api/calendar/import-url: fetch an ICS file once; account defaults to the person's calendar account.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "account": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "CalendarImportUrlResult": {
+      "title": "CalendarImportUrlResult",
+      "description": "The fetched file, uploaded as the person; parse and import it with CalendarEvent/parse and CalendarEvent/set.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blobId",
+        "type",
+        "size"
+      ],
+      "properties": {
+        "blobId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "type": {
+          "type": "string",
+          "const": "text/calendar"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "CalendarFeedRefreshPayload": {
+      "title": "CalendarFeedRefreshPayload",
+      "description": "payload of a Timer whose kind is calendar.feed_refresh (scheduled by the server only).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptionId"
+      ],
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "CalendarPrincipal": {
+      "title": "CalendarPrincipal",
+      "description": "Someone a calendar can be shared with: an active Aird person with a mailbox. id is the JMAP principal id of their Stalwart account, the key in Calendar.shareWith; name is their display name, else their username.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,255}$"
+        },
+        "username": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        }
+      }
+    },
+    "CalendarPrincipalList": {
+      "title": "CalendarPrincipalList",
+      "description": "GET /api/calendar/principals?q=<2-128 characters: username, display name or mailbox address, case-insensitive> or ?ids=<principal ids, comma-separated, at most 20>. At most 20 people, by username; a q outside 2-128 characters gives an empty list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "principals"
+      ],
+      "properties": {
+        "principals": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/definitions/CalendarPrincipal"
+          }
+        }
+      }
+    },
+    "CalendarHoliday": {
+      "title": "CalendarHoliday",
+      "description": "One public holiday. kind: national (the country's own list; for India the central government's gazetted holidays), state (a state's or union territory's public holiday) or optional (a restricted or optional holiday).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "date",
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "national",
+            "state",
+            "optional"
+          ]
+        }
+      }
+    },
+    "CalendarHolidayRegion": {
+      "title": "CalendarHolidayRegion",
+      "description": "A region with its own holiday list: for India, a state or union territory by its ISO 3166-2:IN code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "name"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{1,3}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "CalendarHolidayList": {
+      "title": "CalendarHolidayList",
+      "description": "GET /api/calendar/holidays?country=IN&region=<code, or empty for the national list>&year=<yyyy>. holidays: the region's own list (plus a national day it leaves out), or the national list when region is empty; sorted by date; empty when there is no list for that country, region and year. regions: the country's regions that have a list for any year.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "holidays",
+        "regions"
+      ],
+      "properties": {
+        "holidays": {
+          "type": "array",
+          "maxItems": 400,
+          "items": {
+            "$ref": "#/definitions/CalendarHoliday"
+          }
+        },
+        "regions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/definitions/CalendarHolidayRegion"
+          }
+        }
+      }
+    }
+  }
+}

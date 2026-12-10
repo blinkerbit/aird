@@ -1,0 +1,179 @@
+{
+ "country": "IN",
+ "region": "JK",
+ "year": 2026,
+ "sources": [
+  {
+   "title": "List of holidays for the calendar year-2026",
+   "issuer": "General Administration Department, Government of Jammu and Kashmir (Civil Secretariat)",
+   "reference": "Government Order No.1894-JK(GAD) of 2025 dated 12.12.2025 (No. GAD-ADMOIII/91/2025-09-GAD), Annexures A and B",
+   "url": "https://obps.jk.gov.in/BPAMSClient/HomePageHtml/HolidayOrder.pdf"
+  }
+ ],
+ "notes": [
+  "Copy taken from obps.jk.gov.in (a J&K Government site). The GAD site jkgad.nic.in rejected automated requests ('Unauthorized Request Blocked'), so the GAD-hosted copy and any later amendments there could not be checked.",
+  "'state' = Annexure-A (holidays throughout the UT); 'optional' = the UT-wide items of Annexure-B (iv) Restricted Holidays.",
+  "Eid-ul-Azha (Annexure-A S.No. 14) is printed as '27.05.2026 & 28.05.2026', 'Wednesday & Thursday'; entered as two entries.",
+  "Asterisks after Muslim holiday names (footnote: 'All the Muslim Holidays are subject to appearance of Moon') are dropped from the names.",
+  "Excluded, division-only: Kashmir Province provincial holidays - Friday following Shab-i-Miraj (23.01.2026), Urs Shah-i-Hamdan Sahib (23.05.2026), Mela Khir Bhawani (22.06.2026), Urs Sheikh Noor-ud-Din Sahib (08.10.2026); Jammu Province provincial holidays - Lohri (13.01.2026), Shri Guru Ravi Das's Birthday (01.02.2026), Holi (04.03.2026); restricted holidays for Jammu Province only - Parshuram Jayanti (19.04.2026), Kabir Jayanti (29.06.2026).",
+  "Excluded, district/tehsil-only local holidays (Annexure-B): Mela Bahu Fort, Mahavir Jayanti and Good Friday (Jammu District only); Urs Shah Farid-ud-Din Sahib and Sarthal Devi Ji Yatra (Kishtwar District only); Kailash Yatra and Mela Pat (Tehsils Bhaderwah and Bhalla only); Urs Shah Asrar-ud-Din Sahib (Kishtwar, Doda and Ramban Districts only).",
+  "Not applied: press reports say Government Order No. 323-JK(GAD) of 2026 moved Jumat-ul-Vida to 13.03.2026. No official copy could be retrieved (jkgad.nic.in blocked), so the base order date 20.03.2026 is kept."
+ ],
+ "holidays": [
+  {
+   "date": "2026-01-05",
+   "name": "Guru Gobind Singh Ji's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-01-17",
+   "name": "Shab-I-Miraj",
+   "kind": "state"
+  },
+  {
+   "date": "2026-01-26",
+   "name": "Republic Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-02-15",
+   "name": "Mahashivratri",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-17",
+   "name": "Shab-I-Qadr",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-19",
+   "name": "1st Navratra",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-20",
+   "name": "Jumat-ul-Vida",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Nauroz",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Eid-ul-Fitr",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-26",
+   "name": "Ramanavami",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Baisakhi",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Birthday of Dr. B.R. Ambedkar",
+   "kind": "state"
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Buddha Purnima",
+   "kind": "state"
+  },
+  {
+   "date": "2026-05-27",
+   "name": "Eid-ul-Azha",
+   "kind": "state"
+  },
+  {
+   "date": "2026-05-28",
+   "name": "Eid-ul-Azha",
+   "kind": "state"
+  },
+  {
+   "date": "2026-06-16",
+   "name": "Martyr's Day of Guru Arjun Dev Ji",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-06-26",
+   "name": "Ashoora",
+   "kind": "state"
+  },
+  {
+   "date": "2026-07-05",
+   "name": "Guru Hargobind Ji's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Independence Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Eid-i-Milad-ul-Nabi",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Friday following Eid-i-Milad-ul-Nabi",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Raksha Bandhan",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-09-04",
+   "name": "Janamashtami",
+   "kind": "state"
+  },
+  {
+   "date": "2026-09-23",
+   "name": "Birthday of Maharaja Hari Singh Ji",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-02",
+   "name": "Mahatma Gandhi's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Mahanavami",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dussehra",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "Accession Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Diwali",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Nanak Dev Ji's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-12-25",
+   "name": "Christmas Day",
+   "kind": "state"
+  }
+ ]
+}

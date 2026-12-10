@@ -77,6 +77,14 @@ Hosts get live notifications `booking.new`, `booking.rescheduled` and
   `aird.next.core.staging.stalwart_allowed()`. The event has the guest as a
   participant and is created with `sendSchedulingMessages: false`; Aird sends the
   emails itself.
+* Free/busy is `aird.next.calendar.busy.busy_times`: the host's own events, read
+  as the host and expanded by Aird. Floating and all-day events (a day off) are
+  placed in their calendar's time zone, or the page's when the calendar has
+  none (Stalwart would use UTC), declined meetings and cancelled or free
+  instances leave the time open, and calendars marked `includeInAvailability:
+  "none"` (ICS feeds) never block a slot. Slot listings may use a copy up to 15
+  seconds old; the check before holding a time asks Stalwart for changes first,
+  and so does the first read after Aird writes to the host's calendar.
 * Meet rooms made for bookings carry `starts_at`/`ends_at` and stay valid until
   48 hours after the meeting (`aird/plugins/collab/meet_db.py`).
 * Emails go out like Aird's system mail (`smtp_settings()`), with an `.ics`

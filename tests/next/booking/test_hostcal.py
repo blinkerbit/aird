@@ -44,6 +44,22 @@ def spec(**changes) -> EventSpec:
     return EventSpec(**base)
 
 
+ME = "mailto:ana@aird.example"
+#: The host's own events (the busy ones fall in the hour from START): a weekly meeting that began weeks
+#: ago, a short call, and three that are not busy: cancelled, declined by the host, and marked free.
+EVENTS = {
+    "w": {"id": "w", "uid": "x@y", "calendarIds": {"b": True}, "start": "2026-11-12T09:30:00", "timeZone": "Asia/Kolkata",
+          "duration": "PT30M", "recurrenceRule": {"frequency": "weekly"}, "title": "Weekly"},
+    "s": {"id": "s", "uid": "z@y", "calendarIds": {"b": True}, "start": "2026-12-10T03:30:00", "timeZone": "Etc/UTC", "duration": "PT15M"},
+    "c": {"id": "c", "uid": "c@y", "calendarIds": {"b": True}, "start": "2026-12-10T05:00:00", "timeZone": "Etc/UTC", "duration": "PT1H",
+          "status": "cancelled"},
+    "d": {"id": "d", "uid": "d@y", "calendarIds": {"b": True}, "start": "2026-12-10T06:00:00", "timeZone": "Etc/UTC", "duration": "PT1H",
+          "participants": {"me": {"calendarAddress": ME, "participationStatus": "declined"}}},
+    "f": {"id": "f", "uid": "f@y", "calendarIds": {"b": True}, "start": "2026-12-10T08:00:00", "timeZone": "Etc/UTC", "duration": "PT1H",
+          "freeBusyStatus": "free"},
+}  # fmt: skip
+
+
 class FakeJmap:
     """Answers like Stalwart for the host's mailbox; records every call."""
 
@@ -52,6 +68,7 @@ class FakeJmap:
         self.calls: list[tuple[str, dict]] = []
         self.fail_next: list[Exception] = []
         self.replies: dict[str, dict] = {}
+        self.events = {key: dict(value) for key, value in EVENTS.items()}
 
     def jmap_session(self, address, secret):
         self.sessions += 1
@@ -72,21 +89,15 @@ class FakeJmap:
                 out.append((name, {"list": [{"id": "a", "isDefault": False}, {"id": "b", "isDefault": True}]}, cid))
             elif name in self.replies:
                 out.append((name, self.replies[name], cid))
-            elif name == "Principal/getAvailability":
-                out.append(
-                    (
-                        name,
-                        {
-                            "list": [
-                                {"utcStart": "2026-12-10T04:30:00Z", "utcEnd": "2026-12-10T05:00:00Z", "busyStatus": "confirmed", "event": {"uid": "x@y"}},
-                                {"utcStart": "2026-12-10T06:00:00Z", "utcEnd": "2026-12-10T06:00:00Z"},
-                                {"utcStart": "bad", "utcEnd": "2026-12-10T07:00:00Z"},
-                                {"utcStart": "2026-12-10T08:00:00Z", "utcEnd": "2026-12-10T09:00:00Z"},
-                            ]
-                        },
-                        cid,
-                    )
-                )
+            elif name == "CalendarEvent/get":
+                ids = list(self.events) if args.get("ids") is None else args["ids"]
+                out.append((name, {"state": "s1", "list": [self.events[i] for i in ids if i in self.events], "notFound": []}, cid))
+            elif name == "CalendarEvent/query":
+                out.append((name, {"ids": sorted(self.events), "total": len(self.events), "position": 0}, cid))
+            elif name == "CalendarEvent/changes":
+                out.append((name, {"oldState": "s1", "newState": "s1", "created": [], "updated": [], "destroyed": [], "hasMoreChanges": False}, cid))
+            elif name == "ParticipantIdentity/get":
+                out.append((name, {"list": [{"id": "a", "calendarAddress": ME}]}, cid))
             elif name == "CalendarEvent/set" and "create" in args:
                 out.append((name, {"created": {"booking": {"id": "ev42"}}}, cid))
             elif name == "CalendarEvent/set" and "update" in args:
@@ -119,24 +130,18 @@ def test_the_event_is_the_hosts_with_the_guest_as_participant():
     assert "locations" not in plain and "virtualLocations" not in plain
 
 
-def test_free_busy_reads_the_hosts_availability():
+def test_free_busy_expands_the_hosts_own_events():
     fake = FakeJmap()
-    busy = calendar(fake).free_busy_sync("ana", START, START + timedelta(days=1))
+    busy = calendar(fake).free_busy_sync("ana", START, START + timedelta(days=8))
     assert busy == [
-        BusyTime(datetime(2026, 12, 10, 4, 30, tzinfo=UTC), datetime(2026, 12, 10, 5, 0, tzinfo=UTC), "x@y"),
-        BusyTime(datetime(2026, 12, 10, 8, 0, tzinfo=UTC), datetime(2026, 12, 10, 9, 0, tzinfo=UTC), None),
+        BusyTime(datetime(2026, 12, 10, 3, 30, tzinfo=UTC), datetime(2026, 12, 10, 3, 45, tzinfo=UTC), "z@y"),
+        BusyTime(datetime(2026, 12, 10, 4, 0, tzinfo=UTC), datetime(2026, 12, 10, 4, 30, tzinfo=UTC), "x@y"),
+        BusyTime(datetime(2026, 12, 17, 4, 0, tzinfo=UTC), datetime(2026, 12, 17, 4, 30, tzinfo=UTC), "x@y"),  # every week
     ]
-    name, args = fake.calls[-1]
-    assert name == "Principal/getAvailability"
-    assert args == {
-        "accountId": "c",
-        "id": "p7",
-        "utcStart": "2026-12-10T03:30:00Z",
-        "utcEnd": "2026-12-11T03:30:00Z",
-        "showDetails": True,
-        "eventProperties": ["uid"],
-    }
-    assert busy_pairs(busy, ignore_uid="x@y") == [(busy[1].start, busy[1].end)]
+    names = [name for name, _ in fake.calls]
+    assert "Principal/getAvailability" not in names  # see StalwartHostCalendar's docstring
+    assert ("CalendarEvent/get", {"accountId": "c", "ids": ["c", "d", "f", "s", "w"], "properties": None}) in fake.calls
+    assert busy_pairs(busy, ignore_uid="x@y") == [(busy[0].start, busy[0].end)]
 
 
 def test_create_update_and_cancel_without_stalwarts_own_invitations():
@@ -184,10 +189,14 @@ def test_refusals_become_host_calendar_errors():
 def test_transport_failures(error, reason):
     fake = FakeJmap()
     cal = calendar(fake)
-    cal.free_busy_sync("ana", START, START + timedelta(hours=1))  # session cached
+    cal.free_busy_sync("ana", START, START + timedelta(hours=1))  # session and events cached
+    fake.fail_next = [error, error]  # a refused /changes is followed by one full reload
+    with pytest.raises(HostCalendarError) as info:
+        cal.free_busy_sync("ana", START, START + timedelta(hours=1), fresh=True)
+    assert info.value.reason == reason
     fake.fail_next = [error]
     with pytest.raises(HostCalendarError) as info:
-        cal.free_busy_sync("ana", START, START + timedelta(hours=1))
+        cal.create_event_sync("ana", spec())
     assert info.value.reason == reason
 
 
@@ -196,7 +205,7 @@ def test_one_retry_with_a_fresh_session_after_a_server_error():
     cal = calendar(fake)
     cal.free_busy_sync("ana", START, START + timedelta(hours=1))
     fake.fail_next = [http_error(500)]
-    assert len(cal.free_busy_sync("ana", START, START + timedelta(hours=1))) == 2
+    assert len(cal.free_busy_sync("ana", START, START + timedelta(hours=1), fresh=True)) == 2
     assert fake.sessions == 2
 
 
@@ -224,16 +233,79 @@ async def test_async_calls_run_off_the_loop():
     assert [name for name, _ in fake.calls].count("CalendarEvent/set") == 3
 
 
+def test_aird_reads_its_own_writes():
+    fake = FakeJmap()
+    cal = calendar(fake)
+    end = START + timedelta(hours=1)
+
+    def changes():
+        return [name for name, _ in fake.calls].count("CalendarEvent/changes")
+
+    cal.free_busy_sync("ana", START, end)
+    cal.free_busy_sync("ana", START, end)
+    assert changes() == 0  # a copy under CHECK_EVERY old is used
+    ref = cal.create_event_sync("ana", spec())
+    cal.free_busy_sync("ana", START, end)
+    cal.free_busy_sync("ana", START, end)
+    assert changes() == 1  # after Aird's own write, once
+    fake.fail_next = [http_error(502), http_error(502)]
+    with pytest.raises(HostCalendarError):
+        cal.update_event_sync("ana", ref, spec(sequence=1))
+    cal.free_busy_sync("ana", START, end)
+    assert changes() == 2  # a failed write may still have landed
+    cal.cancel_event_sync("ana", ref)
+    cal.free_busy_sync("ana", START, end)
+    assert changes() == 3
+
+
 async def test_free_busy_cache():
     fake = FakeJmap()
     cal = calendar(fake)
     cache = CachedFreeBusy(ttl=60)
     end = START + timedelta(hours=1)
-    await cache.get(cal, "ana", START, end)
-    await cache.get(cal, "ana", START, end)
-    asked = [name for name, _ in fake.calls].count("Principal/getAvailability")
-    assert asked == 1
-    await cache.get(cal, "ana", START, end, fresh=True)
+    asked = []
+    real = cal.free_busy
+
+    async def counted(host, start, stop, *, zone=None, fresh=False):
+        asked.append((zone, fresh))
+        return await real(host, start, stop, zone=zone, fresh=fresh)
+
+    cal.free_busy = counted
+    await cache.get(cal, "ana", START, end, zone="Asia/Kolkata")
+    await cache.get(cal, "ana", START, end, zone="Asia/Kolkata")
+    assert asked == [("Asia/Kolkata", False)]
+    await cache.get(cal, "ana", START, end, zone="Europe/London")  # another zone, another answer
+    await cache.get(cal, "ana", START, end, zone="Asia/Kolkata", fresh=True)
+    cache.forget("ana")  # booking changed ana's calendar: the next answer asks Stalwart for changes
+    await cache.get(cal, "ana", START, end, zone="Asia/Kolkata")
+    await cache.get(cal, "ana", START, end, zone="Asia/Kolkata")
+    assert asked == [("Asia/Kolkata", False), ("Europe/London", False), ("Asia/Kolkata", True), ("Asia/Kolkata", True)]
+    names = [name for name, _ in fake.calls]
+    assert names.count("CalendarEvent/query") == 1 and names.count("CalendarEvent/changes") == 2
+
+
+
+async def test_a_forget_stands_until_a_later_answer_arrives():
+    fake = FakeJmap()
+    cal = calendar(fake)
+    cache = CachedFreeBusy(ttl=60)
+    end = START + timedelta(hours=1)
+    asked, meanwhile = [], []
+    real = cal.free_busy
+
+    async def counted(host, start, stop, *, zone=None, fresh=False):
+        asked.append(fresh)
+        if meanwhile:
+            meanwhile.pop()()
+        return await real(host, start, stop, zone=zone, fresh=fresh)
+
+    cal.free_busy = counted
     cache.forget("ana")
-    await cache.get(cal, "ana", START, end)
-    assert [name for name, _ in fake.calls].count("Principal/getAvailability") == 3
+    fake.fail_next = [http_error(502), http_error(502)]
+    with pytest.raises(HostCalendarError):
+        await cache.get(cal, "ana", START, end)
+    meanwhile.append(lambda: cache.forget("ana"))  # booking changes the calendar while the answer is on its way
+    await cache.get(cal, "ana", START, end)  # fresh: the failed read did not count
+    await cache.get(cal, "ana", START, end)  # fresh again: that answer may predate the change
+    await cache.get(cal, "ana", START, end)  # cached
+    assert asked == [True, True, True]

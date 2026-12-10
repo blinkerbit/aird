@@ -55,6 +55,7 @@ class FakeCalendar:
         self.calls: list[tuple[str, str]] = []
         self.delay = delay
         self.hooks: dict[str, Any] = {}
+        self.asked: list[tuple[str, str | None, bool]] = []
         self._ids = itertools.count(1)
 
     def add_busy(self, host: str, start: datetime, end: datetime, uid: str | None = None) -> None:
@@ -72,7 +73,10 @@ class FakeCalendar:
         if name in self.fail:
             raise HostCalendarError("unreachable")
 
-    async def free_busy(self, host: str, start: datetime, end: datetime) -> list[BusyTime]:
+    async def free_busy(
+        self, host: str, start: datetime, end: datetime, *, zone: str | None = None, fresh: bool = False
+    ) -> list[BusyTime]:
+        self.asked.append((host, zone, fresh))
         await self._step("free_busy", host)
         out = [b for b in self.busy.get(host, []) if b.start < end and b.end > start]
         for event in self.events.values():

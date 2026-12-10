@@ -791,15 +791,22 @@ def _range(query: Mapping[str, str], now: datetime) -> tuple[str, datetime, date
 
 
 async def _calendar_busy(
-    host: str, start: datetime, end: datetime, *, fresh: bool, ignore_uid: str | None = None
+    host: str, start: datetime, end: datetime, *, fresh: bool, ignore_uid: str | None = None, zone: Any = None
 ) -> list[tuple[datetime, datetime]]:
+    """The host's busy times; *zone* (the page's) places their floating and all-day events."""
     svc = services()
     try:
-        busy = await svc.freebusy.get(svc.calendar, host, start, end, fresh=fresh)
+        busy = await svc.freebusy.get(svc.calendar, host, start, end, fresh=fresh, zone=_zone_name(zone))
     except HostCalendarError as exc:
         logger.warning("booking: host calendar unavailable (%s)", exc.reason)
         raise BookingError(503, "unavailable", "host_calendar_unavailable") from None
     return busy_pairs(busy, ignore_uid=ignore_uid)
+
+
+def _zone_name(zone: Any) -> str | None:
+    if zone is None:
+        return None
+    return str(getattr(zone, "key", None) or zone)
 
 
 async def _offered(
@@ -822,7 +829,9 @@ async def _offered(
         return []
     reach = timedelta(minutes=rules.buffer_before + 1)
     tail = timedelta(minutes=rules.duration + rules.buffer_after + 1)
-    calendar = await _calendar_busy(page.owner, low - reach, high + tail, fresh=False, ignore_uid=ignore_uid)
+    calendar = await _calendar_busy(
+        page.owner, low - reach, high + tail, fresh=False, ignore_uid=ignore_uid, zone=page.schedule().zone
+    )
     schedule = page.schedule()
     with db.session() as conn:
         held = _held(conn, page.owner, low - HELD_MARGIN, high + tail + HELD_MARGIN, now, exclude=exclude)
@@ -1036,7 +1045,7 @@ async def book(slug_value: str, type_slug: str, data: Mapping[str, Any], *, ip: 
     block = rules.block(start)
     if not availability.is_offered(schedule, rules, Busy.build([], []), now=now, slot=start):
         raise BookingError(409, "conflict", "not_offered")
-    calendar = await _calendar_busy(page.owner, *pad(*block), fresh=True)
+    calendar = await _calendar_busy(page.owner, *pad(*block), fresh=True, zone=schedule.zone)
     if Intervals(calendar).overlaps(*block):
         raise BookingError(409, "conflict", "slot_taken")
 
@@ -1229,7 +1238,7 @@ async def confirm(token: str, *, ip: str) -> dict[str, Any]:
         raise BookingError(409, "conflict", "hold_expired")
     block = (parse_iso(row["block_start"]), parse_iso(row["block_end"]))
     assert block[0] is not None and block[1] is not None
-    calendar = await _calendar_busy(row["host"], *pad(block[0], block[1]), fresh=True)
+    calendar = await _calendar_busy(row["host"], *pad(block[0], block[1]), fresh=True, zone=row["host_time_zone"])
     if Intervals(calendar).overlaps(block[0], block[1]):
         _set_state(row["id"], "failed")
         raise BookingError(409, "conflict", "slot_taken")
@@ -1311,7 +1320,7 @@ async def reschedule(token: str, data: Mapping[str, Any], *, ip: str) -> dict[st
     block = rules.block(start)
     if not availability.is_offered(schedule, rules, Busy.build([], []), now=now, slot=start):
         raise BookingError(409, "conflict", "not_offered")
-    calendar = await _calendar_busy(row["host"], *pad(*block), fresh=True, ignore_uid=row["uid"])
+    calendar = await _calendar_busy(row["host"], *pad(*block), fresh=True, ignore_uid=row["uid"], zone=schedule.zone)
     if Intervals(calendar).overlaps(*block):
         raise BookingError(409, "conflict", "slot_taken")
     local_date = start.astimezone(schedule.zone).date()
