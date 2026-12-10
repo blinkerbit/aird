@@ -4,15 +4,57 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
+# Set while a section's changed_elsewhere() runs: if it writes and so calls
+# notify_changed() again, that call must not go back into it.
+_telling = threading.local()
 
-def notify_changed(conn: sqlite3.Connection, kind: str, artifact_id: str) -> None:
+#: The new app's sections that hear about changes made by old code (old pages,
+#: chat cards, reminders): kind -> module whose ``changed_elsewhere(conn,
+#: artifact_id)`` publishes that section's live topics.
+NEXT_LIVE = {
+    "list": "aird.next.lists.live",
+    "poll": "aird.next.polls.live",
+}
+
+
+def notify_changed(conn: sqlite3.Connection, kind: str, artifact_id: str, *, new_topics: bool = True) -> None:
+    """Tell everyone who could be looking that a poll, list or meeting changed.
+
+    Sends the ``collab_update`` frame (old pages, chat cards) and, unless the
+    caller already published them (``new_topics=False``, the new app's own
+    writes), the new app's live topics through :data:`NEXT_LIVE`.
+    """
     try:
         _fanout(conn, kind, artifact_id)
     except Exception:
         logger.debug("collab fanout failed", exc_info=True)
+    if new_topics:
+        _tell_new_app(conn, kind, artifact_id)
+
+
+def _tell_new_app(conn: sqlite3.Connection, kind: str, artifact_id: str) -> None:
+    module = NEXT_LIVE.get(str(kind or "").strip().lower())
+    artifact_id = str(artifact_id or "").strip()
+    if not module or not artifact_id:
+        return
+    if getattr(_telling, "active", False):
+        return
+    _telling.active = True
+    try:
+        from aird.next.hooks import optional
+
+        changed = optional(module, "changed_elsewhere")
+        if changed is not None:
+            changed(conn, artifact_id)
+    except Exception:
+        logger.debug("collab: live topics for %s %s failed", kind, artifact_id, exc_info=True)
+    finally:
+        _telling.active = False
 
 
 _TABLE = {
@@ -134,6 +176,9 @@ def _place(conn: sqlite3.Connection, kind: str, artifact_id: str) -> tuple[str, 
     table, _part, _col, title_col, url = spec
     row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (artifact_id,)).fetchone()
     title = str(row[title_col] or kind) if row else kind
+    if kind in ("poll", "list") and row is not None:
+        # Opens that poll or list (/polls?id=, /lists?id=), not the overview.
+        url = f"{url}?id={quote(str(artifact_id), safe='')}"
     if kind == "meet" and row is not None:
         slug = str(row["slug"] or "") if "slug" in row.keys() else ""
         if slug:
