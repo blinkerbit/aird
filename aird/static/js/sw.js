@@ -9,7 +9,9 @@ const shownNotifyIds = new Set();
 const endedCallIds = new Set();
 let pendingCallAction = null;
 let ringingCall = null;
-const PAGE_CACHE = 'aird-pages-v1';
+/* v2: activating a worker deletes v1, and with it the pages the old UI's
+   server-rendered handlers left there. */
+const PAGE_CACHE = 'aird-pages-v2';
 const SHELL = '/static/pwa-shell.html';
 /* The new web app (web/, aird/next/shell.py): hashed files under /static/app/,
    and one copy of its page (it holds no user content, only the username) kept in
@@ -43,7 +45,6 @@ function bypassCache(request, url) {
   if (request.headers.has('range')) return true;
   const path = url.pathname;
   if (path.startsWith('/api/') || path.startsWith('/ws')) return true;
-  if (path.startsWith('/webmail')) return true;
   if (path.startsWith('/application/') || path.startsWith('/if/') || path.startsWith('/flows/')) return true;
   if (path.startsWith('/outpost.goauthentik.io')) return true;
   if (path === '/sw.js' || path === '/sw-transfer.js' || path === '/health') return true;
@@ -185,20 +186,22 @@ async function networkFirstPage(request) {
   }
 }
 
-async function rememberManifest(data, allowPrune) {
+/* The manifest (aird/assets.py) names every static file's current hash. Each
+   load prunes STATIC_CACHE by it: a copy kept under any other ?v= is stale, and
+   so is a font whose hash changed. A worker seldom lives from one build to the
+   next, so this does not wait for a build change it saw itself. */
+async function rememberManifest(data) {
   if (!data || typeof data !== 'object') return;
-  const build = String(data.build || '');
   const files = data.files && typeof data.files === 'object' ? data.files : {};
   const nextFonts = data.fonts && typeof data.fonts === 'object' ? data.fonts : {};
-  const nextValid = new Set();
+  const valid = new Set();
   for (const hash of Object.values(files)) {
-    if (hash) nextValid.add(String(hash));
+    if (hash) valid.add(String(hash));
   }
-  const changed = Boolean(manifestBuild && build && manifestBuild !== build);
   fontHashes = nextFonts;
-  manifestBuild = build || manifestBuild;
+  manifestBuild = String(data.build || '') || manifestBuild;
   manifestLoadedAt = Date.now();
-  if (allowPrune && changed && nextValid.size) await pruneStatic(nextValid, nextFonts);
+  if (valid.size) await pruneStatic(valid, nextFonts);
 }
 
 async function pruneStatic(valid, fonts) {
@@ -229,7 +232,7 @@ function loadManifest(force) {
     try {
       const res = await fetch(new URL('/api/static-manifest', globalThis.location.origin), { cache: 'reload' });
       if (!res.ok) return;
-      await rememberManifest(await res.json(), false);
+      await rememberManifest(await res.json());
     } catch {
       /* offline: keep the last stashed fonts */
     } finally {
@@ -269,32 +272,6 @@ async function fontCacheFirst(request, url) {
     if (cached) return cached;
     return Response.error();
   }
-}
-
-function warmUrlOk(value) {
-  try {
-    const url = new URL(value, globalThis.location.origin);
-    return url.origin === globalThis.location.origin
-      && url.pathname.startsWith('/static/')
-      && Boolean(url.searchParams.get('v'));
-  } catch {
-    return false;
-  }
-}
-
-async function warmUrls(urls) {
-  if (!Array.isArray(urls) || !urls.length) return;
-  const cache = await caches.open(STATIC_CACHE);
-  const list = urls.filter(warmUrlOk).slice(0, 200);
-  await Promise.all(list.map(async (url) => {
-    try {
-      if (await cache.match(url)) return;
-      const response = await fetch(url);
-      if (canStore(response)) await cache.put(url, response);
-    } catch {
-      /* one asset must not block the rest */
-    }
-  }));
 }
 
 globalThis.addEventListener('fetch', (event) => {
@@ -650,12 +627,6 @@ async function openOrFocus(url) {
 globalThis.addEventListener('message', (event) => {
   if (event.origin !== globalThis.location.origin) return;
   const data = event.data || {};
-  if (data.type === 'aird-warm') {
-    event.waitUntil((async () => {
-      await rememberManifest(data, data.prune !== false);
-      await warmUrls(data.urls);
-    })());
-  }
   if ((data.type === 'aird-calls-ready' || data.type === 'aird-call-peek') && event.source && ringingCall) {
     const ringingId = String(ringingCall.payload?.call_id || '');
     if (ringingId && endedCallIds.has(ringingId)) ringingCall = null;
