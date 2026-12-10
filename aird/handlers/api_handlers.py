@@ -485,27 +485,31 @@ def _attach_listing_tags(handler, files, path) -> dict:
 
     from aird.core.security import join_path
     from aird.db import user_tags as user_tags_db
+    from aird.db.sync import ThreadSafeConnection
     from aird.handlers.base_handler import get_username_string_for_db
 
     colors: dict = {}
     conn = getattr(handler, "db_conn", None)
     owner = get_username_string_for_db(handler) or ""
-    if isinstance(conn, sqlite3.Connection) and owner:
+    # The server's connection is the ThreadSafeConnection wrapper; checking for
+    # sqlite3.Connection alone left every listing without tags.
+    usable = isinstance(conn, (sqlite3.Connection, ThreadSafeConnection)) and bool(owner)
+    tags_of = lambda _rel: []  # noqa: E731
+    if usable:
         try:
             for tag in user_tags_db.list_tags_for_owner(conn, owner):
                 colors[str(tag["name"])] = tag["color"]
+            tags_of = user_tags_db.file_tag_matcher(conn, owner, viewer=owner)
         except Exception:
             logging.debug("listing user tags unavailable", exc_info=True)
             colors = {}
     for info in files:
         name = str(info.get("name") or "")
         rel = join_path(path, name) if path else name
-        if isinstance(conn, sqlite3.Connection) and owner:
-            info["tags"] = [
-                t["display_name"]
-                for t in user_tags_db.tags_for_file(conn, owner, rel, viewer=owner)
-            ]
-        else:
+        try:
+            info["tags"] = [t["display_name"] for t in tags_of(rel)]
+        except Exception:
+            logging.debug("tags for %s unavailable", rel, exc_info=True)
             info["tags"] = []
     return colors
 

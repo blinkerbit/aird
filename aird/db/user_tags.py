@@ -284,9 +284,22 @@ def tags_for_file(
     viewer: str | None = None,
 ) -> list[dict]:
     """Tags linked to a file path (exact or folder ancestor) for display."""
-    rel = normalize_rel_path(rel_path)
+    return file_tag_matcher(conn, owner_username, viewer=viewer)(rel_path)
+
+
+def file_tag_matcher(
+    conn: sqlite3.Connection,
+    owner_username: str,
+    *,
+    viewer: str | None = None,
+):
+    """tags_for_file for many paths (a folder listing): reads the owner's links once.
+
+    Returns a function from a path to its tags (exact or folder ancestor), sorted
+    by name.
+    """
     if conn is None or not owner_username:
-        return []
+        return lambda _rel_path: []
     try:
         rows = conn.execute(
             """
@@ -299,18 +312,27 @@ def tags_for_file(
             (owner_username,),
         ).fetchall()
     except sqlite3.Error:
-        return []
-    matched: dict[int, dict] = {}
-    for row in rows:
-        # id, owner_username, name, access, color, created_at, resource_key
-        pattern = normalize_rel_path(str(_row_get(row, "resource_key", 6) or ""))
-        if not pattern:
-            continue
-        if rel == pattern or (rel and rel.startswith(pattern + "/")):
-            tid = int(_row_get(row, "id", 0))
-            if tid not in matched:
-                matched[tid] = _tag_row_from_cols(conn, row, viewer)
-    return sorted(matched.values(), key=lambda t: t["name"])
+        return lambda _rel_path: []
+    # id, owner_username, name, access, color, created_at, resource_key
+    links = [
+        (normalize_rel_path(str(_row_get(row, "resource_key", 6) or "")), row) for row in rows
+    ]
+    links = [(pattern, row) for pattern, row in links if pattern]
+    shown: dict[int, dict] = {}
+
+    def tags(rel_path: str) -> list[dict]:
+        rel = normalize_rel_path(rel_path)
+        matched: dict[int, dict] = {}
+        for pattern, row in links:
+            if rel == pattern or (rel and rel.startswith(pattern + "/")):
+                tid = int(_row_get(row, "id", 0))
+                if tid not in matched:
+                    if tid not in shown:
+                        shown[tid] = _tag_row_from_cols(conn, row, viewer)
+                    matched[tid] = shown[tid]
+        return sorted(matched.values(), key=lambda t: t["name"])
+
+    return tags
 
 
 def tag_ids_for_file(conn: sqlite3.Connection, owner_username: str, rel_path: str) -> list[int]:
