@@ -46,6 +46,7 @@ function NavLink({ section, here, onPick }: Readonly<{ section: SectionManifest;
   const nav = section.nav;
   if (!nav) return null;
   const count = nav.badge ? (badges.value.get(nav.badge) ?? 0) : 0;
+  const shown = count > 99 ? '99+' : String(count);
   const title = t(section.title);
   const current = isCurrent(nav.path, here);
   return (
@@ -53,7 +54,8 @@ function NavLink({ section, here, onPick }: Readonly<{ section: SectionManifest;
       href={nav.path}
       class="shell-nav-item"
       aria-current={current ? 'page' : undefined}
-      aria-label={count ? t('core.a11y.withCount', { label: title, count }) : undefined}
+      // The spoken name holds the visible text ("Chat 4" in "Chat, 4"), as WCAG 2.5.3 asks.
+      aria-label={count ? t('core.a11y.withCount', { label: title, count: shown }) : undefined}
       onClick={onPick}
     >
       <span class="shell-nav-icon">
@@ -61,9 +63,12 @@ function NavLink({ section, here, onPick }: Readonly<{ section: SectionManifest;
       </span>
       <span class="shell-nav-label">{title}</span>
       {count ? (
-        <span class="shell-badge" aria-hidden="true">
-          {count > 99 ? '99+' : count}
-        </span>
+        <>
+          {/* Keeps the name and count apart in the link's text; the flex layout drops it. */}{' '}
+          <span class="shell-badge" aria-hidden="true">
+            {shown}
+          </span>
+        </>
       ) : null}
     </a>
   );
