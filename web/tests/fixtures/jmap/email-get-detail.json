@@ -1,0 +1,473 @@
+{
+  "name": "email-get-detail",
+  "description": "Four emails in full: two thread messages, one with a PDF and one with a Word attachment, a newsletter with List-Id / List-Unsubscribe / List-Unsubscribe-Post, and a calendar invite.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Email/get",
+          {
+            "accountId": "A-ana",
+            "ids": [
+              "E-q3-plan-1",
+              "E-q3-plan-3",
+              "E-harbour-weekly-2-ana",
+              "E-design-review-invite"
+            ],
+            "properties": [
+              "id",
+              "blobId",
+              "threadId",
+              "mailboxIds",
+              "keywords",
+              "messageId",
+              "inReplyTo",
+              "references",
+              "from",
+              "to",
+              "cc",
+              "replyTo",
+              "subject",
+              "sentAt",
+              "receivedAt",
+              "size",
+              "preview",
+              "hasAttachment",
+              "textBody",
+              "htmlBody",
+              "attachments",
+              "bodyValues",
+              "header:List-Id:asText",
+              "header:List-Unsubscribe:asURLs",
+              "header:List-Unsubscribe-Post:asText",
+              "header:Authentication-Results:asText"
+            ],
+            "fetchAllBodyValues": true,
+            "maxBodyValueBytes": 4096
+          },
+          "0"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "methodResponses": [
+        [
+          "Email/get",
+          {
+            "accountId": "A-ana",
+            "state": "st-3",
+            "list": [
+              {
+                "id": "E-q3-plan-1",
+                "blobId": "B-q3-plan-1",
+                "threadId": "T-q3-plan-1",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasattachment": true,
+                  "$seen": true
+                },
+                "messageId": [
+                  "q3-plan-1.staging.test@seed.staging.test"
+                ],
+                "inReplyTo": null,
+                "references": null,
+                "from": [
+                  {
+                    "name": "Ben Brooks",
+                    "email": "ben@staging.test"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "cc": [
+                  {
+                    "name": "Cleo Chen",
+                    "email": "cleo@staging.test"
+                  }
+                ],
+                "replyTo": null,
+                "subject": "Q3 planning",
+                "sentAt": "2026-12-03T09:12:00Z",
+                "receivedAt": "2026-12-03T09:12:00Z",
+                "size": 2214,
+                "preview": "Hi Ana,\n\nHere is the first cut of the Q3 plan. Could you look at the mail part before Thursday?\n\nThanks,\nBen\n",
+                "hasAttachment": true,
+                "textBody": [
+                  {
+                    "partId": "1",
+                    "blobId": "B-q3-plan-1-part1",
+                    "size": 109,
+                    "name": null,
+                    "type": "text/plain",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "htmlBody": [
+                  {
+                    "partId": "1",
+                    "blobId": "B-q3-plan-1-part1",
+                    "size": 109,
+                    "name": null,
+                    "type": "text/plain",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "attachments": [
+                  {
+                    "partId": "2",
+                    "blobId": "B-q3-plan-1-q3-plan-pdf",
+                    "size": 1054,
+                    "name": "Q3 plan.pdf",
+                    "type": "application/pdf",
+                    "charset": null,
+                    "disposition": "attachment",
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "bodyValues": {
+                  "1": {
+                    "isEncodingProblem": false,
+                    "isTruncated": false,
+                    "value": "Hi Ana,\n\nHere is the first cut of the Q3 plan. Could you look at the mail part before Thursday?\n\nThanks,\nBen\n"
+                  }
+                },
+                "header:List-Id:asText": null,
+                "header:List-Unsubscribe:asURLs": null,
+                "header:List-Unsubscribe-Post:asText": null,
+                "header:Authentication-Results:asText": null
+              },
+              {
+                "id": "E-q3-plan-3",
+                "blobId": "B-q3-plan-3",
+                "threadId": "T-q3-plan-1",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasattachment": true,
+                  "$seen": true
+                },
+                "messageId": [
+                  "q3-plan-3.staging.test@seed.staging.test"
+                ],
+                "inReplyTo": [
+                  "q3-plan-2.staging.test@seed.staging.test"
+                ],
+                "references": [
+                  "q3-plan-1.staging.test@seed.staging.test",
+                  "q3-plan-2.staging.test@seed.staging.test"
+                ],
+                "from": [
+                  {
+                    "name": "Ben Brooks",
+                    "email": "ben@staging.test"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "cc": [
+                  {
+                    "name": "Cleo Chen",
+                    "email": "cleo@staging.test"
+                  }
+                ],
+                "replyTo": null,
+                "subject": "Re: Q3 planning",
+                "sentAt": "2026-12-04T08:05:00Z",
+                "receivedAt": "2026-12-04T08:05:00Z",
+                "size": 2865,
+                "preview": "Agreed. Budget attached; numbers are rough.\n\nBen\n",
+                "hasAttachment": true,
+                "textBody": [
+                  {
+                    "partId": "1",
+                    "blobId": "B-q3-plan-3-part1",
+                    "size": 49,
+                    "name": null,
+                    "type": "text/plain",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "htmlBody": [
+                  {
+                    "partId": "1",
+                    "blobId": "B-q3-plan-3-part1",
+                    "size": 49,
+                    "name": null,
+                    "type": "text/plain",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "attachments": [
+                  {
+                    "partId": "2",
+                    "blobId": "B-q3-plan-3-q3-budget-docx",
+                    "size": 1423,
+                    "name": "Q3 budget.docx",
+                    "type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "charset": null,
+                    "disposition": "attachment",
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "bodyValues": {
+                  "1": {
+                    "isEncodingProblem": false,
+                    "isTruncated": false,
+                    "value": "Agreed. Budget attached; numbers are rough.\n\nBen\n"
+                  }
+                },
+                "header:List-Id:asText": null,
+                "header:List-Unsubscribe:asURLs": null,
+                "header:List-Unsubscribe-Post:asText": null,
+                "header:Authentication-Results:asText": null
+              },
+              {
+                "id": "E-harbour-weekly-2-ana",
+                "blobId": "B-harbour-weekly-2-ana",
+                "threadId": "T-harbour-weekly-2-ana",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasnoattachment": true
+                },
+                "messageId": [
+                  "harbour-weekly-2-ana.staging.test@seed.staging.test"
+                ],
+                "inReplyTo": null,
+                "references": null,
+                "from": [
+                  {
+                    "name": "The Weekly Harbour",
+                    "email": "news@harbour-weekly.example"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "cc": null,
+                "replyTo": null,
+                "subject": "The Weekly Harbour #42: tides and stew",
+                "sentAt": "2026-12-07T07:00:00Z",
+                "receivedAt": "2026-12-07T07:00:00Z",
+                "size": 1434,
+                "preview": "Boats, tides and a recipe for fish stew. Read online: https://harbour-weekly.example/read/2\nUnsubscribe: https://harbour-weekly.example/unsubscribe/ana\n",
+                "hasAttachment": false,
+                "textBody": [
+                  {
+                    "partId": "1",
+                    "blobId": "B-harbour-weekly-2-ana-part1",
+                    "size": 152,
+                    "name": null,
+                    "type": "text/plain",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "htmlBody": [
+                  {
+                    "partId": "2",
+                    "blobId": "B-harbour-weekly-2-ana-part2",
+                    "size": 333,
+                    "name": null,
+                    "type": "text/html",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "attachments": [],
+                "bodyValues": {
+                  "1": {
+                    "isEncodingProblem": false,
+                    "isTruncated": false,
+                    "value": "Boats, tides and a recipe for fish stew. Read online: https://harbour-weekly.example/read/2\nUnsubscribe: https://harbour-weekly.example/unsubscribe/ana\n"
+                  },
+                  "2": {
+                    "isEncodingProblem": false,
+                    "isTruncated": false,
+                    "value": "<html><body><h1>The Weekly Harbour</h1><p>Boats, tides and a recipe for fish stew.</p><p><img src='https://harbour-weekly.example/img/boats.png' alt='Boats' width='320'></p><p><a href='https://harbour-weekly.example/read/2'>Read online</a> | <a href='https://harbour-weekly.example/unsubscribe/ana'>Unsubscribe</a></p></body></html>\n"
+                  }
+                },
+                "header:List-Id:asText": "The Weekly Harbour <weekly.harbour-weekly.example>",
+                "header:List-Unsubscribe:asURLs": [
+                  "https://harbour-weekly.example/unsubscribe/ana",
+                  "mailto:unsubscribe@harbour-weekly.example?subject=unsubscribe-ana"
+                ],
+                "header:List-Unsubscribe-Post:asText": "List-Unsubscribe=One-Click",
+                "header:Authentication-Results:asText": null
+              },
+              {
+                "id": "E-design-review-invite",
+                "blobId": "B-design-review-invite",
+                "threadId": "T-design-review-invite",
+                "mailboxIds": {
+                  "M-inbox": true
+                },
+                "keywords": {
+                  "$hasattachment": true
+                },
+                "messageId": [
+                  "design-review-invite.staging.test@seed.staging.test"
+                ],
+                "inReplyTo": null,
+                "references": null,
+                "from": [
+                  {
+                    "name": "Ben Brooks",
+                    "email": "ben@staging.test"
+                  }
+                ],
+                "to": [
+                  {
+                    "name": "Ana Alvarez",
+                    "email": "ana@staging.test"
+                  }
+                ],
+                "cc": null,
+                "replyTo": null,
+                "subject": "Invitation: Design review @ Fri 11 Dec 10:00 UTC",
+                "sentAt": "2026-12-08T09:00:00Z",
+                "receivedAt": "2026-12-08T09:00:00Z",
+                "size": 2201,
+                "preview": "Ben Brooks invited you to Design review on Fri 11 Dec 10:00 UTC in Room 2.\n\nAccept, maybe or decline in your calendar.\n",
+                "hasAttachment": true,
+                "textBody": [
+                  {
+                    "partId": "2",
+                    "blobId": "B-design-review-invite-part2",
+                    "size": 119,
+                    "name": null,
+                    "type": "text/plain",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "htmlBody": [
+                  {
+                    "partId": "2",
+                    "blobId": "B-design-review-invite-part2",
+                    "size": 119,
+                    "name": null,
+                    "type": "text/plain",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "attachments": [
+                  {
+                    "partId": "3",
+                    "blobId": "B-design-review-invite-part3",
+                    "size": 441,
+                    "name": null,
+                    "type": "text/calendar",
+                    "charset": "utf-8",
+                    "disposition": null,
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  },
+                  {
+                    "partId": "4",
+                    "blobId": "B-design-review-invite-invite-ics",
+                    "size": 457,
+                    "name": "invite.ics",
+                    "type": "application/ics",
+                    "charset": null,
+                    "disposition": "attachment",
+                    "cid": null,
+                    "language": null,
+                    "location": null
+                  }
+                ],
+                "bodyValues": {
+                  "2": {
+                    "isEncodingProblem": false,
+                    "isTruncated": false,
+                    "value": "Ben Brooks invited you to Design review on Fri 11 Dec 10:00 UTC in Room 2.\n\nAccept, maybe or decline in your calendar.\n"
+                  },
+                  "3": {
+                    "isEncodingProblem": false,
+                    "isTruncated": false,
+                    "value": "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Aird staging kit//EN\nMETHOD:REQUEST\nBEGIN:VEVENT\nUID:design-review.staging.test@seed.staging.test\nDTSTAMP:20261208T090000Z\nSEQUENCE:0\nDTSTART:20261211T100000Z\nDTEND:20261211T110000Z\nSUMMARY:Design review\nLOCATION:Room 2\nORGANIZER;CN=Ben Brooks:mailto:ben@staging.test\nATTENDEE;CN=Ana Alvarez;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ana@staging.test\nEND:VEVENT\nEND:VCALENDAR\n"
+                  }
+                },
+                "header:List-Id:asText": null,
+                "header:List-Unsubscribe:asURLs": null,
+                "header:List-Unsubscribe-Post:asText": null,
+                "header:Authentication-Results:asText": null
+              }
+            ],
+            "notFound": []
+          },
+          "0"
+        ]
+      ],
+      "sessionState": "st-2"
+    }
+  }
+}

@@ -1,8 +1,9 @@
 // End-to-end tests for the rebuilt web app. They run against a staging Aird
-// (never production): set AIRD_E2E_BASE_URL, or start the staging kit, whose
-// default address is below. Only one run at a time on this shared server; the
+// (never production): set AIRD_E2E_BASE_URL, or start this checkout's staging
+// kit (scripts/staging/up.sh). Only one run at a time on this shared server; the
 // global setup takes a lock.
 import { defineConfig, devices } from '@playwright/test';
+import { stagingBaseURL } from './staging/kit';
 
 export default defineConfig({
   testDir: '.',
@@ -14,7 +15,8 @@ export default defineConfig({
   reporter: [['list']],
   outputDir: '../test-results',
   use: {
-    baseURL: process.env.AIRD_E2E_BASE_URL ?? 'http://127.0.0.1:28600',
+    // AIRD_E2E_BASE_URL, else this checkout's staging kit (~/aird-next is slot 0, 28600).
+    baseURL: stagingBaseURL(),
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

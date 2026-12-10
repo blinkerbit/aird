@@ -788,7 +788,7 @@ def _maybe_start_bulk_server(app, http_port: int) -> None:
         return
 
     bulk_port = int(env_port)
-    server = BulkTcpServer(engine, port=bulk_port)
+    server = BulkTcpServer(engine, host=bind_address(), port=bulk_port)
     server.start()
     app.settings["bulk_tcp_server"] = server
 

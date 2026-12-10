@@ -1,0 +1,43 @@
+{
+  "name": "rate-limited",
+  "description": "Too many requests: 429 with Retry-After; back off and try again.",
+  "request": {
+    "method": "POST",
+    "path": "/api/mail/jmap",
+    "headers": {
+      "content-type": "application/json",
+      "x-xsrftoken": "<the _xsrf cookie>"
+    },
+    "body": {
+      "using": [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ],
+      "methodCalls": [
+        [
+          "Core/echo",
+          {
+            "hello": "staging"
+          },
+          "0"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-type": "application/problem+json",
+      "content-length": "97",
+      "retry-after": "1",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": {
+      "type": "urn:aird:gateway:rateLimited",
+      "status": 429,
+      "detail": "too many mail requests; slow down"
+    }
+  }
+}

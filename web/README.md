@@ -55,11 +55,17 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
    may rely on being imported for its side effects (register things by calling
    a function). A section's data source (`source.ts`, `source/**`) runs in the
    engine worker: it imports only `@engine/source`, contracts and lib, never
-   Preact or the kit. Only tests import `@engine/testing`.
+   Preact or the kit. A section's own workers (`workers/**`) likewise import
+   only contracts, lib and other `workers/` files of the section. Only tests
+   import `@engine/testing`.
 2. **Network and storage.** Only `engine/` uses `fetch`, WebSocket, IndexedDB and
    cookies; only `lib/storage` uses localStorage. Sections ask the engine.
-3. **HTML.** No `innerHTML` or `dangerouslySetInnerHTML`. Mail HTML is cleaned with
-   DOMPurify in `lib/sanitize` and shown in a sandboxed frame without scripts.
+3. **HTML.** No `innerHTML` or `dangerouslySetInnerHTML`. Other people's HTML goes
+   through `@lib/sanitize`: mail through `createFrameSanitizer({ url })`, into the
+   `srcdoc` of a frame sandboxed without scripts, its `url()` deciding every link,
+   image and font (an image proxy, an attachment); short rich text (invites,
+   notes) through `RichText` from `@kit/rich-text`, which loads nothing. Each
+   sanitizer has its own DOMPurify instance, so sections never share hooks.
 4. **Look and feel.** Theme tokens only, no hex colours. Text colours come from
    `--fg-muted`, `--fg-accent`, `--fg-error`, … (`text-fg-*` classes), never from
    opacity or a raw theme colour: they keep 4.5:1 contrast in all ten themes
@@ -177,6 +183,13 @@ command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
   phones, two on tablets, three with the aside on desktops.
 - A manifest's `alwaysOn()` component is mounted on every page for people who
   may use the section (Chat's badge and call ring).
+- `workerUrl(name)`: a section's own worker for heavy jobs (import, export, text
+  extraction). The build turns `apps/<id>/workers/<id>-<job>.worker.ts` into a
+  module worker under the engine worker's size limit, and the page lists its URL;
+  start it with `new Worker(url, { type: 'module', name })`. It is null in tests
+  and on pages from older builds, so keep a way to run the job on the page. Put
+  the job's code under `workers/` too: the page may import it, the worker may
+  import nothing that needs the page.
 
 ## Ownership and branches
 
