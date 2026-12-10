@@ -221,6 +221,8 @@ describe('send to chat', () => {
       void openSendToChat([{ kind: 'meet.room', id: 'room-1', title: 'Weekly sync' }]);
     });
     expect(await screen.findByRole('status', { name: 'Loading your chats…' })).toBeTruthy();
+    // "Loading" can show before the dialog's effect asks for the list.
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
     await act(async () => {
       answer?.({ conversations: list });
       await Promise.resolve();

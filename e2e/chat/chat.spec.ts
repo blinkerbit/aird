@@ -55,14 +55,17 @@ test.describe('chat between two people', () => {
     await reply.hover();
     await reply.getByRole('button', { name: 'React with 👍' }).click();
     await expect(ben.page.locator('.chat-msg', { hasText: 'sure' }).last().locator('.chat-reaction')).toContainText('👍', { timeout: 15_000 });
-    const mine = ana.page.locator('.chat-msg', { hasText: question });
+    // Ben's reply quotes the question, so name whose message is meant.
+    const mine = ana.page.locator('.chat-msg-mine', { hasText: question });
     await mine.click({ button: 'right' });
     await ana.page.getByRole('menuitem', { name: 'Edit' }).click();
     const edited = `${question} (edited)`;
     await composer(ana.page).fill(edited);
     await composer(ana.page).press('Enter');
-    await expect(message(ben.page, edited)).toBeVisible({ timeout: 20_000 });
-    await expect(ben.page.locator('.chat-msg', { hasText: edited }).getByText('edited', { exact: true })).toBeVisible();
+    // The quote in Ben's reply follows the edit too; the edited message is Ana's.
+    const theirs = ben.page.locator('.chat-msg-theirs', { hasText: edited });
+    await expect(theirs).toBeVisible({ timeout: 20_000 });
+    await expect(theirs.getByText('edited', { exact: true })).toBeVisible();
   });
 
   test('the list and thread on a phone', async ({}, testInfo) => {
