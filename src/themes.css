@@ -1,5 +1,5 @@
-/* Aird themes, fonts and tokens, shared by the old UI (src/input.css) and the
-   new web app (web/src/styles/app.css). Ten daisyUI themes; change them here only. */
+/* Aird themes, fonts and tokens for the web app (web/src/styles/app.css).
+   Ten daisyUI themes; change them here only. */
 
 @plugin "daisyui" {
   themes: light --default, dark --prefersdark, nord, dracula, cyberpunk, retro, autumn;

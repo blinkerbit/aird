@@ -173,7 +173,6 @@ export default [
   {
     ignores: [
       "node_modules/**",
-      "aird/static/css/**",
       "aird/static/js/vendor/**",
       "aird/static/app/**",
       "web/src/**/*.generated.ts",

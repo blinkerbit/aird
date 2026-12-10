@@ -1,14 +1,24 @@
+{#
+  OneDrive's browser sign-in comes back here (plugins/onedrive_browser). The
+  page looks like the other kept pages (aird/next/account/pages.py) and loads
+  only the OneDrive engine, which finishes the sign-in and goes back.
+#}
+{% from aird.next.account.pages import head_tags, logo %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   {% include '_theme_early.html' %}
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="{{ static_url('favicon.png') }}" type="image/png" />
+  {% raw head_tags(handler) %}
   <title>OneDrive sign-in · Aird</title>
-  <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
 </head>
-<body class="min-h-screen bg-base-200 flex items-center justify-center p-6">
-  <p class="text-sm text-base-content/70" id="odCbMsg">Finishing OneDrive sign-in…</p>
+<body class="auth-page">
+  <main class="auth-card auth-card-center">
+    {% raw logo(handler) %}
+    <p class="auth-lead" id="odCbMsg">Finishing OneDrive sign-in…</p>
+  </main>
   <script nonce="{{ csp_nonce }}">
     globalThis.__ONEDRIVE_BROWSER_CONFIG = {
       enabled: true,
