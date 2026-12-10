@@ -1111,6 +1111,10 @@ def _resolve_shared_file_abspath(handler, share, path):
 
 
 class SharedFileHandler(BaseHandler):
+    def shell_eligible(self) -> bool:
+        """A shared file itself: never the new web app's page."""
+        return False
+
     @require_db
     async def get(self, sid, path):
         share = self.get_service("share_service").get_share(self.db_conn, sid)

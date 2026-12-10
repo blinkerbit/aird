@@ -4,10 +4,11 @@
 // choice of voice and speed, pause and stop.
 import { signal } from '@preact/signals';
 import { t, getSetting } from '@shell';
+import { formatSize } from '@lib/files';
 import type { Email, EmailBodyPart } from '../data/types';
 import { escapeHtml } from '../data/bodies';
 import { addressLabel, fullTime } from '../list/MailRow';
-import { formatSize, likelyInline } from './attachments-data';
+import { likelyInline } from './attachments-data';
 import { frameCsp } from './frame';
 
 export function headerBlock(email: Email): string {

@@ -9,6 +9,8 @@
 //   registerNoticeRenderer('calendar.alert', show) // a notify kind shown your way, not as a toast
 //   <Picker providers={[peopleSearch]} … />        // contacts and Aird users, one hit per address
 //   <SettingsFrame …/>, <SettingsGroup>, <SwitchSetting setting=… />  // settings screens (settings-ui.tsx)
+//   const tags = useUserTags(ids); <UserTagField tags={tags} />  // a person's own tags (user-tags.tsx)
+//   await pickFiles({…}), await pickFolder({…})  // pick in Files from anywhere (files-pick.tsx)
 export { currentLanguage, t } from '@lib/i18n';
 export { closeCommandBar, openCommandBar } from './command-state';
 export { registerNoticeRenderer } from './notices';
@@ -28,6 +30,10 @@ export {
   toggleIn,
 } from './settings-ui';
 export type { SettingsFrameProps, SettingsPageLink } from './settings-ui';
+export { pickFiles, pickFolder } from './files-pick';
+export type { PickedFile, PickFilesOptions, PickFolderOptions } from './files-pick';
+export { ensureTag, myTags, TAG_MAX, TagError, tagHit, useUserTags, UserTagField } from './user-tags';
+export type { UserTag, UserTagFieldProps, UserTags } from './user-tags';
 export { closePanel, navigate, openPanel, setBadge } from './state';
 export type { PanelSpec } from './state';
 export { setTheme, theme } from './theme';

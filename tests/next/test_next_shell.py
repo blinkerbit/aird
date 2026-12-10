@@ -68,6 +68,7 @@ SECTIONS = [
     {"id": "files", "plugin": None, "staging": False, "routes": ["/files/*"], "nav": "/files/"},
     {"id": "mail", "plugin": "mail", "staging": False, "routes": ["/mail", "/mail/:id*"], "nav": "/mail"},
     {"id": "devkit", "plugin": None, "staging": True, "routes": ["/dev/kit"], "nav": None},
+    {"id": "account", "plugin": None, "staging": False, "routes": ["/admin/*"], "nav": "/admin"},
 ]
 
 
@@ -86,7 +87,7 @@ def test_build_is_read_from_the_manifest(build):
     assert build.section_for("/mail/abc").id == "mail"
     assert build.section_for("/files/docs/a.txt").id == "files"
     assert build.section_for("/nothing") is None
-    assert build.prefixes() == ["chat", "files", "mail", "dev"]
+    assert build.prefixes() == ["chat", "files", "mail", "dev", "admin"]
 
 
 def test_missing_manifest_means_no_build(tmp_path):
@@ -152,6 +153,11 @@ class OldFiles(_TestAuth, BaseHandler):
         self.write(f"old files {path}")
 
 
+class OldAdmin(_TestAuth, BaseHandler):
+    def get(self, rest):
+        self.write(f"old admin {rest}")
+
+
 class NavProbe(_TestAuth, BaseHandler):
     """What the old pages' nav (_app_nav_header.html) is told."""
 
@@ -174,6 +180,7 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
             [
                 (r"/chat", OldChat),
                 (r"/files/(.*)", OldFiles),
+                (r"/admin/(.*)", OldAdmin),
                 (r"/probe", NavProbe),
                 *[(pattern, page) for pattern, _ in shell.routes()],
             ],
@@ -266,6 +273,13 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         self.flags_on.discard(flags.NEXT_SHELL)
         assert self.get("/files/docs").body == b"old files docs"
 
+    def test_api_urls_stay_data_but_a_folder_named_api_is_a_folder(self):
+        self.switch("account", 1)
+        self.switch("files", 1)
+        assert b'id="app"' in self.get("/admin/users").body
+        assert self.get("/admin/api/feature-flags").body == b"old admin api/feature-flags"
+        assert b'id="app"' in self.get("/files/api/notes").body
+
     def test_signed_out_people_get_the_old_page(self):
         self.switch("chat", 1)
         assert self.get("/chat", user=None).body == b"old chat"
@@ -295,3 +309,20 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         assert signed_out.code == 302 and signed_out.headers["Location"].startswith("/login?next=")
         assert b'id="app"' in self.get("/next").body
         assert self.get("/dev/kit").code == 404  # staging-only section, not a staging server
+
+
+def test_old_pages_that_send_files_data_or_sign_in_forms_keep_them():
+    """Their URLs may fall under a section's pattern; the old response must win."""
+    from aird.handlers.admin_handlers import AdminAuditHandler, WebSocketStatsHandler
+    from aird.handlers.api_handlers import ShareListAPIHandler
+    from aird.handlers.auth_handlers import AdminLoginHandler
+    from aird.handlers.share_handlers import SharedFileHandler
+    from aird.plugins.onedrive_browser.handlers import OneDriveBrowserCallbackHandler
+
+    for cls in (SharedFileHandler, ShareListAPIHandler, AdminLoginHandler, WebSocketStatsHandler, OneDriveBrowserCallbackHandler):
+        assert cls.shell_eligible(mock.Mock()) is False, cls.__name__
+    audit = mock.Mock()
+    audit.get_query_argument = lambda name, default=None: "csv" if name == "format" else default
+    assert AdminAuditHandler.shell_eligible(audit) is False
+    audit.get_query_argument = lambda name, default=None: default
+    assert AdminAuditHandler.shell_eligible(audit) is True

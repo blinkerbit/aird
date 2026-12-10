@@ -1,7 +1,6 @@
 // Turning a failed request into words for the person.
 import { isEngineError } from '@engine';
-import { t } from '@shell';
-import { TagError } from '../data/api';
+import { t, TagError } from '@shell';
 
 /** A short reason: offline, not allowed, or what the server said. */
 export function errorReason(error: unknown): string {

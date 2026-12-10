@@ -1018,6 +1018,27 @@
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
+
+  /* ── Drop zones ─────────────────────────────────────────────────────── */
+  /* Over the element files are dragged onto (which is position: relative). */
+  .kit-drop-hint {
+    position: absolute;
+    inset: 0.5rem;
+    z-index: var(--layer-panel);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 1rem;
+    border: 2px dashed var(--color-primary);
+    border-radius: var(--radius-box);
+    background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+    color: var(--fg-accent);
+    font-weight: 600;
+    text-align: center;
+    pointer-events: none;
+  }
 }
 }
 

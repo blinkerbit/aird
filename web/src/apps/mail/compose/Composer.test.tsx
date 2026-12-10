@@ -7,10 +7,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSetting, t } from '@shell';
 import { toasts } from '@kit/toast';
+import { formatSize } from '@lib/files';
 import type { MailAccount } from '../data/accounts';
 import { identitiesByAccount } from '../data/identities';
 import type { MailboxSet } from '../data/mailboxes';
-import { formatSize } from '../reader/attachments-data';
 import { readRoute } from '../state/route';
 import { minimised } from '../state/windows';
 import { Composer } from './Composer';

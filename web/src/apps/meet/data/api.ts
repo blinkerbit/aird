@@ -1,7 +1,7 @@
 // Meet's server API (aird/plugins/meet/handlers.py): meetings, the session
 // that joins one, and the people and tags the edit dialog offers. Answers are
 // read defensively, so a missing field never breaks a screen.
-import { getEngine, isEngineError } from '@engine';
+import { getEngine } from '@engine';
 
 export type Visibility = 'public' | 'private';
 
@@ -49,11 +49,6 @@ export interface JoinSession {
 
 export interface PersonMatch {
   readonly username: string;
-  readonly name: string;
-}
-
-export interface UserTag {
-  readonly id: number;
   readonly name: string;
 }
 
@@ -162,43 +157,4 @@ export async function searchPeople(query: string, signal?: AbortSignal): Promise
   return users
     .map((user) => ({ username: text(user['username']), name: text(user['display_name']) }))
     .filter((user) => user.username !== '');
-}
-
-function toTag(raw: Raw): UserTag {
-  return { id: Number(raw['id']), name: text(raw['name']) };
-}
-
-/** This person's own tags (GET /api/user-tags). */
-export async function myTags(signal?: AbortSignal): Promise<UserTag[]> {
-  const reply = await http().get<unknown>('/api/user-tags', signal ? { signal } : {});
-  const tags = isRaw(reply) ? list(reply['tags']).filter(isRaw) : [];
-  return tags.map(toTag).filter((tag) => Number.isInteger(tag.id) && tag.id > 0 && tag.name !== '');
-}
-
-/** A tag that could not be made (the name is too long, or the server refused). */
-export class TagError extends Error {
-  constructor(readonly tag: string) {
-    super(`Could not create the tag ${tag}`);
-    this.name = 'TagError';
-  }
-}
-
-const validTag = (tag: UserTag | null): tag is UserTag => tag !== null && Number.isInteger(tag.id) && tag.id > 0;
-
-/** A new private tag; when one by that name already exists, that one. */
-export async function ensureTag(name: string): Promise<UserTag> {
-  let created: UserTag | null = null;
-  try {
-    const reply = await http().post<unknown>('/api/user-tags', { name, access: 'none' });
-    created = isRaw(reply) ? toTag(reply) : null;
-  } catch (error) {
-    if (isEngineError(error, 'bad_request')) throw new TagError(name);
-    // 409: it exists already; look it up below.
-    if (!isEngineError(error, 'conflict')) throw error;
-  }
-  if (validTag(created)) return created;
-  const wanted = name.toLowerCase();
-  const found = (await myTags()).find((tag) => tag.name.toLowerCase() === wanted) ?? null;
-  if (!validTag(found)) throw new TagError(name);
-  return found;
 }
