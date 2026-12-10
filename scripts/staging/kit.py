@@ -68,10 +68,18 @@ PEOPLE = {
 }
 # Authentik-only people (no Aird account), for the denied path.
 OUTSIDERS = {"eve": {"name": "Eve Outsider", "groups": []}}
-# Paths the fake outpost lets through unsigned, like Authentik's unauthenticated
-# paths. Taken from the public routes the repo documents (deploy/Caddyfile); the
-# live provider's list was not read, so check it before relying on guest paths.
+# Paths the fake outpost lets through unsigned, like the "Unauthenticated Paths" of
+# Authentik's proxy provider: one regexp per line, matched against the decoded
+# path. Most come from the public routes the repo documents (deploy/Caddyfile);
+# the live provider's list was not read, so check it before relying on guest paths.
+# Authentik uses Go regexps (no lookahead), so keep these in that syntax: the same
+# lines can then go into the live provider.
 UNAUTHENTICATED_PATHS = [
+    # Booking, as the live edge gets it at go-live: the guest pages and the public
+    # API, but not the owner API under /api/book/my/ (every other continuation of
+    # /api/book/ is spelled out).
+    r"^/book/",
+    r"^/api/book/(?:$|[^m]|m(?:$|[^y])|my(?:$|[^/]))",
     r"^/static/",
     r"^/shared/",
     r"^/help$",
@@ -91,6 +99,15 @@ def log(message: str) -> None:
 def fail(message: str) -> None:
     print(f"staging: {message}", file=sys.stderr, flush=True)
     sys.exit(1)
+
+
+def last_line(path: Path) -> str:
+    """The last non-blank line of a log, such as why a process refused to start."""
+    try:
+        lines = [line for line in path.read_text(errors="replace").splitlines() if line.strip()]
+    except OSError:
+        return "?"
+    return lines[-1].strip() if lines else "?"
 
 
 # ---- checkouts, slots and state -------------------------------------------------------
@@ -310,6 +327,8 @@ class Kit:
             "PYTHONPATH": str(self.checkout),
             "AIRD_STAGING": "1",
             "AIRD_STAGING_CHECKOUT": str(self.checkout),
+            # Loopback only; aird_launch.py refuses checkouts whose Aird ignores this.
+            "AIRD_BIND_ADDRESS": "127.0.0.1",
             "AIRD_MAIL_ENV": str(self.state / "mail.env"),
             "AIRD_STALWART_URL": sa.STALWART_URL,
             "AIRD_STALWART_TOKEN": token,
@@ -430,7 +449,7 @@ class Kit:
                 if http_ok(url):
                     break
                 if label == "Aird" and not self._pid("aird"):
-                    fail(f"Aird exited; see {self.run / 'aird.log'}")
+                    fail(f"Aird exited: {last_line(self.run / 'aird.log')}\n         log: {self.run / 'aird.log'}")
                 if time.time() > deadline:
                     fail(f"{label} did not answer at {url}; logs are in {self.run}")
                 time.sleep(0.5)
