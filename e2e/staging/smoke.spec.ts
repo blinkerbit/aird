@@ -49,7 +49,7 @@ test('ana reads seeded mail through Aird', async ({ page }) => {
   test.skip(
     !session.ok() || !isJson,
     `no mail gateway here (HTTP ${session.status()}): it needs a checkout with aird/next/mail and ` +
-      'AIRD_STAGING_FLAGS=mail_gateway=1 on up.sh',
+      'the mail_gateway flag (seeded on; see scripts/staging/README.md)',
   );
   const { apiUrl, primaryAccounts } = (await session.json()) as {
     apiUrl: string;

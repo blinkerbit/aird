@@ -144,13 +144,49 @@ describe('sending', () => {
     expect(chatApi.read).toHaveBeenCalledWith(id, 'm6', false);
   });
 
-  it("says \"typing\" again right after a send, since the others drop it when the message arrives", async () => {
+  it("says \"typing\" again after a send, since the others drop it when the message arrives", async () => {
     const id = await openConv();
+    vi.useFakeTimers();
     sendTyping(id);
     await sendText(id, { body: 'first' });
+    vi.advanceTimersByTime(1500);
     sendTyping(id);
     sendTyping(id);
     expect(socket.sent.map((f) => f['type'])).toEqual(['chat_typing', 'chat_send', 'chat_typing']);
+  });
+
+  it('waits out the server\'s 0.8 s gap instead of losing a "typing" typed straight after a send', async () => {
+    const id = await openConv();
+    vi.useFakeTimers();
+    sendTyping(id);
+    await sendText(id, { body: 'first' });
+    sendTyping(id);
+    expect(socket.sent.map((f) => f['type'])).toEqual(['chat_typing', 'chat_send']);
+    vi.advanceTimersByTime(999);
+    expect(socket.sent).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(socket.sent.map((f) => f['type'])).toEqual(['chat_typing', 'chat_send', 'chat_typing']);
+  });
+
+  it('drops a waiting "typing" when the message goes first, so it never shows after it', async () => {
+    const id = await openConv();
+    vi.useFakeTimers();
+    sendTyping(id);
+    await sendText(id, { body: 'one' });
+    sendTyping(id);
+    await sendText(id, { body: 'two' });
+    vi.advanceTimersByTime(3000);
+    expect(socket.sent.map((f) => f['type'])).toEqual(['chat_typing', 'chat_send', 'chat_send']);
+  });
+
+  it('tries again on the next keystroke when a "typing" could not be sent', async () => {
+    const id = await openConv();
+    socket.open = false;
+    sendTyping(id);
+    socket.open = true;
+    sendTyping(id);
+    sendTyping(id);
+    expect(socket.sent.filter((f) => f['type'] === 'chat_typing')).toHaveLength(1);
   });
 
   it('never fetches the key before trying (the dock did, on every message)', async () => {
