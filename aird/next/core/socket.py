@@ -191,6 +191,7 @@ def deliver(username: str, payload: dict[str, Any]) -> None:
 # live socket, so this module may not know the loop.
 BUS_ROUTES: dict[str, str] = {
     "next_share_p2p": "aird.next.share.p2p",
+    "next_gitlab_comments": "aird.plugins.gitlab.hub",
 }
 
 

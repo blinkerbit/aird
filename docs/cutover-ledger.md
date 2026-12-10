@@ -51,3 +51,16 @@ also names the client update it needs. Those updates are a human follow-up.
 - **Data:** not carried over. The half-uploaded temporary files are left to
   the usual cleanup of stale sessions.
 - **To port by hand:** nothing; the person uploads the file again.
+
+### GitLab API: token trouble answers 409 with a code, not 401
+- **What changes:** `/api/gitlab/*` used to answer 401 when the person had no
+  GitLab token, or when GitLab refused it, which the new app reads as "signed
+  out of Aird". Those now answer 409 with `{"error", "code"}`: code
+  `gitlab_token_missing` or `gitlab_token_refused`. A missing folder binding is
+  404 `gitlab_no_binding`; other GitLab errors keep their 4xx status with code
+  `gitlab_error`, and GitLab being down is 502 `gitlab_unavailable`. A request
+  body that is too large is 413 `too_large` instead of an empty 200.
+- **Who is affected:** scripts that call `/api/gitlab/*` and check for 401.
+  The old GitLab page, the MCP tools, the Android app and aird-cli don't.
+- **Data:** nothing stored changes.
+- **To port by hand:** nothing.
