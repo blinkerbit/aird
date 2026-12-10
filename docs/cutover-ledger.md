@@ -123,9 +123,13 @@ also names the client update it needs. Those updates are a human follow-up.
 - **What changes:** `/shared/<id>/file/<path>` showed a viewer page. It now
   redirects to `?mode=raw`, which the browser shows inline (or downloads, for
   a type it can't show). The share's own page still lists and previews its
-  files.
+  files. HTML, SVG and XML files opened by any `?mode=raw` link (a share's or
+  Files') now open in a sandbox: they show, but their scripts don't run and
+  they load nothing from elsewhere. Before, a shared HTML file's scripts ran
+  as the person who opened it, signed in as them.
 - **Who is affected:** guests and recipients opening one shared file by its
-  link.
+  link; people sharing an interactive HTML page (it still works once
+  downloaded).
 - **Data:** unchanged.
 - **To port by hand:** nothing; a single-file view in the guest page would
   bring the viewer back.
