@@ -1,8 +1,9 @@
 // Modal dialogs and sheets on the native <dialog> element (top layer, inert
 // page, Escape built in). confirmDialog() and promptDialog() replace the
-// browser's confirm() and prompt(); the shell mounts one <DialogHost/>.
+// browser's confirm() and prompt(); openDialog() shows a dialog of your own
+// and waits for its answer. The shell mounts one <DialogHost/> for all three.
 import { signal } from '@preact/signals';
-import type { ComponentChildren, TargetedPointerEvent } from 'preact';
+import { Fragment, type ComponentChildren, type TargetedPointerEvent } from 'preact';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '@lib/i18n';
 import { Button } from '../button';
@@ -334,12 +335,63 @@ function RequestView({ request }: Readonly<{ request: Request }>) {
   return request.kind === 'confirm' ? <ConfirmView request={request} /> : <PromptView request={request} />;
 }
 
-/** Shows confirmDialog() and promptDialog() requests one at a time. The shell mounts one. */
+/** What openDialog() hands the dialog it shows. */
+export interface DialogSlot<T> {
+  /** Give it to <Dialog open>: false once answered, so the dialog animates away. */
+  readonly open: boolean;
+  /** Answer: openDialog() resolves with `value` (null when cancelled) and the dialog closes. */
+  readonly done: (value: T | null) => void;
+  /** Give it to <Dialog onClosed>: the host then lets the dialog go. */
+  readonly closed: () => void;
+}
+
+interface Custom {
+  readonly id: number;
+  readonly open: boolean;
+  readonly view: (open: boolean) => ComponentChildren;
+}
+const customs = signal<readonly Custom[]>([]);
+let nextCustom = 1;
+/** A dialog that never reports its closing animation ended is let go after this long. */
+const LET_GO_MS = 2000;
+
+/**
+ * Show a dialog of your own (a picker, a small form) and wait for its answer.
+ * Several can be open at once, the newest on top, and a confirmDialog() or
+ * promptDialog() asked from inside one shows above it. Resolves null when
+ * cancelled.
+ *
+ *   const folder = await openDialog<string>((slot) => (
+ *     <Dialog open={slot.open} onClose={() => slot.done(null)} onClosed={slot.closed} title="…">…</Dialog>
+ *   ));
+ */
+export function openDialog<T>(render: (slot: DialogSlot<T>) => ComponentChildren): Promise<T | null> {
+  return new Promise((resolve) => {
+    const id = nextCustom++;
+    let answered = false;
+    const closed = () => {
+      customs.value = customs.value.filter((item) => item.id !== id);
+    };
+    const done = (value: T | null) => {
+      if (answered) return;
+      answered = true;
+      resolve(value);
+      customs.value = customs.value.map((item) => (item.id === id ? { ...item, open: false } : item));
+      setTimeout(closed, LET_GO_MS);
+    };
+    customs.value = [...customs.value, { id, open: true, view: (open) => render({ open, done, closed }) }];
+  });
+}
+
+/** Shows openDialog() dialogs, and confirmDialog() and promptDialog() requests one at a time. The shell mounts one. */
 export function DialogHost() {
   const current = requests.value[0];
   const leaving = [...closing.value];
   return (
     <>
+      {customs.value.map((item) => (
+        <Fragment key={item.id}>{item.view(item.open)}</Fragment>
+      ))}
       {leaving.map((request) => (
         <RequestView key={viewKey(request)} request={request} />
       ))}

@@ -8,6 +8,7 @@
 @import "../query/query.css";
 @import "../shell/shell.css";
 @import "../shell/settings.css";
+@import "../shell/files-pick.css";
 @import "./sections.generated.css";
 
 @source "../";

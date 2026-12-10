@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { confirmDialog, Dialog, DialogHost, promptDialog } from '@kit/dialog';
+import { confirmDialog, Dialog, DialogHost, openDialog, promptDialog } from '@kit/dialog';
 import { MenuButton, type MenuEntry } from '@kit/menu';
 import { Toaster, toast, toasts } from '@kit/toast';
 
@@ -190,5 +190,60 @@ describe('toast buttons', () => {
     await vi.waitFor(() => expect(snooze).toHaveBeenCalledTimes(1));
     expect(join).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(toasts.value).toHaveLength(0));
+  });
+});
+
+describe('dialogs of your own', () => {
+  it('waits for the answer, keeps several open, and lets each go once it has closed', async () => {
+    render(<DialogHost />);
+    const answers: (string | null)[] = [];
+    const ask = (title: string) =>
+      act(() => {
+        void openDialog<string>((slot) => (
+          <Dialog open={slot.open} onClose={() => slot.done(null)} onClosed={slot.closed} title={title}>
+            <button type="button" onClick={() => slot.done(`${title}: yes`)}>
+              {`Answer ${title}`}
+            </button>
+          </Dialog>
+        )).then((value) => answers.push(value));
+      });
+    ask('First');
+    ask('Second');
+    expect(screen.getByRole('heading', { name: 'First' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Second' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Answer Second' }));
+    await flush();
+    expect(answers).toEqual(['Second: yes']);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    await flush();
+    expect(answers).toEqual(['Second: yes', null]);
+  });
+
+  it('lets a dialog go even if it never says it has closed', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<DialogHost />);
+      let answer: string | null | undefined;
+      act(() => {
+        void openDialog<string>((slot) => (
+          <Dialog open={slot.open} onClose={() => slot.done(null)} title="Forgetful">
+            <button type="button" onClick={() => slot.done('done')}>
+              Done
+            </button>
+          </Dialog>
+        )).then((value) => (answer = value));
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      await flush();
+      expect(answer).toBe('done');
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.queryByRole('heading', { name: 'Forgetful' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
