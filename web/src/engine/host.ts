@@ -13,16 +13,27 @@ const notStarted = <T>(): Outcome<T> => ({ ok: false, error: new EngineError({ c
 export function createHost(env: CoreEnv = {}): CoreApi {
   let core: EngineCore | null = null;
   let stopped = false;
+  /** Events posted to the page so far (see Outcome.events). */
+  let posted = 0;
 
-  const run = <T>(work: (started: EngineCore) => Promise<Outcome<T>>): Promise<Outcome<T>> =>
-    core ? work(core) : Promise.resolve(notStarted<T>());
+  const run = async <T>(work: (started: EngineCore) => Promise<Outcome<T>>): Promise<Outcome<T>> => {
+    if (!core) return notStarted<T>();
+    const result = await work(core);
+    if (!result.ok) return result;
+    // What the call changed goes out first, then the answer says how far to read.
+    core?.flushNow();
+    return { ...result, events: posted };
+  };
 
   return {
     init(config, events) {
       return outcome(async () => {
         if (core || stopped) throw new EngineError({ code: 'bad_request', message: 'The engine has already started.' });
         events.start();
-        const emit = (event: CoreEvent) => events.postMessage(event);
+        const emit = (event: CoreEvent) => {
+          posted += 1;
+          events.postMessage(event);
+        };
         const started = await EngineCore.start(config, emit, env);
         if (stopped) {
           started.stop();

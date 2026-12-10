@@ -64,8 +64,15 @@ export interface InitResult {
 /**
  * What a call that can fail returns. Errors are data here: thrown errors lose
  * their fields crossing to the page.
+ *
+ * `events` is how many events the core had posted when it answered. Answers
+ * and events cross on different ports, which may deliver in either order, so
+ * the page applies that many events before it settles the call: once a change
+ * is queued, the page already shows it.
  */
-export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: EngineErrorInfo };
+export type Outcome<T> =
+  | { readonly ok: true; readonly value: T; readonly events?: number }
+  | { readonly ok: false; readonly error: EngineErrorInfo };
 
 /** The engine core's calls, as the page sees them. */
 export interface CoreApi {
