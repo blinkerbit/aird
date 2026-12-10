@@ -8,7 +8,7 @@ import pytest
 import tempfile
 import shutil
 import sqlite3
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock
 
 import aird.mail.settings as _mail_settings
 
@@ -31,36 +31,6 @@ def test_db():
     """Create a temporary SQLite database for testing"""
     conn = sqlite3.connect(":memory:")
     yield conn
-    conn.close()
-
-
-@pytest.fixture
-def mock_db_conn():
-    """Mock database connection with initialized tables"""
-    conn = sqlite3.connect(":memory:")
-    try:
-        from aird.db import init_db
-
-        init_db(conn)
-    except ImportError:
-        # Create basic tables if aird.db can't be imported
-        conn.execute("""CREATE TABLE IF NOT EXISTS feature_flags 
-                        (key TEXT PRIMARY KEY, value INTEGER)""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS shares 
-                        (id TEXT PRIMARY KEY, created TEXT, paths TEXT)""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS users 
-                        (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, 
-                         password_hash TEXT, role TEXT, active INTEGER DEFAULT 1, 
-                         created_at TEXT, last_login TEXT)""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS websocket_config 
-                        (key TEXT PRIMARY KEY, value TEXT)""")
-        conn.commit()
-
-    with patch("aird.constants.DB_CONN", conn), patch(
-        "aird.handlers.admin_handlers.constants_module.DB_CONN", conn
-    ), patch("aird.handlers.admin_handlers.DB_CONN", conn, create=True):
-        yield conn
-
     conn.close()
 
 

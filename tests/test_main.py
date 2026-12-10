@@ -43,7 +43,7 @@ from aird.database.ldap import (
     log_ldap_sync,
     update_ldap_config,
 )
-from aird.handlers.admin_handlers import LDAPConfigHandler
+from aird.handlers.auth_handlers import LDAPLoginHandler, LoginHandler
 from aird.handlers.api_handlers import (
     FavoriteToggleAPIHandler,
     FavoritesListAPIHandler,
@@ -958,7 +958,7 @@ class TestMakeApp:
             == constants_module.UPLOAD_REQUEST_MAX_BODY_SIZE
         )
 
-    def test_registers_favorites_and_ldap_routes(self):
+    def test_registers_favorites_and_the_ldap_sign_in(self):
         settings = {"cookie_secret": "test"}
         with patch.object(tornado.web.Application, "__init__", return_value=None) as ai:
             make_app(settings)
@@ -966,6 +966,7 @@ class TestMakeApp:
         handlers = [spec[1] for spec in routes]
         assert FavoriteToggleAPIHandler in handlers
         assert FavoritesListAPIHandler in handlers
+        assert {spec[0]: spec[1] for spec in routes}["/login"] is LoginHandler
         with patch.object(tornado.web.Application, "__init__", return_value=None) as ai2:
             make_app(
                 settings,
@@ -975,7 +976,7 @@ class TestMakeApp:
                 ldap_user_template="u",
             )
         routes2 = ai2.call_args[0][0]
-        assert LDAPConfigHandler in [spec[1] for spec in routes2]
+        assert {spec[0]: spec[1] for spec in routes2}["/login"] is LDAPLoginHandler
 
     def test_with_ldap(self):
         settings = {

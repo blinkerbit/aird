@@ -3,7 +3,6 @@ from aird.handlers.auth_handlers import (
     LoginHandler,
     LogoutHandler,
     AdminLoginHandler,
-    ProfileHandler,
     LDAPLoginHandler,
 )
 
@@ -134,78 +133,6 @@ class TestAdminLoginHandler:
             handler.post()
             assert mock_cookie.call_count == 4  # session, user, role, admin
             mock_redirect.assert_called_with("/admin")
-
-
-class TestProfileHandler:
-    def setup_method(self):
-        self.mock_app = MagicMock()
-        self.mock_request = MagicMock()
-        self.mock_app.settings = {"cookie_secret": "test_secret", "services": _default_services()}
-        self.mock_request.protocol = "http"
-
-    def test_get_profile(self):
-        handler = prepare_handler(ProfileHandler(self.mock_app, self.mock_request))
-        authenticate(handler, role="user")
-        with patch.object(handler, "render") as mock_render:
-            handler.get()
-            mock_render.assert_called()
-            assert mock_render.call_args[0][0] == "profile.html"
-
-    def test_post_update_password(self):
-        handler = prepare_handler(ProfileHandler(self.mock_app, self.mock_request))
-        authenticate(handler, role="user", username="user")
-        handler.get_argument = MagicMock(
-            side_effect=lambda k, d=None: {
-                "current_password": "OldP@ssword1!",
-                "new_password": "Complex!1Password",
-                "confirm_password": "Complex!1Password",
-            }.get(k, d)
-        )
-
-        with patch_db_conn(MagicMock(), modules=["aird.handlers.auth_handlers"]), patch(
-            "aird.services.user_service.get_user_by_username",
-            return_value={"id": 1, "username": "user"},
-        ), patch(
-            "aird.services.user_service.authenticate_user",
-            return_value={"id": 1, "username": "user", "role": "user"},
-        ), patch(
-            "aird.services.user_service.update_user"
-        ) as mock_update, patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            handler.post()
-            mock_update.assert_called()
-            assert (
-                mock_render.call_args[1]["success"] == "Password updated successfully"
-            )
-
-    def test_post_update_password_wrong_current(self):
-        handler = prepare_handler(ProfileHandler(self.mock_app, self.mock_request))
-        authenticate(handler, role="user", username="user")
-        handler.get_argument = MagicMock(
-            side_effect=lambda k, d=None: {
-                "current_password": "WrongPassword!",
-                "new_password": "Complex!1Password",
-                "confirm_password": "Complex!1Password",
-            }.get(k, d)
-        )
-
-        with patch_db_conn(MagicMock(), modules=["aird.handlers.auth_handlers"]), patch(
-            "aird.services.user_service.get_user_by_username",
-            return_value={"id": 1, "username": "user"},
-        ), patch(
-            "aird.services.user_service.authenticate_user",
-            return_value=None,
-        ), patch(
-            "aird.services.user_service.update_user"
-        ) as mock_update, patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            handler.post()
-            mock_update.assert_not_called()
-            assert mock_render.call_args[1]["error"] == "Current password is incorrect."
 
 
 class TestLDAPLoginHandler:

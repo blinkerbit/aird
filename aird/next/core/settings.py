@@ -15,7 +15,6 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-from aird.next import flags
 from aird.next.core.http import ApiError, NextJsonHandler
 
 KEY_RE = re.compile(r"^[a-z][a-z0-9-]*\.[A-Za-z0-9_.-]{1,100}$")
@@ -110,8 +109,6 @@ def put_setting(conn: sqlite3.Connection, username: str, key: str, value: Any, v
 
 
 class SettingsHandler(NextJsonHandler):
-    flag = flags.NEXT_SHELL
-
     def get(self) -> None:
         prefix = self.get_query_argument("prefix", "")
         if prefix and not re.fullmatch(r"[a-z][A-Za-z0-9_.-]{0,100}", prefix):
@@ -120,7 +117,6 @@ class SettingsHandler(NextJsonHandler):
 
 
 class SettingHandler(NextJsonHandler):
-    flag = flags.NEXT_SHELL
     max_body_bytes = MAX_VALUE_BYTES + 1024
 
     def put(self, key: str) -> None:

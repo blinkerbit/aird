@@ -20,7 +20,6 @@ const me: Me = {
   plugins: {},
   flags: {},
   mail: { primary: 'ana@example.com', shared: [{ address: 'sales@example.com', name: 'Sales' }] },
-  uiNext: {},
   build: '',
 };
 const account = (id: string, isPersonal: boolean): MailAccount => ({ id, name: id, isPersonal, isReadOnly: false, isPrimary: isPersonal, canSubmit: true, maxMailboxDepth: null, maxSizeAttachmentsPerEmail: null, maxDelayedSend: 0 });

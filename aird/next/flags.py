@@ -8,7 +8,6 @@ start-up.
 
 from __future__ import annotations
 
-NEXT_SHELL = "next_shell"
 MAIL_CLIENT = "mail_client"
 CALENDAR = "calendar"
 CONTACTS = "contacts"
@@ -21,7 +20,6 @@ CALENDAR_FREEBUSY = "calendar_freebusy"
 CALENDAR_FEEDS = "calendar_feeds"
 
 DESCRIPTIONS: dict[str, str] = {
-    NEXT_SHELL: "Serve the new web app to people whose per-section switch (ui_next) is on.",
     MAIL_CLIENT: "The Mail section (plugin 'mail').",
     CALENDAR: "The Calendar section (plugin 'calendar').",
     CONTACTS: "The Contacts section (plugin 'contacts').",
@@ -32,21 +30,6 @@ DESCRIPTIONS: dict[str, str] = {
     IMAGE_PROXY: "The proxy for remote images in mail (/api/mail/img).",
     CALENDAR_FREEBUSY: "When Aird people are busy, for scheduling (/api/calendar/freebusy): busy blocks only, no event details.",
     CALENDAR_FEEDS: "Subscribe to ICS feeds and import calendars from a URL. Needs next_timers.",
-}
-
-#: Short names for the admin page (admin.html, "New web app").
-LABELS: dict[str, str] = {
-    NEXT_SHELL: "New web app pages",
-    MAIL_CLIENT: "Mail",
-    CALENDAR: "Calendar",
-    CONTACTS: "Contacts",
-    BOOKING: "Booking pages",
-    MAIL_GATEWAY: "Mail gateway (JMAP)",
-    MAIL_LIVE: "Live mail updates",
-    NEXT_TIMERS: "Timer queue",
-    IMAGE_PROXY: "Mail image proxy",
-    CALENDAR_FREEBUSY: "Busy times of people in Aird",
-    CALENDAR_FEEDS: "Calendar subscriptions",
 }
 
 ALL: tuple[str, ...] = tuple(DESCRIPTIONS)

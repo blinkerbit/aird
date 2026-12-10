@@ -6,7 +6,6 @@ import { type Browser, expect, type Page, test } from '@playwright/test';
 import { signIn, xsrfToken } from '../staging/auth';
 import { stagingBaseURL } from '../staging/kit';
 import { expectAccessible } from '../calendar/a11y';
-import { switchOn } from '../calendar/switch-on';
 
 const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
@@ -56,8 +55,6 @@ async function bookAsGuest(browser: Browser, link: string, guest: { name: string
     await context.close();
   }
 }
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['booking']));
 
 test('a signed-out guest books a time on a page ana made, and ana cancels it', async ({ page, context, browser }) => {
   // Axe checks each guest step; the shared kit server can be slow.

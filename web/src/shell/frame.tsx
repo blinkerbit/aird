@@ -87,7 +87,6 @@ function accountEntries(): MenuEntry[] {
       items: THEMES.map((one) => ({ id: `theme:${one.id}`, label: t(`core.theme.${one.id}`), checked: theme.value === one.id, run: () => setTheme(one.id) })),
     },
   );
-  entries.push({ id: 'new-look', label: t('core.newLook.title'), icon: 'sparkles', run: () => navigate('/next') });
   if (who?.user.isAdmin) entries.push({ id: 'admin', label: t('core.shell.admin'), icon: 'shield', run: () => navigate('/admin') });
   entries.push(
     { id: 'help', label: t('core.shell.help'), icon: 'circle-help', run: () => navigate('/help') },

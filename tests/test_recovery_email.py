@@ -3,7 +3,6 @@
 import re
 import sqlite3
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -183,61 +182,3 @@ def test_mask_email():
     assert rec.mask_email("new@example.org") == "ne…@example.org"
     assert rec.mask_email("ab@x.io") == "a…@x.io"
     assert rec.mask_email("nope") == "…"
-
-
-# --- handlers ------------------------------------------------------------------
-
-
-def _handler(cls, args):
-    from tests.handler_helpers import _default_services, authenticate, prepare_handler
-
-    app = MagicMock()
-    app.settings = {"cookie_secret": "x", "login_url": "/login", "services": _default_services()}
-    handler = prepare_handler(cls(app, MagicMock()))
-    values = dict(args)
-    handler.get_argument = MagicMock(side_effect=lambda k, d=None: values.get(k, d))
-    authenticate(handler, role="user", username="ada")
-    return handler
-
-
-def test_recovery_handler_routes_each_action(conn, monkeypatch):
-    from aird.handlers import mail_handlers
-    from tests.handler_helpers import patch_db_conn
-
-    calls = []
-    monkeypatch.setattr(mail_handlers, "start_change", lambda c, u, e: calls.append(("send", u, e)))
-    monkeypatch.setattr(mail_handlers, "finish_change", lambda c, u, code: "That code is not right.")
-    monkeypatch.setattr(mail_handlers, "cancel_change", lambda c, u: calls.append(("cancel", u)))
-    rendered = []
-    monkeypatch.setattr(
-        mail_handlers, "_profile_render", lambda h, user, **kw: rendered.append(kw)
-    )
-    with patch_db_conn(conn):
-        for args in (
-            {"action": "send", "email": "new@example.org"},
-            {"action": "confirm", "code": "123456"},
-            {"action": "cancel"},
-        ):
-            handler = _handler(mail_handlers.ProfileRecoveryEmailHandler, args)
-            handler.post()
-    assert calls == [("send", "ada", "new@example.org"), ("cancel", "ada")]
-    assert rendered[0]["success"] == mail_handlers.RECOVERY_CODE_SENT
-    assert rendered[1]["error"] == "That code is not right."
-    assert "cancelled" in rendered[2]["success"]
-
-
-def test_old_backup_email_actions_use_the_same_flow(conn, monkeypatch):
-    from aird.handlers import mail_handlers
-    from tests.handler_helpers import patch_db_conn
-
-    calls = []
-    monkeypatch.setattr(mail_handlers, "_mail_on", lambda: True)
-    monkeypatch.setattr(mail_handlers, "start_change", lambda c, u, e: calls.append(e))
-    monkeypatch.setattr(mail_handlers, "_profile_render", lambda *a, **k: None)
-    with patch_db_conn(conn):
-        handler = _handler(
-            mail_handlers.ProfileMailHandler,
-            {"action": "backup_email", "backup_email": "new@example.org"},
-        )
-        handler.post()
-    assert calls == ["new@example.org"]

@@ -105,21 +105,21 @@ def _preview_handler(signed_in: bool = False):
     return handler
 
 
-def test_the_new_guest_page_answers_the_preview_link():
+def test_the_guest_page_answers_the_preview_link():
     handler = _preview_handler()
     with patch("aird.plugins.lists.handlers.is_lists_enabled", return_value=True), patch(
-        "aird.next.hooks.served_by", return_value=True
-    ) as served:
+        "aird.next.lists.preview.render_page"
+    ) as page:
         handler.get("L1")
-    served.assert_called_once_with("aird.next.lists.preview", "render_page", handler, "L1", "item9")
+    page.assert_called_once_with(handler, "L1", "item9")
     handler.render.assert_not_called()
 
 
-def test_the_old_preview_answers_while_the_build_has_no_guest_page():
+def test_the_preview_link_is_missing_while_lists_are_off():
     handler = _preview_handler()
-    with patch("aird.plugins.lists.handlers.is_lists_enabled", return_value=True), patch(
-        "aird.next.hooks.served_by", return_value=False
-    ):
+    with patch("aird.plugins.lists.handlers.is_lists_enabled", return_value=False), patch(
+        "aird.next.lists.preview.render_page"
+    ) as page:
         handler.get("L1")
-    handler.render.assert_called_once()
-    assert handler.render.call_args.kwargs["signed_in"] is False
+    handler.set_status.assert_called_once_with(404)
+    page.assert_not_called()

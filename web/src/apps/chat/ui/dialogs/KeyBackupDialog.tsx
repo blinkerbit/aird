@@ -94,7 +94,7 @@ function useOneDrive(): OneDriveView {
   return { allowed, drive, signedIn, signedOut: () => setSignedIn(false) };
 }
 
-/** While OneDrive loads, when it is signed out (with Sign in), or when it could not load (with the classic page). */
+/** While OneDrive loads, when it is signed out (with Sign in), or when it could not load. */
 function OneDriveStatus({ view, onSignIn }: Readonly<{ view: OneDriveView; onSignIn: () => void }>): JSX.Element | null {
   if (!view.allowed) return null;
   if (view.drive === null) {
@@ -106,13 +106,7 @@ function OneDriveStatus({ view, onSignIn }: Readonly<{ view: OneDriveView; onSig
   }
   if (view.drive === false) {
     return (
-      <p class="chat-key-onedrive text-sm text-fg-muted">
-        {t('chat.dialog.keyOneDriveClassic')}{' '}
-        {/* The router keeps /chat links in this app; this one must load the classic page from the server. */}
-        <a class="link link-primary" href="/chat?ui=old" onClick={(event) => event.stopPropagation()}>
-          {t('chat.dialog.keyOpenClassic')}
-        </a>
-      </p>
+      <p class="chat-key-onedrive text-sm text-fg-muted">{t('chat.dialog.keyOneDriveFailed')}</p>
     );
   }
   if (view.signedIn !== false) return null;

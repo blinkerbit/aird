@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from aird.next import flags, live
+from aird.next import live
 from aird.next.core import socket as next_socket
 
 
@@ -121,18 +121,13 @@ def make_ws(username="ana"):
     return ws
 
 
-@pytest.mark.parametrize("shell_on", [False, True])
-def test_chat_off_socket_stays_only_for_live_updates_when_the_shell_is_on(shell_on):
+def test_chat_off_socket_stays_only_for_live_updates():
     ws = make_ws()
     with (
         mock.patch("aird.plugins.chat.ws.is_chat_enabled", return_value=False),
         mock.patch("aird.plugins.chat.ws.authenticate_handler", return_value={"username": "ana"}),
-        mock.patch.object(flags, "enabled", lambda name: shell_on and name == flags.NEXT_SHELL),
     ):
         ws.open()
-        if not shell_on:
-            ws.close.assert_called_once_with(code=1008, reason="Chat disabled")
-            return
         ws.close.assert_not_called()
         assert ws._username == "ana" and ws._user_id is None
         ws.on_message(json.dumps({"type": "live_subscribe", "topics": ["mail:a1"]}))

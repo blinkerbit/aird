@@ -96,27 +96,6 @@ def _list_zip_folder(provider: OneDriveProvider, path: str) -> list[dict]:
     ]
 
 
-class OneDrivePageHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_db
-    def get(self):
-        if not _require_onedrive(self):
-            return
-        name = _username(self)
-        rules = od_db.get_rules(self.db_conn, name)
-        settings = get_settings(self.db_conn)
-        self.render(
-            "onedrive.html",
-            token_configured=token_configured(name, conn=self.db_conn),
-            rules=rules,
-            maps=od_db.list_maps(self.db_conn, name),
-            sync_status=od_db.get_run_status(self.db_conn, name),
-            root_path=settings["root_path"],
-            sync_interval_minutes=settings["sync_interval_minutes"],
-            username=name,
-        )
-
-
 class OneDriveTokenHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db

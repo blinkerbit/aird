@@ -15,8 +15,8 @@ hub bus (op ``next_live``) to the other workers. ``live_state`` and
 ``live_presence`` go only to sockets following their topic; ``notify`` goes to
 every registered socket. Old clients never subscribe, so they get none of this.
 
-While ``next_shell`` is on, people without chat keep their socket open for these
-updates only (``live_ready`` instead of ``chat_ready``); see :func:`live_only_allowed`.
+People without chat keep their socket open for these updates only
+(``aird/plugins/chat/ws.py``).
 All registry work happens on the worker's IOLoop thread; bus frames hop onto it.
 """
 
@@ -27,7 +27,7 @@ import logging
 import time
 from typing import Any
 
-from aird.next import flags, live
+from aird.next import live
 
 logger = logging.getLogger(__name__)
 
@@ -36,11 +36,6 @@ _sockets: dict[str, dict[Any, frozenset[str]]] = {}
 _loop: Any = None
 PRESENCE_MIN_GAP_S = 1.0
 _REF_KEYS = 8
-
-
-def live_only_allowed() -> bool:
-    """Whether a signed-in person without chat may keep a socket for live updates."""
-    return flags.enabled(flags.NEXT_SHELL)
 
 
 def _remember_loop() -> None:

@@ -15,10 +15,11 @@ class SettingsTest(AdminApiTest):
         self.check("AdminSettings", data)
         names = [row["name"] for row in data["flags"]]
         self.assertEqual(len(names), len(set(names)))
-        for name in ("file_upload", "abac_engine", "direct_messages", "next_shell"):
+        for name in ("file_upload", "abac_engine", "direct_messages", "mail_client"):
             self.assertIn(name, names)
+        self.assertNotIn("next_shell", names)
         groups = {row["name"]: row["group"] for row in data["flags"]}
-        self.assertEqual((groups["file_upload"], groups["polls"], groups["next_shell"]), ("instance", "plugin", "next"))
+        self.assertEqual((groups["file_upload"], groups["polls"], groups["mail_client"]), ("instance", "plugin", "next"))
         self.assertEqual(data["hosting"]["profiles"], ["cloudflare", "wireguard", "open"])
         self.assertFalse(data["hosting"]["locked"])
         self.assertIn(".pdf", data["extensions"]["known"])

@@ -12,9 +12,7 @@ def is_meet_enabled() -> bool:
 def register_meet(routes: list) -> None:
     from aird.plugins.meet.handlers import (
         MeetDetailHandler,
-        MeetJoinPageHandler,
         MeetListHandler,
-        MeetPageHandler,
         MeetRemoveHandler,
         MeetShareHandler,
         MeetSlugDetailHandler,
@@ -25,8 +23,6 @@ def register_meet(routes: list) -> None:
     slug = r"([^/]+)"
     routes.extend(
         [
-            (r"/meet", MeetPageHandler),
-            (rf"/meet/{slug}", MeetJoinPageHandler),
             (r"/api/meet", MeetListHandler),
             # Before the {mid} routes, which would take "by-slug" for an id.
             (rf"/api/meet/by-slug/{slug}", MeetSlugDetailHandler),

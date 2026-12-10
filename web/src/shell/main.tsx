@@ -1,4 +1,4 @@
-// Entry point of the new web app: reads what the server put on the page,
+// Entry point of the web app: reads what the server put on the page,
 // starts the data engine, loads who is signed in, and renders the frame with
 // the router. Each section's screens load as their own chunk on first visit.
 import { Component, render } from 'preact';
@@ -22,7 +22,7 @@ import { chatSocketTransport } from './live';
 import { startNotices } from './notices';
 import { startServiceWorker } from './pwa';
 import { loadSettings, registerSettings } from './settings';
-import { SHELL_ROUTES, bindRouter, boot, linkTarget, loadMe, mayUse, me, movedTo, navigate, readBoot, sectionAt, sections, usableSection } from './state';
+import { bindRouter, boot, linkTarget, loadMe, mayUse, me, movedTo, navigate, readBoot, sectionAt, sections, usableSection } from './state';
 
 const RELOADED_KEY = 'shell.reloadedFor';
 
@@ -219,12 +219,9 @@ function AlwaysOn() {
 export function App() {
   useShortcuts();
   useLinks();
-  const routes = [
-    ...SHELL_ROUTES.map((route) => ({ key: `shell:${route.path}`, path: route.path, component: screen(route.load) })),
-    ...sections.value.flatMap((section) =>
-      section.routes.map((route) => ({ key: `${section.id}:${route.path}`, path: route.path, component: screen(route.load) })),
-    ),
-  ];
+  const routes = sections.value.flatMap((section) =>
+    section.routes.map((route) => ({ key: `${section.id}:${route.path}`, path: route.path, component: screen(route.load) })),
+  );
   return (
     <LocationProvider scope={NO_LINKS}>
       <RouterBridge />

@@ -56,20 +56,16 @@ from aird.database.db import get_data_dir
 from aird.db.ranged_uploads import delete_session, list_stale_sessions
 from aird.network_share_manager import NetworkShareManager
 from aird.handlers.abac_handlers import (
-    AdminPoliciesHandler,
     AdminPolicyAPIHandler,
     AdminTagAPIHandler,
     AdminTagColorAPIHandler,
     AdminTagRenameAPIHandler,
-    AdminTagsHandler,
     TagCatalogAPIHandler,
     AdminUserAttributeAPIHandler,
-    AdminUserAttributesHandler,
     PolicyDecisionsAPIHandler,
     PolicyDecisionsWebSocket,
 )
 from aird.handlers.invite_signup_handlers import (
-    AdminAirdInviteHandler,
     AvatarHandler,
     InviteCompleteHandler,
     InviteOtpSendHandler,
@@ -78,37 +74,11 @@ from aird.handlers.invite_signup_handlers import (
     ProfileAvatarHandler,
     ProfileAvatarStyleHandler,
 )
-from aird.handlers.admin_mailbox_handlers import AdminMailboxesHandler
 from aird.handlers.invite_handlers import (
-    AdminInvitesHandler,
     AuthentikEnrollWebhook,
     AuthentikUsernameCheck,
 )
-from aird.handlers.admin_handlers import (
-    AdminAuditHandler,
-    AdminAuthentikSsoAPIHandler,
-    AdminFeatureFlagAPIHandler,
-    AdminHandler,
-    AdminNetworkShareDeleteHandler,
-    AdminNetworkSharesHandler,
-    AdminNetworkShareToggleHandler,
-    AdminOneDriveDevicePollHandler,
-    AdminOneDriveDeviceStartHandler,
-    AdminPluginsHandler,
-    AdminUserPathDeleteHandler,
-    AdminUserPathsHandler,
-    AdminUsersHandler,
-    LDAPConfigCreateHandler,
-    LDAPConfigDeleteHandler,
-    LDAPConfigEditHandler,
-    LDAPConfigHandler,
-    LDAPSyncHandler,
-    UserCreateHandler,
-    UserDeleteHandler,
-    UserEditHandler,
-    UserPasswordResetHandler,
-    WebSocketStatsHandler,
-)
+from aird.handlers.admin_handlers import AdminAuditHandler, WebSocketStatsHandler
 from aird.handlers.api_handlers import (
     FavoriteToggleAPIHandler,
     FavoritesListAPIHandler,
@@ -122,19 +92,10 @@ from aird.handlers.api_handlers import (
     ShareDetailsAPIHandler,
     ShareDetailsByIdAPIHandler,
     ShareListAPIHandler,
-    SuperSearchHandler,
     SuperSearchWebSocketHandler,
     UserSearchAPIHandler,
 )
-from aird.handlers.mail_handlers import (
-    CalendarFeedHandler,
-    HelpHandler,
-    LibraryHandler,
-    ProfileAppPasswordHandler,
-    ProfileMailHandler,
-    ProfileRecoveryEmailHandler,
-    ResetPasswordHandler,
-)
+from aird.handlers.mail_handlers import CalendarFeedHandler, ResetPasswordHandler
 from aird.handlers.auth_handlers import (
     AdminLoginHandler,
     LDAPLoginHandler,
@@ -143,7 +104,6 @@ from aird.handlers.auth_handlers import (
     LoginHandler,
     LogoutHandler,
     MandatoryPasswordHandler,
-    ProfileHandler,
     SessionListAPIHandler,
     SessionRevokeAPIHandler,
 )
@@ -192,11 +152,9 @@ from aird.handlers.user_tag_handlers import (
     UserTagDetailAPIHandler,
     UserTagLinksAPIHandler,
     UserTagsAPIHandler,
-    UserTagsPageHandler,
 )
 from aird.handlers.share_handlers import (
     ShareCreateHandler,
-    ShareFilesHandler,
     ShareRevokeHandler,
     ShareUpdateHandler,
     SharedFileHandler,
@@ -210,14 +168,13 @@ from aird.handlers.view_handlers import (
     MainHandler,
     NoCacheStaticFileHandler,
     RootHandler,
-    EditViewHandler,
-    TaggedFilesHandler,
 )
 from aird.handlers.p2p_handlers import (
     P2PRoomManager,
     P2PTransferHandler,
     P2PSignalingHandler,
 )
+from aird.next.account.help import PublicHelpHandler
 from aird.next.hooks import optional as _next_optional
 
 
@@ -308,13 +265,10 @@ def make_app(
         (r"/api/auth/logout", ApiLogoutHandler),
         (r"/logout", LogoutHandler),
         (r"/auth/mandatory-password", MandatoryPasswordHandler),
-        (r"/profile", ProfileHandler),
-        (r"/profile/mail", ProfileMailHandler),
-        (r"/profile/recovery-email", ProfileRecoveryEmailHandler),
-        (r"/profile/app-passwords", ProfileAppPasswordHandler),
-        (r"/help", HelpHandler),
+        (r"/help", PublicHelpHandler),
         (r"/reset-password", ResetPasswordHandler),
-        (r"/library", LibraryHandler),
+        # The old library is Share's Received list.
+        (r"/library", tornado.web.RedirectHandler, {"url": "/share?view=received", "permanent": False}),
         (r"/calendar/feed/([A-Za-z0-9_-]+)\.ics", CalendarFeedHandler),
         (r"/api/sessions", SessionListAPIHandler),
         (r"/api/sessions/([^/]+)/revoke", SessionRevokeAPIHandler),
@@ -327,13 +281,7 @@ def make_app(
         (r"/api/webauthn/auth/verify", WebAuthnAuthVerifyHandler),
         (r"/api/webauthn/credentials", WebAuthnCredentialListHandler),
         (r"/api/webauthn/credentials/([0-9]+)", WebAuthnCredentialDeleteHandler),
-        (r"/tagged/([^/]+)", TaggedFilesHandler),
         (r"/admin/login", AdminLoginHandler),
-        (r"/admin", AdminHandler),
-        (r"/admin/api/feature-flags", AdminFeatureFlagAPIHandler),
-        (r"/admin/api/authentik-sso", AdminAuthentikSsoAPIHandler),
-        (r"/admin/users", AdminUsersHandler),
-        (r"/admin/users/invite", AdminAirdInviteHandler),
         (r"/invite/([A-Za-z0-9_-]+)", InviteSignupHandler),
         (r"/api/invite/otp/send", InviteOtpSendHandler),
         (r"/api/invite/otp/verify", InviteOtpVerifyHandler),
@@ -341,39 +289,21 @@ def make_app(
         (r"/api/avatar/([^/]+)", AvatarHandler),
         (r"/api/profile/avatar", ProfileAvatarHandler),
         (r"/api/profile/avatar/style", ProfileAvatarStyleHandler),
-        (r"/admin/invites", AdminInvitesHandler),
-        (r"/admin/mailboxes", AdminMailboxesHandler),
         (r"/api/authentik/enrolled", AuthentikEnrollWebhook),
         (r"/api/authentik/username", AuthentikUsernameCheck),
-        (r"/admin/plugins", AdminPluginsHandler),
-        (r"/admin/api/onedrive/device-start", AdminOneDriveDeviceStartHandler),
-        (r"/admin/api/onedrive/device-poll", AdminOneDriveDevicePollHandler),
-        (r"/admin/users/create", UserCreateHandler),
-        (r"/admin/users/edit/([0-9]+)", UserEditHandler),
-        (r"/admin/users/delete", UserDeleteHandler),
-        (r"/admin/users/reset-password", UserPasswordResetHandler),
         (r"/admin/websocket-stats", WebSocketStatsHandler),
         (r"/admin/audit", AdminAuditHandler),
-        (r"/admin/network-shares", AdminNetworkSharesHandler),
-        (r"/admin/network-shares/delete", AdminNetworkShareDeleteHandler),
-        (r"/admin/network-shares/toggle", AdminNetworkShareToggleHandler),
-        (r"/admin/paths", AdminUserPathsHandler),
-        (r"/admin/paths/delete", AdminUserPathDeleteHandler),
-        (r"/admin/tags", AdminTagsHandler),
         (r"/admin/api/abac/tags", AdminTagAPIHandler),
         (r"/admin/api/abac/tag-rename", AdminTagRenameAPIHandler),
         (r"/admin/api/abac/tag-colors", AdminTagColorAPIHandler),
         (r"/api/tags", TagCatalogAPIHandler),
-        (r"/tags", UserTagsPageHandler),
         (r"/api/user-tags", UserTagsAPIHandler),
         (r"/api/user-tags/browse-catalog", UserTagBrowseCatalogAPIHandler),
         (r"/api/user-tags/([0-9]+)", UserTagDetailAPIHandler),
         (r"/api/user-tags/([0-9]+)/links", UserTagLinksAPIHandler),
-        (r"/admin/policies", AdminPoliciesHandler),
         (r"/admin/api/abac/policies", AdminPolicyAPIHandler),
         (r"/admin/api/abac/policies/([0-9]+)", AdminPolicyAPIHandler),
         (r"/admin/api/abac/decisions", PolicyDecisionsAPIHandler),
-        (r"/admin/user-attributes", AdminUserAttributesHandler),
         (r"/admin/api/abac/user-attributes", AdminUserAttributeAPIHandler),
         (r"/ws/policy-decisions", PolicyDecisionsWebSocket),
         (r"/stream/(.*)", FileStreamHandler),
@@ -396,7 +326,6 @@ def make_app(
         (r"/api/bulk/ticket", BulkTicketHandler),
         (r"/api/bulk", BulkHandler),
         (r"/api/download/zip", DownloadZipHandler),
-        (r"/edit/(.*)", EditViewHandler),
         (r"/edit", EditHandler),
         (r"/api/files/(.*)", FileListAPIHandler),
         (r"/api/users/search", UserSearchAPIHandler),
@@ -408,7 +337,6 @@ def make_app(
         (r"/api/share/details_by_id", ShareDetailsByIdAPIHandler),
         (r"/api/favorites/toggle", FavoriteToggleAPIHandler),
         (r"/api/favorites", FavoritesListAPIHandler),
-        (r"/share", ShareFilesHandler),
         (r"/share/create", ShareCreateHandler),
         (r"/share/revoke", ShareRevokeHandler),
         (r"/share/list", ShareListAPIHandler),
@@ -416,7 +344,6 @@ def make_app(
         (r"/shared/([A-Za-z0-9_\-]+)/verify", TokenVerificationHandler),
         (r"/shared/([A-Za-z0-9_\-]+)", SharedListHandler),
         (r"/shared/([A-Za-z0-9_\-]+)/file/(.*)", SharedFileHandler),
-        (r"/search", SuperSearchHandler),
         (r"/search/ws", SuperSearchWebSocketHandler),
         (r"/p2p", P2PTransferHandler),
         (r"/p2p/signal", p2p_signal_handler()),
@@ -441,25 +368,13 @@ def make_app(
     register_lists(routes)
     register_meet(routes)
 
-    # Add LDAP routes only if LDAP is enabled
-    if ldap_enabled:
-        routes.extend(
-            [
-                (r"/admin/ldap", LDAPConfigHandler),
-                (r"/admin/ldap/create", LDAPConfigCreateHandler),
-                (r"/admin/ldap/edit/([0-9]+)", LDAPConfigEditHandler),
-                (r"/admin/ldap/delete", LDAPConfigDeleteHandler),
-                (r"/admin/ldap/sync", LDAPSyncHandler),
-            ]
-        )
-
-    # New web app (aird/next): its routes go last, so they never shadow a URL above.
+    # The web app (aird/next): its routes go last, so they never shadow a URL above.
     try:
         from aird.next.register import register_next
 
         register_next(routes)
     except Exception:
-        logger.exception("aird.next failed to register; the new web app stays off")
+        logger.exception("aird.next failed to register; the web app's own URLs are missing")
 
     return tornado.web.Application(routes, **settings)
 

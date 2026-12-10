@@ -18,9 +18,8 @@ What changed on purpose (see docs/cutover-ledger/account.md):
 * The hidden "Aird" app password that Aird itself uses is never listed, so it
   can't be revoked by mistake.
 
-Everything answers ``404 disabled`` while the ``next_shell`` flag is off, and
-``403 forbidden`` / ``token_session`` for access-token sign-ins, which have no
-account to manage.
+Everything answers ``403 forbidden`` / ``token_session`` for access-token
+sign-ins, which have no account to manage.
 """
 
 from __future__ import annotations
@@ -34,7 +33,6 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
-from aird.next import flags
 from aird.next.account.errors import refuse
 from aird.next.core.http import ApiError, NextJsonHandler
 
@@ -100,9 +98,8 @@ def _iso(value: Any) -> str | None:
 
 
 class AccountHandler(NextJsonHandler):
-    """Base for /api/account/*: the next_shell flag, a database and a real account."""
+    """Base for /api/account/*: a database and a real account."""
 
-    flag = flags.NEXT_SHELL
     max_body_bytes = 64 * 1024
 
     @property

@@ -5,7 +5,6 @@
 import { expect as baseExpect, test } from '@playwright/test';
 import { signIn } from '../staging/auth';
 import { expectAccessible } from '../calendar/a11y';
-import { switchOn } from '../calendar/switch-on';
 import { makeFolder, removeFolder, runName, tls } from '../lists/support';
 
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
@@ -13,8 +12,6 @@ if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-c
 // waits are long and each test has three minutes.
 const expect = baseExpect.configure({ timeout: 20_000 });
 test.describe.configure({ timeout: 180_000 });
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['search']));
 
 test('ana finds text inside a file and finds the file by name', async ({ page }, info) => {
   const run = runName(info);

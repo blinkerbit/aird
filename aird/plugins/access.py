@@ -22,7 +22,7 @@ PLUGIN_ONEDRIVE_BROWSER = "onedrive_browser"
 PLUGIN_POLLS = "polls"
 PLUGIN_LISTS = "lists"
 PLUGIN_MEET = "meet"
-# New web app sections (aird/next); listed only while the next_shell flag is on.
+# New web app sections (aird/next).
 PLUGIN_MAIL = "mail"
 PLUGIN_CALENDAR = "calendar"
 PLUGIN_CONTACTS = "contacts"
@@ -125,11 +125,9 @@ def catalog() -> list[dict]:
 
 
 def _next_catalog() -> list[dict]:
-    """Sections of the new web app. Hidden everywhere until next_shell is on."""
+    """Sections of the new web app that are plugins."""
     from aird.next import flags
 
-    if not flags.enabled(flags.NEXT_SHELL):
-        return []
     sections = (
         (PLUGIN_MAIL, "Mail", flags.MAIL_CLIENT, "/mail"),
         (PLUGIN_CALENDAR, "Calendar", flags.CALENDAR, "/calendar"),
@@ -248,41 +246,3 @@ def user_may_use_plugin(
     if not name:
         return False
     return name in assignment["usernames"]
-
-
-def bind_template_plugin_checks(username: str | None, conn: sqlite3.Connection | None) -> dict:
-    from aird.plugins.chat import is_chat_enabled
-    from aird.plugins.gitlab import is_gitlab_enabled
-    from aird.plugins.onedrive import is_onedrive_enabled
-    from aird.plugins.onedrive_browser import is_onedrive_browser_enabled
-    from aird.plugins.polls import is_polls_enabled
-    from aird.plugins.lists import is_lists_enabled
-    from aird.plugins.meet import is_meet_enabled
-
-    from aird.plugins.calls import is_calls_enabled as _calls_on
-
-    return {
-        "is_chat_enabled": lambda: is_chat_enabled()
-        and user_may_use_plugin(PLUGIN_CHAT, username, conn),
-        "is_calls_enabled": lambda: _calls_on()
-        and user_may_use_plugin(PLUGIN_CALLS, username, conn),
-        "is_gitlab_enabled": lambda: is_gitlab_enabled()
-        and user_may_use_plugin(PLUGIN_GITLAB, username, conn),
-        "is_onedrive_enabled": lambda: is_onedrive_enabled()
-        and user_may_use_plugin(PLUGIN_ONEDRIVE, username, conn),
-        "is_onedrive_browser_enabled": lambda: is_onedrive_browser_enabled()
-        and user_may_use_plugin(PLUGIN_ONEDRIVE_BROWSER, username, conn),
-        "is_polls_enabled": lambda: is_polls_enabled()
-        and user_may_use_plugin(PLUGIN_POLLS, username, conn),
-        "is_lists_enabled": lambda: is_lists_enabled()
-        and user_may_use_plugin(PLUGIN_LISTS, username, conn),
-        "is_meet_enabled": lambda: is_meet_enabled()
-        and user_may_use_plugin(PLUGIN_MEET, username, conn),
-        "onedrive_browser_public_config": lambda: _onedrive_browser_public_config(conn),
-    }
-
-
-def _onedrive_browser_public_config(conn: sqlite3.Connection | None) -> dict:
-    from aird.plugins.onedrive_browser.settings import public_config
-
-    return public_config(conn)

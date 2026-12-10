@@ -26,7 +26,6 @@ def register_lists(routes: list) -> None:
         ListItemsHandler,
         ListListHandler,
         ListOrderHandler,
-        ListPageHandler,
         ListPreviewHandler,
         ListPlaceHandler,
         ListShareHandler,
@@ -37,7 +36,6 @@ def register_lists(routes: list) -> None:
     iid = r"([^/]+)"
     routes.extend(
         [
-            (r"/lists", ListPageHandler),
             (r"/lists/([^/]+)/preview", ListPreviewHandler),
             (r"/api/list-groups", ListGroupListHandler),
             (rf"/api/list-groups/{lid}/events/{iid}/invite", ListGroupEventInviteHandler),

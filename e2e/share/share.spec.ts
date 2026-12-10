@@ -12,7 +12,6 @@ import { type Browser, type BrowserContext, expect, type Page, test } from '@pla
 import { signIn, signInRequest, xsrfToken } from '../staging/auth';
 import { stagingBaseURL } from '../staging/kit';
 import { expectAccessible } from '../calendar/a11y';
-import { switchOn } from '../calendar/switch-on';
 
 const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
@@ -65,8 +64,6 @@ function filesJson(page: string): unknown {
   if (start < 0 || open < 0 || end < 0) return null;
   return JSON.parse(page.slice(open + 1, end).trim()) as unknown;
 }
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['share']));
 
 test('a guest opens a link with its code; aird-cli reads the same share', async ({ page, context, browser, playwright }) => {
   test.setTimeout(150_000);

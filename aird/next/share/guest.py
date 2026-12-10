@@ -1,16 +1,14 @@
 """The guest pages of the new web app: ``/shared/<id>``, ``/shared/<id>/verify`` and ``/p2p?room=``.
 
-The old handlers keep their URLs (``/shared`` is reserved, and old routes win)
-and call these first:
+The share handlers keep their URLs (``/shared`` is reserved) and call these:
 
 * ``SharedListHandler.get`` -> :func:`serve_list`
 * ``TokenVerificationHandler.get`` -> :func:`serve_verify`
 * ``P2PTransferHandler`` for people who are not signed in -> :func:`serve_p2p`
 
-Each returns True when it answered. It answers when :func:`wanted` says so:
-``next_shell`` is on, the build has the guest entry (``public-share``), no
-``?ui=old``, and the Share section is on for the viewer (signed in: their own
-switch; guests: the section's default). Otherwise the old page stays.
+They need the build's guest entry (``public-share``). Without it, :func:`serve_list`
+and :func:`serve_p2p` answer 503, and :func:`serve_verify` returns False so the
+handler shows its own access-code page.
 
 A share's page keeps what clients rely on: the same status codes and redirects,
 and ``<script id="files-json">`` (the file paths, first in the page), which
@@ -29,7 +27,6 @@ from urllib.parse import quote
 logger = logging.getLogger(__name__)
 
 ENTRY = "share"
-SECTION = "share"
 THEMES = frozenset({"light", "dark", "neon", "neonlight", "midnight", "nord", "dracula", "cyberpunk", "retro", "autumn"})
 #: Files listed for browsers without JavaScript.
 NOSCRIPT_FILES = 500
@@ -55,58 +52,37 @@ def viewer(handler: Any) -> str:
         return ""
 
 
-def wanted(handler: Any) -> bool:
-    """Whether this request gets the new guest page (see the module docstring)."""
-    from aird.next import flags, shell
-
-    if handler.request.method != "GET" or handler.get_query_argument("ui", "") == "old":
-        return False
-    if not flags.enabled(flags.NEXT_SHELL):
-        return False
+def available() -> bool:
+    """Whether the build has the guest pages' entry."""
     build = _build()
-    if build is None or build.public_entry(ENTRY) is None:
-        return False
-    conn = getattr(handler, "db_conn", None)
-    username = viewer(handler)
-    if username:
-        section = build.section(SECTION)
-        return section is not None and shell.section_on(section, username, conn)
-    try:
-        return shell.policies(conn).get(SECTION, {}).get("default") == shell.MODE_NEW
-    except Exception:
-        logger.debug("share guest: policy lookup failed", exc_info=True)
-        return False
+    return build is not None and build.public_entry(ENTRY) is not None
 
 
-def _guarded(handler: Any, serve: Any, *args: Any) -> bool:
-    if handler._finished:
-        return True
-    try:
-        if not wanted(handler):
-            return False
-        serve(handler, *args)
-        return True
-    except Exception:
-        logger.exception("share guest page failed on %s; the old page answers", handler.request.path)
-        if handler._finished:
-            return True
-        handler.clear()
-        return False
+def _need_entry() -> None:
+    if not available():
+        from aird.next import shell
+
+        raise shell.no_build()
 
 
-def serve_list(handler: Any, sid: str) -> bool:
-    """``/shared/<sid>``: the share's page. True when this answered."""
-    return _guarded(handler, _serve_list, sid)
+def serve_list(handler: Any, sid: str) -> None:
+    """``/shared/<sid>``: the share's page (503 without the guest entry)."""
+    _need_entry()
+    _serve_list(handler, sid)
 
 
 def serve_verify(handler: Any, sid: str) -> bool:
-    """``/shared/<sid>/verify``: the access-code page. True when this answered."""
-    return _guarded(handler, _serve_verify, sid)
+    """``/shared/<sid>/verify``: the access-code page. False when there is no guest entry to show it."""
+    if not available():
+        return False
+    _serve_verify(handler, sid)
+    return True
 
 
-def serve_p2p(handler: Any, room_id: str | None) -> bool:
-    """``/p2p`` for someone not signed in. True when this answered."""
-    return _guarded(handler, _serve_p2p, room_id)
+def serve_p2p(handler: Any, room_id: str | None) -> None:
+    """``/p2p`` for someone not signed in (503 without the guest entry)."""
+    _need_entry()
+    _serve_p2p(handler, room_id)
 
 
 # --------------------------------------------------------------------------- page

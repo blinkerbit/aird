@@ -126,7 +126,7 @@ class ThumbHandlerTest(tornado.testing.AsyncHTTPTestCase):
         super().setUp()
         self.root = self.enterContext(__import__("tempfile").TemporaryDirectory())
         _Thumbs.deny = False
-        self.flags_on = {flags.NEXT_SHELL}
+        self.flags_on: set[str] = set()
         for patcher in (
             mock.patch.object(flags, "enabled", lambda name: name in self.flags_on),
             mock.patch("aird.handlers.base_handler.resolve_handler_rel", self._resolve),

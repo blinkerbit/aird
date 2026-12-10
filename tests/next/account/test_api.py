@@ -6,7 +6,6 @@ from unittest import mock
 
 from aird.db.sessions import create_session as _create_session, list_sessions_for_user
 from aird.db.users import get_user_by_username, verify_password
-from aird.next import flags
 from aird.next.account import api
 
 from tests.next.account.support import AccountApiTest
@@ -17,10 +16,8 @@ def create_session(conn, username, **kw):
 
 
 class OverviewTests(AccountApiTest):
-    def test_signed_out_and_flag_off(self):
+    def test_signed_out(self):
         self.assertEqual(self.call("/api/account", user=None), (401, {"error": "auth_required"}))
-        self.flags_on.discard(flags.NEXT_SHELL)
-        self.assertEqual(self.call("/api/account"), (404, {"error": "disabled"}))
 
     def test_overview_of_a_person(self):
         code, data = self.call("/api/account")

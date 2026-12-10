@@ -41,7 +41,7 @@ class ReceivedApiTest(tornado.testing.AsyncHTTPTestCase):
         self.old_flags = {"file_share": True, "p2p_transfer": True}
         for patcher in (
             mock.patch.object(constants, "DB_PATH", path),
-            mock.patch.object(flags, "enabled", lambda name: name == flags.NEXT_SHELL),
+            mock.patch.object(flags, "enabled", lambda name: False),
             mock.patch("aird.utils.util.is_feature_enabled", lambda name, default=False: self.old_flags.get(name, default)),
         ):
             patcher.start()

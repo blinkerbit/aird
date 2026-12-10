@@ -4,7 +4,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { signIn, xsrfToken } from '../staging/auth';
 import { stagingBaseURL } from '../staging/kit';
-import { switchOn } from '../calendar/switch-on';
 
 const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
@@ -31,15 +30,13 @@ async function titlesOf(page: Page, accountId: string, id: string): Promise<unkn
   return list[0]?.titles ?? null;
 }
 
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['contacts']));
-
 test('ana edits a contact, and the change is kept after a reload', async ({ page }) => {
   // The kit's server is shared and can be slow; the list alone took 13 s under load.
   test.setTimeout(90_000);
   const title = `Head of design ${Date.now()}`;
   await signIn(page, 'ana', '/contacts');
   const session = await page.request.get('/api/mail/jmap', { headers: { Accept: 'application/json' } });
-  expect(session.ok(), 'Contacts needs the JMAP gateway: AIRD_STAGING_FLAGS with next_shell, contacts and mail_gateway on').toBe(true);
+  expect(session.ok(), 'Contacts needs the JMAP gateway: AIRD_STAGING_FLAGS with contacts and mail_gateway on').toBe(true);
 
   const list = page.getByRole('listbox', { name: 'Contacts' });
   await expect(list).toBeVisible({ timeout: 20_000 });

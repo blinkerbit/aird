@@ -50,7 +50,6 @@ from aird.constants.input_limits import (
 from aird.utils.tag_display import (
     next_auto_tag_color,
     normalize_tag_color,
-    tag_chip_inline_style,
 )
 from aird.core.input_validation import (
     validate_abac_tag_rule,
@@ -61,9 +60,6 @@ from aird.core.input_validation import (
 logger = logging.getLogger(__name__)
 AUDIT_LOG_FAILED_MSG = "audit_service.log failed"
 
-URL_ADMIN_LOGIN = "/admin/login"
-URL_ADMIN_TAGS = "/admin/tags"
-URL_ADMIN_POLICIES = "/admin/policies"
 CONTENT_TYPE_JSON = "application/json"
 
 
@@ -113,24 +109,6 @@ def _parse_actions(raw: str) -> list[str]:
 # ---------------------------------------------------------------------------
 # Tags
 # ---------------------------------------------------------------------------
-
-
-class AdminTagsHandler(BaseHandler):
-    """HTML page listing every glob-based resource tag."""
-
-    @tornado.web.authenticated
-    @require_admin(redirect_url=URL_ADMIN_LOGIN)
-    def get(self) -> None:
-        db_conn = self.db_conn
-        tags = list_resource_tags(db_conn) if db_conn is not None else []
-        tag_colors = get_tag_colors_map(db_conn) if db_conn is not None else {}
-        self.render(
-            "admin_tags.html",
-            tags=tags,
-            tag_colors=tag_colors,
-            tag_chip_style=tag_chip_inline_style,
-            error=self.get_argument("error", ""),
-        )
 
 
 class TagCatalogAPIHandler(XSRFTokenMixin, BaseHandler):
@@ -532,23 +510,6 @@ class AdminTagColorAPIHandler(XSRFTokenMixin, BaseHandler):
 # ---------------------------------------------------------------------------
 
 
-class AdminPoliciesHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_admin(redirect_url=URL_ADMIN_LOGIN)
-    def get(self) -> None:
-        db_conn = self.db_conn
-        policies = list_policies(db_conn) if db_conn is not None else []
-        for policy in policies:
-            policy["condition_json_str"] = json.dumps(
-                policy.get("condition") or {}, indent=2
-            )
-        self.render(
-            "admin_policies.html",
-            policies=policies,
-            error=self.get_argument("error", ""),
-        )
-
-
 def _parse_target_actions(target_actions: Any) -> list[str]:
     if isinstance(target_actions, str):
         return _parse_actions(target_actions)
@@ -799,21 +760,6 @@ class PolicyDecisionsWebSocket(ManagedWebSocketMixin, tornado.websocket.WebSocke
 # ---------------------------------------------------------------------------
 # User attributes (subject dimension)
 # ---------------------------------------------------------------------------
-
-
-class AdminUserAttributesHandler(BaseHandler):
-    """HTML page listing and editing per-user ABAC attributes."""
-
-    @tornado.web.authenticated
-    @require_admin(redirect_url=URL_ADMIN_LOGIN)
-    def get(self) -> None:
-        db_conn = self.db_conn
-        attrs = list_all_user_attributes(db_conn) if db_conn is not None else []
-        self.render(
-            "admin_user_attributes.html",
-            attrs=attrs,
-            error=self.get_argument("error", ""),
-        )
 
 
 class AdminUserAttributeAPIHandler(XSRFTokenMixin, BaseHandler):

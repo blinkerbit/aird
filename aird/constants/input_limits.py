@@ -54,7 +54,7 @@ POLICY_CONDITION_JSON_MAX_CHARS = 256_000
 MAX_POLICY_TARGET_ACTIONS = 200
 MAX_TAG_RULE_BULK_DELETE_IDS = 2_000
 
-# User attribute API (align with admin_user_attributes.html)
+# User attribute API
 USER_ATTR_KEY_MAX_LEN = 64
 USER_ATTR_VALUE_MAX_LEN = 255
 # --- LDAP forms ---

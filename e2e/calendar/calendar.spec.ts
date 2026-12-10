@@ -7,7 +7,6 @@
 import { type Browser, type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
 import { signIn, xsrfToken } from '../staging/auth';
 import { kitInfo, type Person, stagingBaseURL } from '../staging/kit';
-import { switchOn } from './switch-on';
 
 const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
@@ -15,8 +14,6 @@ const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
 // Times below are read in UTC, so the week is the same wherever the test runs.
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['calendar']));
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:calendars'];
 
@@ -42,7 +39,7 @@ async function jmap(page: Page, methodCalls: Invocation[]): Promise<Invocation[]
 
 async function calendarAccount(page: Page): Promise<string> {
   const session = await page.request.get('/api/mail/jmap', { headers: { Accept: 'application/json' } });
-  expect(session.ok(), 'Calendar needs the JMAP gateway: AIRD_STAGING_FLAGS with next_shell, calendar and mail_gateway on').toBe(true);
+  expect(session.ok(), 'Calendar needs the JMAP gateway: AIRD_STAGING_FLAGS with calendar and mail_gateway on').toBe(true);
   const { primaryAccounts } = (await session.json()) as { primaryAccounts: Record<string, string> };
   const account = primaryAccounts['urn:ietf:params:jmap:calendars'];
   expect(account, 'a calendar account in the JMAP session').toBeTruthy();

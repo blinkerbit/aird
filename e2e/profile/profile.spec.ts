@@ -6,14 +6,11 @@ import { connect } from 'node:tls';
 import { expect, type Page, test } from '@playwright/test';
 import { signIn, xsrfToken } from '../staging/auth';
 import { kitInfo, stagingBaseURL } from '../staging/kit';
-import { switchOn } from '../calendar/switch-on';
 
 const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
 const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['profile', 'help']));
 
 const quote = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 

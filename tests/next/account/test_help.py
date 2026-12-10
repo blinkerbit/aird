@@ -13,12 +13,6 @@ class HelpTest(AccountApiTest):
         assert code == 401
         assert data == {"error": "auth_required"}
 
-    def test_off_while_next_shell_is_off(self):
-        self.flags_on.discard("next_shell")
-        code, data = self.call("/api/account/help")
-        assert code == 404
-        assert data == {"error": "disabled"}
-
     def test_mail_facts(self):
         with mock.patch.dict("os.environ", {"AIRD_MAIL_DOMAIN": "example.test", "AIRD_MAIL_PUBLIC_HOST": "mail.example.test"}):
             code, data = self.call("/api/account/help")

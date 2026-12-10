@@ -1,27 +1,15 @@
-// Meet in the rebuilt web app, against this checkout's staging kit, as ana with
-// the new Meet switched on. Staging runs no LiveKit, so Join stops at the
-// server's 503 ("LiveKit not configured") and the page must say calls aren't
-// set up.
-import type { APIRequestContext, Locator, Page } from '@playwright/test';
+// Meet in the rebuilt web app, against this checkout's staging kit, as ana.
+// Staging runs no LiveKit, so Join stops at the server's 503 ("LiveKit not
+// configured") and the page must say calls aren't set up.
+import type { Locator, Page } from '@playwright/test';
 import { expect as playwrightExpect, test } from '@playwright/test';
-import { signIn, signInRequest, xsrfToken } from '../staging/auth';
+import { signIn, xsrfToken } from '../staging/auth';
 
 // The server is shared with production: a save can take seconds to come back,
 // so every check here waits up to 15 s (the default is 5 s).
 const expect = playwrightExpect.configure({ timeout: 15_000 });
 
 const NOT_SET_UP = "Calls aren't set up on this server";
-
-/** As adam (an admin), give ana the new Meet; skip when this checkout's web build has no Meet section. */
-async function newMeetForAna(request: APIRequestContext): Promise<void> {
-  await signInRequest(request, 'adam');
-  const response = await request.put('/api/ui-next/meet/people/ana', {
-    data: { mode: 1 },
-    headers: { 'X-XSRFToken': await xsrfToken(request) },
-  });
-  test.skip(response.status() === 404, "Meet isn't in this checkout's web build (npm run web:build)");
-  expect(response.ok(), `turning the new Meet on for ana: HTTP ${response.status()}`).toBe(true);
-}
 
 /** The open dialog titled `name`. */
 function dialogTitled(page: Page, name: string): Locator {
@@ -42,8 +30,7 @@ test.afterEach(async ({ page }) => {
   await page.request.delete(`/api/meet/${encodeURIComponent(id)}/remove`, { headers: { 'X-XSRFToken': await xsrfToken(page.context()) } });
 });
 
-test('a meeting from start to delete: hub, link, join refusal, edit, end', async ({ page, context, request }) => {
-  await newMeetForAna(request);
+test('a meeting from start to delete: hub, link, join refusal, edit, end', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const title = `E2E sync ${Date.now().toString(36)}`;
   const renamed = `${title} moved`;
