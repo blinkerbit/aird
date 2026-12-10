@@ -1,0 +1,542 @@
+# Features owned by "gitlab".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+# Old features from the Files rebuild inventory (GitLab 1.1–1.3, 1.5, 1.8); "quirk N" is its
+# section 4 list. Test files are under web/src/apps/gitlab/ unless they start with e2e/.
+section: gitlab
+items:
+  - id: gitlab.gating
+    title: Only for people with GitLab on
+    from: GitLab gating (inventory 1.1)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/gitlab.test.tsx › gitlab section › serves /gitlab under the gitlab plugin,
+      with no nav item; web/src/apps/gitlab/GitlabScreen.test.tsx › opening the page › says so when
+      GitLab isn't on for this person; web/src/apps/gitlab/data/http.test.ts › gitlabRequest › tells
+      "GitLab is off" from a session problem on 403
+    note: >-
+      The manifest has plugin 'gitlab' and no nav item, as before. The shell serves the page before the
+      server's own check runs, so the screen checks me.plugins.gitlab itself: when off it says "GitLab
+      isn't on for you" (admins get a button to Admin → Plugins) and calls nothing. A 403 "disabled" or
+      "not assigned" from the API shows the same.
+    detail: |-
+      - Flag gitlab_integration (default off) plus plugin assignment; no main-nav item; Admin → Plugins
+        "Open GitLab" (access.py:19,76-83; admin_plugins.html:82-84).
+      - Off: GET /gitlab and every /api/gitlab/* answer 403 JSON; /ws/file-comments closes 1008
+        (handlers.py:64-76; ws.py:42-55).
+  - id: gitlab.page.open
+    title: Open the GitLab page
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › opening the page › shows the folder from the deep
+      link, with crumbs back up; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked and back:
+      deep link, link form, inherited link, remove
+    note: >-
+      Heading "GitLab" with a lead, the folder's crumbs, a status strip and four tabs (Overview, Files,
+      Merge requests, Board) instead of one long page with a side drawer.
+    detail: |-
+      - GET /gitlab renders gitlab.html: title "GitLab · Aird", H1 "GitLab", lead "Link an Aird folder
+        to a GitLab project…" (handlers.py:282-291; gitlab.html:1-73).
+      - Reached from Admin → Plugins, the Files page panel, or a typed URL.
+  - id: gitlab.page.deeplink
+    title: /gitlab?path=<folder>
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/data/data.test.ts › paths and URLs › keeps the deep link Files uses, adding
+      only what is not the default; web/src/apps/gitlab/data/data.test.ts › paths and URLs › cleans a
+      folder the way the old page did; web/src/apps/gitlab/GitlabScreen.test.tsx › opening the page ›
+      opens the folder of a file path, with the file open; e2e/gitlab/gitlab.spec.ts › a folder from
+      unlinked to linked and back: deep link, link form, inherited link, remove
+    note: >-
+      The path is cleaned like the server did (\ → /, outer slashes, any .. → home) and the URL is
+      rewritten in place. Folder changes replace the URL as before; opening a file's comments or an MR
+      pushes an entry so Back closes it. The URL also keeps the tab (&tab=), the open entry (&open=) and
+      the MR (&mr=). A file path opens its folder with that file's comments (the old page showed "Not
+      Found").
+    detail: |-
+      - Server-side cleaning of ?path= (handlers.py:288-291); every folder change rewrites ?path= with
+        history.replaceState and drops it at home (gitlab.js:444-452).
+      - A file path listed nothing but "Not Found" (gitlab.js:515-521).
+  - id: gitlab.page.boot
+    title: Load sequence and a failed status
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › opening the page › says when the folder's link can't
+      load, and tries again; web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › offers to
+      link an unlinked folder, and asks nothing of GitLab
+    note: >-
+      The status comes first; then the list, counts, CI and the open tab load side by side, each with
+      its own loading and error state. A failed status says why with "Try again" (it used to leave a
+      blank page, quirk 16). Nothing that needs GitLab is asked for until the folder is linked and a
+      token is set.
+    detail: |-
+      - bootGitlab: GET status (a failure only logged), strip, CI and dashboard in parallel, then the
+        folder list; re-run on every navigation and after saving or removing a link
+        (gitlab.js:1047-1070).
+  - id: gitlab.folder.load-form
+    title: Choose a folder
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › opening the page › chooses another folder in Files
+    note: >-
+      Redesigned: "Choose folder" opens the shell's folder picker instead of a typed path and "Load";
+      the crumbs and the folder rows in the Files tab move around too.
+    detail: |-
+      - "Aird folder" input (placeholder "e.g. src/app") and "Load"; leading slashes stripped
+        (gitlab.html:37-43; gitlab.js:499-505).
+  - id: gitlab.folder.breadcrumbs
+    title: Breadcrumbs
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › opening the page › shows the folder from the deep
+      link, with crumbs back up; web/src/apps/gitlab/data/data.test.ts › paths and URLs › builds crumbs
+      from the top down
+    note: >-
+      Always drawn (home icon, then one crumb per folder, the current one marked), real links, also
+      when the listing fails or the folder is empty.
+    detail: |-
+      - "Home" plus one crumb per segment, drawn only after a successful list load and not for an
+        empty home (gitlab.js:454-485,538-541,569).
+  - id: gitlab.folder.list
+    title: Files in this folder
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › lists the entries with
+      their tickets and comments, and opens a file
+    note: >-
+      Files tab: folders first in natural order, file icons and sizes, a filter above 8 entries, an
+      "Up one folder" row, a "Comments on this folder" row, empty and no-match notes, and an error with
+      "Try again". Folders open in place; a file opens its comments beside the list (on a phone, instead
+      of it, with a back button). The folder is read through the app's /api/files client.
+    detail: |-
+      - "Click a folder to open it. Click a file or Comments to view or add notes."; GET
+        /api/files/<dir>; errors as red text; ".." row; no sorting, filter or paging
+        (gitlab.html:50-56; gitlab.js:507-567).
+  - id: gitlab.folder.comment-badges
+    title: Ticket and comment counts per entry
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › lists the entries with
+      their tickets and comments, and opens a file
+    note: >-
+      Counts show as small badges (tickets, comments) with spoken labels. Names go to folder-meta and
+      cached-issues 100 per request, 500 at most, with a note when a folder has more (quirk 19). Ticket
+      counts are only asked for when the folder is linked and a token is set.
+    detail: |-
+      - "N issue(s), M comment(s)" or "Comments" per row; M from folder-meta (a folder counts
+        everything below it), N from cached-issues; every name sent, uncapped; errors ignored
+        (gitlab.js:487-492,523-565; db.py:180-224).
+  - id: gitlab.strip
+    title: Action strip
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › offers to link an unlinked folder,
+      and asks nothing of GitLab; web/src/apps/gitlab/GitlabScreen.test.tsx › the token › asks for a
+      token when there is none, and saves it
+    note: >-
+      A status strip: unlinked → "This folder isn't linked to GitLab." with "Link to GitLab"; linked →
+      the project (a link to it), host, issues project when different, "linked on <folder>" when
+      inherited, and a settings button. No token → a warning with "Add GitLab token" (the old hint sent
+      owners to Admin → Plugins). MRs and Board are tabs that explain what is missing instead of
+      showing a raw 404 or 401 (quirk 16).
+    detail: |-
+      - "Link GitLab" / "GitLab settings", "Token ready" / "Token missing — set in Admin → Plugins",
+        and "MRs", "Board" and the CI badge always shown (gitlab.js:357-399).
+  - id: gitlab.ci.badge
+    title: Latest pipeline
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › the token › asks for a token when there is none, and
+      saves it; web/src/apps/gitlab/data/data.test.ts › links out to GitLab › only follows http(s)
+    note: >-
+      In the strip: a coloured dot and the status word, the ref and pipeline number linking to GitLab,
+      and when it ran; "No pipelines yet"; a failure says so with a retry button. Read again after a
+      token change.
+    detail: |-
+      - "CI —" without a link, "CI none", "CI <status> #<iid>" coloured by status, "CI error" with the
+        message as a tooltip (gitlab.js:401-436; gitlab.css:8-19).
+  - id: gitlab.binding.form
+    title: Link a folder to a GitLab project
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › checks the form, then saves the
+      link; web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › shows the server's refusal
+      at its field; web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › says where an
+      inherited link is set, and goes there to change it; web/src/apps/gitlab/data/data.test.ts › the
+      link form › needs a code project, an https host and a board number in range;
+      web/src/apps/gitlab/data/data.test.ts › the link form › takes a project as typed, pasted or
+      cloned; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked and back: deep link, link
+      form, inherited link, remove
+    note: >-
+      A dialog with hints and field-level errors: https only (quirk 20), code project required and
+      shaped like group/app, lengths as the server checks them, board 1–10,000,000, no '..' in the
+      prefix. A pasted project address or clone URL becomes its path (and fills the host). The server's
+      refusals show at their field. On a folder that follows another's link it says where that link is
+      set and offers "Edit the link on <folder> instead" (quirk 14); saving there makes the folder's own
+      link, as before. Unsaved changes ask before closing. Toast on save.
+    detail: |-
+      - Five fields prefilled from the effective binding; Save PUTs every field as a string; errors as
+        alert(); the binding's folder never shown (gitlab.js:605-644; handlers.py:142-160;
+        db.py:66-77).
+  - id: gitlab.binding.remove
+    title: Remove a link
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › removes a folder's own link after
+      asking; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked and back: deep link, link
+      form, inherited link, remove
+    note: >-
+      Only offered on the folder that holds the link, after a confirm that says folders inside lose it
+      too; a toast says it is done. An inheriting folder gets no Remove that silently does nothing
+      (quirk 14).
+    detail: |-
+      - DELETE /api/gitlab/bindings?path=, no confirm, no error handling; on an inheriting folder it
+        deletes nothing yet answers ok (gitlab.js:645-649; handlers.py:397-407).
+  - id: gitlab.dashboard
+    title: Overview
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › the overview › shows the GitLab account, newest
+      tickets, merge requests and tickets for files here; web/src/apps/gitlab/GitlabScreen.test.tsx ›
+      the token › says when GitLab refuses the token; web/src/apps/gitlab/data/data.test.ts › reading
+      the server's answers › reads the dashboard, empty or full
+    note: >-
+      Overview tab: GitLab account, open issues, open MRs and people as stats; the 8 newest tickets
+      (links to GitLab, with when the cache was read); 6 open MRs opening in the MRs tab, with an "All"
+      link; people on the board; tickets for files here. Unlinked or tokenless folders get a setup
+      prompt and what linking gives; an unlinked folder showing the admin's first board says so. A
+      refused token says so with "Change GitLab token".
+    detail: |-
+      - Cards "Signed in", "Open issues", "Open MRs", "Active on board", "Recent issues" (8), "Open
+        merge requests" (6); hidden on error or with neither a link nor an admin board; cache text
+        "Cached Nm ago" (gitlab.html:24-35; gitlab.js:229-330; handlers.py:595-645).
+  - id: gitlab.dashboard.refresh
+    title: Refresh tickets
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › the overview › refreshes the tickets, and says when
+      that failed
+    note: >-
+      In the strip (and the Overview's tickets block) with a spinner; afterwards everything that shows
+      tickets re-reads and a toast says how many were read. A failure, including the uncaught 500 the
+      server can answer (quirk 12), toasts the reason instead of alert(). Waits up to 10 minutes (the
+      server reads every issue's notes synchronously).
+    detail: |-
+      - "Refreshing…", POST /api/gitlab/refresh?path=, reload dashboard and list, alert on error
+        (gitlab.js:332-350; handlers.py:555-592; cache.py:84-140).
+  - id: gitlab.panel
+    title: Side drawer
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › lists the entries with
+      their tickets and comments, and opens a file; web/src/apps/gitlab/GitlabScreen.test.tsx › merge
+      requests › lists them, opens one with its pipeline and comments, and comments on it
+    note: >-
+      Redesigned: no drawer. The Files and MRs tabs are list and detail side by side (one at a time on a
+      phone, with a back button); dialogs come from the kit, with Escape and focus handling. What is
+      open is in the URL.
+    detail: |-
+      - Fixed right drawer min(28rem,100vw), one view at a time, "Close", errors as red text, no
+        Escape, focus handling or backdrop (gitlab.html:59-65; gitlab.js:572-603).
+  - id: gitlab.comments.view
+    title: Comments on a file or folder
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › lists the entries with
+      their tickets and comments, and opens a file
+    note: >-
+      Linked tickets show the path each one mentions, since matching is by name (quirk 15). Comments
+      show author, relative time, "edited", the ticket they are about, and a link to their copy on
+      GitLab once posted. "Open in Files" goes to the file.
+    detail: |-
+      - GET /api/gitlab/comments?path= and cached-issues for the entry; "Linked issues" (https links)
+        or "No GitLab issue mentions…"; comments as "author · <raw ISO time>[ · promoted]"
+        (gitlab.js:688-785; paths.py:136-168).
+  - id: gitlab.comments.post
+    title: Post a comment
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › posts a comment about
+      the newest ticket, and shows ones that arrive live; web/src/apps/gitlab/GitlabScreen.test.tsx ›
+      files, tickets and comments › checks a comment before posting it: not empty, 8000 characters at
+      most; web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › says when a
+      comment could not be sent because it was too big
+    note: >-
+      A composer (Ctrl+Enter posts) with an "About" chooser of the linked tickets, newest first by
+      default (the old page silently used the first), empty and 8000-character checks with a counter
+      near the limit, and a read-only note when can_write is false. The comment appears in place. An
+      empty 200 (the swallowed 413, quirk 22) reads as "too big", not success.
+    detail: |-
+      - Textarea and "Post"; POST {body, gitlab_issue_iid: first linked issue}; reloads the panel;
+        errors as alert(); server allows 1–8000 characters (gitlab.js:738-795; handlers.py:833-873).
+  - id: gitlab.comments.promote
+    title: Post a comment to its GitLab issue
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › edits, posts to GitLab
+      and deletes your own comment
+    note: >-
+      "Post to GitLab" opens a dialog: choose the issue (linked ones, the comment's own, or any number),
+      see the note as it will appear, then post; a toast offers "View" and the comment links to the
+      note. The old button always used the first linked issue without asking.
+    detail: |-
+      - "Promote" on unpromoted comments with a linked issue; POST
+        /api/gitlab/comments/<id>/promote {gitlab_issue_iid} posts "**Aird comment** on `<path>` by
+        <author>:…" (gitlab.js:726-818; handlers.py:963-1016).
+  - id: gitlab.comments.edit-delete
+    title: Edit and delete comments
+    from: Server capabilities with no UI (inventory 1.5)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › edits, posts to GitLab
+      and deletes your own comment; web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and
+      comments › can't edit someone else's comment, only delete it on your files
+    note: >-
+      New: authors edit their comments in place; authors and the folder's owner delete them after a
+      confirm (which says a copy posted to GitLab stays there). The server checks no ownership on these
+      (quirk 6), so the page only offers them where it should; the server fix is listed as an ask.
+    detail: |-
+      - PATCH and DELETE /api/gitlab/comments/<id> existed with no UI (handlers.py:888-953).
+  - id: gitlab.comments.live
+    title: Live comments
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › posts a comment about
+      the newest ticket, and shows ones that arrive live; web/src/apps/gitlab/GitlabScreen.test.tsx ›
+      files, tickets and comments › reads the comments again when you come back to the page;
+      web/src/apps/gitlab/data/data.test.ts › comment events › adds a comment once, replaces an edit,
+      drops a delete
+    note: >-
+      Both: the engine's socket on /ws/file-comments applies created/updated/deleted frames in place
+      (no re-render, no reconnect per event) and re-reads after a reconnect; it gives up after 3 failed
+      opens, since the edge proxy may refuse it (quirk 1). Without it, comments re-read when the window
+      regains focus or becomes visible (at most every 15 s), and your own writes show at once.
+    detail: |-
+      - Reopens ws(s)://…/ws/file-comments?path= after every render; any comment_* frame re-renders the
+        whole panel; no onclose or reconnect (gitlab.js:824-840).
+  - id: gitlab.mrs.list
+    title: Merge requests
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › merge requests › lists them, opens one with its
+      pipeline and comments, and comments on it; web/src/apps/gitlab/GitlabScreen.test.tsx › merge
+      requests › says why they can't load; web/src/apps/gitlab/data/data.test.ts › reading the server's
+      answers › reads merge requests, their status and pipeline
+    note: >-
+      MRs tab: !iid and title, merge status in words ("Ready to merge", "Can't be merged", "Needs a
+      rebase"…), draft, pipeline, author and when updated. Errors say why (GitLab's own words).
+    detail: |-
+      - Panel "Merge requests": GET /api/gitlab/mrs (≤50 open); "No open MRs"; each card a !iid title
+        button with merge_status || detailed_merge_status (gitlab.js:842-878).
+  - id: gitlab.mrs.detail
+    title: A merge request
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › merge requests › lists them, opens one with its
+      pipeline and comments, and comments on it
+    note: >-
+      Beside the list: title, status chips, branches, pipeline, author, "Open on GitLab", the
+      description as plain text, and the comments without GitLab's system notes.
+    detail: |-
+      - GET /api/gitlab/mrs/<iid>: title, raw description, "Pipeline: <status>", non-system notes
+        (gitlab.js:880-930).
+  - id: gitlab.mrs.comment
+    title: Comment on a merge request
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › merge requests › lists them, opens one with its
+      pipeline and comments, and comments on it
+    note: >-
+      The comment appears in place and a toast confirms; 8000-character check; errors inline.
+    detail: |-
+      - "Comment" textarea and button; POST /api/gitlab/mrs/<iid>/notes {body}; reload; alert on error
+        (gitlab.js:916-950; handlers.py:743-747).
+  - id: gitlab.board
+    title: Board and busyness
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › the board › shows who has room and the lanes, flagging
+      quiet cards; web/src/apps/gitlab/GitlabScreen.test.tsx › the board › says when the server failed,
+      and tries again; web/src/apps/gitlab/data/data.test.ts › the board › fills lanes the way GitLab
+      does; web/src/apps/gitlab/data/data.test.ts › the board › flags quiet cards and overbooked people
+    note: >-
+      Board tab: who has room (hours of capacity as a meter, overbooked marked), then lanes: "Open"
+      (issues in no list's label), one per label list (case-insensitive), assignee lists by person;
+      milestone and other lists say they are not filled here instead of showing unlabeled issues
+      (quirk 18). Cards quiet for 3+ days are marked and counted. Link to the board on GitLab. The
+      server's uncaught 500 (quirk 12) shows "Try again"; waits up to 5 minutes.
+    detail: |-
+      - Panel "Scrum board": busyness rows "<user> · <alloc>h / <cap>h free <free>h" with a bar; lanes
+        by label or unlabeled issues; cards "X.Xd in lane · last comment Y.Yd", amber at 3+ days
+        (gitlab.js:956-1045; board_stats.py:89-158; handlers.py:762-806).
+  - id: gitlab.errors
+    title: Errors
+    from: /gitlab page (inventory 1.2)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/data/http.test.ts › gitlabRequest › reads the server's own 401 as no token,
+      and GitLab's as a refused token; web/src/apps/gitlab/data/http.test.ts › gitlabRequest › turns an
+      uncaught server error page into a retryable failure; web/src/apps/gitlab/data/http.test.ts ›
+      gitlabRequest › says offline, timeout and aborted apart; web/src/apps/gitlab/GitlabScreen.test.tsx
+      › merge requests › says why they can't load
+    note: >-
+      No alert(): failures show where they happened (inline, in the dialog, or a toast) with the reason
+      in words and a way to retry. /api/gitlab/* goes through the section's own XHR client, so a 401
+      (no token, or GitLab refusing it) never signs the app out (quirk 11).
+    detail: |-
+      - bind, refresh, comment, promote and MR comment used alert(); status and folder-meta failures
+        were silent (inventory 1.2 gitlab.errors).
+  - id: gitlab.browse.panel
+    title: Related GitLab tickets (Files page panel)
+    from: Files page GitLab panel (inventory 1.3)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › the overview › shows the GitLab account, newest
+      tickets, merge requests and tickets for files here; web/src/apps/gitlab/GitlabScreen.test.tsx ›
+      files, tickets and comments › lists the entries with their tickets and comments, and opens a file
+    note: >-
+      Moved here: the Overview's "Tickets for files here" lists each file with its tickets (http(s)
+      links only), and the Files tab counts them per entry. It reads once per folder, not on every
+      listing change (quirk 17). The new Files page only links to /gitlab?path= (Files' own item).
+    detail: |-
+      - Section above the browse list, shown when linked, owner and token set; up to 40 file names;
+        "No cached ticket references for files here…"; reloaded on every table mutation
+        (gitlab-panel.js:33-194).
+  - id: gitlab.browse.refresh
+    title: Refresh from the Files page panel
+    from: Files page GitLab panel (inventory 1.3)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › the overview › refreshes the tickets, and says when
+      that failed
+    note: >-
+      Moved with the panel: "Refresh tickets" in the strip and the Overview; errors are shown (they went
+      to the console).
+    detail: |-
+      - "Refresh" → "…", POST /api/gitlab/refresh?path=, reload; errors to the console only
+        (gitlab-panel.js:77-94).
+  - id: gitlab.browse.open
+    title: Open GitLab from the Files page
+    from: Files page GitLab panel (inventory 1.3)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/data/data.test.ts › paths and URLs › keeps the deep link Files uses, adding
+      only what is not the default; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked and
+      back: deep link, link form, inherited link, remove
+    note: >-
+      /gitlab?path=<folder> (and /gitlab at home) opens that folder here; "Open folder in Files" in the
+      page's menu goes back.
+    detail: |-
+      - Link to /gitlab?path=<encodeURIComponent(folder)>, or /gitlab at home (gitlab-panel.js:58,161-165).
+  - id: gitlab.token
+    title: Your GitLab token
+    from: Server capabilities with no UI (inventory 1.5)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/gitlab/GitlabScreen.test.tsx › the token › asks for a token when there is none, and
+      saves it; web/src/apps/gitlab/GitlabScreen.test.tsx › the token › says when GitLab refuses the
+      token; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked and back: deep link, link
+      form, inherited link, remove
+    note: >-
+      New: a dialog to add, change or remove your own token (PUT/DELETE /api/gitlab/token), with a link
+      that opens GitLab's token page with the api scope filled in. The token is kept encrypted on the
+      server; nothing goes in the browser. The dialog says a server-wide token, when the admin set one,
+      wins (token.py:141-143).
+    detail: |-
+      - PUT/DELETE /api/gitlab/token had no caller; the strip sent owners to Admin → Plugins.
+  - id: gitlab.viewer-mode
+    title: Viewer mode (browser token and CORS bridge)
+    from: Share page and viewer mode (inventory 1.4, 1.8)
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: >-
+      Unreachable today and unsafe (inventory 1.4; quirks 7-9): it kept a GitLab token in localStorage
+      and called GitLab through a loopback bridge that serves any website. The new page reads and
+      writes no browser storage, so the keys aird.gitlab.token.<host> and aird.gitlab.bridge are no
+      longer used (for the cutover ledger). The share page still loads the old gitlab.js, which never
+      boots there.
+    detail: |-
+      - "Browser GitLab token" form with a "CORS bridge" field; direct GitLab calls for CI, MRs, board
+        and promote (gitlab.js:45-126,374-380,652-686).
