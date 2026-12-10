@@ -20,25 +20,38 @@ export interface RichTextOptions {
 
 const URL_RE = /\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]}]/g;
 const MENTION_RE = /@([A-Za-z0-9_.\-@]+)/g;
+const COLLAB_RE = /(?:\$\$|\/\/|#)[A-Za-z0-9:-]+/g;
 
-function link(href: string, children: ComponentChildren, key?: string | number): ComponentChildren {
+function link(href: string, children: ComponentChildren, key?: string | number): JSX.Element {
   return h('a', { key, href, target: '_blank', rel: 'noopener noreferrer', class: 'chat-link' }, children);
 }
 
-/** Plain text with mentions and (optionally) URLs picked out. */
+function runNode(whole: string, before: string, options: RichTextOptions, key: string): JSX.Element | null {
+  if (/^https?:/i.test(whole)) return link(whole, whole, key);
+  if (whole.startsWith('@')) return options.mentions?.has(whole.slice(1)) ? h('span', { key, class: 'chat-mention' }, whole) : null;
+  // A list/poll/meeting token starts a word.
+  if (before && !/\s/.test(before)) return null;
+  const node = options.collab?.(whole) ?? null;
+  return node === null ? null : h(Fragment, { key }, node);
+}
+
+/** Plain text with mentions, list/poll/meeting tokens and (optionally) URLs picked out. */
 export function textRuns(text: string, options: RichTextOptions, keyBase = ''): ComponentChildren[] {
   const out: ComponentChildren[] = [];
-  const pattern = new RegExp(`${options.linkify ? URL_RE.source + '|' : ''}${MENTION_RE.source}`, 'g');
+  const sources = [MENTION_RE.source];
+  if (options.linkify) sources.unshift(URL_RE.source);
+  if (options.collab) sources.push(COLLAB_RE.source);
+  const pattern = new RegExp(sources.join('|'), 'g');
   let last = 0;
   let index = 0;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const whole = match[0];
-    const isUrl = /^https?:/i.test(whole);
-    const name = isUrl ? '' : whole.slice(1);
-    if (!isUrl && !options.mentions?.has(name)) continue;
+    const key = `${keyBase}r${index}`;
+    const node = runNode(whole, text.charAt(match.index - 1), options, key);
+    if (node === null) continue;
+    index += 1;
     if (match.index > last) out.push(text.slice(last, match.index));
-    const key = `${keyBase}r${index++}`;
-    out.push(isUrl ? link(whole, whole, key) : h('span', { key, class: 'chat-mention' }, whole));
+    out.push(node);
     last = match.index + whole.length;
   }
   if (last < text.length) out.push(text.slice(last));

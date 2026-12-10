@@ -115,8 +115,8 @@ export const chatApi = {
       ...(signal ? { signal } : {}),
     }),
   refs: (cid: string) => http().get<{ refs: ChatRef[] }>(`${conv(cid)}/refs`),
-  addRef: (cid: string, ref: { readonly kind: string; readonly id: string }) =>
-    http().post<{ ref: { token?: string } }>(`${conv(cid)}/refs`, ref),
+  addRef: (cid: string, ref: { readonly kind: string; readonly id: string } | { readonly kind: string; readonly slug: string }) =>
+    http().post<{ ref: ChatRef }>(`${conv(cid)}/refs`, ref),
   removeRefs: (cid: string, refs: readonly { readonly kind: string; readonly id: string }[]) =>
     http().request<{ ok?: boolean }>(`${conv(cid)}/refs`, { method: 'DELETE', json: { refs } }),
   callRing: () => http().get<{ ring?: Record<string, unknown> | null; missed?: unknown }>('/api/chat/call-ring'),

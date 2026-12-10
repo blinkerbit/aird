@@ -201,11 +201,9 @@ export async function sendFiles(convId: string, input: FilesInput): Promise<void
     dropLocal(convId, local.id);
     void catchUp(convId);
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      dropLocal(convId, local.id);
-      return;
-    }
-    failLocal(convId, local.id, error);
+    // The composer gets the files back (they can't be retried from the bubble).
+    dropLocal(convId, local.id);
+    if (error instanceof DOMException && error.name === 'AbortError') return;
     throw error;
   }
 }

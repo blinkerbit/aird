@@ -38,6 +38,17 @@ describe('chat rich text', () => {
     expect(out).not.toContain('@eve</span>');
   });
 
+  it('turns list, poll and meeting tokens into buttons only at the start of a word', () => {
+    const collab = (token: string) => (token === '#123' ? null : <button type="button">{token}</button>);
+    const out = html(richText('see #groceries-dec, //standup and $$lunch; C#x https://a.example//b #123', { collab }));
+    expect(out).toContain('<button type="button">#groceries-dec</button>');
+    expect(out).toContain('<button type="button">//standup</button>');
+    expect(out).toContain('<button type="button">$$lunch</button>');
+    expect(out).not.toContain('>#x<');
+    expect(out).toContain('href="https://a.example//b"');
+    expect(out).not.toContain('>#123<');
+  });
+
   it('gives plain text for previews', () => {
     expect(plainText('<p>one</p><p>two<br>three</p>')).toBe('one\ntwo\nthree');
     expect(plainText('a &amp; b')).toBe('a & b');

@@ -4,10 +4,15 @@ import type { SectionManifest } from '@contracts/section';
 const manifest: SectionManifest = {
   id: 'meet',
   title: 'meet.title',
-  icon: 'meet',
+  icon: 'video',
   plugin: 'meet',
   nav: { order: 70, path: '/meet' },
-  routes: [{ path: '/meet', load: () => import('./MeetScreen') }],
+  routes: [
+    // The hub; /meet?id=<id> opens that meeting (old links keep working).
+    { path: '/meet', load: () => import('./MeetScreen') },
+    // A meeting's join link, for people signed in (guests keep the server's page).
+    { path: '/meet/:slug', load: () => import('./JoinScreen') },
+  ],
 };
 
 export default manifest;
