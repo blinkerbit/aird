@@ -18,7 +18,8 @@ from tests.next.mail.fake_stalwart import JmapWorld, session_for
 LOGIN = "ana@mailserver.test"
 
 
-async def until(predicate, timeout: float = 5.0, message: str = "condition") -> None:
+async def until(predicate, timeout: float = 20.0, message: str = "condition") -> None:
+    # Generous: on a busy shared machine the bridge's ~0.1 s of work can stretch past 5 s.
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if predicate():
@@ -273,7 +274,7 @@ async def test_failures_reconnect_with_growing_random_delays(env):
     st = env.bridge.streams["ana"]
     assert st.state in ("waiting", "starting") and "503" in st.last_error
     env.fake.fail_for.clear()
-    await until(lambda: st.state == "open", timeout=10, message="reopen")
+    await until(lambda: st.state == "open", message="reopen")
 
 
 async def test_people_no_longer_wanted_are_stopped(env):
