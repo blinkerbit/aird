@@ -56,7 +56,7 @@ export function SavedNote() {
       {shown ? (
         <>
           <Icon name="check" size={14} />
-          {t('settings.saved')}
+          {t('core.settings.saved')}
         </>
       ) : null}
     </span>
@@ -96,7 +96,7 @@ export function SettingsFrame({ title, base, pages, page, render, exit, class: e
   }, [current?.id, current?.label, title]);
 
   let back = null;
-  if (phone && chosen) back = <IconButton icon="arrow-left" label={t('settings.allPages')} variant="ghost" onClick={() => navigate(base)} />;
+  if (phone && chosen) back = <IconButton icon="arrow-left" label={t('core.settings.allPages')} variant="ghost" onClick={() => navigate(base)} />;
   else if (exit) back = <IconButton icon="arrow-left" label={exit.label} variant="ghost" onClick={() => navigate(exit.url)} />;
 
   return (
@@ -114,7 +114,7 @@ export function SettingsFrame({ title, base, pages, page, render, exit, class: e
       </header>
       <div class={`settings-body${phone ? ' is-phone' : ''}`}>
         {phone && chosen ? null : (
-          <nav class="settings-nav" aria-label={t('settings.pages')}>
+          <nav class="settings-nav" aria-label={t('core.settings.pages')}>
             {pages.map((link) => (
               <PageLink key={link.id} link={link} href={`${base}/${link.id}`} current={link.id === current?.id} />
             ))}

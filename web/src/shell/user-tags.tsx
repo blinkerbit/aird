@@ -65,14 +65,14 @@ export function tagHit(tag: UserTag): SearchHit {
 }
 
 function newTagHit(name: string): SearchHit {
-  return { ref: { kind: 'tags.tag', id: `${NEW_TAG}${name}` }, title: name, subtitle: t('tags.new'), icon: 'plus' };
+  return { ref: { kind: 'tags.tag', id: `${NEW_TAG}${name}` }, title: name, subtitle: t('core.tags.new'), icon: 'plus' };
 }
 
 function tagsProvider(tags: Promise<readonly UserTag[]>): SearchProvider {
   return {
     id: 'shell.user-tags',
     section: 'shell',
-    label: 'tags.label',
+    label: 'core.tags.label',
     search: async (_query, text, { limit }) => {
       const needle = text.trim().toLowerCase();
       return (await tags)
@@ -164,9 +164,9 @@ export interface UserTagFieldProps {
 export function UserTagField({ tags, label, hint, placeholder, onChange }: Readonly<UserTagFieldProps>) {
   return (
     <Picker
-      label={label ?? t('tags.label')}
+      label={label ?? t('core.tags.label')}
       hint={hint}
-      placeholder={placeholder ?? t('tags.placeholder')}
+      placeholder={placeholder ?? t('core.tags.placeholder')}
       providers={tags.providers}
       multiple
       minChars={0}
@@ -176,7 +176,7 @@ export function UserTagField({ tags, label, hint, placeholder, onChange }: Reado
         onChange?.(next);
       }}
       freeEntry={tags.freeEntry}
-      error={tags.failed ? t('tags.failed') : null}
+      error={tags.failed ? t('core.tags.failed') : null}
     />
   );
 }

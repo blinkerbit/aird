@@ -1,38 +1,12 @@
 // Attachments: their download links (the server always sends them as
-// downloads), icons and sizes, saving into Files, and "download all" as one
-// zip built on the page.
+// downloads), saving into Files, and "download all" as one zip built on the
+// page. Icons and sizes come from @lib/files.
 import { getEngine } from '@engine';
 import type { MailFileSaved } from '@contracts/wire.generated';
 import type { EmailBodyPart } from '../data/types';
 
 export function downloadUrl(account: string, blobId: string, name: string): string {
   return `/api/mail/download/${encodeURIComponent(account)}/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'attachment')}`;
-}
-
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
-}
-
-export function fileIcon(type: string, name: string): string {
-  const lower = type.toLowerCase();
-  if (lower.startsWith('image/')) return 'image';
-  if (lower.startsWith('video/')) return 'film';
-  if (lower.startsWith('audio/')) return 'music';
-  if (lower === 'application/pdf' || /\.pdf$/i.test(name)) return 'file-text';
-  if (/zip|compressed|x-tar|gzip|x-7z|rar/.test(lower)) return 'file-archive';
-  if (/spreadsheet|excel|csv/.test(lower) || /\.(?:xlsx?|ods|csv)$/i.test(name)) return 'file-spreadsheet';
-  if (/presentation|powerpoint/.test(lower) || /\.(?:pptx?|odp)$/i.test(name)) return 'presentation';
-  if (/calendar/.test(lower) || /\.ics$/i.test(name)) return 'calendar';
-  if (/vcard/.test(lower) || /\.vcf$/i.test(name)) return 'contact';
-  return 'file';
 }
 
 /** An image the body most likely shows itself: inline, with a Content-ID. */

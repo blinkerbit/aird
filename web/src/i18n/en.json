@@ -136,5 +136,15 @@
   "tags.label": "Tags",
   "tags.placeholder": "Add tags",
   "tags.new": "New tag",
-  "tags.failed": "Couldn't load your tags. You can still type a new one."
+  "tags.failed": "Couldn't load your tags. You can still type a new one.",
+  "files.home": "My files",
+  "files.where": "Folder",
+  "files.loading": "Loading files…",
+  "files.failed": "Couldn't load your files",
+  "files.empty": "This folder is empty",
+  "files.noFolders": "No folders in here. Save here, or go back up.",
+  "files.noMatch": "Nothing in this folder matches",
+  "files.filter": "Filter this folder",
+  "files.saveHere": "Save here",
+  "files.pickNamed": "Pick {name}"
 }

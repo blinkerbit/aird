@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '@shell';
-import { attachFromFiles, splitPicked } from './FilesPicker';
+import { attachFromFiles, splitPicked } from './from-files';
 
 const fake = vi.hoisted(() => ({ toasts: [] as { message: string; tone?: string }[] }));
 
