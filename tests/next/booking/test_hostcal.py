@@ -139,7 +139,7 @@ def test_free_busy_expands_the_hosts_own_events():
         BusyTime(datetime(2026, 12, 17, 4, 0, tzinfo=UTC), datetime(2026, 12, 17, 4, 30, tzinfo=UTC), "x@y"),  # every week
     ]
     names = [name for name, _ in fake.calls]
-    assert "Principal/getAvailability" not in names  # UTC all-day events, declines counted
+    assert "Principal/getAvailability" not in names  # see StalwartHostCalendar's docstring
     assert ("CalendarEvent/get", {"accountId": "c", "ids": ["c", "d", "f", "s", "w"], "properties": None}) in fake.calls
     assert busy_pairs(busy, ignore_uid="x@y") == [(busy[0].start, busy[0].end)]
 

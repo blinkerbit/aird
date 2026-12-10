@@ -34,15 +34,21 @@ returns `BusyTime(start, end, uid, tentative)`, read as *person*:
   by the person (any of their `ParticipantIdentity` addresses). Tentative: status
   tentative, or not answered yet.
 * Calendars count as `includeInAvailability` says (`all`, `attending`, `none`).
-* *zone* places floating and all-day events. The default is the default
-  calendar's `timeZone`, else UTC.
+* Floating and all-day events take their calendar's `timeZone` (as Stalwart
+  does), else *zone*, else the default calendar's, else UTC.
 
 Booking's host free/busy uses it. Compared with Stalwart's own
 `Principal/getAvailability` on staging, both agree on repeats (including series
-from 2000 on), exclusions, moved instances, free, tentative and `none`
-calendars. Stalwart, though, places all-day events from UTC midnight to
-midnight and lists declined meetings as `unavailable`
-(`tests/next/calendar/test_staging.py`).
+from 2000 on), exclusions, moved instances, free, tentative, `none` calendars
+and calendars with a time zone. Stalwart, though:
+
+* places floating and all-day events in UTC on a calendar without a time zone
+  (the default for a new account), where Aird uses the zone it is given;
+* ignores RFC 8984's plural `recurrenceRules` (it keeps them but treats the event
+  as a single one), where Aird expands them. Write `recurrenceRule`;
+* lists declined meetings as `unavailable`.
+
+See `tests/next/calendar/test_staging.py`.
 
 A free/busy endpoint for other people (`/api/calendar/freebusy` or `/busy`)
 would be a thin handler over `busy_times`. It waits on the user's decision.

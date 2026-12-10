@@ -1,8 +1,10 @@
 """Busy times, read as each person: their own events, with repeats expanded by Aird.
 
-Stalwart's ``Principal/getAvailability`` expands repeats as well, but it places
-floating and all-day events (a day off) in UTC and lists declined meetings as
-busy (``unavailable``); see ``tests/next/calendar/test_staging.py``. So each
+Stalwart's ``Principal/getAvailability`` expands repeats as well, but on a
+calendar without a time zone (the default for a new account) it places floating
+and all-day events (a day off) in UTC. It also ignores RFC 8984's plural
+``recurrenceRules`` and lists declined meetings as busy (``unavailable``); see
+``tests/next/calendar/test_staging.py``. So each
 worker keeps a trimmed copy of a person's events, loaded once and then kept
 current with ``CalendarEvent/changes`` (cheap when nothing changed), and
 expands them with :mod:`aird.next.calendar.recurrence`. Events are always read with
@@ -143,6 +145,14 @@ def counts_for(event: Mapping[str, Any], calendars: Mapping[str, str], addresses
     return False
 
 
+def calendar_zone(event: Mapping[str, Any], zones: Mapping[str, str]) -> str | None:
+    """The time zone of the event's calendar, if one is set (the first by id when it is in several)."""
+    ids = event.get("calendarIds")
+    if not isinstance(ids, Mapping):
+        return None
+    return next((zones[cid] for cid in sorted(ids) if ids[cid] and zones.get(cid)), None)
+
+
 def busy_from(
     events: Iterable[Mapping[str, Any]],
     start: datetime,
@@ -151,14 +161,19 @@ def busy_from(
     calendars: Mapping[str, str] | None = None,
     addresses: Iterable[str] = (),
     zone: tzinfo | str | None = None,
+    zones: Mapping[str, str] | None = None,
 ) -> list[BusyTime]:
-    """Busy times in ``[start, end)`` from a person's events, sorted (not merged)."""
+    """Busy times in ``[start, end)`` from a person's events, sorted (not merged).
+
+    Floating and all-day events take their calendar's time zone (*zones*, by
+    calendar id), else *zone*, like Stalwart and the JMAP Calendars spec.
+    """
     mine = frozenset(_plain(a) for a in addresses if a)
     out: list[BusyTime] = []
     for event in events:
         if not counts_for(event, calendars or {}, mine):
             continue
-        for instance in recurrence.instances(event, start, end, zone=zone):
+        for instance in recurrence.instances(event, start, end, zone=calendar_zone(event, zones or {}) or zone):
             busy, tentative = busy_state(instance.props, mine)
             if busy and instance.end > instance.start:
                 uid = event.get("uid") if isinstance(event.get("uid"), str) else None
@@ -178,6 +193,7 @@ class EventStore:
         self.state: str | None = None
         self.events: dict[str, dict[str, Any]] = {}
         self.calendars: dict[str, str] = {}
+        self.zones: dict[str, str] = {}  # calendar id -> its timeZone, when set and known
         self.addresses: frozenset[str] = frozenset()
         self.zone: str | None = None
         self.checked = 0.0
@@ -291,10 +307,14 @@ class EventStore:
     def _load_calendars(self, jmap: PersonJmap, person: str, session: Session) -> None:
         got = jmap.request(session, [("Calendar/get", {"accountId": session.account_id}, "c")])
         calendars: dict[str, str] = {}
+        zones: dict[str, str] = {}
         for item in (got.get("Calendar/get") or {}).get("list") or []:
             if isinstance(item, dict) and item.get("id"):
                 mode = item.get("includeInAvailability")
                 calendars[str(item["id"])] = mode if mode in ("all", "attending", "none") else "all"
+                name = item.get("timeZone")
+                if recurrence.known_zone(name) is not None:
+                    zones[str(item["id"])] = name
         addresses = {_plain(session.address)} if session.address else set()
         try:
             identities = jmap.request(session, [("ParticipantIdentity/get", {"accountId": session.account_id}, "p")])
@@ -309,6 +329,7 @@ class EventStore:
             if exc.reason != "rejected":
                 raise
         self.calendars = calendars
+        self.zones = zones
         self.addresses = frozenset(a for a in addresses if a)
         self.zone = session.calendar_zone
         self.calendars_checked = time.monotonic()
@@ -338,8 +359,8 @@ class BusyReader:
         with store.lock:
             store.sync(self.jmap, person, fresh=fresh)
             events = list(store.events.values())
-            calendars, addresses, own_zone = dict(store.calendars), store.addresses, store.zone
-        return busy_from(events, start, end, calendars=calendars, addresses=addresses, zone=zone or own_zone)
+            calendars, zones, addresses, own_zone = dict(store.calendars), dict(store.zones), store.addresses, store.zone
+        return busy_from(events, start, end, calendars=calendars, addresses=addresses, zone=zone or own_zone, zones=zones)
 
     def changed(self, person: str) -> None:
         """Aird just wrote to *person*'s calendar: the next read asks for changes, however new the copy."""
@@ -371,9 +392,10 @@ def busy_times(
 ) -> list[BusyTime]:
     """*person*'s busy times in ``[start, end)`` (aware datetimes), read as them. Blocking.
 
-    *zone* places floating and all-day events (default: their default calendar's
-    zone, else UTC). *fresh* asks Stalwart for changes now instead of using a copy
-    up to :data:`CHECK_EVERY` seconds old. Raises :class:`JmapError`.
+    Floating and all-day events take their calendar's time zone, else *zone*, else
+    the default calendar's, else UTC. *fresh* asks Stalwart for changes now
+    instead of using a copy up to :data:`CHECK_EVERY` seconds old. Raises
+    :class:`JmapError`.
     """
     return reader().busy_times(person, start, end, zone=zone, fresh=fresh)
 
