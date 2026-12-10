@@ -57,6 +57,7 @@ from aird.db.shares import list_files_for_tag_share, share_covers_relative_path
 from aird import constants as constants_module
 from aird.cloud import CloudProviderError
 from aird.handlers.view_handlers import MainHandler
+from aird.next.hooks import served_by
 
 # ---------------------------------------------------------------------------
 # Helpers for share creation (reduce cognitive complexity)
@@ -964,6 +965,9 @@ class TokenVerificationHandler(BaseHandler):
     @require_db
     def get(self, sid):
         """Show token verification page — or redirect if no token is needed."""
+        # The new web app's guest page, for people (and guests) it is on for.
+        if served_by("aird.next.share.guest", "serve_verify", self, sid):
+            return
         share = self.get_service("share_service").get_share(self.db_conn, sid)
         if not share:
             self.set_status(404)
@@ -1029,6 +1033,9 @@ class TokenVerificationHandler(BaseHandler):
 class SharedListHandler(BaseHandler):
     @require_db
     def get(self, sid):
+        # The new web app's guest page (it keeps the files-json block aird-cli reads).
+        if served_by("aird.next.share.guest", "serve_list", self, sid):
+            return
         share = self.get_service("share_service").get_share(self.db_conn, sid)
         if not share:
             self.set_status(404)
