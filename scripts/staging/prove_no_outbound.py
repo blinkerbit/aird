@@ -1,4 +1,4 @@
-"""Prove the staging Stalwart cannot deliver mail off the box.
+"""Prove that no mail leaves the box through the staging Stalwart, and Aird reaches nothing past loopback.
 
     kit.sh prove-no-outbound [<checkout>]
 
@@ -19,18 +19,33 @@ both hold for every probe recipient:
   looked up (no MX or DNS error), so the routing rule sent it nowhere.
 
 Finally it cancels its probe messages and deletes any probe copies from ana's
-mailbox. Exit 0 = proven, 1 = mail could leave, 2 = could not run the probe.
+mailbox.
+
+Then it checks Aird itself. The kit's launcher logs every try Aird makes to reach
+past loopback (``<state>/run/outbound.log``: Python's audit events for socket
+connects, send-tos and name lookups, in every worker). With fake LiveKit
+(``AIRD_STAGING_FAKE_LIVEKIT=1`` on up.sh) it first places a call over Aird's own
+API, through the edge: ana calls ben in their chat and ben declines, so no
+missed-call note is left. Aird must point the browser at the dead-end port and
+sign the token with the kit's dummy key. Aird stayed home when the log is empty.
+
+Exit 0 = proven, 1 = mail or Aird could leave, 2 = could not run a probe.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
+import http.cookiejar
 import json
 import secrets
 import smtplib
 import ssl
 import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
@@ -44,6 +59,7 @@ PROBES_SMTP = ["probe-smtp@example.net"]
 PROBE_RELAY = "probe-relay@example.org"
 MAIL_USING = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"]
 WAIT_SECONDS = 90
+CALL_SETTLE_SECONDS = 3  # a call's invites and pushes go out on Aird's own threads
 
 
 class ProbeError(Exception):
@@ -245,9 +261,134 @@ def prove(users_file, domain: str) -> int:
     return 1
 
 
-def main(kit) -> int:
-    try:
-        return prove(kit.state / "users.json", kit.domain)
-    except (ProbeError, sa.StalwartAdminError, OSError, smtplib.SMTPException, KeyError, StopIteration) as exc:
-        print(f"could not run the probe: {type(exc).__name__}: {exc}", file=sys.stderr)
+# ---- Aird itself ---------------------------------------------------------------------------
+
+class _Person:
+    """A seeded person signed in through the kit's edge, like a browser."""
+
+    def __init__(self, base_url: str, username: str):
+        self.base = base_url
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.xsrf = ""
+        self.send("GET", f"/__staging/login?user={username}&rd=/files/")
+        self.xsrf = next((c.value for c in self.jar if c.name == "_xsrf"), "")
+        if not self.xsrf:
+            raise ProbeError(f"could not sign in as {username} at {base_url}")
+
+    def send(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+        headers = {"Accept": "application/json"}
+        if method != "GET":
+            headers.update({"X-XSRFToken": self.xsrf, "Content-Type": "application/json"})
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
+        try:
+            with self.opener.open(request, timeout=30) as response:
+                status, payload = response.status, response.read()
+        except urllib.error.HTTPError as exc:
+            status, payload = exc.code, exc.read()
+        try:
+            parsed = json.loads(payload)
+        except ValueError:
+            parsed = {}
+        return status, parsed if isinstance(parsed, dict) else {}
+
+
+def _signed_with(token: str, secret: str) -> bool:
+    """True for an HS256 JWT signed with ``secret``."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        return False
+    digest = hmac.new(secret.encode(), f"{parts[0]}.{parts[1]}".encode(), hashlib.sha256).digest()
+    return hmac.compare_digest(base64.urlsafe_b64encode(digest).rstrip(b"=").decode(), parts[2])
+
+
+def _outbound(log, offset: int = 0) -> list[dict]:
+    with open(log, "rb") as handle:
+        handle.seek(offset)
+        lines = handle.read().splitlines()
+    entries = []
+    for line in lines:
+        try:
+            entries.append(json.loads(line))
+        except ValueError:
+            entries.append({"event": "unreadable line", "host": line.decode(errors="replace")[:200]})
+    return entries
+
+
+def _describe(entry: dict) -> str:
+    port = "" if entry.get("port") is None else f":{entry['port']}"
+    return (f"{entry.get('event')} {entry.get('host')}{port} from {entry.get('from', '?')} "
+            f"(pid {entry.get('pid', '?')}, {entry.get('at', '?')})")
+
+
+def call_probe(kit, log) -> list[tuple[bool, str]]:
+    """Ana calls ben and ben declines, over Aird's API. Aird must stay on loopback meanwhile."""
+    ana, ben = _Person(kit.base_url, "ana"), _Person(kit.base_url, "ben")
+    status, listing = ana.send("GET", "/api/chat/conversations")
+    chat = next((c.get("id") for c in listing.get("conversations") or []
+                 if c.get("kind") == "dm" and c.get("peer_username") == "ben"), None)
+    if status != 200 or not chat:
+        raise ProbeError(f"ana's chat with ben was not found (HTTP {status}); run up.sh --seed")
+    offset = log.stat().st_size
+    status, call = ana.send("POST", f"/api/chat/conversations/{chat}/call", {"mode": "audio"})
+    if status != 200:
+        raise ProbeError(f"ana could not start a call: HTTP {status} {json.dumps(call)[:200]}")
+    call_id = str(call.get("call_id") or "")
+    declined, _ = ben.send("POST", f"/api/chat/conversations/{chat}/call/signal",
+                           {"type": "call_decline", "call_id": call_id})
+    time.sleep(CALL_SETTLE_SECONDS)
+    fake = kit.livekit_env()
+    during = _outbound(log, offset)
+    return [
+        (call.get("url") == fake["LIVEKIT_URL"],
+         f"ana called ben (call {call_id}); Aird sent her browser to {call.get('url')}, the dead end"),
+        (_signed_with(str(call.get("token") or ""), fake["LIVEKIT_API_SECRET"]),
+         "Aird signed the call token itself, with the kit's dummy key"),
+        (declined == 200, f"ben declined (HTTP {declined}), which leaves no missed-call note"),
+        (not during, f"during the call Aird tried to reach past loopback {len(during)} time(s)" if during
+         else "during the call Aird made no connect, send or lookup past loopback"),
+    ]
+
+
+def prove_aird(kit) -> int:
+    log = kit.run / "outbound.log"
+    if not kit.running()["aird"]:
+        print("Aird is not running, so it was not checked")
+        return 0
+    if not log.is_file():
+        print(f"no {log}: an older kit started this Aird. Run up.sh, which restarts it")
         return 2
+    results: list[tuple[bool, str]] = []
+    if kit.livekit == "fake":
+        results += call_probe(kit, log)
+    else:
+        print("call probe skipped: LiveKit is off (up.sh without AIRD_STAGING_FAKE_LIVEKIT=1)")
+    entries = _outbound(log)
+    results += [(False, f"Aird reached past loopback: {_describe(e)}") for e in entries]
+    if not entries:
+        results.append((True, f"{log.name} is empty: no connect, send or lookup past loopback since Aird started"))
+    for ok, line in results:
+        print(("  ok   " if ok else "  FAIL ") + line)
+    if all(ok for ok, _ in results):
+        print("PROVEN: Aird made no try to reach past loopback" + (", a call included" if kit.livekit == "fake" else ""))
+        return 0
+    print("NOT PROVEN: see FAIL lines above")
+    return 1
+
+
+def main(kit) -> int:
+    codes = []
+    print("Mail, through the staging Stalwart:")
+    try:
+        codes.append(prove(kit.state / "users.json", kit.domain))
+    except (ProbeError, sa.StalwartAdminError, OSError, smtplib.SMTPException, KeyError, StopIteration) as exc:
+        print(f"could not run the mail probe: {type(exc).__name__}: {exc}", file=sys.stderr)
+        codes.append(2)
+    print("\nAird itself (the launcher's outbound log):")
+    try:
+        codes.append(prove_aird(kit))
+    except (ProbeError, OSError) as exc:
+        print(f"could not run the Aird probe: {type(exc).__name__}: {exc}", file=sys.stderr)
+        codes.append(2)
+    return 1 if 1 in codes else max(codes)

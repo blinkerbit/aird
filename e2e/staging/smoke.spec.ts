@@ -1,6 +1,6 @@
 // Smoke test of the staging kit with today's UI: the fake Authentik edge signs
-// people in and lets guests into booking, the seed is there, and seeded mail is
-// reachable through Aird.
+// people in and lets guests into booking, the seed is there, seeded mail is
+// reachable through Aird, and calls are on only with the kit's fake LiveKit.
 import { expect, test } from '@playwright/test';
 import { signIn, xsrfToken } from './auth';
 import { kitInfo, stagingBaseURL } from './kit';
@@ -25,8 +25,18 @@ test('ana sees her seeded chats', async ({ page }) => {
   await expect(page).toHaveTitle(/Chat · Aird/);
   const list = page.getByRole('complementary');
   for (const name of ['Q3 planning', 'Ben Brooks', 'Cleo Chen', 'Adam Admin']) {
-    await expect(list.getByText(name).filter({ visible: true }).first()).toBeVisible();
+    // The list loads after the page. Under load on this shared server (production,
+    // other sessions' tests) the phone profile has needed more than 5 s.
+    await expect(list.getByText(name).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
   }
+});
+
+// AIRD_STAGING_FAKE_LIVEKIT=1 on up.sh turns calls on (LiveKit is the slot's dead
+// end, so nobody can join); without it Aird says calls are not configured.
+test("calls follow the kit's LiveKit choice", async ({ page }) => {
+  await signIn(page, 'ana', '/files/');
+  const ring = await page.request.get('/api/chat/call-ring', { headers: { Accept: 'application/json' } });
+  expect(ring.status()).toBe(kitInfo().livekit === 'fake' ? 200 : 503);
 });
 
 test('ana reads seeded mail through Aird', async ({ page }) => {

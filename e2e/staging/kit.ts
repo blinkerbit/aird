@@ -16,6 +16,12 @@ export interface KitInfo {
   /** The same edge over TLS and HTTP/2; its certificate is Caddy's internal CA, so set ignoreHTTPSErrors. */
   base_url_tls: string;
   ports: { edge: number; aird: number; fake_authentik: number; edge_tls: number; dead_end: number };
+  /**
+   * 'fake' after `AIRD_STAGING_FAKE_LIVEKIT=1 scripts/staging/up.sh`: calls ring,
+   * and LiveKit is the dead-end port, so nobody can join. 'off' (or absent, from
+   * an older kit): Aird answers 503 to calls.
+   */
+  livekit?: 'fake' | 'off';
   mail_domain: string;
   shared_mailbox: string;
   stalwart: { http: string; smtp: string; submission_tls: string; imaps: string };
