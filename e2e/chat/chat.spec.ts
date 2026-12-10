@@ -1,7 +1,7 @@
 // Normal chat between two browsers in the new UI: an encrypted message each
 // way, read receipts, a reply, a reaction, an edit and typing.
-import { expect, test } from '@playwright/test';
-import { chooseChatUi, directChatId, composer, seat, send, unique, type Seat } from './helpers';
+import { test } from '@playwright/test';
+import { expect, chooseChatUi, directChatId, composer, seat, send, unique, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 

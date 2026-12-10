@@ -1,8 +1,14 @@
 // Shared steps for chat's end-to-end tests: switch people to the new chat,
 // give each person their own browser, find their direct chat.
-import { expect, type Browser, type BrowserContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
+import { expect as playwrightExpect, type Browser, type BrowserContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 import { signIn, signInRequest, xsrfToken } from '../staging/auth';
 import { stagingBaseURL, type Person } from '../staging/kit';
+
+/**
+ * The server is shared with production: a page load or a save can take
+ * seconds, so checks wait up to 15 s (the default is 5 s). The specs use this.
+ */
+export const expect = playwrightExpect.configure({ timeout: 15_000 });
 
 type Playwright = PlaywrightWorkerArgs['playwright'];
 

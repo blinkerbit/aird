@@ -1,8 +1,8 @@
 // A call's signalling between two browsers: Ana calls Ben, Ben's page rings
 // with the new popup, Ben declines and Ana's call ends. Media never flows
 // (staging has no LiveKit server); this checks the call_* messages and the UI.
-import { expect, test } from '@playwright/test';
-import { chooseChatUi, directChatId, seat, type Seat } from './helpers';
+import { test } from '@playwright/test';
+import { expect, chooseChatUi, directChatId, seat, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 

@@ -1,7 +1,7 @@
 // The old chat page and the new one, open side by side for the same person:
 // each shows what the other sent (same wire, same keys in this browser).
-import { expect, test } from '@playwright/test';
-import { chooseChatUi, composer, directChatId, seat, send, unique, type Seat } from './helpers';
+import { test } from '@playwright/test';
+import { expect, chooseChatUi, composer, directChatId, seat, send, unique, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 

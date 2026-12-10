@@ -1,7 +1,7 @@
 // Enhanced Secure Chat between two browsers in the new UI: invite, accept,
 // a message each way, end.
-import { expect, test } from '@playwright/test';
-import { chooseChatUi, composer, seat, send, unique, type Seat } from './helpers';
+import { test } from '@playwright/test';
+import { expect, chooseChatUi, composer, seat, send, unique, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 

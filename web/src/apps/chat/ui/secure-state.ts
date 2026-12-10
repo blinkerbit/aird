@@ -26,8 +26,37 @@ export const secureReady = signal(false);
 export const secureLoaded = signal(false);
 
 const TYPING_MS = 1600;
+/** How long a started Secure Chat waits for the server to name its room before it stops trying to open it. */
+const OPEN_WAIT_MS = 20_000;
 let booted: Promise<boolean> | null = null;
 let queued = false;
+/**
+ * The room asked for with startSecure: the engine has a new room only once the
+ * server answers the invite. It opens then, unless the person has gone to
+ * another page meanwhile (the dock starts rooms from any page).
+ */
+let opening: { readonly peer: string; readonly until: number; readonly page: string } | null = null;
+
+function currentPage(): string {
+  return globalThis.location.pathname;
+}
+
+function waitingFor(peer: string): boolean {
+  return opening?.peer === peer;
+}
+
+function openStarted(rooms: readonly SecureRoom[]): void {
+  const wanted = opening;
+  if (!wanted) return;
+  if (Date.now() > wanted.until || currentPage() !== wanted.page) {
+    opening = null;
+    return;
+  }
+  const room = rooms.find((r) => r.peer === wanted.peer);
+  if (!room) return;
+  opening = null;
+  navigate(`/chat?secure=${encodeURIComponent(room.roomId)}`);
+}
 
 function mirror(): void {
   const snap = secureSnapshot();
@@ -35,6 +64,7 @@ function mirror(): void {
     secureRooms.value = snap.rooms;
     secureViewing.value = snap.viewing;
   });
+  openStarted(snap.rooms);
 }
 
 function refresh(): void {
@@ -50,6 +80,8 @@ function refresh(): void {
 export function bootSecure(): Promise<boolean> {
   booted ??= (async () => {
     setSecureFailHandler((text) => {
+      // A start that failed has no room coming.
+      opening = null;
       toast({ message: text, tone: 'error' });
       return true;
     });
@@ -84,13 +116,14 @@ async function engine() {
   return found;
 }
 
+/** Invite someone (or reopen the room with them); the room opens as soon as the engine has it. */
 export async function startSecure(peer: string): Promise<void> {
   const e = await engine();
+  opening = { peer, until: Date.now() + OPEN_WAIT_MS, page: currentPage() };
   await e.start(peer);
-  refresh();
-  const room = secureSnapshot().rooms.find((r) => r.peer === peer);
-  if (room) navigate(`/chat?secure=${encodeURIComponent(room.roomId)}`);
-  else toast({ message: t('chat.secure.invited', { name: peer }), tone: 'info' });
+  mirror();
+  // A new room: the server names it in a moment, and it opens then.
+  if (waitingFor(peer)) toast({ message: t('chat.secure.invited', { name: peer }), tone: 'info' });
 }
 
 export async function secureAccept(roomId: string): Promise<void> {

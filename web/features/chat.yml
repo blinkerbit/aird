@@ -2136,7 +2136,14 @@ items:
     sources:
       - A
     status: done
-    test: e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk and end
+    test: >-
+      e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk and end;
+      web/src/apps/chat/ui/secure-state.test.ts › starting an Enhanced Secure Chat › says the invite
+      went out, then opens the room once the server names it;
+      web/src/apps/chat/ui/secure-state.test.ts › starting an Enhanced Secure Chat › opens a room
+      that is already there at once; web/src/apps/chat/ui/secure-state.test.ts › starting an
+      Enhanced Secure Chat › leaves the person where they went if they moved on before the room was
+      ready
     detail: |-
       - From the DM header ⋯, the row ⋯ or the context menu (pages/chat.js:1233, 1428, 5785;
         chat-secret.js:1651-1684).
