@@ -1,0 +1,128 @@
+{
+  "$comment": "Share wire types proposed for aird/next/contracts/wire.schema.json (definitions to add as they are). Until the foundation adds them, tests/next/share validates replies against these merged with the shared definitions.",
+  "definitions": {
+    "ShareReceivedSource": {
+      "title": "ShareReceivedSource",
+      "description": "Where a received file came from: a chat message, a share that names you, an email, or someone's tag you are a member of.",
+      "type": "string",
+      "enum": ["chat", "share", "mail", "tag"]
+    },
+    "ShareReceivedItem": {
+      "title": "ShareReceivedItem",
+      "description": "One file (or a shared folder or tag) someone sent you. key is stable: your tags on it are stored under it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "source", "name", "sender", "size", "when", "detail", "href", "tagIds"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 400, "pattern": "^(chat|share|mail|tag):" },
+        "source": { "$ref": "#/definitions/ShareReceivedSource" },
+        "name": { "type": "string" },
+        "sender": { "type": "string", "description": "Username, or an email address for mail." },
+        "senderName": { "type": "string", "description": "The sender's display name (mail), when it differs from sender." },
+        "size": { "type": "integer", "minimum": 0, "description": "Bytes; 0 when unknown (shares, tags)." },
+        "when": { "type": "string", "description": "When it was sent (ISO 8601); empty when unknown." },
+        "detail": { "type": "string", "description": "The email's subject, the folder the file is in, or the tag's name." },
+        "href": { "type": "string", "description": "Where it opens: a download, a share page, an email in Mail or a folder in Files." },
+        "tagIds": { "type": "array", "maxItems": 20, "items": { "type": "integer" } },
+        "kind": { "type": "string", "enum": ["file", "folder", "collection"] },
+        "shareId": { "type": "string" },
+        "shareUrl": { "type": "string" },
+        "canEdit": { "type": "boolean", "const": true, "description": "Present when you may add and remove the share's files." },
+        "conversationId": { "type": "string" },
+        "messageId": { "type": "string" }
+      }
+    },
+    "ShareReceivedList": {
+      "title": "ShareReceivedList",
+      "description": "GET /api/share/received: chat, share and tag items, newest first (at most 400). mail says whether ?from=mail is worth asking.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "truncated", "mail"],
+      "properties": {
+        "items": { "type": "array", "maxItems": 400, "items": { "$ref": "#/definitions/ShareReceivedItem" } },
+        "truncated": { "type": "boolean" },
+        "mail": { "type": "string", "enum": ["ok", "off"] }
+      }
+    },
+    "ShareReceivedMail": {
+      "title": "ShareReceivedMail",
+      "description": "GET /api/share/received?from=mail: attachments others mailed you.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "mail"],
+      "properties": {
+        "items": { "type": "array", "maxItems": 400, "items": { "$ref": "#/definitions/ShareReceivedItem" } },
+        "mail": { "const": "ok" }
+      }
+    },
+    "ShareReceivedTagsPut": {
+      "title": "ShareReceivedTagsPut",
+      "description": "PUT /api/share/received/tags: the whole list of your tags on one received item.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "tagIds"],
+      "properties": {
+        "key": { "type": "string" },
+        "tagIds": { "type": "array", "maxItems": 20, "items": { "type": "integer" } }
+      }
+    },
+    "ShareReceivedTags": {
+      "title": "ShareReceivedTags",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "tagIds"],
+      "properties": {
+        "key": { "type": "string" },
+        "tagIds": { "type": "array", "items": { "type": "integer" } }
+      }
+    },
+    "ShareReceivedHidden": {
+      "title": "ShareReceivedHidden",
+      "description": "POST /api/share/received/hide {key}: a chat file is off your list (the chat keeps it).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "hidden"],
+      "properties": {
+        "key": { "type": "string" },
+        "hidden": { "const": true }
+      }
+    },
+    "ShareP2PAccess": {
+      "title": "ShareP2PAccess",
+      "description": "GET /api/share/p2p/access?room=: P2P is on and the access policy lets you use it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok"],
+      "properties": { "ok": { "const": true } }
+    },
+    "ShareGuestFile": {
+      "title": "ShareGuestFile",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "size", "modified"],
+      "properties": {
+        "path": { "type": "string" },
+        "size": { "type": ["integer", "null"], "minimum": 0, "description": "Null when the file is missing." },
+        "modified": { "type": ["integer", "null"], "description": "Unix seconds." }
+      }
+    },
+    "ShareGuestData": {
+      "title": "ShareGuestData",
+      "description": "The share page's <script id=\"share-json\"> block (the guest app reads it; files-json stays a plain list of paths for aird-cli).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "id", "kind", "tag", "expires", "canEdit", "signedIn", "owner", "files"],
+      "properties": {
+        "v": { "const": 1 },
+        "id": { "type": "string" },
+        "kind": { "type": "string", "enum": ["static", "dynamic", "tag"] },
+        "tag": { "type": "string" },
+        "expires": { "type": "string" },
+        "canEdit": { "type": "boolean" },
+        "signedIn": { "type": "boolean" },
+        "owner": { "type": "string", "description": "Who shared it; empty for guests." },
+        "files": { "type": "array", "items": { "$ref": "#/definitions/ShareGuestFile" } }
+      }
+    }
+  }
+}

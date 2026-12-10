@@ -1,0 +1,696 @@
+/* Share: the signed-in screens (.share-*), the P2P view both pages use
+   (.share-p2p-*, .share-drop, .share-qr) and the shared-link guest pages
+   (.share-guest-*, public/share). Theme tokens only. */
+
+/* ── Signed-in screen ───────────────────────────────────────────────────── */
+.share-screen {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+.share-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem 0.5rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+.share-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.share-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+.share-offline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: color-mix(in oklab, var(--color-warning) 14%, var(--color-base-100));
+  font-size: 0.875rem;
+}
+.share-panel {
+  flex: 1;
+  min-height: 0;
+}
+.share-panel[hidden] {
+  display: none;
+}
+.share-panes {
+  height: 100%;
+}
+.share-muted {
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.share-subhead {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* Lists */
+.share-list-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.5rem;
+}
+.share-path-filter,
+.share-mail-note {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+  font-size: 0.875rem;
+}
+.share-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.25rem;
+}
+.share-group-switch {
+  margin-inline-start: auto;
+}
+.share-group-head {
+  padding: 0.5rem 0.5rem 0.25rem;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.share-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.share-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: var(--radius-field, 0.5rem);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.share-row:hover {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.share-row-open,
+.share-row-open:hover {
+  background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+}
+.share-row-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  border-radius: inherit;
+  text-align: start;
+}
+.share-row-main:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.share-row-main:disabled {
+  cursor: default;
+}
+.share-row-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.share-row-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+.share-row-detail {
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-row-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.125rem;
+}
+.share-row-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding-inline-end: 0.25rem;
+}
+
+/* The open share */
+.share-detail {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  gap: 1rem;
+  overflow: auto;
+  padding: 1rem;
+}
+.share-detail-center {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}
+.share-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.share-detail-title {
+  overflow: hidden;
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box, 0.75rem);
+  background: var(--color-base-100);
+}
+.share-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.share-code-row > :first-child {
+  min-width: 12rem;
+  flex: 1;
+}
+.share-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+  font-size: 0.875rem;
+}
+.share-facts dt {
+  color: var(--fg-muted);
+}
+.share-save-row {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  background: var(--color-base-100);
+}
+.share-pathlist {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.share-pathlist-scroll {
+  max-height: 18rem;
+  overflow: auto;
+}
+.share-pathlist-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+  border-radius: var(--radius-field, 0.5rem);
+}
+.share-pathlist-row:hover {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.share-pathlist-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-pathlist-where {
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The share form and dialogs */
+.share-form,
+.share-create,
+.share-made,
+.share-add {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.share-form-people {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.share-form-problem {
+  color: var(--fg-error);
+  font-size: 0.875rem;
+}
+.share-form-expiry,
+.share-form-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+}
+.share-form-more > summary {
+  cursor: pointer;
+  color: var(--fg-accent);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.share-form-more[open] > summary {
+  margin-bottom: 0.75rem;
+}
+.share-form-more > :not(summary) + :not(summary) {
+  margin-top: 0.75rem;
+}
+.share-create-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.share-create-files-head,
+.share-p2p-files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.share-made-lead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.share-made-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* ── Notices (both pages) ───────────────────────────────────────────────── */
+.share-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box, 0.75rem);
+  font-size: 0.875rem;
+}
+.share-notice-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.share-notice-info {
+  background: color-mix(in oklab, var(--color-info) 10%, var(--color-base-100));
+}
+.share-notice-warning {
+  background: color-mix(in oklab, var(--color-warning) 14%, var(--color-base-100));
+}
+.share-notice-error {
+  background: color-mix(in oklab, var(--color-error) 10%, var(--color-base-100));
+}
+
+/* ── P2P (both pages) ───────────────────────────────────────────────────── */
+.share-p2p-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+}
+.share-p2p {
+  display: flex;
+  width: 100%;
+  max-width: 48rem;
+  flex-direction: column;
+  gap: 1rem;
+  margin-inline: auto;
+}
+.share-p2p-lead,
+.share-p2p-who,
+.share-p2p-status,
+.share-p2p-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.share-p2p-lead {
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.share-p2p-status {
+  font-weight: 500;
+}
+.share-p2p-panel {
+  padding-top: 1rem;
+}
+.share-p2p-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.share-p2p-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.share-drop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1.5rem 1rem;
+  border: 2px dashed color-mix(in oklab, var(--color-base-content) 22%, transparent);
+  border-radius: var(--radius-box, 0.75rem);
+  text-align: center;
+}
+.share-drop-compact {
+  flex-direction: row;
+  justify-content: center;
+  padding: 0.5rem 1rem;
+  border-width: 1px;
+}
+.share-drop-text {
+  color: var(--fg-muted);
+}
+.share-p2p-files ul {
+  display: flex;
+  flex-direction: column;
+  margin-top: 0.5rem;
+}
+.share-p2p-file {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.25rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+}
+.share-p2p-file-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-p2p-file-size {
+  flex-shrink: 0;
+}
+.share-p2p-pct {
+  min-width: 3rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.share-p2p-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--fg-success);
+  font-size: 0.875rem;
+}
+.share-p2p-room {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1.25rem;
+  padding: 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box, 0.75rem);
+}
+.share-p2p-room-text {
+  display: flex;
+  min-width: min(16rem, 100%);
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+/* Scanners need dark on light whatever the theme. */
+.share-qr {
+  width: 11rem;
+  height: 11rem;
+  flex-shrink: 0;
+  border-radius: 0.5rem;
+  background: white;
+  color: black;
+}
+.share-qr path {
+  fill: currentColor;
+}
+.share-qr-wait {
+  display: grid;
+  place-items: center;
+  background: var(--color-base-200);
+}
+.share-p2p-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.share-p2p-progress progress {
+  width: 100%;
+}
+.share-p2p-progress-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-p2p-log {
+  font-size: 0.8125rem;
+}
+.share-p2p-log > summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+}
+.share-p2p-log ol {
+  max-height: 12rem;
+  margin-top: 0.5rem;
+  overflow: auto;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.share-p2p-log li[data-tone='error'] {
+  color: var(--fg-error);
+}
+.share-p2p-log li[data-tone='ok'] {
+  color: var(--fg-success);
+}
+.share-p2p-log time {
+  color: var(--fg-muted);
+}
+
+/* ── Guest pages (/shared/<id>, /shared/<id>/verify, /p2p) ──────────────── */
+.share-guest {
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  background: var(--color-base-100);
+}
+.share-guest-bar {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+.share-guest-brand {
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.share-guest-main {
+  width: 100%;
+  max-width: 56rem;
+  margin-inline: auto;
+  padding: 1.25rem 1rem 3rem;
+}
+.share-guest-list,
+.share-guest-p2p {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.share-guest-card {
+  display: flex;
+  max-width: 26rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 2.5rem auto;
+  padding: 2rem 1.5rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box, 0.75rem);
+  text-align: center;
+}
+.share-guest-verify > :is(.kit-field, label, div) {
+  align-self: stretch;
+  text-align: start;
+}
+.share-guest-center {
+  display: grid;
+  place-items: center;
+  padding: 3rem 1rem;
+}
+.share-guest-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.share-guest-head-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.share-guest-title {
+  font-size: 1.375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.share-guest-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.share-guest-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.share-guest-search {
+  min-width: min(14rem, 100%);
+  flex: 1;
+}
+.share-guest-pickall {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+  font-size: 0.875rem;
+}
+.share-guest-group + .share-guest-group {
+  border-top: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+}
+.share-guest-group-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+}
+.share-guest-fold {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-radius: var(--radius-field, 0.5rem);
+  text-align: start;
+}
+.share-guest-fold:hover {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.share-guest-fold-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-guest-files {
+  display: flex;
+  flex-direction: column;
+}
+.share-guest-file {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-field, 0.5rem);
+}
+.share-guest-file:hover {
+  background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+}
+.share-guest-file[data-gone] {
+  opacity: 0.6;
+}
+.share-guest-file-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.share-guest-file-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-guest-link {
+  color: var(--fg-accent);
+}
+.share-guest-link:hover {
+  text-decoration: underline;
+}
+.share-guest-file-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+.share-guest-signin {
+  text-align: center;
+}
+.share-guest-signin a {
+  color: var(--fg-accent);
+}
+.share-preview {
+  display: grid;
+  place-items: center;
+}
+.share-preview-media {
+  max-width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+}

@@ -1,0 +1,439 @@
+# Features owned by "share": Share management (/share), the guest pages people
+# open without an account (/shared/<id>, /shared/<id>/verify), and P2P (/p2p).
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# result: done (same or better) | redesigned (how says how) | dropped (note says why).
+# test: the test file or e2e title that proves the item works.
+# Sources: aird/templates/share.html, aird/static/js/share/src/*, tags/share-tags.js,
+# shared_list.html, token_verification.html, p2p_transfer.html, pages/p2p-page.js,
+# aird/handlers/{share,p2p,api}_handlers.py, aird/mail/actions.py (library).
+section: share
+items:
+  # ------------------------------------------------------------------ /share: making a share
+  - id: share.page
+    title: The Share page
+    from: /share (ShareFilesHandler, share.html)
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/apps/share/share.test.tsx › the Share screen › lists your shares and opens one with its link and code'
+    how: 'One screen with two views, "Shared by me" and "Received", as a list beside the open item (Panes: one pane on phones). Replaces the page''s four stacked tables and its modals; ledger entry "The Share page''s layout".'
+  - id: share.create.pick
+    title: Choose files and folders to share
+    from: share.html:36 picker, file-picker.js, selection.js
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share'
+    how: >-
+      The shared Files picker (pickFiles, folders allowed) instead of the page's own tree; it opens
+      where the last pick was made. Files' own "Share…" (action share.create) opens the same dialog
+      on what is selected there.
+  - id: share.create.cloud
+    title: Share files from a cloud drive
+    from: cloud.js (Cloud Drives modal)
+    status: dropped
+    result: dropped
+    note: >-
+      The new dialog shares from Files only. /share/create still takes cloud entries, so the
+      option can come back; ledger entry "Sharing straight from a cloud drive".
+  - id: share.create.prefill
+    title: Open the share dialog prefilled from the old Files page
+    from: init.js:67-100, sessionStorage airdShareCreatePrefill
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/apps/share/share.test.tsx › the section › takes the old Files page''s paths once, and not when stale'
+    how: >-
+      /share reads airdShareCreatePrefill ({paths, created_at}, at most 10 minutes old), clears it
+      and opens the dialog on those paths, so the old Files page's Share buttons keep working
+      while Files is old and Share is new.
+  - id: share.create.access
+    title: Who can open the link
+    from: share.html Public/Restricted radio, create-users.js
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/apps/share/share.test.tsx › share rules › never saves an empty people list (the old page made that public)'
+    how: >-
+      Three plain choices: anyone with the link; anyone with the link and its access code; only
+      people I name (they sign in). "Only people" with nobody named can't be saved (the old page
+      silently made such a share public).
+  - id: share.create.people
+    title: Find people to name
+    from: create-users.js (user search)
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › share rules › finds Aird accounts from two letters'
+    how: The kit's people picker over /api/users/search (two letters or more, as the server needs).
+  - id: share.create.editors
+    title: People who may change the shared files
+    from: share.html editors search (modify_users)
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › share rules › never saves an empty people list (the old page made that public)'
+  - id: share.create.type
+    title: Fixed files or a live folder
+    from: share.html Static/Dynamic radio
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › share rules › sends a live folder, and never a type or paths for a tag share'
+    how: Worded as "These files" / "Live folders (shows what's in them when opened)".
+  - id: share.create.token
+    title: The secret token (access code)
+    from: share.html "Disable secret token", create-share.js token banner
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share'
+    how: Part of the access choice above, shown and copied as the share's access code.
+  - id: share.create.expiry
+    title: When the link stops working
+    from: expiry.js (datetime-local, default 30 days)
+    status: done
+    result: redesigned
+    test: 'web/src/apps/share/share.test.tsx › share rules › reads expiry choices and file patterns'
+    how: Quick choices (a day, a week, 30 days, never) or a date and time with the kit's pickers.
+  - id: share.create.filters
+    title: Only or never share files matching patterns
+    from: share.html allow/avoid lists
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › share rules › reads expiry choices and file patterns'
+    how: Under "More options", one pattern per line or comma-separated.
+  - id: share.create.result
+    title: The new link, ready to copy
+    from: create-share.js:44-126 success banner
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share'
+    how: >-
+      The dialog turns into "Link ready" (copy link, copy code, open) and the new share opens in
+      the list; the old banner could not be dismissed and stayed for the next share.
+  - id: share.action.create
+    title: Share… from Files (and anywhere a file is selected)
+    from: browse/bulk-actions.js:287, file-sheet.js:47
+    status: done
+    result: redesigned
+    test: 'web/src/apps/share/share.test.tsx › the section › has /share and /p2p, and Share… and Add to a share… for files; web/src/apps/share/share.test.tsx › the section › reads the selection Files hands over'
+    how: >-
+      Action share.create on files.path selections opens the share dialog in place, with no trip
+      to /share.
+  - id: share.action.add
+    title: Add selected files to an existing share
+    from: browse/bulk-actions.js:306 (/api/bulk add_to_share)
+    status: done
+    result: redesigned
+    test: 'web/src/apps/share/share.test.tsx › Add to a share… › adds the files to the share picked, with Undo'
+    how: Action share.add picks one of your shares and adds the files through /share/update.
+  # ------------------------------------------------------------------ /share: shares you made
+  - id: share.mine.list
+    title: Shares you made
+    from: shares-list.js:98-186 (My Shares table)
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/apps/share/share.test.tsx › the Share screen › lists your shares and opens one with its link and code'
+    how: >-
+      Rows named after what is shared (first file or folder, "and N more", or the tag) instead of
+      an id prefix, with who can open it, when it expires and when it was made; a search box
+      filters them.
+  - id: share.mine.copy
+    title: Copy a share's link and access code
+    from: shares-list.js copy buttons, share-popup.js
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/apps/share/share.test.tsx › share rules › offers the right row menu'
+  - id: share.mine.open
+    title: Open the share's page
+    from: shares-list.js Open
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › share rules › offers the right row menu'
+  - id: share.mine.revoke
+    title: Stop sharing (revoke)
+    from: shares-list.js:244-274, share-popup.js
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › ana opens a link to anyone, then stops sharing it; web/src/apps/share/share.test.tsx › the Share screen › stops sharing after asking'
+    how: Asks first, then removes the share; the open share closes (the old popup kept showing it).
+  - id: share.mine.menu
+    title: Row menu (right-click or long-press)
+    from: init.js:270-287
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › share rules › offers the right row menu'
+  - id: share.mine.details
+    title: A share's details
+    from: share-popup.js:8-95, management.js header
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › ana opens a link to anyone, then stops sharing it; web/src/apps/share/share.test.tsx › the Share screen › lists your shares and opens one with its link and code'
+    how: The detail pane shows link, code, access, people, editors, type, expiry, downloads and files.
+  - id: share.manage.settings
+    title: Change access, type, expiry, patterns and the code
+    from: management.js:24-166, management-templates.js
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › ana opens a link to anyone, then stops sharing it; web/src/apps/share/share.test.tsx › the Share screen › saves a change of who can open it'
+    how: >-
+      Edited in the detail pane and saved together with one Save; unsaved changes survive adding or
+      removing files (the old modal dropped them). New code, no code or a code again are plain
+      choices, and a new code is shown once saved.
+  - id: share.manage.files
+    title: Add and remove a share's files
+    from: management.js Files, add-files-modal.js
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › a share someone else owns › lets an editor change only its files, with Undo'
+    how: Add with the Files picker, remove per file; each applies at once with Undo.
+  - id: share.manage.people
+    title: Change who can open and who can edit
+    from: management.js Access Control chips and free-text Add
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › share rules › sends only what changed'
+    how: The same people picker as when making a share, instead of typing usernames.
+  - id: share.manage.editor-only
+    title: Editors change only the files
+    from: management.js:49-62 (Edit shared files)
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › a share someone else owns › lets an editor change only its files, with Undo'
+  - id: share.manage.tag-shares
+    title: Shares of a tag
+    from: management-templates.js tag note, share_handlers.py:599
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › share rules › sends a live folder, and never a type or paths for a tag share; tests/next/share/test_guest.py::GuestPagesTest::test_tag_shares'
+    how: Shown as "Files tagged <tag>"; their settings save without sending paths (the old Update always failed with 400).
+  # ------------------------------------------------------------------ /share: received
+  - id: share.received.api
+    title: JSON for the Received list
+    from: ShareFilesHandler (server-rendered only), mail/actions.py library_for
+    status: done
+    result: done
+    test: 'tests/next/share/test_received.py::ReceivedApiTest::test_only_shares_that_name_you; tests/next/share/test_received.py::ReceivedApiTest::test_gates'
+    how: GET /api/share/received (?from=mail separately, off the IO loop); aird/next/share/received.py.
+  - id: share.received.list
+    title: Files people sent you (chat, email, shares)
+    from: share.html:132-174 tabs and per-person groups
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › ben finds what ana shared with him under Received; web/src/apps/share/share.test.tsx › the Share screen › shows what others sent you, by where it came from'
+    how: >-
+      One list, newest first, with source chips (all, chat, email, shares) and counts, grouped by
+      person on request; shares that name you appear once (they were also in a second table).
+  - id: share.received.shared-with-me
+    title: Shares others made with you
+    from: shares-list.js:188-225 (Shared with Me), /share/list shared_with_me
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › ben finds what ana shared with him under Received; tests/next/share/test_received.py::ReceivedApiTest::test_only_shares_that_name_you'
+    how: In Received under Shares; editors get Manage, which opens the files editor.
+  - id: share.received.tag-grants
+    title: Files others gave you through a tag
+    from: shares-list.js tag-grant rows (/share/list tag_granted_files)
+    status: done
+    result: done
+    test: 'tests/next/share/test_received.py::ReceivedApiTest::test_tag_grants_and_chat'
+  - id: share.received.public-links
+    title: Other people's public links in everyone's list
+    from: db/shares.py:334 list_shares_accessible_to_user
+    status: done
+    result: redesigned
+    test: 'tests/next/share/test_received.py::ReceivedApiTest::test_only_shares_that_name_you'
+    how: 'Only shares that name you are listed; ledger entry "Received no longer lists everyone''s public links".'
+  - id: share.received.filter
+    title: Find a received file by person or name
+    from: share.html:443-481 User and Filename filters
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › the Share screen › shows what others sent you, by where it came from'
+    how: One search box over name, person and details, with a "nothing matches" state.
+  - id: share.received.open
+    title: Open a received file
+    from: _library_file.html Open
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › ben finds what ana shared with him under Received'
+    how: Shared files and folders open their share page in a new tab, where they can be looked at and downloaded (the old link opened the old file viewer); chat files open the file as sent in chat; email attachments open their email in Mail (they had no Open).
+  - id: share.received.tags
+    title: Your tags on received files
+    from: tags/share-tags.js, tag-control.js, POST /library
+    status: done
+    result: redesigned
+    test: 'tests/next/share/test_received.py::ReceivedApiTest::test_tags_on_received_items; tests/next/share/test_received.py::ReceivedApiTest::test_a_tag_given_on_the_old_page_shows_up'
+    how: >-
+      The shared tag field (your user tags) through PUT /api/share/received/tags; stored in
+      library_tags as before, and no longer needs the mail feature to be on.
+  - id: share.received.hide-chat
+    title: Take a chat file off the list
+    from: shares-list.js deleteChatShare (unreachable today)
+    status: done
+    result: done
+    test: 'web/src/apps/share/share.test.tsx › Received menus › takes a chat file off the list, and puts it back when that fails; tests/next/share/test_received.py::ReceivedApiTest::test_hide_a_chat_file'
+  - id: share.received.cap
+    title: Only the 400 newest
+    from: actions.py _LIBRARY_CAP
+    status: done
+    result: done
+    test: 'tests/next/share/test_received.py::ReceivedApiTest::test_only_shares_that_name_you'
+  - id: share.received.admin-view
+    title: Admins viewing someone else's received files (?user=)
+    from: mail_handlers.py:109-140, library.html
+    status: dropped
+    result: dropped
+    note: 'Never reachable: /library redirects to /share, which always shows your own list; only the old page''s tag POST took user=, and nothing rendered library.html.'
+  - id: share.picker.shared-marks
+    title: Link marks on already shared files in the picker
+    from: file-picker.js:103-111
+    status: dropped
+    result: dropped
+    note: 'The picker is the shared Files picker now. /share?path=<file> lists the shares of a file, which Files can link to from its own marks; ledger entry "No \"already shared\" marks when picking files".'
+  - id: shared.page
+    title: A share's page for guests (/shared/<id>)
+    from: shared_list.html, SharedListHandler
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/public/share/guest.test.tsx › the file list › shows folders, sizes, what is gone, and finds files; tests/next/share/test_guest.py::GuestPagesTest::test_missing_expired_and_refused_links'
+    how: >-
+      The guest app (web/src/public/share): files as a folder tree with sizes and dates, a search box,
+      sorting, select and download, total size and expiry; missing, expired and refused links get
+      their own explained pages with the same status codes.
+  - id: shared.files-json
+    title: The files-json block aird-cli reads
+    from: shared_list.html files-json, aird/cli/session.py:460-480
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; tests/next/share/test_guest.py::GuestPagesTest::test_a_guest_opens_a_link; tests/next/share/test_guest.py::GuestPagesTest::test_a_token_sign_in_counts'
+  - id: shared.preview
+    title: Look at a shared file before downloading
+    from: (new; the old viewer page was broken for guests' non-media files)
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/public/share/guest.test.tsx › the file list › shows a picture over the list'
+    how: 'Pictures, video and sound open in a preview over the list; PDFs and text open as they are in a new tab (?mode=raw); HTML and SVG only download. Ledger entry "Shared files open in a preview, not the old file viewer".'
+  - id: shared.download
+    title: Download one, the selected or all files
+    from: shared_list.html:168-241, download-manager.js
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/public/share/guest.test.tsx › files › downloads one file after another'
+  - id: shared.editor-note
+    title: Read-only or "you can change these files"
+    from: shared_list.html Access badge
+    status: done
+    result: done
+    test: 'web/src/public/share/guest.test.tsx › the file list › tells editors they can change it, and names tag shares; tests/next/share/test_guest.py::GuestPagesTest::test_editors_are_told_they_can_edit'
+    how: Editors also get a link to the share's files editor in /share.
+  - id: shared.verify
+    title: Enter the access code (/shared/<id>/verify)
+    from: token_verification.html, TokenVerificationHandler
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › a guest opens a link with its code; aird-cli reads the same share; web/src/public/share/guest.test.tsx › the access code › says when the code is wrong, then opens the share and keeps the code for this tab; tests/next/share/test_guest.py::GuestPagesTest::test_codes'
+    how: >-
+      The guest app's code view posts {token} to the same JSON endpoint; the code is kept in
+      sessionStorage share_token_<sid> for the tab, so a lapsed one-hour cookie renews itself.
+  - id: shared.gitlab
+    title: GitLab strip on shared pages
+    from: gitlab-boot.js, shared_list.html (flag gitlab_integration)
+    status: dropped
+    result: dropped
+    note: 'The GitLab panels are not ported to the guest page (guests could not use them); ledger entry "GitLab panel on shared pages".'
+  - id: shared.theme
+    title: The person's theme on guest pages
+    from: _theme_early.html (aird_theme cookie)
+    status: done
+    result: done
+    test: 'tests/next/share/test_guest.py::GuestPagesTest::test_theme_cookie'
+  # ------------------------------------------------------------------ P2P
+  - id: p2p.page
+    title: P2P transfer for signed-in people (/p2p)
+    from: p2p_transfer.html, pages/p2p-page.js
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › ana sends a file straight to a guest over P2P; web/src/apps/share/share.test.tsx › P2P signed in › says so when P2P is off'
+    how: 'A screen in this section (/p2p) with Send and Receive as two tabs; a link opens Receive directly. A transfer keeps going while you visit other screens, and opening another link asks first.'
+  - id: p2p.guest
+    title: P2P for people without an account
+    from: P2PTransferHandler anonymous branch
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › ana sends a file straight to a guest over P2P; web/src/public/share/guest.test.tsx › notices and P2P › explains a P2P link that needs an account, with a way to sign in; tests/next/share/test_guest.py::GuestPagesTest::test_p2p_guest_page'
+    how: The same Send and Receive on the guest app; links that need sign-in say so with a Sign in link.
+  - id: p2p.send.files
+    title: Pick or drop files to send, remove some, see the total
+    from: p2p-page.js drop zone and file list
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › ana sends a file straight to a guest over P2P; web/src/public/share/p2p/session.test.ts › P2PSession › sends requested files in 16 KiB pieces, whole and in order; web/src/public/share/p2p/session.test.ts › P2PSession › sends a file added after the link was made'
+  - id: p2p.send.guests
+    title: Let people without an account receive
+    from: ALLOW ANONYMOUS ACCESS
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › ana sends a file straight to a guest over P2P; web/src/public/share/p2p/session.test.ts › P2PSession › lets a guest in only when the sender allowed guests'
+  - id: p2p.send.link
+    title: The link, its QR code and copy buttons
+    from: p2p-page.js code, QR, COPY CODE/LINK, HIDE/SHOW QR
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › ana sends a file straight to a guest over P2P'
+    how: QR drawn as SVG from the qrcode library, loaded only when shown.
+  - id: p2p.receive.join
+    title: Receive with a code or a link
+    from: Share Code input (maxlength 20 cut real codes)
+    status: done
+    result: redesigned
+    test: 'web/src/public/share/p2p/session.test.ts › P2P helpers › reads a room code from a code or a pasted link; web/src/public/share/p2p/session.test.ts › P2PSession › says so when someone is already receiving; web/src/public/share/p2p/session.test.ts › P2PSession › a link that ended is room_not_found'
+    how: The field takes the whole link or the code; links open the receive side directly.
+  - id: p2p.receive.files
+    title: Pick which files to receive, then save them
+    from: AVAILABLE FILES and FILES READY TO DOWNLOAD
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › ana sends a file straight to a guest over P2P; web/src/public/share/p2p/session.test.ts › P2PSession › sends requested files in 16 KiB pieces, whole and in order'
+  - id: p2p.progress
+    title: Progress, speed and status on both sides
+    from: p2p-page.js progress bar and status pill
+    status: done
+    result: done
+    test: 'web/src/public/share/guest.test.tsx › notices and P2P › says how far a transfer is, how fast, and how long is left'
+  - id: p2p.cancel
+    title: Cancel
+    from: p2p-page.js:1085-1099 (closed everything and reloaded the page)
+    status: done
+    result: done
+    test: 'e2e/share/share.spec.ts › ana sends a file straight to a guest over P2P; web/src/public/share/p2p/session.test.ts › P2PSession › goes back to waiting when the receiver leaves, and keeps what was chosen'
+    how: Cancel leaves the room and starts over without a page reload.
+  - id: p2p.stun
+    title: STUN server choice and Apply & Reconnect
+    from: p2p-page.js:47-70, 151-162
+    status: done
+    result: redesigned
+    test: 'e2e/share/share.spec.ts › ana sends a file straight to a guest over P2P; web/src/public/share/p2p/session.test.ts › P2PSession › reconnect makes a new link both ways'
+    how: 'Several STUN servers (Google, Cloudflare, Framasoft) are used together, so there is nothing to choose; Reconnect stays. Ledger entry "P2P: no STUN server chooser".'
+  - id: p2p.log
+    title: Connection log
+    from: p2p-page.js log
+    status: done
+    result: done
+    test: 'web/src/public/share/p2p/session.test.ts › P2PSession › sends requested files in 16 KiB pieces, whole and in order'
+    how: 'Folded away under "Connection details", as plain sentences; ledger entry "P2P: the debug panel".'
+  - id: p2p.leave-guard
+    title: Warn before leaving during a transfer
+    from: p2p-page.js beforeunload
+    status: done
+    result: done
+    test: 'web/src/public/share/p2p/session.test.ts › P2PSession › asks before the tab closes while files wait to go'
+  - id: p2p.protocol
+    title: Signalling and data-channel messages
+    from: p2p_handlers.py, p2p_service.py, p2p-page.js data channel
+    status: done
+    result: done
+    test: 'web/src/public/share/p2p/session.test.ts › P2PSession › sends requested files in 16 KiB pieces, whole and in order; tests/next/share/test_p2p.py::SignalSocketTest::test_send_and_receive_signals'
+    how: >-
+      Same messages (create_room, join_room, offer, answer, ice_candidate, file_list, request_file,
+      start, 16 KiB chunks, end), so old and new pages still meet during the switch.
+  - id: p2p.workers
+    title: Rooms work whichever server worker each person reaches
+    from: P2PRoomManager (rooms in one worker's memory)
+    status: done
+    result: redesigned
+    test: 'tests/next/share/test_p2p.py::test_messages_for_another_worker_go_over_the_bus_and_arrive; tests/next/share/test_p2p.py::test_people_on_a_dead_worker_are_forgotten'
+    how: 'A drop-in /p2p/signal handler (aird/next/share/p2p.py) keeps rooms in the database and passes messages between workers over the hub bus; before, both people had to land on the same worker. Ledger entry "P2P rooms live in the database".'
