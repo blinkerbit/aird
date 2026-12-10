@@ -183,10 +183,5 @@ def template_assets() -> dict[str, object]:
     index = get_index()
     return {
         "static_url": static_url,
-        "asset_build_id": index.build_id,
         "asset_import_map_json": index.import_map_json,
-        # Nothing reads globalThis.__AIRD_ASSETS any more (the old UI's transfer
-        # workers did), but _theme_early.html still writes it; drop this with
-        # that line.
-        "asset_worker_json": "{}",
     }
