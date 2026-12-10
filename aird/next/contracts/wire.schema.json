@@ -1281,7 +1281,7 @@
     },
     "FreeBusy": {
       "title": "FreeBusy",
-      "description": "GET /api/calendar/freebusy?people=<comma-separated Aird usernames or their mailbox addresses, at most 20>&from=<UtcInstant>&to=<UtcInstant> (at most 42 days): when each person is busy, read as that person. Busy blocks only, never titles, places, attendees or any other detail. An event counts unless it is marked free, is cancelled, or the person declined it; tentative and unanswered invitations count as busy, and repeats are expanded. Only calendars the person includes in their availability count.",
+      "description": "GET /api/calendar/freebusy?people=<comma-separated Aird usernames or their mailbox addresses, at most 20>&from=<UtcInstant>&to=<UtcInstant> (at most 42 days): when each person is busy, read as that person. Busy blocks only, never titles, places, attendees or any other detail. An event counts unless it is marked free, is cancelled, or the person declined it, and repeats are expanded. Only calendars the person includes in their availability count (JMAP includeInAvailability): one set to all counts all its events, tentative and unanswered invitations included; one set to attending counts only the person's own events and the ones they accepted or tentatively accepted, decided per occurrence. Errors: 400 bad_people, too_many_people, bad_from, bad_to, bad_range or range_too_long; 429 rate_limited (30 a minute per asker) with retryAfter; 404 while the calendar_freebusy flag is off.",
       "type": "object",
       "additionalProperties": false,
       "required": ["from", "to", "people"],

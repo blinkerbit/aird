@@ -237,6 +237,21 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         assert self.get("/chat?ui=old").body == b"old chat"
         assert b'id="app"' in self.get("/chat", headers={"Accept": "text/html"}).body
 
+    def test_page_loads_through_the_service_worker_count(self):
+        # sw.js loads pages with fetch(), which browsers send as Sec-Fetch-Dest: empty;
+        # it marks them, so a reload or a notification click still gets the new app.
+        marked = {"Sec-Fetch-Dest": "empty", "X-Aird-Navigation": "1", "Accept": "text/html"}
+        self.switch("chat", 1)
+        response = self.get("/chat", headers=marked)
+        assert b'id="app"' in response.body
+        assert "X-Aird-Navigation" in response.headers["Vary"]
+        assert b'id="app"' in self.get("/chat", headers={"X-Aird-Navigation": "1"}).body  # no Fetch Metadata
+        assert self.get("/chat", headers={**marked, "Sec-Fetch-Dest": "iframe"}).body == b"old chat"
+        assert self.get("/chat", headers={**marked, "X-Aird-Navigation": "0"}).body == b"old chat"
+        self.switch("mail", 1)
+        assert b'id="app"' in self.get("/mail", headers=marked).body
+        assert self.get("/mail", headers={"Sec-Fetch-Dest": "empty"}).code == 404
+
     def test_flag_plugin_and_handler_all_have_a_say(self):
         self.switch("chat", 1)
         self.switch("files", 1)
