@@ -128,6 +128,34 @@ function compare(a: Rec, b: Rec, sort: readonly Args[]): number {
   return a.id < b.id ? -1 : Number(a.id > b.id);
 }
 
+/** What a text filter searches: subject, name (a string or JSContact's name.full) and email addresses. */
+function searchText(record: Rec): string {
+  const parts: unknown[] = [record.subject, record.name];
+  const name = record.name;
+  if (name && typeof name === 'object') parts.push((name as Args).full);
+  const emails = record.emails;
+  if (emails && typeof emails === 'object') for (const email of Object.values(emails as Args)) parts.push((email as Args | null)?.address);
+  return parts.filter((part): part is string => typeof part === 'string').join(' ').toLowerCase();
+}
+
+/** Methods Stalwart 1.2.2 doesn't have (asked on staging, 2026-12-10): they answer unknownMethod. */
+const MISSING_METHODS: ReadonlySet<string> = new Set([
+  'Thread/query',
+  'Thread/queryChanges',
+  'Thread/set',
+  'Identity/query',
+  'Identity/queryChanges',
+  'VacationResponse/changes',
+  'VacationResponse/query',
+  'VacationResponse/queryChanges',
+  'ParticipantIdentity/query',
+  'ParticipantIdentity/queryChanges',
+  'Calendar/queryChanges',
+  'AddressBook/queryChanges',
+  'SieveScript/changes',
+  'SieveScript/queryChanges',
+]);
+
 export class FakeJmap {
   readonly accountId: string;
   readonly username: string;
@@ -360,6 +388,7 @@ export class FakeJmap {
   #call(name: string, args: Args): Args {
     const [type = '', verb = ''] = name.split('/');
     if (name === 'Core/echo') return args;
+    if (MISSING_METHODS.has(name)) throw new MethodError('unknownMethod');
     const store = this.#store(type);
     switch (verb) {
       case 'get':
@@ -425,8 +454,7 @@ export class FakeJmap {
     const text = filter && typeof filter === 'object' && 'text' in filter ? String((filter as Args).text).toLowerCase() : null;
     let list = [...store.records.values()].filter((record) => {
       if (text === null) return !matcher || matcher(record, filter) !== false;
-      const label = record.subject ?? record.name;
-      return typeof label === 'string' && label.toLowerCase().includes(text);
+      return searchText(record).includes(text);
     });
     list.sort((a, b) => compare(a, b, Array.isArray(args.sort) ? (args.sort as Args[]) : []));
     if (args.collapseThreads === true) {

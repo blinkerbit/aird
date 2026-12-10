@@ -17,6 +17,7 @@ import type { LivePresence, LivePresenceSend, Notify } from '@contracts/wire.gen
 import { EngineError } from './errors';
 import type { CoreEnv } from './host';
 import { createHttp } from './http';
+import { readXsrfCookie } from './xsrf';
 import type { Http } from './http';
 import type { JmapSession, UploadResult } from './jmap/types';
 import { recordKey } from './keys';
@@ -104,13 +105,6 @@ function randomId(): string {
   // randomUUID needs a secure context; getRandomValues doesn't.
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/** The `_xsrf` cookie: Tornado's XSRF token, sent back as X-XSRFToken. */
-export function readXsrfCookie(): string {
-  if (typeof document === 'undefined') return '';
-  const match = /(?:^|; )_xsrf=([^;]*)/.exec(document.cookie);
-  return match?.[1] ? decodeURIComponent(match[1]) : '';
 }
 
 type Listener<T> = (value: T) => void;
@@ -313,7 +307,16 @@ export class Engine {
     return this.#call((remote) => remote.keepMine(id));
   }
 
-  /** Raw JMAP calls in one request, for what isn't a record (search snippets, parsing). */
+  /**
+   * Raw JMAP calls in one request, for what isn't a record (search snippets,
+   * parsing, a picker's search). '#name': { resultOf: <index>, path } uses the
+   * result of an earlier call in the list:
+   *
+   *   const [, cards] = await engine.jmap([
+   *     ['ContactCard/query', { accountId, filter: { text }, limit: 8 }],
+   *     ['ContactCard/get', { accountId, '#ids': { resultOf: 0, path: '/ids' }, properties: ['name', 'emails'] }],
+   *   ]);
+   */
   jmap(calls: readonly (readonly [method: string, args: Readonly<Record<string, unknown>>])[]): Promise<readonly Readonly<Record<string, unknown>>[]> {
     return this.#call((remote) => remote.jmap(calls));
   }

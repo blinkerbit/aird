@@ -11,11 +11,18 @@ export type IconName = string;
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
 /** A short message at the bottom of the screen. Text is already translated. */
+export interface ToastAction {
+  label: string;
+  run: () => void | Promise<void>;
+}
+
 export interface ToastOptions {
   message: string;
   tone?: Tone;
   /** One extra button, for example "View". */
-  action?: { label: string; run: () => void | Promise<void> };
+  action?: ToastAction;
+  /** More buttons after `action`, such as a calendar alert's Join and Snooze. Two buttons in all at most. */
+  actions?: readonly ToastAction[];
   /** Shows an Undo button; called once if the person presses it. */
   undo?: () => void | Promise<void>;
   /** Defaults to 5 s, or 8 s when there is an undo. 0 keeps it until closed. */
