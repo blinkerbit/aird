@@ -144,19 +144,32 @@ also names the client update it needs. Those updates are a human follow-up.
 - **To port by hand:** nothing; fix the OneDrive setup if it keeps failing.
 
 ### Bulwark webmail is retired
-- **What changes:** `/webmail` redirects to `/mail` on myaird.com and
-  dx6si.aiccloud.online, and Bulwark stops. Mail, folders, sender identities,
-  contacts and calendars live in Stalwart and don't move. What Bulwark kept
-  itself (its data volume, and settings in each browser) is listed when it is
-  retired; anything Aird should keep is imported then, and this entry names
-  the rest. Mail filters: where a mailbox's active Sieve script is Bulwark's,
-  its filters become Aird rules and Aird's script is turned on, once, so
-  filtering doesn't stay on rules nobody can see. A filter Aird's rules can't
-  express is listed here at that step.
-- **Who is affected:** everyone who used webmail.
-- **Data:** see above; updated with what was found when Bulwark is retired.
-  Its volume is kept for a week after it stops.
-- **To port by hand:** whatever this entry lists after the retirement.
+- **What changes:** since 2026-12-10 (21:39 UTC) `/webmail` and every
+  address under it redirect to `/mail` on myaird.com and
+  dx6si.aiccloud.online; Bulwark stopped at 21:42 UTC. Mail, folders, sender
+  identities, contacts and calendars live in Stalwart and didn't move.
+  Bulwark's own volume held only its admin state, an audit log and version
+  checks (its per-person settings folder was empty), so nothing was imported.
+  Settings Bulwark kept in each browser (layout, theme) are gone.
+- **Mail filters:** they run inside Stalwart, so a Bulwark filter that was
+  on keeps working after Bulwark stops. They were not moved for people:
+  Stalwart's admin token sees only its own account (it lists no scripts for
+  anyone else, not an error), and moving them would mean acting as each
+  person. Aird Mail shows another app's filters read only under Rules (and
+  on the away reply page) and offers "Bring the filters over" once; after
+  that Aird's rules run and the old script is kept, switched off. Its
+  message after an import that didn't take ("switch those filters off in
+  that app") can't be followed any more; it shouldn't occur, because
+  creating a rule switches the other script off.
+- **Who is affected:** everyone who used webmail; anyone with Bulwark filters
+  (unknown who).
+- **Data:** Bulwark's volume (`bulwark_bulwark-data`) and container are kept
+  until 2026-12-17; then the volume, the Stalwart client `bulwark-webmail`,
+  the Authentik app `bulwark` and `deploy/bulwark/secrets.env` go. Backups:
+  `~/backups/2026-12-10-old-ui-removal/` (Stalwart snapshot, edge config,
+  `ROLLBACK-bulwark.sh`).
+- **To port by hand:** nothing; each person brings their filters over from
+  Mail › Rules if they had any.
 
 ### Calendar's public holidays go
 - **What changes:** the new Calendar can show India's public holidays
@@ -246,7 +259,7 @@ also names the client update it needs. Those updates are a human follow-up.
     windows; there is no live formatting preview while typing (the same
     marks still format the message); each message keeps its own bubble.
 - **Who is affected:** everyone who used webmail or the old Chat page.
-- **Data:** nothing stored is lost; Sieve scripts move with Bulwark's
-  retirement (see above).
+- **Data:** nothing stored is lost; Bulwark's filters keep running until
+  each person brings them over (see above).
 - **To port by hand:** nothing; each item's checklist note says what a
   later build would need.
