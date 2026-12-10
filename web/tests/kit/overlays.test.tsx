@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/preact';
+import { render as renderNow } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { confirmDialog, Dialog, DialogHost, openDialog, promptDialog } from '@kit/dialog';
 import { MenuButton, type MenuEntry } from '@kit/menu';
@@ -160,6 +161,27 @@ describe('layers inside a modal dialog', () => {
     await flush();
     await flush();
     expect(dialog?.contains(screen.getByText('Saved'))).toBe(false);
+  });
+
+  it('lets go of a dialog that opens and goes before effects run', async () => {
+    // Rendered without act(), so the dialog unmounts before Preact's passive effects
+    // run. Later toasts must still show on the page, not in its detached box.
+    const box = document.createElement('div');
+    document.body.append(box);
+    renderNow(
+      <Dialog open onClose={() => {}} title="Quick">
+        <span />
+      </Dialog>,
+      box,
+    );
+    renderNow(null, box);
+    box.remove();
+    render(<Toaster />);
+    act(() => {
+      toast('After the quick dialog');
+    });
+    await flush();
+    expect(screen.getByText('After the quick dialog').isConnected).toBe(true);
   });
 });
 
