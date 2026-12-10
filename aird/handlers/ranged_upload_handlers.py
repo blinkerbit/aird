@@ -325,6 +325,12 @@ def _tune_chunk_upload_socket(handler: BaseHandler) -> None:
         pass
 
 
+def _upload_owner(handler: BaseHandler) -> str:
+    """Who an upload session belongs to: the login. The display label that
+    get_display_username() gives can be the same for two people."""
+    return get_username_string_for_db(handler) or handler.get_display_username()
+
+
 def _acquire_chunk_upload_slot(
     handler: BaseHandler, session: dict | None, username: str | None
 ) -> None:
@@ -499,7 +505,7 @@ class RangedUploadSessionHandler(BaseHandler):
             self.set_status(500)
             self.write({"error": DB_UNAVAILABLE_SHORT})
             return
-        username = self.get_display_username()
+        username = _upload_owner(self)
 
         # Reuse an existing incomplete session for the same file (resume / retry).
         existing = find_matching_session(
@@ -589,10 +595,11 @@ class RangedUploadChunkHandler(BaseHandler):
         self._direct_path = None
         self._direct_offset = None
         self._chunk_slot_user = None
+        self._discard_body = False
         if self.request.method != "PUT":
             return
         current_user = self.get_current_user()
-        username = self.get_display_username() if current_user else None
+        username = _upload_owner(self) if current_user else None
         upload_id = self.path_args[0] if getattr(self, "path_args", None) else None
         session = (
             get_session(self.db_conn, upload_id)
@@ -614,6 +621,11 @@ class RangedUploadChunkHandler(BaseHandler):
         _tune_chunk_upload_socket(self)
         if session and session["username"] == username:
             _acquire_chunk_upload_slot(self, session, username)
+        # put() refuses a request with no sign-in or for someone else's session; keep
+        # none of its body, so it can't write into their file or fill the disk first.
+        if username is None or (session is not None and session["username"] != username):
+            self._discard_body = True
+            return
         # Prefer writing straight into the session file at Content-Range offset
         # (one disk write). Fall back to a staging temp when range is missing.
         parsed = parse_content_range(self.request.headers.get("Content-Range"))
@@ -626,7 +638,7 @@ class RangedUploadChunkHandler(BaseHandler):
             self._request_file = await aiofiles.open(self._request_temp_path, "wb")
 
     def data_received(self, chunk: bytes) -> None:
-        if self._request_write_error is not None:
+        if self._discard_body or self._request_write_error is not None:
             return
         self._request_bytes += len(chunk)
         self._request_buffer.append(chunk)
@@ -711,7 +723,7 @@ class RangedUploadChunkHandler(BaseHandler):
             self.set_status(404)
             self.write({"error": _SESSION_NOT_FOUND})
             return
-        if session["username"] != self.get_display_username():
+        if session["username"] != _upload_owner(self):
             self.set_status(403)
             self.write({"error": ACCESS_DENIED})
             return
@@ -771,7 +783,7 @@ class RangedUploadChunkHandler(BaseHandler):
             self.set_status(404)
             self.write({"error": _SESSION_NOT_FOUND})
             return
-        if session["username"] != self.get_display_username():
+        if session["username"] != _upload_owner(self):
             self.set_status(403)
             self.write({"error": ACCESS_DENIED})
             return
@@ -802,7 +814,7 @@ class RangedUploadStatusHandler(BaseHandler):
             self.set_status(404)
             self.write({"error": _SESSION_NOT_FOUND})
             return
-        if session["username"] != self.get_display_username():
+        if session["username"] != _upload_owner(self):
             self.set_status(403)
             self.write({"error": ACCESS_DENIED})
             return
@@ -829,7 +841,7 @@ class RangedUploadStatusHandler(BaseHandler):
             self.set_status(404)
             self.write({"error": _SESSION_NOT_FOUND})
             return
-        if session["username"] != self.get_display_username():
+        if session["username"] != _upload_owner(self):
             self.set_status(403)
             self.write({"error": ACCESS_DENIED})
             return

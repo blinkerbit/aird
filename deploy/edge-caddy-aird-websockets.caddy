@@ -4,7 +4,7 @@
 # Authentik forward_auth returns 302 on WebSocket Upgrade; Android then never
 # gets chat_ready / enhanced_invite. Aird authenticates /ws/chat via session cookie.
 
-@aird_ws path /ws/chat /ws/bulk /ws/policy-decisions /p2p/signal /search/ws /features /runtime-config /stream/*
+@aird_ws path /ws/chat /ws/bulk /ws/policy-decisions /ws/file-comments /p2p/signal /search/ws /features /runtime-config /stream/*
 handle @aird_ws {
 	reverse_proxy 127.0.0.1:18080 {
 		header_up X-Forwarded-Proto https

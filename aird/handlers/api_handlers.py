@@ -167,6 +167,13 @@ class RuntimeConfigAPIHandler(BaseHandler):
         self.write(json.dumps(runtime_config))
 
 
+def _stream_read_denied(handler, rel_path: str) -> bool:
+    """file.read for a path the stream socket sends, as /api/files and downloads check."""
+    from aird.handlers.base_handler import ws_access_denied
+
+    return ws_access_denied(handler, "file.read", resource_path=rel_path)
+
+
 class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandler):
     # Use connection manager with configurable limits for file streaming
     connection_manager = WebSocketConnectionManager(
@@ -202,6 +209,9 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
             or not os.path.isfile(abspath)
         ):
             self.close(code=1003, reason="File not found")
+            return
+        if _stream_read_denied(self, unquote(path)):
+            self.close(code=1008, reason="Access denied")
             return
         self.file_path = abspath
 
@@ -239,7 +249,7 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
                     self.line_buffer.append(line)
             for line in self.line_buffer:
                 await self.write_message(
-                    json.dumps({"type": "line", "data": line.strip()})
+                    json.dumps({"type": "line", "data": line.rstrip("\r\n")})
                 )
         except Exception as e:
             logging.exception("Error reading file: %s", self.file_path)
@@ -258,7 +268,12 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
             )
             return
         abs_path, confine = resolve_handler_rel(self, rel_path)
-        if not abs_path or not confine or not is_within_root(abs_path, confine):
+        if (
+            not abs_path
+            or not confine
+            or not is_within_root(abs_path, confine)
+            or _stream_read_denied(self, rel_path)
+        ):
             self.write_message(
                 json.dumps({"type": "error", "message": "Forbidden path"})
             )
@@ -361,7 +376,7 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
                     "Filter match error for line, sending anyway: %s", match_err
                 )
         if should_send:
-            await self.write_message(json.dumps({"type": "line", "data": line.strip()}))
+            await self.write_message(json.dumps({"type": "line", "data": line.rstrip("\r\n")}))
         return expr, last_filter_str
 
     async def stream_file(self):
@@ -470,27 +485,31 @@ def _attach_listing_tags(handler, files, path) -> dict:
 
     from aird.core.security import join_path
     from aird.db import user_tags as user_tags_db
+    from aird.db.sync import ThreadSafeConnection
     from aird.handlers.base_handler import get_username_string_for_db
 
     colors: dict = {}
     conn = getattr(handler, "db_conn", None)
     owner = get_username_string_for_db(handler) or ""
-    if isinstance(conn, sqlite3.Connection) and owner:
+    # The server's connection is the ThreadSafeConnection wrapper; checking for
+    # sqlite3.Connection alone left every listing without tags.
+    usable = isinstance(conn, (sqlite3.Connection, ThreadSafeConnection)) and bool(owner)
+    tags_of = lambda _rel: []  # noqa: E731
+    if usable:
         try:
             for tag in user_tags_db.list_tags_for_owner(conn, owner):
                 colors[str(tag["name"])] = tag["color"]
+            tags_of = user_tags_db.file_tag_matcher(conn, owner, viewer=owner)
         except Exception:
             logging.debug("listing user tags unavailable", exc_info=True)
             colors = {}
     for info in files:
         name = str(info.get("name") or "")
         rel = join_path(path, name) if path else name
-        if isinstance(conn, sqlite3.Connection) and owner:
-            info["tags"] = [
-                t["display_name"]
-                for t in user_tags_db.tags_for_file(conn, owner, rel, viewer=owner)
-            ]
-        else:
+        try:
+            info["tags"] = [t["display_name"] for t in tags_of(rel)]
+        except Exception:
+            logging.debug("tags for %s unavailable", rel, exc_info=True)
             info["tags"] = []
     return colors
 
