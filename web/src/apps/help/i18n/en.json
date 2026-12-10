@@ -1,0 +1,50 @@
+{
+  "title": "Help",
+  "lead": "Getting around Aird, reaching your mail from other apps, and where to ask for help.",
+  "loadFailed": "Couldn't load your mail settings.",
+  "copy": "Copy",
+  "copyNamed": "Copy {name}",
+  "copied": "Copied.",
+  "copyFailed": "Couldn't copy. Here it is to copy yourself: {text}",
+  "serverSsl": "{host}, port {port}, SSL/TLS",
+  "serverStarttls": "{host}, port {port}, STARTTLS",
+
+  "around.title": "Getting around",
+  "around.commandBar": "Press Ctrl K (⌘ K on a Mac) anywhere to search Aird and run commands: open a section, find a person, start a new message.",
+  "around.menu": "Your picture at the edge of the screen opens your account menu: Profile, Help, Admin (for admins) and Sign out.",
+  "around.openCommandBar": "Open the command bar",
+  "around.openProfile": "Open your profile",
+
+  "mailbox.title": "Your mailbox",
+  "mailbox.address": "Your address",
+  "mailbox.none": "You don't have a mailbox yet. When an admin sets one up, its address ends in @{domain}.",
+  "mailbox.quota": "Storage: {size}. Mail you receive has no daily limit.",
+  "mailbox.sending": "Sending: {count, plural, one {# message} other {# messages}} a day. More wait until the next day.",
+  "mailbox.recovery": "Resetting a forgotten password uses your recovery email, which must be an address outside this mailbox.",
+  "mailbox.setRecovery": "Set your recovery email",
+  "mailbox.forgot": "Reset a forgotten password",
+
+  "apps.title": "Mail and calendar in other apps",
+  "apps.inAird": "Read and send mail in Aird's Mail, on any device with a browser.",
+  "apps.otherApps": "Thunderbird, Outlook, Gmail and your phone's mail app work too. Make an app password for each one in your profile, then sign in with your full address and that app password. Use these settings if the app asks:",
+  "apps.userName": "User name",
+  "apps.imap": "Incoming mail (IMAP)",
+  "apps.smtp": "Outgoing mail (SMTP)",
+  "apps.caldav": "Calendar (CalDAV)",
+  "apps.outlook": "Outlook can also find these settings itself from your address. Gmail can add the mailbox as an IMAP account.",
+  "apps.openMail": "Open Mail",
+  "apps.makePassword": "Make an app password",
+
+  "calendar.title": "Your calendar elsewhere",
+  "calendar.body": "To see your Aird calendar in Google Calendar or Outlook, subscribe to your calendar link from your profile. That copy follows Aird. You can also add a CalDAV address there, and Aird writes the same events into that calendar.",
+  "calendar.link": "Get your calendar link",
+
+  "files.title": "Files people sent you",
+  "files.body": "Files other people sent you in chat, mail or a share are listed in Share, grouped by who sent them. Your own files stay out. Add tags to sort them your way.",
+  "files.link": "Open Share",
+
+  "support.title": "Support",
+  "support.body": "Questions about your account or Aird? Write to the admins.",
+  "support.address": "Support address",
+  "support.write": "Write to support"
+}

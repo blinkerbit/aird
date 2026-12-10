@@ -1,0 +1,52 @@
+# Features owned by "help".
+# status: todo | doing | done | redesigned | dropped (redesigned and dropped say how or why in note).
+# test: the test file or e2e title that proves the item works.
+section: help
+items:
+  - id: help.aird.topics
+    title: Help topics
+    from: old Aird help
+    sources:
+      - A
+    status: redesigned
+    test: web/src/apps/help/help.test.tsx › help section › shows the topics and the mail settings, and
+      copies a value; e2e/help/help.spec.ts › help shows this server's mail settings
+    note: One page of short topics (getting around, your mailbox, mail apps, calendar in other apps,
+      files and sharing, support), each with its own anchor and links into the right page. Stale
+      text is gone (the old "no webmail" and old host names), and it says Mail, not Webmail.
+  - id: help.aird.mail-settings
+    title: This server's mail settings
+    from: old Aird help
+    sources:
+      - A
+    status: done
+    test: web/src/apps/help/help.test.tsx › help section › shows the topics and the mail settings, and
+      copies a value; tests/next/account/test_help.py
+    note: Server names, ports and security for IMAP, SMTP and CalDAV come from the server (GET
+      /api/account/help), each with a copy button.
+  - id: help.aird.mail-off
+    title: Help while Aird mail is off
+    from: old Aird help
+    sources:
+      - A
+    status: done
+    test: web/src/apps/help/help.test.tsx › help section › leaves the mail topics out while Aird mail is
+      off; tests/next/account/test_help.py › HelpTest › test_no_mail_while_aird_mail_is_off
+    note: The mail topics are left out instead of showing settings that do not work.
+  - id: help.aird.place
+    title: Where Help lives
+    from: old Aird help
+    sources:
+      - A
+    status: done
+    test: web/src/apps/help/help.test.tsx › help section › has no nav item and answers /help
+    note: "No nav item: the account menu and the command bar open /help; the kept sign-in pages link to
+      it too."
+  - id: help.aird.retry
+    title: Help when the server does not answer
+    from: New
+    sources:
+      - New
+    status: done
+    test: web/src/apps/help/help.test.tsx › help section › offers a retry when the facts cannot load
+    note: A retry instead of a blank page.
