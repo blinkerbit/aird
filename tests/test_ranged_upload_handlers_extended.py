@@ -220,14 +220,14 @@ async def test_chunk_finalize_failure(db_conn, temp_dir):
 
 @pytest.mark.asyncio
 async def test_chunk_finish_reserves_under_the_login_and_audits_the_label(db_conn, temp_dir):
-    # Sessions belong to the display label; the quota belongs to the login.
+    # Sessions and the quota belong to the login; the audit names the label.
     temp_path = os.path.join(temp_dir, "part-login.bin")
     with open(temp_path, "wb") as fh:
         fh.write(b"\x00" * 5)
     create_session(
         db_conn,
         session_id="up-login",
-        username="Alice A (User)",
+        username="alice",
         upload_dir="",
         filename="mine.bin",
         temp_path=temp_path,
@@ -448,3 +448,67 @@ def test_session_reclaims_empty_when_at_cap(db_conn, tmp_path, monkeypatch):
     }
     assert "empty-0" not in ids  # oldest empty session reclaimed
     assert "empty-1" in ids
+
+
+def _bobs_session(db_conn, temp_dir):
+    temp_path = os.path.join(temp_dir, "bob-part.bin")
+    with open(temp_path, "wb") as fh:
+        fh.write(b"\x00" * 8)
+    create_session(
+        db_conn,
+        session_id="up-bob",
+        username="bob",
+        upload_dir="",
+        filename="bob.bin",
+        temp_path=temp_path,
+        total_size=8,
+    )
+    return temp_path
+
+
+@pytest.mark.asyncio
+async def test_a_session_belongs_to_the_login_not_the_display_label(db_conn, temp_dir):
+    # Two people can share a display label ("Alice A (User)"); only the login owns a session.
+    temp_path = _bobs_session(db_conn, temp_dir)
+    handler = _make_handler(
+        RangedUploadChunkHandler,
+        body=b"EVILEVIL",
+        headers={"Content-Range": "bytes 0-7/8", "X-XSRFToken": "xsrf"},
+    )
+    handler.get_display_username = MagicMock(return_value="bob")  # same label, login alice
+    with patch_db_conn(db_conn), patch.object(handler, "require_feature", return_value=True), patch.object(
+        handler, "set_status"
+    ) as status, patch.object(handler, "write"):
+        await handler.put("up-bob")
+    status.assert_called_with(403)
+    with open(temp_path, "rb") as fh:
+        assert fh.read() == b"\x00" * 8
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed_in", [True, False])
+async def test_a_chunk_put_refuses_keeps_none_of_its_body(db_conn, temp_dir, signed_in):
+    # prepare() used to point the body at the session's file before put() checked
+    # who was sending it.
+    temp_path = _bobs_session(db_conn, temp_dir)
+    handler = _make_handler(
+        RangedUploadChunkHandler,
+        headers={"Content-Range": "bytes 0-7/8", "X-XSRFToken": "xsrf"},
+    )
+    handler.request.method = "PUT"
+    handler.path_args = ["up-bob"]
+    if not signed_in:
+        handler.get_current_user = MagicMock(return_value=None)
+    with patch_db_conn(db_conn), patch(
+        "aird.handlers.ranged_upload_handlers.BaseHandler.prepare", return_value=None
+    ), patch.object(handler, "sync_upload_config_from_db"), patch(
+        "aird.handlers.ranged_upload_handlers._tune_chunk_upload_socket"
+    ):
+        await handler.prepare()
+        handler.data_received(b"EVILEVIL")
+        if handler._request_writer_task is not None:
+            await handler._request_writer_task
+    assert handler._direct_path is None and handler._request_temp_path is None
+    with open(temp_path, "rb") as fh:
+        assert fh.read() == b"\x00" * 8
+

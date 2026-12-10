@@ -41,4 +41,13 @@ also names the client update it needs. Those updates are a human follow-up.
 
 ## Foundation
 
-Nothing recorded yet.
+### Resumable uploads paused across the deploy start over
+- **What changes:** a resumable upload session used to belong to the person's
+  display label ("Ana Alvarez (User)"), which two people can share. It now
+  belongs to their login. A session made before the deploy no longer matches
+  anyone, so an upload that was paused or interrupted then can't resume.
+- **Who is affected:** anyone with an unfinished large upload at deploy time
+  (the deploy restarts Aird, which interrupts uploads anyway).
+- **Data:** not carried over. The half-uploaded temporary files are left to
+  the usual cleanup of stale sessions.
+- **To port by hand:** nothing; the person uploads the file again.
