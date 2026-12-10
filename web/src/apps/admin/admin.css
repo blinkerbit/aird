@@ -430,3 +430,24 @@
     }
   }
 }
+
+/* A policy decision that came in over the live feed is marked for a moment. */
+.admin-screen .admin-decision-new {
+  animation: admin-arrive 2.4s ease-out;
+}
+.admin-screen .admin-feed {
+  display: inline-flex;
+  align-items: center;
+}
+
+@keyframes admin-arrive {
+  from {
+    background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-screen .admin-decision-new {
+    animation: none;
+  }
+}

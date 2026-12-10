@@ -133,6 +133,28 @@ test('the plugins page opens a plugin from the old ?p= link and saves who may us
   await expect(page.getByRole('link', { name: /Polls/ })).toBeVisible();
 });
 
+/**
+ * Opens /ws/policy-decisions from *page* (the Decisions tab's live feed) and says
+ * what happened: "open" when it is still open a moment later, "closed <code>" when
+ * the server ended it.
+ */
+function decisionFeed(page: Page): Promise<string> {
+  return page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/policy-decisions`);
+        const done = (outcome: string) => {
+          clearTimeout(timer);
+          resolve(outcome);
+          socket.close();
+        };
+        const timer = setTimeout(() => done('no answer'), 15_000);
+        socket.onopen = () => setTimeout(() => done('open'), 1500);
+        socket.onclose = (event) => done(`closed ${event.code}`);
+      }),
+  );
+}
+
 test('/admin keeps working and is only for admins', async ({ page, browser }) => {
   test.setTimeout(60_000);
   await signIn(page, 'adam', '/admin');
@@ -144,7 +166,12 @@ test('/admin keeps working and is only for admins', async ({ page, browser }) =>
     await signIn(ana, 'ana', '/admin/users');
     await expect(ana.getByText('Only for admins')).toBeVisible({ timeout: 20_000 });
     await expect(ana.getByText(kitInfo().users.cleo.address)).toHaveCount(0);
+    // The live decisions feed the same way: refused with 1008, which the app's
+    // sockets take as final, so they don't keep knocking.
+    expect(await decisionFeed(ana)).toBe('closed 1008');
   } finally {
     await context.close();
   }
+  // Through the edge, the feed stays open for adam.
+  expect(await decisionFeed(page)).toBe('open');
 });
