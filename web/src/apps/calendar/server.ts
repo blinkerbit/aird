@@ -1,14 +1,14 @@
 // Aird's calendar server (/api/calendar/*): what Stalwart can't tell a person
-// directly — other people's free/busy, who to share with, ICS subscriptions,
-// imports from a URL and holiday lists. Each part answers "not available" until
-// the server has it, so the screens can say so instead of failing.
+// directly — other people's free/busy, who to share with, ICS subscriptions and
+// imports from a URL. Each part answers "not available" until the server has
+// it, so the screens can say so instead of failing.
 import { signal } from '@preact/signals';
 import { getEngine, isEngineError } from '@engine';
 import type { CalendarImportUrlRequest, CalendarImportUrlResult, CalendarSubscription, CalendarSubscriptionCreate, CalendarSubscriptionList, CalendarSubscriptionUpdate, FreeBusy } from '@contracts/wire.generated';
 import type { BusyBlock } from './model/freebusy';
 import { DAY_MS } from './model/time';
 
-type Part = 'busy' | 'principals' | 'subscriptions' | 'import' | 'holidays';
+type Part = 'busy' | 'principals' | 'subscriptions' | 'import';
 
 /** Parts the server answered 404 (or 501) for: not there yet. */
 export const missing = signal<ReadonlySet<Part>>(new Set());
@@ -139,36 +139,4 @@ export async function importFromUrl(url: string, account: string): Promise<strin
   const request: CalendarImportUrlRequest = { url, account };
   const reply = await call('import', () => getEngine().http.post<CalendarImportUrlResult>('/api/calendar/import-url', request));
   return reply.blobId;
-}
-
-// ---- holidays ---------------------------------------------------------------
-
-export interface Holiday {
-  readonly date: string;
-  readonly name: string;
-  readonly kind: 'national' | 'state' | 'optional';
-}
-
-export interface HolidayList {
-  readonly holidays: readonly Holiday[];
-  readonly regions: readonly { readonly code: string; readonly name: string }[];
-}
-
-/** Lists already asked for, kept for the page's life: they change once a year. */
-const holidayCache = new Map<string, Promise<HolidayList>>();
-
-/** Forget the lists asked for so far, so the next ask goes to the server. */
-export function forgetHolidays(): void {
-  holidayCache.clear();
-}
-
-export function fetchHolidays(country: string, region: string, year: number): Promise<HolidayList> {
-  const key = `${country}|${region}|${year}`;
-  let found = holidayCache.get(key);
-  if (!found) {
-    found = call('holidays', () => getEngine().http.get<HolidayList>('/api/calendar/holidays', { query: { country, region, year } }));
-    found.catch(() => holidayCache.delete(key));
-    holidayCache.set(key, found);
-  }
-  return found;
 }

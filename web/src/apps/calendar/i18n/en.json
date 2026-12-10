@@ -123,12 +123,7 @@
   "extras.birthdays": "Birthdays",
   "extras.birthdayOf": "{name}'s birthday",
   "extras.someone": "Someone",
-  "extras.holidaysIndia": "Holidays in India",
-  "extras.optionalHoliday": "{name} (optional holiday)",
   "extras.remove": "Turn off {name}",
-  "extras.republicDay": "Republic Day",
-  "extras.independenceDay": "Independence Day",
-  "extras.gandhiJayanti": "Gandhi Jayanti",
 
   "color.neutral": "Grey",
   "color.red": "Red",
@@ -396,10 +391,6 @@
   "settings.workingZone": "Working hours time zone",
   "settings.workingDays": "Working days",
   "settings.birthdaysHint": "Birthdays saved on your contacts, every year.",
-  "settings.holidays": "Holidays",
-  "settings.holidaysNone": "Don't show holidays",
-  "settings.holidaysIndia": "India, national holidays",
-  "settings.holidaysRegion": "India, national and {region}",
 
   "calendarDialog.newTitle": "New calendar",
   "calendarDialog.editTitle": "{name} settings",

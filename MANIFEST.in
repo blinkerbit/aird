@@ -9,7 +9,7 @@ include aird/static/favicon.ico
 include aird/static/favicon.svg
 include aird/static/manifest.webmanifest
 include aird/static/*.html
-# Wire contracts, and data the new server packages read (calendar holidays).
+# Wire contracts, which the new server packages read.
 recursive-include aird/next *.json
 # The new web app, built from web/ by scripts/build-web.mjs.
 recursive-include aird/static/app *

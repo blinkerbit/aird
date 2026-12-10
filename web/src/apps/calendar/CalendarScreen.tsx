@@ -36,7 +36,7 @@ import { draftOf, newDraft } from './draft';
 import { Editor } from './Editor';
 import type { EditorRequest } from './Editor';
 import { EventCard } from './EventCard';
-import { BIRTHDAYS, birthdayEvents, HOLIDAYS, useCards, useHolidays } from './extras';
+import { BIRTHDAYS, birthdayEvents, useCards } from './extras';
 import { registerCalendarIcons } from './icons';
 import { ImportDialog } from './ImportDialog';
 import { calendarTone } from './model/colors';
@@ -127,8 +127,8 @@ function useStable<T>(list: readonly T[]): readonly T[] {
   return kept.current;
 }
 
-const EXTRA_TONES: Readonly<Record<string, TagColor>> = { [BIRTHDAYS]: 'pink', [HOLIDAYS]: 'amber' };
-const isExtra = (account: string) => account === BIRTHDAYS || account === HOLIDAYS;
+const EXTRA_TONES: Readonly<Record<string, TagColor>> = { [BIRTHDAYS]: 'pink' };
+const isExtra = (account: string) => account === BIRTHDAYS;
 const writable = (info: CalendarInfo | null | undefined): info is CalendarInfo => Boolean(info && (info.writeAll || info.writeOwn));
 
 // ---- calendars and events ------------------------------------------------------
@@ -177,7 +177,7 @@ export function pickDefault(infos: readonly CalendarInfo[]): CalendarInfo | null
 }
 
 /** Each account's events, the changes still on their way, and the extra calendars. */
-function eventSets(accountEvents: readonly AccountEvents[], birthdays: readonly CalendarEvent[], holidays: readonly CalendarEvent[]): EventSet[] {
+function eventSets(accountEvents: readonly AccountEvents[], birthdays: readonly CalendarEvent[]): EventSet[] {
   const out: EventSet[] = accountEvents.map((item) => ({ account: item.account, events: item.events }));
   for (const item of accountEvents) {
     const known = new Set(item.events.map((event) => event.id));
@@ -185,7 +185,6 @@ function eventSets(accountEvents: readonly AccountEvents[], birthdays: readonly 
     if (pending.length) out.push({ account: item.account, events: pending, pending: true });
   }
   if (birthdays.length) out.push({ account: BIRTHDAYS, events: birthdays });
-  if (holidays.length) out.push({ account: HOLIDAYS, events: holidays });
   return out;
 }
 
@@ -315,29 +314,13 @@ function useCalendars(accounts: readonly CalendarAccount[], accountIds: readonly
   return { infos, infoMap, defaultCalendar, calendarsLoading, hiddenAll, tone, refreshCalendars: refresh };
 }
 
-/** Birthdays from contacts and public holidays, when they're on. */
-function useExtras(contactsAccount: string | null, years: readonly number[]) {
-  const [birthdaysOn, setBirthdaysOn] = useSetting<boolean>('calendar.birthdays');
-  const [regionSetting, setRegion] = useSetting<string>('calendar.holidays');
+/** Birthdays from contacts, when they're on. */
+function useExtras(contactsAccount: string | null) {
+  const [birthdaysOn, setBirthdays] = useSetting<boolean>('calendar.birthdays');
   const on = Boolean(birthdaysOn);
-  const region = regionSetting ?? '';
   const cards = useStable(useCards(contactsAccount, on));
   const birthdays = useMemo(() => (on && contactsAccount ? birthdayEvents(cards, contactsAccount) : []), [cards, on, contactsAccount]);
-  const holidays = useHolidays(region, years);
-  const holidayList = useStable(holidays.events);
-  const change = (nextBirthdays: boolean, nextRegion: string) => {
-    if (nextBirthdays !== on) setBirthdaysOn(nextBirthdays);
-    if (nextRegion !== region) setRegion(nextRegion);
-  };
-  return { birthdaysOn: on, region, birthdays, holidays: holidayList, regions: holidays.regions, change };
-}
-
-/** The years a range touches (holidays load per year). */
-function useYears(days: readonly PlainDate[], anchor: PlainDate): readonly number[] {
-  const first = days[0] ?? anchor;
-  const last = days[days.length - 1] ?? anchor;
-  const key = [...new Set([first.year, anchor.year, last.year])].join(',');
-  return useMemo(() => key.split(',').map(Number), [key]);
+  return { birthdaysOn: on, birthdays, setBirthdays };
 }
 
 /** Days with events in a range, for the mini month (kept until the events change). */
@@ -636,10 +619,10 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
   const mine = useMyAddresses(primary, [me?.mail?.primary ?? null]);
   const stalwartSettings = useCalendarSettings(primary);
   const { notices, dismiss, dismissAll } = useNotices(primary);
-  const extras = useExtras(contactsAccount, useYears(days, anchor));
+  const extras = useExtras(contactsAccount);
   const eventLists = useStable(accountEvents.map((item) => item.events));
   const pendingLists = useStable(accountEvents.map((item) => item.pending));
-  const sets = useMemo(() => eventSets(accountEvents, extras.birthdays, extras.holidays), [eventLists, pendingLists, extras.birthdays, extras.holidays]);
+  const sets = useMemo(() => eventSets(accountEvents, extras.birthdays), [eventLists, pendingLists, extras.birthdays]);
   const expansion: Expansion = { zone, hidden: hiddenAll, tone, mine, showDeclined: Boolean(showDeclined) };
   const from = dayStart(addDays(days[0] ?? anchor, -1), zone);
   const to = dayStart(addDays(days[days.length - 1] ?? anchor, 2), zone);
@@ -715,8 +698,7 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
       onSubscribe={() => ui.setDialog({ kind: 'subscribe' })}
       onSettings={() => ui.setDialog({ kind: 'settings' })}
       birthdays={extras.birthdaysOn}
-      holidays={extras.region}
-      onExtras={extras.change}
+      onBirthdays={extras.setBirthdays}
       allEvents={allEvents}
     />
   );
@@ -757,7 +739,6 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
           onImport={() => ui.setDialog({ kind: 'import' })}
           primary={primary}
           settings={stalwartSettings}
-          regions={extras.regions}
           infos={infos}
           defaultKey={defaultCalendar?.key ?? null}
           zone={zone}
@@ -881,7 +862,6 @@ interface DialogHostProps {
   readonly onImport: () => void;
   readonly primary: string | null;
   readonly settings: unknown;
-  readonly regions: ReturnType<typeof useHolidays>['regions'];
   readonly infos: readonly CalendarInfo[];
   readonly defaultKey: string | null;
   readonly zone: string;
@@ -897,7 +877,7 @@ function DialogHost(props: DialogHostProps) {
       return <CalendarDialog info={info} account={dialog.account} onClose={props.onClose} />;
     }
     case 'settings':
-      return <SettingsDialog account={props.primary} settings={props.settings} regions={props.regions} onClose={props.onClose} />;
+      return <SettingsDialog account={props.primary} settings={props.settings} onClose={props.onClose} />;
     case 'import':
       return <ImportDialog calendars={props.infos} defaultKey={props.defaultKey} zone={props.zone} locale={props.locale} onClose={props.onClose} />;
     case 'subscribe':
