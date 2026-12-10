@@ -284,7 +284,7 @@ class TestP2PRoomManager:
 
 
 class TestP2PTransferHandler:
-    """Test cases for P2PTransferHandler class."""
+    """P2PTransferHandler: the web app's page, or Share's guest page for people not signed in."""
 
     def setup_method(self):
         """Set up test fixtures."""
@@ -295,119 +295,45 @@ class TestP2PTransferHandler:
         self.mock_app.ui_methods = {}
         # Clear room manager for each test
         room_manager.rooms.clear()
-        # These test the old page's own path: Share's guest page and room table
-        # (aird/next/share, once merged) stay out unless a test lets them in.
-        self._share_out = [
-            patch("aird.handlers.p2p_handlers.served_by", return_value=False),
-            patch("aird.handlers.p2p_handlers.optional", return_value=None),
-        ]
-        for patcher in self._share_out:
-            patcher.start()
-
-    def teardown_method(self):
-        for patcher in self._share_out:
-            patcher.stop()
 
     def _create_handler(self):
         """Create a handler instance for testing."""
         handler = P2PTransferHandler(self.mock_app, self.mock_request)
         return prepare_handler(handler)
 
-    def test_get_authenticated_user_no_room(self):
-        """Test GET request with authenticated user and no room."""
+    def test_get_signed_in_gets_the_web_app(self):
         handler = self._create_handler()
         authenticate(handler, role="user", username="testuser")
         handler.get_argument = MagicMock(return_value=None)
+        with patch("aird.next.shell.serve_page") as page, patch("aird.next.share.guest.serve_p2p") as guest_page:
+            handler.get()
+        page.assert_called_once_with(handler)
+        guest_page.assert_not_called()
 
-        handler.get()
-
-        handler.render.assert_called_once()
-        call_args = handler.render.call_args
-        assert call_args[0][0] == "p2p_transfer.html"
-        assert call_args[1]["is_anonymous"] is False
-        assert call_args[1]["room_id"] is None
-
-    def test_get_authenticated_user_with_room(self):
-        """Test GET request with authenticated user and room ID."""
+    def test_page_loads_go_through_the_checks(self):
         handler = self._create_handler()
+        assert handler.shell_eligible() is False
         authenticate(handler, role="user", username="testuser")
-        handler.get_argument = MagicMock(return_value="test_room_123")
-
-        handler.get()
-
-        handler.render.assert_called_once()
-        call_args = handler.render.call_args
-        assert call_args[1]["room_id"] == "test_room_123"
-        assert call_args[1]["is_anonymous"] is False
-
-    def test_get_unauthenticated_no_room_renders_anonymous(self):
-        """Test GET request without auth and no room renders anonymous mode."""
-        handler = self._create_handler()
-        handler.get_current_user = MagicMock(return_value=None)
         handler.get_argument = MagicMock(return_value=None)
-        handler.get_login_url = MagicMock(return_value="/login")
+        handler.require_feature = MagicMock(return_value=False)
+        with patch("aird.next.shell.serve_page") as page:
+            handler.get()
+        page.assert_not_called()
+        handler.require_feature = MagicMock(return_value=True)
+        handler.check_access = MagicMock(return_value=MagicMock(is_deny=True, reason="No"))
+        with patch("aird.next.shell.serve_page") as page:
+            handler.get()
+        page.assert_not_called()
+        handler.set_status.assert_called_with(403)
 
-        handler.get()
-
-        handler.render.assert_called_once()
-        call_args = handler.render.call_args
-        assert call_args[1]["is_anonymous"] is True
-        assert call_args[1]["room_id"] is None
-        handler.redirect.assert_not_called()
-
-    def test_get_unauthenticated_lets_share_answer_first(self):
-        """A guest gets Share's page when it answers; the old page otherwise."""
+    def test_get_signed_out_gets_shares_guest_page(self):
         handler = self._create_handler()
         handler.get_current_user = MagicMock(return_value=None)
         handler.get_argument = MagicMock(return_value="room-9")
-        with patch("aird.handlers.p2p_handlers.served_by", return_value=True) as served:
+        with patch("aird.next.share.guest.serve_p2p") as guest_page:
             handler.get()
-        served.assert_called_once_with("aird.next.share.guest", "serve_p2p", handler, "room-9")
+        guest_page.assert_called_once_with(handler, "room-9")
         handler.render.assert_not_called()
-
-    def test_get_unauthenticated_with_anonymous_room(self):
-        """Test GET request with anonymous room allows access."""
-        # Create an anonymous room first
-        room = room_manager.create_room("creator", allow_anonymous=True)
-
-        handler = self._create_handler()
-        handler.get_current_user = MagicMock(return_value=None)
-        handler.get_argument = MagicMock(return_value=room.room_id)
-
-        handler.get()
-
-        handler.render.assert_called_once()
-        call_args = handler.render.call_args
-        assert call_args[1]["is_anonymous"] is True
-        assert call_args[1]["room_id"] == room.room_id
-
-    def test_get_unauthenticated_with_non_anonymous_room(self):
-        """Test GET with non-anonymous room shows login-required message (no redirect)."""
-        room = room_manager.create_room("creator", allow_anonymous=False)
-
-        handler = self._create_handler()
-        handler.get_current_user = MagicMock(return_value=None)
-        handler.get_argument = MagicMock(return_value=room.room_id)
-
-        handler.get()
-
-        handler.render.assert_called_once()
-        call_args = handler.render.call_args
-        assert call_args[1]["room_join_error"] == "requires_login"
-        handler.redirect.assert_not_called()
-
-    def test_get_unauthenticated_with_nonexistent_room(self):
-        """Test GET with non-existent room shows not-found message (no redirect)."""
-        handler = self._create_handler()
-        handler.get_current_user = MagicMock(return_value=None)
-        handler.get_argument = MagicMock(return_value="nonexistent_room")
-
-        handler.get()
-
-        handler.render.assert_called_once()
-        call_args = handler.render.call_args
-        assert call_args[1]["room_join_error"] == "not_found"
-        handler.redirect.assert_not_called()
 
 
 # =============================================================================

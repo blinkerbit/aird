@@ -1,4 +1,4 @@
-// Overview (the old /admin page): switches, hosting, uploads, live
+// Overview (/admin): switches, hosting, uploads, live
 // connections, sign-in through Authentik, and the new app's health. Each part
 // saves on its own, so one admin's form can't undo another's switch.
 import { useEffect, useState } from 'preact/hooks';
@@ -8,7 +8,7 @@ import { Check, RadioGroup, TextField } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { Spinner } from '@kit/states';
 import { toast } from '@kit/toast';
-import { navigate, t } from '@shell';
+import { t } from '@shell';
 import { markSaved, SettingsGroup } from '@shell/parts/settings';
 import type { AdminPageProps } from '../AdminScreen';
 import {
@@ -39,13 +39,6 @@ export function OverviewPage({ settings }: Readonly<AdminPageProps>) {
   }, []);
   return (
     <>
-      <SettingsGroup title={t('admin.overview.sections')} hint={t('admin.overview.sectionsHint')}>
-        <div class="settings-row">
-          <Button variant="secondary" icon="sparkles" iconRight="chevron-right" onClick={() => navigate('/next')}>
-            {t('admin.overview.sectionsLink')}
-          </Button>
-        </div>
-      </SettingsGroup>
       {(['instance', 'plugin', 'next'] as const).map((group) => (
         <FlagGroupView key={group} group={group} flags={settings.flags.filter((flag) => flag.group === group)} />
       ))}
@@ -82,7 +75,6 @@ function knownText(key: `admin.${string}`, fallback: `admin.${string}`): string 
 
 /** Turning these on or off changes a lot at once: ask first. */
 async function confirmed(name: string, on: boolean): Promise<boolean> {
-  if (name === 'next_shell' && !on) return confirmDialog({ title: t('admin.flags.nextOffTitle'), body: t('admin.flags.nextOffBody'), confirmLabel: t('admin.flags.turnOff'), danger: true });
   if (name === 'abac_engine' && on) return confirmDialog({ title: t('admin.flags.abacOnTitle'), body: t('admin.flags.abacOnBody'), confirmLabel: t('admin.flags.turnOn') });
   return true;
 }

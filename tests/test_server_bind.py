@@ -88,7 +88,9 @@ def test_prepare_database_before_fork_builds_every_schema_and_closes(monkeypatch
         names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     finally:
         conn.close()
-    assert {"users", "next_ui_section", "next_settings", "next_timers"} <= names
+    assert {"users", "next_settings", "next_timers"} <= names
+    # The old per-section switch's tables are no longer made (existing ones stay until a later release).
+    assert not {"next_ui_section", "next_ui_user"} & names
     main._prepare_database_before_fork()  # a second run finds nothing to do
 
 

@@ -1,4 +1,4 @@
-"""The guest pages: /shared/<id>, /shared/<id>/verify and a guest's /p2p, as the old handlers' hooks serve them."""
+"""The guest pages: /shared/<id>, /shared/<id>/verify and a guest's /p2p, as the share handlers serve them."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import tornado.web
 import aird.constants as constants
 from aird.db.shares import insert_share
 from aird.handlers.base_handler import BaseHandler
-from aird.next import flags, shell
+from aird.next import shell
 from aird.next.share import guest, p2p
 from aird.services.share_service import ShareService
 from tests.next.share.support import block, check_wire, files_json, make_build, prepare_database
@@ -30,26 +30,32 @@ class _TestAuth:
 
 
 class ListPage(_TestAuth, BaseHandler):
-    """Where SharedListHandler.get calls the hook."""
+    """As SharedListHandler.get."""
 
     def get(self, sid):
-        if guest.serve_list(self, sid):
-            return
-        self.write("old list page")
+        guest.serve_list(self, sid)
 
 
 class VerifyPage(_TestAuth, BaseHandler):
+    """As TokenVerificationHandler.get: its own access-code page when the build has no guest entry."""
+
     def get(self, sid):
         if guest.serve_verify(self, sid):
             return
-        self.write("old verify page")
+        self.write("access-code page")
 
 
 class P2PPage(_TestAuth, BaseHandler):
+    """As P2PTransferHandler: get() answers page loads too, with the web app's page for people signed in."""
+
+    def shell_eligible(self):
+        return False
+
     def get(self):
-        if not self.current_user and guest.serve_p2p(self, self.get_argument("room", None)):
+        if self.current_user:
+            shell.serve_page(self)
             return
-        self.write("old p2p page")
+        guest.serve_p2p(self, self.get_argument("room", None))
 
 
 class GuestPagesTest(tornado.testing.AsyncHTTPTestCase):
@@ -63,16 +69,13 @@ class GuestPagesTest(tornado.testing.AsyncHTTPTestCase):
                 out.write(body)
         path = os.path.join(self.tmp, "aird.sqlite3")
         prepare_database(path)
-        self.mode = shell.MODE_NEW
-        self.on_for = {"ana", "bo", "cleo"}
         for patcher in (
             mock.patch.object(constants, "DB_PATH", path),
             mock.patch.object(constants, "ROOT_DIR", self.root),
             mock.patch.object(constants, "MULTI_USER", False),
-            mock.patch.object(flags, "enabled", lambda name: name == flags.NEXT_SHELL),
             mock.patch.object(shell, "current_build", lambda: self.build),
-            mock.patch.object(shell, "policies", lambda conn: {"share": {"default": self.mode, "optIn": True}}),
-            mock.patch.object(shell, "section_on", lambda section, username, conn: username in self.on_for),
+            # The web app's page itself is tests/next/test_next_shell.py's.
+            mock.patch.object(shell, "render_page", lambda handler, section=None: handler.finish("web app page")),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -180,28 +183,23 @@ class GuestPagesTest(tornado.testing.AsyncHTTPTestCase):
         data = block(self.get("/shared/tagged").body.decode(), "share-json")
         assert data["kind"] == "tag" and data["tag"] == "invoices"
 
-    # ------------------------------------------------------------------ the gate
+    # ------------------------------------------------------------- no guest entry
 
-    def test_old_page_until_the_section_is_on(self):
+    def test_everyone_gets_the_guest_pages(self):
         self.share("s1", ["top.txt"])
-        self.mode = shell.MODE_OLD
-        self.on_for = {"ana"}
-        assert self.get("/shared/s1").body == b"old list page"
-        assert self.get("/shared/s1", user="ana").code == 200  # ana switched Share on herself
-        assert b"files-json" in self.get("/shared/s1", user="ana").body
-        assert self.get("/shared/s1", user="cleo").body == b"old list page"
-        self.mode = shell.MODE_NEW
-        assert self.get("/shared/s1?ui=old").body == b"old list page"
-        self.build = make_build(with_entry=False)
-        assert self.get("/shared/s1").body == b"old list page"
-        self.build = None
-        assert self.get("/shared/s1").body == b"old list page"
+        for user in (None, "ana", "cleo"):
+            assert b"files-json" in self.get("/shared/s1", user=user).body, user
+        assert b"files-json" in self.get("/shared/s1?ui=old").body  # ?ui=old means nothing any more
 
-    def test_a_failure_falls_back_to_the_old_page(self):
+    def test_without_the_guest_entry(self):
         self.share("s1", ["top.txt"])
-        with mock.patch.object(guest, "share_data", side_effect=RuntimeError("boom")):
+        for build in (make_build(with_entry=False), None):
+            self.build = build
             response = self.get("/shared/s1")
-        assert response.code == 200 and response.body == b"old list page"
+            assert response.code == 503 and b"files-json" not in response.body
+            assert self.get("/p2p").code == 503
+            # The access-code page has a fallback of its own.
+            assert self.get("/shared/s1/verify").body == b"access-code page"
 
     def test_theme_cookie(self):
         self.share("s1", ["top.txt"])
@@ -218,5 +216,4 @@ class GuestPagesTest(tornado.testing.AsyncHTTPTestCase):
         assert 'data-error="requires_login"' in self.get(f"/p2p?room={closed.room_id}").body.decode()
         assert 'data-error="not_found"' in self.get("/p2p?room=gone").body.decode()
         assert 'data-view="p2p"' in self.get("/p2p").body.decode()
-        self.mode = shell.MODE_OLD
-        assert self.get("/p2p").body == b"old p2p page"
+        assert self.get("/p2p", user="ana").body == b"web app page"

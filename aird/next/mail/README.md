@@ -48,7 +48,7 @@ foundation's `core/wiring.py` maps those settings onto the bridge's keys
 ## Still open
 
 Already done by the foundation: the `/ws/chat` transport, the bridge's sources
-(`core/wiring.py`: `shell.people_on(conn, "mail")` and the settings above), the
+(`core/wiring.py`: everyone the Mail plugin is on for, and the settings above), the
 timer queue running the handlers and validators, and jobs honouring
 `uses_stalwart`. Left:
 

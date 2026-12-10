@@ -166,25 +166,14 @@ describe('key backup', () => {
     expect(await screen.findByText("That isn't a chat key file.")).toBeTruthy();
   });
 
-  it("sends the classic-page link to the server, past the in-app router, when OneDrive couldn't load", async () => {
+  it("says so when OneDrive couldn't load, and the key file still works", async () => {
     shell.plugins = { onedrive_browser: true };
     act(() => {
       void openKeyBackup();
     });
-    const link = await screen.findByRole('link', { name: 'Open classic chat' });
-    expect(link.getAttribute('href')).toBe('/chat?ui=old');
-    // The router listens for clicks on the window; this one must not reach it.
-    const router = vi.fn();
-    const stay = (event: Event): void => event.preventDefault();
-    globalThis.addEventListener('click', stay, true);
-    globalThis.addEventListener('click', router);
-    try {
-      fireEvent.click(link);
-    } finally {
-      globalThis.removeEventListener('click', stay, true);
-      globalThis.removeEventListener('click', router);
-    }
-    expect(router).not.toHaveBeenCalled();
+    expect(await screen.findByText("OneDrive couldn't be loaded. You can still download the key file, and restore from a file.")).toBeTruthy();
+    expect(document.querySelector('a[href^="/chat"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download key file' })).toBeTruthy();
   });
 
   it('restores the key from a file, says so, then reloads the page', async () => {

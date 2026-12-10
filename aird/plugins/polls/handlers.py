@@ -26,15 +26,6 @@ def _require(handler: BaseHandler) -> bool:
     return True
 
 
-class PollPageHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_db
-    def get(self):
-        if not _require(self):
-            return
-        self.render("polls/index.html")
-
-
 class PollListHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db

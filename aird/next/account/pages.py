@@ -1,14 +1,13 @@
 """The look of the server-rendered pages that stay: sign-in, password pages, errors.
 
 ``login``, ``admin_login``, ``mandatory_password``, ``reset_password``,
-``token_verification`` and ``error`` are still rendered by their old handlers
+``token_verification`` and ``error`` are rendered by their own handlers
 (other clients rely on them: aird-cli scrapes ``/login``, the Android app signs
-in through it). They look like the new web app: each template calls
-:func:`head_tags` for the new app's stylesheet (themes, tokens and the
+in through it). They look like the web app: each template calls
+:func:`head_tags` for the app's stylesheet (themes, tokens and the
 ``auth-*`` classes from ``web/src/apps/profile/server-pages.css``) and
-:func:`logo` for the mark. They load no script of the old UI, so they keep
-working after it is deleted; what little script they need is inline, with the
-page's CSP nonce.
+:func:`logo` for the mark. They load no other script: what little they need
+is inline, with the page's CSP nonce.
 
 Templates use them like this::
 

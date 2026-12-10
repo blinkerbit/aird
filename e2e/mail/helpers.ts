@@ -4,7 +4,7 @@
 // mail and check what arrived where.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, type Browser, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { signIn, xsrfToken } from '../staging/auth';
 import { checkoutRoot, kitInfo, type Person } from '../staging/kit';
 
@@ -37,28 +37,6 @@ export function R(key: string): RegExp {
 
 export function address(who: Person): string {
   return kitInfo().users[who].address;
-}
-
-/**
- * Everyone gets the new Mail by default (an admin sets the section's policy).
- * Returns when that happened (ms since 1970), or 0 when it was already on.
- */
-export async function newMailForEveryone(browser: Browser): Promise<number> {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await signIn(page, 'adam', '/files/');
-  const state = (await (await page.request.get('/api/ui-next')).json()) as { sections: { id: string; default: number }[] };
-  if (state.sections.find((section) => section.id === 'mail')?.default === 1) {
-    await context.close();
-    return 0;
-  }
-  const reply = await page.request.put('/api/ui-next/mail/policy', {
-    headers: { 'Content-Type': 'application/json', 'X-XSRFToken': await xsrfToken(context) },
-    data: { default: 1, optIn: true },
-  });
-  expect(reply.ok(), `turning on the new Mail: HTTP ${reply.status()}`).toBe(true);
-  await context.close();
-  return Date.now();
 }
 
 /**

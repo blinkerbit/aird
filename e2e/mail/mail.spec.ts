@@ -4,18 +4,11 @@
 // Each run tags its subjects, so mail from earlier runs never matches.
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { Person } from '../staging/kit';
-import { address, Jmap, L, newMailForEveryone, openMail, R, runTag, secondsFromNow } from './helpers';
+import { address, Jmap, L, openMail, R, runTag, secondsFromNow } from './helpers';
 
 // One flow at a time: they share the seeded mailboxes. Mail moves between
 // real accounts here, and the server also runs production: allow minutes.
 test.describe.configure({ mode: 'serial', timeout: 240_000 });
-
-// When the new Mail was switched on for everyone by this run (0: it already was).
-let switchedOnAt = 0;
-
-test.beforeAll(async ({ browser }) => {
-  switchedOnAt = await newMailForEveryone(browser);
-});
 
 function desktopOnly(info: { project: { name: string } }): void {
   test.skip(info.project.name !== 'desktop', 'a desktop flow; the phone layout has its own test');
@@ -187,9 +180,6 @@ test('undo send keeps the message, and send later waits until cancelled', async 
 test('a new-mail notification opens that message', async ({ browser }, info) => {
   desktopOnly(info);
   const subject = `Lunch on Friday ${runTag()}`;
-  // The mail bridge picks up people whose Mail was just switched on within its 30 s reconcile.
-  const settled = switchedOnAt + 45_000 - Date.now();
-  if (switchedOnAt && settled > 0) await new Promise((resolve) => setTimeout(resolve, settled));
   const ana = await personPage(browser, 'ana');
   const benPage = await personPage(browser, 'ben');
   const ben = await Jmap.open(benPage);

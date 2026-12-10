@@ -1,4 +1,4 @@
-"""Help, password reset, mailbox library, and calendar feed."""
+"""Password reset, the library's tag posts, and the calendar feed."""
 
 from __future__ import annotations
 
@@ -8,23 +8,9 @@ from urllib.parse import urlencode
 import tornado.web
 
 from aird.db.sync import ThreadSafeConnection
-
-from aird.handlers.auth_handlers import _profile_render
 from aird.handlers.base_handler import BaseHandler
-
-from aird.mail.actions import (
-    add_calendar_copy,
-    apply_library_tag,
-    confirm_reset,
-    library_for,
-    remove_calendar_copy,
-    request_reset,
-)
-from aird.core.recovery_email import cancel_change, finish_change, start_change
-from aird.mail import app_passwords
+from aird.mail.actions import apply_library_tag, confirm_reset, request_reset
 from aird.mail.calendar import feed_ics
-from aird.mail.profile import profile_context
-from aird.mail.settings import support_address
 from aird.mail import store
 from aird.utils.util import is_feature_enabled
 
@@ -37,22 +23,6 @@ def _as_db(conn):
     if isinstance(conn, (sqlite3.Connection, ThreadSafeConnection)):
         return conn
     return None
-
-
-def _username(handler) -> str:
-    user = handler.current_user
-    if isinstance(user, dict):
-        return str(user.get("username") or "")
-    return str(user or "")
-
-
-class HelpHandler(BaseHandler):
-    def get(self):
-        if not _mail_on():
-            self.set_status(404)
-            self.finish("Not found")
-            return
-        self.render("help.html", mail=profile_context(None, ""), support=support_address())
 
 
 class ResetPasswordHandler(BaseHandler):
@@ -106,6 +76,13 @@ class ResetPasswordHandler(BaseHandler):
         )
 
 
+def _username(handler) -> str:
+    user = handler.current_user
+    if isinstance(user, dict):
+        return str(user.get("username") or "")
+    return str(user or "")
+
+
 def _library_owner(handler) -> tuple[str, str]:
     viewer = _username(handler)
     owner = viewer
@@ -125,32 +102,8 @@ def _library_target(owner: str, viewer: str, error: str = "") -> str:
     return "/share" + (("?" + urlencode(query)) if query else "")
 
 
-def _library_people(handler, conn) -> list[str]:
-    if not handler.is_admin_user() or conn is None:
-        return []
-    try:
-        return [
-            str(row[0])
-            for row in conn.execute(
-                "SELECT username FROM users WHERE active = 1 ORDER BY username"
-            ).fetchall()
-            if row and row[0]
-        ]
-    except Exception:
-        return []
-
-
 class LibraryHandler(BaseHandler):
-    def _library_page(self, error: str = ""):
-        viewer, owner = _library_owner(self)
-        conn = _as_db(self.db_conn)
-        self.render(
-            "library.html",
-            library=library_for(conn, owner, viewer, self.is_admin_user()),
-            people=_library_people(self, conn),
-            viewer=viewer,
-            error=error,
-        )
+    """``/library``: the old library is Share's Received list. Tag posts still work."""
 
     @tornado.web.authenticated
     def get(self):
@@ -158,7 +111,7 @@ class LibraryHandler(BaseHandler):
             self.set_status(404)
             self.finish("Not found")
             return
-        self.redirect("/share")
+        self.redirect("/share?view=received")
 
     @tornado.web.authenticated
     def post(self):
@@ -205,135 +158,3 @@ class CalendarFeedHandler(BaseHandler):
         self.set_header("Content-Type", "text/calendar; charset=utf-8")
         self.set_header("Content-Disposition", "inline; filename=\"calendar.ics\"")
         self.finish(body)
-
-
-RECOVERY_CODE_SENT = "Code sent. Enter it below to confirm the new recovery email."
-RECOVERY_CHANGED = "Recovery email changed. Forgot password? now sends its link there."
-
-
-def _profile_user_and_db(handler):
-    user = handler.current_user if isinstance(handler.current_user, dict) else None
-    conn = _as_db(handler.db_conn)
-    if user is None or conn is None:
-        handler.redirect("/profile")
-        return None, None
-    return user, conn
-
-
-class ProfileRecoveryEmailHandler(BaseHandler):
-    """POST /profile/recovery-email: send a code, confirm it, or cancel."""
-
-    @tornado.web.authenticated
-    def post(self):
-        user, conn = _profile_user_and_db(self)
-        if user is None:
-            return
-        username = str(user.get("username") or "")
-        action = self.get_argument("action", "")
-        error = None
-        success = None
-        if action == "send":
-            error = start_change(conn, username, self.get_argument("email", ""))
-            success = None if error else RECOVERY_CODE_SENT
-        elif action == "confirm":
-            error = finish_change(conn, username, self.get_argument("code", ""))
-            success = None if error else RECOVERY_CHANGED
-        elif action == "cancel":
-            cancel_change(conn, username)
-            success = "Change cancelled. Your recovery email is the same as before."
-        else:
-            error = "Unknown request."
-        if error:
-            self.set_status(400)
-        _profile_render(self, user, error=error, success=success)
-
-
-class ProfileAppPasswordHandler(BaseHandler):
-    """POST /profile/app-passwords: make one for a mail app, or revoke one."""
-
-    @tornado.web.authenticated
-    def post(self):
-        if not _mail_on():
-            self.set_status(404)
-            self.finish("Not found")
-            return
-        user, conn = _profile_user_and_db(self)
-        if user is None:
-            return
-        username = str(user.get("username") or "")
-        action = self.get_argument("action", "")
-        if action == "create":
-            label = app_passwords.clean_label(self.get_argument("label", ""))
-            secret, error = app_passwords.create_for(conn, username, label)
-            if error:
-                self.set_status(400)
-                _profile_render(self, user, error=error)
-                return
-            # The secret is in this page only; keep it out of every cache.
-            self.set_header("Cache-Control", "no-store")
-            _profile_render(
-                self,
-                user,
-                success=f"App password made for {label}.",
-                app_password_plain=secret,
-                app_password_label=label,
-            )
-            return
-        if action == "revoke":
-            error = app_passwords.revoke_for(conn, username, self.get_argument("id", ""))
-            if error:
-                self.set_status(400)
-            _profile_render(
-                self,
-                user,
-                error=error,
-                success=None if error else "App password revoked. That app is signed out of mail.",
-            )
-            return
-        self.set_status(400)
-        _profile_render(self, user, error="Unknown request.")
-
-
-class ProfileMailHandler(BaseHandler):
-    @tornado.web.authenticated
-    def post(self):
-        if not _mail_on():
-            self.set_status(404)
-            self.finish("Not found")
-            return
-        user = self.current_user if isinstance(self.current_user, dict) else None
-        conn = _as_db(self.db_conn)
-        if user is None or conn is None:
-            self.redirect("/profile")
-            return
-        username = str(user.get("username") or "")
-        action = self.get_argument("action", "")
-        error = None
-        success = None
-        if action == "backup_email":
-            # The backup email is the recovery email now; one flow for both.
-            error = start_change(conn, username, self.get_argument("backup_email", ""))
-            success = None if error else RECOVERY_CODE_SENT
-        elif action == "backup_verify":
-            error = finish_change(conn, username, self.get_argument("code", ""))
-            success = None if error else RECOVERY_CHANGED
-        elif action == "calendar_copy":
-            error = add_calendar_copy(
-                conn,
-                username,
-                self.get_argument("label", ""),
-                self.get_argument("url", ""),
-                self.get_argument("auth_user", ""),
-                self.get_argument("auth_secret", ""),
-            )
-            success = None if error else "Calendar copy added."
-        elif action == "calendar_remove":
-            try:
-                connection_id = int(self.get_argument("id", "0"))
-            except ValueError:
-                connection_id = 0
-            remove_calendar_copy(conn, username, connection_id)
-            success = "Calendar copy removed."
-        else:
-            error = "Unknown request."
-        _profile_render(self, user, error=error, success=success)

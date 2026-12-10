@@ -3,8 +3,8 @@
 The mail live bridge (``aird.next.mail.live``) needs two things it cannot work
 out itself:
 
-* **whom to serve**: people whose Mail switch is on
-  (:func:`aird.next.shell.people_on` for section ``mail``);
+* **whom to serve**: every active person the Mail plugin is on for
+  (:func:`mail_wanted`);
 * **how each person wants to be told**: the ``mail.notifications`` setting
   (``MailNotifySettings``) and the shared ``notify.quiet_hours`` setting
   (``QuietHours``), turned into the keys the bridge reads.
@@ -49,8 +49,14 @@ def _value(conn: sqlite3.Connection, username: str, key: str) -> Any:
 
 
 def mail_wanted() -> list[str]:
-    """People the mail bridge keeps a stream for."""
-    return shell.people_on(_db(), "mail")
+    """People the mail bridge keeps a stream for: every active person the Mail plugin is on for."""
+    from aird.plugins.access import PLUGIN_MAIL
+
+    conn = _db()
+    if conn is None:
+        return []
+    rows = conn.execute("SELECT username FROM users WHERE active = 1 ORDER BY username").fetchall()
+    return [str(row[0]) for row in rows if row[0] and shell.plugin_on(PLUGIN_MAIL, str(row[0]), conn)]
 
 
 def quiet_hours(conn: sqlite3.Connection, username: str) -> dict[str, str] | None:

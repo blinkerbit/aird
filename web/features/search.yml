@@ -24,9 +24,7 @@ items:
         folder survives sign-in (handlers/api_handlers.py:554-567; main.py:698).
       - Breadcrumb: "Home" → /files/, then one link per folder of ?path= (→ /files/<a>/<b>), then
         "Search" as the current crumb (super_search.html:26-38).
-      - Only the old page exists. aird/next has no search section yet. Once a section claims
-        /search, BaseHandler.prepare → maybe_serve gives it to the new app for people switched on,
-        and ?ui=old keeps the old page (handlers/base_handler.py:1115-1121; next/shell.py:1-20).
+      - The old page is gone: the web app's Search section answers /search (next/shell.py).
       - docs/super-search.md describes this page but is out of date (button labels, idle text,
         match_positions, ABAC). Trust the code over it.
   - id: search.page.deep-link-path

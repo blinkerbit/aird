@@ -31,14 +31,12 @@ from aird.handlers.constants import (
     INVALID_CREDENTIALS_MSG,
     ADMIN_URL,
     ADMIN_LOGIN_TEMPLATE,
-    PROFILE_TEMPLATE,
     MANDATORY_PASSWORD_TEMPLATE,
     FILES_BASE_URL,
     LOGIN_URL,
     LOGIN_HTML,
     DB_NOT_AVAILABLE_MSG,
 )
-from aird.db.shares import list_shares_accessible_to_user
 from aird.db.sessions import (
     SESSION_COOKIE_NAME,
     create_session,
@@ -465,180 +463,6 @@ def _try_admin_token_login(handler, token):
         return True
     handler.render(ADMIN_LOGIN_TEMPLATE, error="Invalid admin token.")
     return True
-
-
-# ---------------------------------------------------------------------------
-# Helpers for ProfileHandler
-# ---------------------------------------------------------------------------
-
-_TOKEN_ONLY_PROFILE_USERNAMES = frozenset({"token_user", "admin_token"})
-
-
-def _profile_username(user) -> str:
-    if isinstance(user, dict):
-        return user.get("username", "")
-    return str(user) if user else ""
-
-
-def _profile_quota(handler, user):
-    if not user or not handler.db_conn:
-        return {"quota_bytes": None, "used_bytes": 0}
-    return handler.get_service("user_service").get_user_quota(
-        handler.db_conn, _profile_username(user)
-    )
-
-
-def _profile_passkeys(handler, user, passkeys):
-    if passkeys is not None:
-        return passkeys
-    if not user or not handler.db_conn:
-        return []
-    from aird.utils.util import is_feature_enabled
-    from aird.db import webauthn as webauthn_db
-
-    username = _profile_username(user)
-    if is_feature_enabled("webauthn", False) and username not in (
-        "token_user",
-        "admin_token",
-        "token_authenticated",
-        "admin_token_authenticated",
-    ):
-        return webauthn_db.list_credentials(handler.db_conn, username)
-    return []
-
-
-def _profile_shared_with_me(handler, user):
-    if not user or not handler.db_conn:
-        return []
-    return list_shares_accessible_to_user(handler.db_conn, _profile_username(user))
-
-
-def _profile_display_user(user):
-    """Hide token-only sessions from profile UI (no created_at / quota metadata)."""
-    if isinstance(user, dict) and user.get("username", "") in _TOKEN_ONLY_PROFILE_USERNAMES:
-        return None
-    return user
-
-
-def _profile_authentik_password_url(handler) -> str:
-    from aird.core.authentik_sso import password_change_url
-
-    conn = getattr(handler, "db_conn", None)
-    if conn is None:
-        return ""
-    try:
-        return password_change_url(conn)
-    except Exception:
-        return ""
-
-
-def _profile_account_email(handler, user) -> str:
-    from aird.db.invites import get_user_email
-
-    username = _profile_username(user) if user else ""
-    if not username or handler.db_conn is None:
-        return ""
-    try:
-        return get_user_email(handler.db_conn, username)
-    except Exception:
-        return ""
-
-
-def _profile_mail(handler, user) -> dict:
-    from aird.mail.profile import profile_context
-
-    username = _profile_username(user) if user else ""
-    try:
-        return profile_context(handler.db_conn, username)
-    except Exception:
-        return profile_context(None, username)
-
-
-def _profile_avatar(handler, user) -> dict:
-    from aird.constants import ROOT_DIR
-    from aird.core.avatar import AVATAR_COLORS, avatar_path, color_index
-
-    username = _profile_username(user) if user else ""
-    try:
-        has_photo = bool(username) and avatar_path(ROOT_DIR, username).is_file()
-        index = color_index(handler.db_conn, username)
-    except Exception:
-        has_photo, index = False, 0
-    return {"colors": AVATAR_COLORS, "index": index, "has_photo": has_photo}
-
-
-def _profile_recovery(handler, user) -> dict:
-    from aird.core.recovery_email import pending_change
-    from aird.mail.settings import mail_domain
-
-    username = _profile_username(user) if user else ""
-    try:
-        pending = pending_change(handler.db_conn, username)
-    except Exception:
-        pending = ""
-    return {"pending": pending, "domain": mail_domain()}
-
-
-def _profile_render(
-    handler,
-    user,
-    error=None,
-    success=None,
-    ldap_enabled=None,
-    passkeys=None,
-    app_password_plain=None,
-    app_password_label="",
-):
-    """Render profile template with common kwargs."""
-    if ldap_enabled is None:
-        ldap_enabled = handler.settings.get("ldap_server") is not None
-    from aird.plugins.access import user_facing_plugins
-
-    uname = _profile_username(user) if user else None
-    handler.render(
-        PROFILE_TEMPLATE,
-        user=user,
-        error=error,
-        success=success,
-        ldap_enabled=ldap_enabled,
-        quota=_profile_quota(handler, user),
-        passkeys=_profile_passkeys(handler, user, passkeys),
-        shared_with_me=_profile_shared_with_me(handler, user),
-        user_plugins=user_facing_plugins(uname, handler.db_conn) if user else [],
-        authentik_password_url=_profile_authentik_password_url(handler),
-        account_email=_profile_account_email(handler, user),
-        mail=_profile_mail(handler, user),
-        recovery=_profile_recovery(handler, user),
-        avatar=_profile_avatar(handler, user),
-        app_password_plain=app_password_plain,
-        app_password_label=app_password_label,
-    )
-
-
-def _do_profile_password_update(
-    db_conn, user, new_password, confirm_password, user_service
-):
-    """Validate and perform password update. Return (success_msg, None) or (None, error_msg)."""
-    if not new_password:
-        return (None, None)
-    if new_password != confirm_password:
-        return (None, "Passwords do not match")
-    is_valid, error_msg = validate_password(new_password)
-    if not is_valid:
-        return (None, error_msg)
-    try:
-        user_service.update_user(
-            db_conn,
-            user["id"],
-            password=new_password,
-            must_change_password=False,
-        )
-        return ("Password updated successfully", None)
-    except Exception:
-        logging.exception(
-            "Error updating password for user %s", user.get("username")
-        )
-        return (None, "Error updating password. Please try again.")
 
 
 class LDAPLoginHandler(BaseHandler):
@@ -1287,6 +1111,15 @@ class LogoutHandler(XSRFTokenMixin, BaseHandler):
         self._finish_logout()
 
 
+_TOKEN_ONLY_PROFILE_USERNAMES = frozenset({"token_user", "admin_token"})
+
+
+def _profile_username(user) -> str:
+    if isinstance(user, dict):
+        return user.get("username", "")
+    return str(user) if user else ""
+
+
 def _session_public_view(session: dict, current_session_id: str | None) -> dict:
     return {
         "id": session["id"],
@@ -1349,119 +1182,3 @@ class SessionRevokeAPIHandler(BaseHandler):
             terminate_server_session(self)
         self.set_header("Content-Type", "application/json")
         self.write({"revoked": True, "logged_out": logged_out})
-
-
-class ProfileHandler(BaseHandler):
-    @tornado.web.authenticated
-    def get(self):
-        ldap_enabled = self.settings.get("ldap_server") is not None
-        _profile_render(
-            self,
-            _profile_display_user(self.current_user),
-            ldap_enabled=ldap_enabled,
-        )
-
-    @tornado.web.authenticated
-    def post(self):
-        ldap_enabled = self.settings.get("ldap_server") is not None
-        nominated = self.get_argument("nominate_email", "").strip()
-        if nominated and not self.get_argument("new_password", ""):
-            current = _profile_display_user(self.current_user)
-            if current is None or self.db_conn is None:
-                _profile_render(self, current, error="Sign in before nominating an email", ldap_enabled=ldap_enabled)
-                return
-            from aird.handlers.invite_handlers import nominate_email
-
-            error = nominate_email(
-                self.db_conn, nominated, str(current.get("username") or "")
-            )
-            _profile_render(
-                self,
-                current,
-                error=error,
-                success=None if error else "Nomination sent to an admin",
-                ldap_enabled=ldap_enabled,
-            )
-            return
-        # Token-authenticated users cannot change their password via this form.
-        current_user = self.current_user
-        if _profile_display_user(current_user) is None:
-            _profile_render(
-                self,
-                None,
-                error="Profile management is not available for token-authenticated sessions.",
-                ldap_enabled=ldap_enabled,
-            )
-            return
-
-        db_conn = self.db_conn
-        if not db_conn:
-            _profile_render(
-                self,
-                current_user,
-                error=DB_NOT_AVAILABLE_MSG,
-                ldap_enabled=ldap_enabled,
-            )
-            return
-
-        if _profile_authentik_password_url(self):
-            _profile_render(
-                self,
-                current_user,
-                error="Change your password in Authentik.",
-                ldap_enabled=ldap_enabled,
-            )
-            return
-
-        user_service = self.get_service("user_service")
-        user = user_service.get_user(db_conn, current_user["username"])
-        if not user:
-            _profile_render(
-                self,
-                current_user,
-                error="User not found",
-                ldap_enabled=ldap_enabled,
-            )
-            return
-
-        current_password = self.get_argument("current_password", "")
-        new_password = self.get_argument("new_password", "")
-        confirm_password = self.get_argument("confirm_password", "")
-
-        if new_password:
-            authenticated = user_service.authenticate(db_conn, current_user["username"], current_password)
-            if not authenticated:
-                _profile_render(
-                    self,
-                    current_user,
-                    error="Current password is incorrect.",
-                    ldap_enabled=ldap_enabled,
-                )
-                return
-
-        if (
-            len(new_password) > LOGIN_PASSWORD_MAX_LEN
-            or len(confirm_password) > LOGIN_PASSWORD_MAX_LEN
-        ):
-            _profile_render(
-                self,
-                self.current_user,
-                error="Password fields are too long.",
-                ldap_enabled=ldap_enabled,
-            )
-            return
-
-        success_msg, error_msg = _do_profile_password_update(
-            db_conn,
-            user,
-            new_password,
-            confirm_password,
-            user_service=user_service,
-        )
-        _profile_render(
-            self,
-            current_user,
-            success=success_msg,
-            error=error_msg,
-            ldap_enabled=ldap_enabled,
-        )

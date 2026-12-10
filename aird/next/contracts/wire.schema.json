@@ -230,19 +230,12 @@
         }
       }
     },
-    "SectionSwitch": {
-      "title": "SectionSwitch",
-      "description": "Per-user new-UI switches: section id to 1 (new UI) or 0 (old UI).",
-      "type": "object",
-      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
-      "additionalProperties": { "type": "integer", "enum": [0, 1] }
-    },
     "Me": {
       "title": "Me",
       "description": "GET /api/me: who is signed in and what they may use.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["user", "plugins", "flags", "mail", "uiNext", "build"],
+      "required": ["user", "plugins", "flags", "mail", "build"],
       "properties": {
         "user": {
           "type": "object",
@@ -285,81 +278,7 @@
             }
           }
         },
-        "uiNext": { "$ref": "#/definitions/SectionSwitch" },
         "build": { "type": "string", "maxLength": 64 }
-      }
-    },
-    "UiNextSection": {
-      "title": "UiNextSection",
-      "description": "One section's new-UI switch for the signed-in person.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "mode", "own", "default", "optIn", "maySwitch", "mayUse"],
-      "properties": {
-        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-        "mode": {
-          "type": "integer",
-          "enum": [0, 1],
-          "description": "What they get now: 1 the new UI, 0 the old one."
-        },
-        "own": {
-          "anyOf": [{"type": "integer", "enum": [0, 1]}, {"type": "null"}],
-          "description": "Their own switch, or null to follow the default."
-        },
-        "default": { "type": "integer", "enum": [0, 1] },
-        "optIn": { "type": "boolean", "description": "People may switch this section themselves." },
-        "maySwitch": { "type": "boolean" },
-        "mayUse": { "type": "boolean", "description": "The section's plugin is on for them." }
-      }
-    },
-    "UiNextState": {
-      "title": "UiNextState",
-      "description": "GET /api/ui-next, and the reply to PUT /api/ui-next/<section> and its /policy.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["sections", "isAdmin"],
-      "properties": {
-        "sections": { "type": "array", "items": {"$ref": "#/definitions/UiNextSection"} },
-        "isAdmin": { "type": "boolean" }
-      }
-    },
-    "UiNextPut": {
-      "title": "UiNextPut",
-      "description": "PUT /api/ui-next/<section> (your own switch) and, for admins, /api/ui-next/<section>/people/<username>. null follows the section's default.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["mode"],
-      "properties": { "mode": {"anyOf": [{"type": "integer", "enum": [0, 1]}, {"type": "null"}]} }
-    },
-    "UiNextPolicyPut": {
-      "title": "UiNextPolicyPut",
-      "description": "PUT /api/ui-next/<section>/policy (admins): the default for everyone, and whether people may switch.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["default", "optIn"],
-      "properties": { "default": {"type": "integer", "enum": [0, 1]}, "optIn": {"type": "boolean"} }
-    },
-    "UiNextPeople": {
-      "title": "UiNextPeople",
-      "description": "GET and PUT /api/ui-next/<section>/people[/<username>] (admins): people who have their own switch.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["people"],
-      "properties": {
-        "people": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["username", "mode", "updatedAt", "updatedBy"],
-            "properties": {
-              "username": { "type": "string", "maxLength": 128 },
-              "mode": { "type": "integer", "enum": [0, 1] },
-              "updatedAt": { "type": "string", "maxLength": 40 },
-              "updatedBy": { "type": "string", "maxLength": 128 }
-            }
-          }
-        }
       }
     },
     "SettingKey": {

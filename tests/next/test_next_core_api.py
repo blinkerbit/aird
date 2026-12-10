@@ -1,4 +1,4 @@
-"""/api/me, /api/settings and /api/ui-next."""
+"""/api/me and /api/settings."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import tornado.web
 from aird.db import init_db
 from aird.db.users import create_user
 from aird.next import contracts, flags, shell
-from aird.next.core import me, settings, ui_next
+from aird.next.core import me, settings
 
 try:
     import fastjsonschema
@@ -56,7 +56,6 @@ class CoreApiTest(tornado.testing.AsyncHTTPTestCase):
     def get_app(self):
         self.conn = sqlite3.connect(":memory:")
         init_db(self.conn)
-        shell.ensure_schema(self.conn)
         settings.ensure_schema(self.conn)
         for name in ("ana", "bo"):
             create_user(self.conn, name, "pw-123456789")
@@ -65,11 +64,6 @@ class CoreApiTest(tornado.testing.AsyncHTTPTestCase):
                 (r"/api/me", _auth(me.MeHandler)),
                 (r"/api/settings", _auth(settings.SettingsHandler)),
                 (r"/api/settings/([A-Za-z0-9_.-]{1,140})", _auth(settings.SettingHandler)),
-                (r"/api/ui-next", _auth(ui_next.UiNextHandler)),
-                (r"/api/ui-next/([a-z][a-z0-9-]*)", _auth(ui_next.UiNextOwnHandler)),
-                (r"/api/ui-next/([a-z][a-z0-9-]*)/policy", _auth(ui_next.UiNextPolicyHandler)),
-                (r"/api/ui-next/([a-z][a-z0-9-]*)/people", _auth(ui_next.UiNextPeopleHandler)),
-                (r"/api/ui-next/([a-z][a-z0-9-]*)/people/([^/]{1,128})", _auth(ui_next.UiNextPersonHandler)),
             ],
             cookie_secret="test-secret",
             xsrf_cookies=True,
@@ -83,11 +77,11 @@ class CoreApiTest(tornado.testing.AsyncHTTPTestCase):
         )
         shell.use_manifest(tmp / "manifest.json")
         super().setUp()
-        self.flags_on = {flags.NEXT_SHELL, flags.MAIL_CLIENT, "direct_messages", "mail"}
+        self.flags_on = {flags.MAIL_CLIENT, "direct_messages", "mail"}
         for patcher in (
             mock.patch.object(flags, "enabled", lambda name: name in self.flags_on),
             mock.patch("aird.utils.util.is_feature_enabled", lambda name, default=False: name in self.flags_on),
-            mock.patch("aird.utils.util.get_current_feature_flags", lambda: {"next_shell": True, "polls": False}),
+            mock.patch("aird.utils.util.get_current_feature_flags", lambda: {"mail_client": True, "polls": False}),
             mock.patch("aird.plugins.access.chat_library_available", return_value=True),
         ):
             patcher.start()
@@ -125,15 +119,13 @@ class CoreApiTest(tornado.testing.AsyncHTTPTestCase):
         }
         assert data["plugins"]["direct_messages"] is True and data["plugins"]["mail"] is True
         assert data["plugins"]["polls"] is False
-        assert data["flags"] == {"next_shell": True, "polls": False}
+        assert data["flags"] == {"mail_client": True, "polls": False}
         assert data["mail"] == {"primary": None, "shared": []}
-        assert data["uiNext"] == {"chat": 0, "mail": 0}
+        assert "uiNext" not in data
         assert data["build"] == "b9"
 
-    def test_me_needs_the_flag_and_a_session(self):
+    def test_me_needs_a_session(self):
         assert self.call("/api/me", user=None)[0] == 401
-        self.flags_on.discard(flags.NEXT_SHELL)
-        assert self.call("/api/me") == (404, {"error": "disabled"})
 
     def test_me_lists_mail_addresses(self):
         from aird.mail.schema import ensure_mail_schema
@@ -183,34 +175,3 @@ class CoreApiTest(tornado.testing.AsyncHTTPTestCase):
         assert self.call("/api/settings/mail.x", "PUT", {"value": 1, "version": True})[0] == 400
         assert self.call("/api/settings/mail.x", "PUT", {"value": "x" * 70_000, "version": 0})[0] == 413
         assert self.call("/api/settings?prefix=%25")[0] == 400
-
-    # ------------------------------------------------------------- /api/ui-next
-
-    def test_people_switch_only_where_offered(self):
-        state = checker("UiNextState")
-        code, data = self.call("/api/ui-next")
-        assert code == 200 and state(data)["isAdmin"] is False
-        assert [s["id"] for s in data["sections"]] == ["chat", "mail"]
-        assert data["sections"][1] == {
-            "id": "mail", "mode": 0, "own": None, "default": 0, "optIn": False, "maySwitch": False, "mayUse": True,
-        }
-        assert self.call("/api/ui-next/mail", "PUT", {"mode": 1}) == (403, {"error": "forbidden", "detail": "switch_not_offered"})
-        code, data = self.call("/api/ui-next/mail/policy", "PUT", {"default": 0, "optIn": True}, user="bo", role="admin")
-        assert code == 200 and data["sections"][1]["optIn"] is True
-        code, data = self.call("/api/ui-next/mail", "PUT", {"mode": 1})
-        assert code == 200 and data["sections"][1]["mode"] == 1 and data["sections"][1]["own"] == 1
-        code, data = self.call("/api/ui-next/mail", "PUT", {"mode": None})
-        assert data["sections"][1]["own"] is None and data["sections"][1]["mode"] == 0
-        assert self.call("/api/ui-next/nope", "PUT", {"mode": 1})[0] == 404
-        assert self.call("/api/ui-next/mail", "PUT", {"mode": 3})[0] == 400
-
-    def test_admins_switch_for_other_people(self):
-        assert self.call("/api/ui-next/mail/people")[0] == 403
-        assert self.call("/api/ui-next/mail/people/ana", "PUT", {"mode": 1}, user="bo")[0] == 403
-        code, data = self.call("/api/ui-next/mail/people/ana", "PUT", {"mode": 1}, user="bo", role="admin")
-        assert code == 200
-        checker("UiNextPeople")(data)
-        assert [(p["username"], p["mode"], p["updatedBy"]) for p in data["people"]] == [("ana", 1, "bo")]
-        assert self.call("/api/me")[1]["uiNext"]["mail"] == 1
-        assert self.call("/api/ui-next/mail/people/ghost", "PUT", {"mode": 1}, user="bo", role="admin")[0] == 404
-        assert self.call("/api/ui-next/mail/policy", "PUT", {"default": 1, "optIn": "yes"}, user="bo", role="admin")[0] == 400

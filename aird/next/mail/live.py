@@ -2,7 +2,7 @@
 
 Runs on worker 0 as the ``mail.live_bridge`` job (flag ``mail_live``,
 ``uses_stalwart``). Each run reconciles: every person the *wanted source*
-names (default: nobody, until the foundation wires the per-section switch with
+names (default: nobody, until the foundation wires in who may use Mail with
 :func:`set_wanted_source`) gets one EventSource stream to Stalwart, signed in
 with their service password; streams of everyone else are closed.
 
@@ -762,7 +762,7 @@ _prefs_source: PrefsSource = _no_prefs
 
 
 def set_wanted_source(source: WantedSource | None) -> None:
-    """Who gets a stream: usernames whose Mail is on (the per-section switch). Default: nobody."""
+    """Who gets a stream: usernames the Mail plugin is on for. Default: nobody."""
     global _wanted_source
     _wanted_source = source or _nobody
 

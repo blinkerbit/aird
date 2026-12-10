@@ -1,24 +1,20 @@
-// Chat on every new-UI page: /chat answers HTML even when asked for JSON (with
-// the inline user line), the conversation list keeps _me, and the unread
-// dock button shows on another new-UI section (Meet).
+// Chat on every page: /chat answers HTML even when asked for JSON (with the
+// inline user line), the conversation list keeps _me, and the unread dock
+// button shows on another section (Meet).
 import { test } from '@playwright/test';
-import { expect, chooseChatUi, chooseUi, seat, type Seat } from './helpers';
+import { expect, seat, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
 test.describe('chat links and always-on', () => {
   let ana: Seat;
 
-  test.beforeAll(async ({ playwright, browser }) => {
-    await chooseChatUi(playwright, ['ana'], 1);
-    await chooseUi(playwright, 'meet', ['ana'], 1);
+  test.beforeAll(async ({ browser }) => {
     ana = await seat(browser, 'ana', '/chat');
   });
 
-  test.afterAll(async ({ playwright }) => {
+  test.afterAll(async () => {
     await ana?.context.close();
-    await chooseChatUi(playwright, ['ana'], null);
-    await chooseUi(playwright, 'meet', ['ana'], null);
   });
 
   test('/chat answers HTML with the inline user line, and items keep _me', async () => {

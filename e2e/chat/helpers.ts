@@ -1,7 +1,7 @@
-// Shared steps for chat's end-to-end tests: switch people to the new chat,
-// give each person their own browser, find their direct chat.
-import { expect as playwrightExpect, type Browser, type BrowserContext, type Locator, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
-import { signIn, signInRequest, xsrfToken } from '../staging/auth';
+// Shared steps for chat's end-to-end tests: give each person their own
+// browser, find their direct chat.
+import { expect as playwrightExpect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { signIn } from '../staging/auth';
 import { stagingBaseURL, type Person } from '../staging/kit';
 
 /**
@@ -9,29 +9,6 @@ import { stagingBaseURL, type Person } from '../staging/kit';
  * seconds, so checks wait up to 15 s (the default is 5 s). The specs use this.
  */
 export const expect = playwrightExpect.configure({ timeout: 15_000 });
-
-type Playwright = PlaywrightWorkerArgs['playwright'];
-
-/** Set people's switch for a section as an admin (1 new, 0 old, null back to the default). */
-export async function chooseUi(playwright: Playwright, section: string, people: readonly Person[], mode: 0 | 1 | null): Promise<void> {
-  const admin = await playwright.request.newContext({ baseURL: stagingBaseURL() });
-  try {
-    await signInRequest(admin, 'adam');
-    // Any page sets the _xsrf cookie.
-    await admin.get('/api/me');
-    const token = await xsrfToken(admin);
-    for (const who of people) {
-      const response = await admin.put(`/api/ui-next/${section}/people/${who}`, { data: { mode }, headers: { 'X-XSRFToken': token } });
-      if (!response.ok()) throw new Error(`${section} switch for ${who}: HTTP ${response.status()} ${await response.text()}`);
-    }
-  } finally {
-    await admin.dispose();
-  }
-}
-
-export function chooseChatUi(playwright: Playwright, people: readonly Person[], mode: 0 | 1 | null): Promise<void> {
-  return chooseUi(playwright, 'chat', people, mode);
-}
 
 export interface Seat {
   readonly context: BrowserContext;
@@ -62,11 +39,6 @@ export async function directChatId(page: Page, peer: Person): Promise<string> {
  */
 export function message(page: Page, text: string | RegExp, options: { readonly exact?: boolean } = {}): Locator {
   return page.getByRole('log', { name: 'Messages' }).getByText(text, options);
-}
-
-/** The same on the classic chat page. */
-export function classicMessage(page: Page, text: string): Locator {
-  return page.locator('#chatMessages').getByText(text);
 }
 
 export function composer(page: Page) {

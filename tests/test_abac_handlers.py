@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -268,18 +268,6 @@ class TestPolicyDecisionsAPIHandler:
             assert len(payload["decisions"]) == 1
 
 
-class TestAdminTagsPageHandler:
-    def test_render_tags_page(self, admin_app, admin_request, db_conn):
-        from aird.handlers.abac_handlers import AdminTagsHandler
-
-        handler = AdminTagsHandler(admin_app, admin_request)
-        authenticate(handler)
-        with patch_db_conn(db_conn), patch.object(handler, "render") as render:
-            handler.get()
-            render.assert_called_once()
-            assert render.call_args[0][0] == "admin_tags.html"
-
-
 class TestAbacPolicyValidation:
     def test_policy_post_validation_error(self, admin_app, admin_request, db_conn):
         handler = AdminPolicyAPIHandler(admin_app, admin_request)
@@ -380,25 +368,6 @@ class TestPolicyDecisionsWebSocket:
         handler.close = MagicMock()
         handler.open()
         handler.on_close()  # never subscribed: nothing to undo
-
-
-class TestAdminHtmlHandlers:
-    def test_admin_policies_page(self, admin_app, admin_request, db_conn):
-        from aird.handlers.abac_handlers import AdminPoliciesHandler, AdminUserAttributesHandler
-
-        handler = AdminPoliciesHandler(admin_app, admin_request)
-        authenticate(handler)
-        with patch_db_conn(db_conn), patch.object(handler, "render") as render:
-            handler.get()
-            render.assert_called_once()
-            assert render.call_args[0][0] == "admin_policies.html"
-            assert isinstance(render.call_args[1]["policies"], list)
-
-        attrs_handler = AdminUserAttributesHandler(admin_app, admin_request)
-        authenticate(attrs_handler)
-        with patch_db_conn(db_conn), patch.object(attrs_handler, "render") as render:
-            attrs_handler.get()
-            render.assert_called_once()
 
 
 class TestAbacTagPutErrors:

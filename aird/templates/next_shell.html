@@ -1,4 +1,4 @@
-{# The new web app's page (aird/next/shell.py). No user data beyond the username and which sections it shows them. #}
+{# The web app's page (aird/next/shell.py). No user data beyond the username. #}
 <!DOCTYPE html>
 <html lang="en" data-aird-live="1"{% if staging %} data-staging{% end %}>
 <head>
@@ -22,8 +22,8 @@
   <script nonce="{{ csp_nonce }}" src="{{ static_url('js/chat-ws.js') }}" type="module"></script>
 </head>
 <body>
-  <div id="app" data-user="{{ username }}" data-build="{{ build.id }}"{% if build.worker_js %} data-worker="{{ app_url }}{{ build.worker_js }}"{% end %}{% if workers_json %} data-workers="{{ workers_json }}"{% end %} data-scope="{{ scope }}"></div>
-  <noscript><p style="padding:1rem">Aird needs JavaScript for this page. <a href="?ui=old">Open the classic page</a>.</p></noscript>
+  <div id="app" data-user="{{ username }}" data-build="{{ build.id }}"{% if build.worker_js %} data-worker="{{ app_url }}{{ build.worker_js }}"{% end %}{% if workers_json %} data-workers="{{ workers_json }}"{% end %}></div>
+  <noscript><p style="padding:1rem">Aird needs JavaScript. Turn it on in your browser, then reload this page.</p></noscript>
   <script nonce="{{ csp_nonce }}" src="{{ app_url }}{{ build.app_js }}" type="module"></script>
 </body>
 </html>

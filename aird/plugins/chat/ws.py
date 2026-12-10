@@ -119,9 +119,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
 
     def _open_live_only(self, username: str | None) -> bool:
         """Keep the socket for the new web app's live updates only (aird/next/core/socket.py)."""
-        from aird.next.core import socket as next_socket
-
-        if not username or not next_socket.live_only_allowed():
+        if not username:
             return False
         if self.register_connection():
             self._username = username

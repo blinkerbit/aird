@@ -146,9 +146,8 @@ PRODUCTION_LIKE_FLAGS = {
     "meet": True,
     "reminders": True,
     "voice_video": True,
-    # The new web app and what it needs, on in production since 2026-12-10
-    # (who sees a section is then up to its plugin scope and policy).
-    "next_shell": True,
+    # What the new web app needs, on in production since 2026-12-10
+    # (who sees a section is then up to its plugin scope).
     "mail_client": True,
     "calendar": True,
     "contacts": True,
