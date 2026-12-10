@@ -379,9 +379,17 @@ def section_on(section: Section, username: str, conn: sqlite3.Connection | None)
     return switches_for(conn, username, (section.id,)).get(section.id) == MODE_NEW
 
 
+#: The service worker (aird/static/js/sw.js) loads the pages it handles with
+#: fetch(), which browsers send as Sec-Fetch-Dest: empty; it marks those page
+#: loads with this header, so a reload or a notification click still counts.
+NAVIGATION_HEADER = "X-Aird-Navigation"
+
+
 def is_navigation(request: Any) -> bool:
     """A top-level page load in a browser (not fetch, a frame, or another client)."""
     dest = request.headers.get("Sec-Fetch-Dest")
+    if request.headers.get(NAVIGATION_HEADER) == "1" and dest in (None, "empty"):
+        return True
     if dest is not None:
         return dest == "document"
     # Browsers without Fetch Metadata: a request for an HTML page that is not XHR.
@@ -461,7 +469,7 @@ def render_page(handler: Any) -> None:
     conn = _conn(handler)
     chat = plugin_on(PLUGIN_CHAT, username, conn)
     handler.xsrf_token  # noqa: B018 - sets the _xsrf cookie when it is missing
-    handler.set_header("Vary", "Sec-Fetch-Dest, Accept")
+    handler.set_header("Vary", f"Sec-Fetch-Dest, Accept, {NAVIGATION_HEADER}")
     # The service worker keeps one copy of this page for offline starts, used
     # for URLs under these first segments (aird/static/js/sw.js).
     handler.set_header("X-Aird-Shell", "1")
