@@ -162,3 +162,33 @@ describe('layers inside a modal dialog', () => {
     expect(dialog?.contains(screen.getByText('Saved'))).toBe(false);
   });
 });
+
+describe('toast buttons', () => {
+  afterEach(() => {
+    toasts.value = [];
+  });
+
+  it('shows up to two buttons and runs the one pressed', async () => {
+    const join = vi.fn();
+    const snooze = vi.fn();
+    const extra = vi.fn();
+    render(<Toaster />);
+    act(() => {
+      toast({
+        message: 'Stand-up in 5 minutes',
+        timeoutMs: 0,
+        action: { label: 'Join', run: join },
+        actions: [
+          { label: 'Snooze', run: snooze },
+          { label: 'Third', run: extra },
+        ],
+      });
+    });
+    expect(screen.getByRole('button', { name: 'Join' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Third' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Snooze' }));
+    await vi.waitFor(() => expect(snooze).toHaveBeenCalledTimes(1));
+    expect(join).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(toasts.value).toHaveLength(0));
+  });
+});

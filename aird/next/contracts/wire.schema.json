@@ -1250,6 +1250,51 @@
         "minutesBefore": { "type": "integer", "minimum": 1 },
         "start": { "$ref": "#/definitions/BookingInstant" }
       }
+    },
+    "UtcInstant": {
+      "title": "UtcInstant",
+      "description": "A UTC instant, YYYY-MM-DDTHH:MM:SSZ.",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "FreeBusyBlock": {
+      "title": "FreeBusyBlock",
+      "description": "A stretch when the person is busy, clipped to the range asked. Overlapping and touching events are merged into one block.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "$ref": "#/definitions/UtcInstant" },
+        "end": { "$ref": "#/definitions/UtcInstant" }
+      }
+    },
+    "FreeBusyPerson": {
+      "title": "FreeBusyPerson",
+      "description": "One person's busy blocks, in time order. unavailable: not an Aird person with a calendar, or their calendar couldn't be read just now; busy is then empty.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "busy"],
+      "properties": {
+        "status": { "type": "string", "enum": ["ok", "unavailable"] },
+        "busy": { "type": "array", "maxItems": 5000, "items": { "$ref": "#/definitions/FreeBusyBlock" } }
+      }
+    },
+    "FreeBusy": {
+      "title": "FreeBusy",
+      "description": "GET /api/calendar/freebusy?people=<comma-separated Aird usernames or their mailbox addresses, at most 20>&from=<UtcInstant>&to=<UtcInstant> (at most 42 days): when each person is busy, read as that person. Busy blocks only, never titles, places, attendees or any other detail. An event counts unless it is marked free, is cancelled, or the person declined it; tentative and unanswered invitations count as busy, and repeats are expanded. Only calendars the person includes in their availability count.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "people"],
+      "properties": {
+        "from": { "$ref": "#/definitions/UtcInstant" },
+        "to": { "$ref": "#/definitions/UtcInstant" },
+        "people": {
+          "description": "Every entry asked, as asked (trimmed), to that person's busy times.",
+          "type": "object",
+          "maxProperties": 20,
+          "additionalProperties": { "$ref": "#/definitions/FreeBusyPerson" }
+        }
+      }
     }
   }
 }

@@ -1,11 +1,18 @@
 // Mail, calendar and contacts: the JMAP source. Every JMAP object type works
 // through it ('Email', 'Mailbox', 'CalendarEvent', 'ContactCard', …); calls
 // from one moment share one request through the client's batching.
+//
+// Small types (calendars, address books, identities, …) are listed whole with
+// /get ids:null, in one call: useQuery({ source: 'jmap', account, type:
+// 'Calendar' }) works like any list, filtered and sorted here, and is listed
+// again whenever the type's state moves on. Types without /changes are
+// reloaded instead of patched.
 import type { LiveState } from '@contracts/wire.generated';
-import type { DataRecord } from '../types';
-import type { ChangesResult, GetResult, QueryChangesResult, QueryResult, SetError, SetResult, SourceDef, TypeDef } from '../source-def';
+import { EngineError } from '../errors';
+import type { Comparator, DataRecord } from '../types';
+import type { ChangesResult, GetResult, QueryChangesResult, QueryRequest, QueryResult, SetError, SetResult, SourceDef, TypeDef } from '../source-def';
 import type { JmapClient } from './client';
-import { containerMatches, emailMatches } from './filter';
+import { containerMatches, emailMatches, fieldMatches } from './filter';
 
 type Args = Readonly<Record<string, unknown>>;
 
@@ -17,15 +24,30 @@ export const JMAP_TYPES: Readonly<Record<string, TypeDef>> = {
   Email: { mutable: ['keywords', 'mailboxIds'], conflicts: 'mine', matches: emailMatches },
   Mailbox: { conflicts: 'mine', matches: containerMatches },
   Thread: { conflicts: 'mine' },
-  Identity: { conflicts: 'ask' },
+  Identity: { conflicts: 'ask', matches: fieldMatches },
   EmailSubmission: { conflicts: 'mine' },
-  VacationResponse: { conflicts: 'ask' },
+  VacationResponse: { conflicts: 'ask', matches: fieldMatches },
   SieveScript: { conflicts: 'ask' },
-  Calendar: { conflicts: 'mine', matches: containerMatches },
+  Calendar: { conflicts: 'mine', matches: fieldMatches },
   CalendarEvent: { conflicts: 'ask' },
-  AddressBook: { conflicts: 'mine', matches: containerMatches },
+  AddressBook: { conflicts: 'mine', matches: fieldMatches },
   ContactCard: { conflicts: 'ask' },
+  ParticipantIdentity: { conflicts: 'ask', matches: fieldMatches },
 };
+
+/**
+ * Types listed with /get ids:null rather than /query. Few records each.
+ * Identity, VacationResponse and ParticipantIdentity have no /query; the JMAP
+ * calendars and contacts specs define none for Calendar and AddressBook either,
+ * and the gateway doesn't forward the ones Stalwart 1.2.2 has. Thread is read
+ * by id only.
+ */
+export const LISTED_BY_GET: ReadonlySet<string> = new Set(['Identity', 'VacationResponse', 'Calendar', 'AddressBook', 'ParticipantIdentity']);
+
+/** Types without /changes (checked on Stalwart 1.2.2): a state change reloads what is held. */
+export const WITHOUT_CHANGES: ReadonlySet<string> = new Set(['VacationResponse', 'SieveScript']);
+
+const cannotCalculate = (type: string) => new EngineError({ code: 'cannot_calculate_changes', jmapType: 'cannotCalculateChanges', message: `${type}/changes isn't available.` });
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
 const objectOf = <T>(value: unknown): Readonly<Record<string, T>> => (value && typeof value === 'object' ? (value as Record<string, T>) : {});
@@ -33,6 +55,52 @@ const stateOf = (value: unknown): string | null => (typeof value === 'string' ? 
 
 function getResult(args: Args): GetResult {
   return { list: (args.list as DataRecord[] | undefined) ?? [], notFound: strings(args.notFound), state: stateOf(args.state) };
+}
+
+/** Missing values sort last; numbers and booleans by value; the rest as text. */
+function compareValues(a: unknown, b: unknown): number {
+  if (a === b) return 0;
+  if (a === undefined || a === null) return 1;
+  if (b === undefined || b === null) return -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b);
+  return textOf(a).localeCompare(textOf(b));
+}
+
+const textOf = (value: unknown): string => (typeof value === 'string' ? value : (JSON.stringify(value) ?? ''));
+
+function byComparators(sort: readonly Comparator[]) {
+  return (a: DataRecord, b: DataRecord): number => {
+    for (const comparator of sort) {
+      const order = compareValues(a[comparator.property], b[comparator.property]);
+      if (order !== 0) return comparator.isAscending === false ? -order : order;
+    }
+    return 0;
+  };
+}
+
+/** A type listed whole: every record, filtered ({ property: value } pairs) and sorted here. */
+async function listByGet(client: JmapClient, request: QueryRequest): Promise<QueryResult> {
+  const filter = request.filter;
+  if (fieldMatches({}, filter) === undefined) {
+    throw new EngineError({ code: 'bad_request', message: `${request.type} lists filter by { property: value } pairs only.` });
+  }
+  // Also fetch what the filter and sort read.
+  const wanted = request.properties && [
+    ...new Set(['id', ...request.properties, ...Object.keys(filter ?? {}), ...(request.sort ?? []).map((comparator) => comparator.property)]),
+  ];
+  const got = getResult(await client.call(`${request.type}/get`, { accountId: request.account, ids: null, properties: wanted ?? null }));
+  const kept = got.list.filter((record) => fieldMatches(record, filter) === true);
+  const ids = (request.sort?.length ? [...kept].sort(byComparators(request.sort)) : kept).map((record) => String(record.id));
+  return {
+    ids: ids.slice(request.position, request.position + request.limit),
+    position: request.position,
+    total: ids.length,
+    // The type's state: when it moves on, the list is asked again (no queryChanges).
+    queryState: got.state,
+    canCalculateChanges: false,
+    records: got,
+  };
 }
 
 export function createJmapSource(client: JmapClient): SourceDef {
@@ -45,6 +113,7 @@ export function createJmapSource(client: JmapClient): SourceDef {
     },
 
     async query(_ctx, request): Promise<QueryResult> {
+      if (LISTED_BY_GET.has(request.type)) return listByGet(client, request);
       const batch = client.batch();
       const query = batch.call(`${request.type}/query`, {
         accountId: request.account,
@@ -94,7 +163,14 @@ export function createJmapSource(client: JmapClient): SourceDef {
     },
 
     async changes(_ctx, { account, type, sinceState, maxChanges }): Promise<ChangesResult> {
-      const result = await client.call(`${type}/changes`, { accountId: account, sinceState, maxChanges: maxChanges ?? null });
+      if (WITHOUT_CHANGES.has(type)) throw cannotCalculate(type);
+      let result: Args;
+      try {
+        result = await client.call(`${type}/changes`, { accountId: account, sinceState, maxChanges: maxChanges ?? null });
+      } catch (error) {
+        // Another server without this /changes: reload rather than fail.
+        throw EngineError.from(error).jmapType === 'unknownMethod' ? cannotCalculate(type) : error;
+      }
       return {
         oldState: stateOf(result.oldState) ?? sinceState,
         newState: stateOf(result.newState) ?? sinceState,

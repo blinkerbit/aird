@@ -69,6 +69,8 @@ FEATURE_FLAGS = {
     "mail_live": False,
     "next_timers": False,
     "image_proxy": False,
+    "calendar_freebusy": False,
+    "calendar_feeds": False,
 }
 
 CHAT_SHARE_FOLDER = ".aird-shares"
