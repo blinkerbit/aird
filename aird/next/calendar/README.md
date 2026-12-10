@@ -102,6 +102,39 @@ directory queries"), and their `Principal/get` of anyone else answers
 * `name` is the display name, else the username. Nothing else is shown: the
   same fields the directory search shows.
 
+## Public holidays — `holidays.py`, `holiday_data/`
+
+`GET /api/calendar/holidays?country=IN&region=<code, or empty>&year=<yyyy>`
+→ `CalendarHolidayList`, flag `calendar`, plugin `calendar`. The lists ship
+with Aird, one file per country, year and region (`holiday_data/IN/2027/KA.json`,
+or `national.json` for the country's own list). Nothing is fetched at run time.
+
+* Every list names its official source in `sources`: title, issuer,
+  reference, and a URL on a gov.in or nic.in site. Its `notes` say what was
+  left out and why. A list that can't be found from an official source stays
+  out, and dates are never guessed.
+* No `region`: the national list. India's is the central government's, from
+  DoPT's memorandum for the year. Gazetted holidays (Annexure I, for its
+  offices in Delhi/New Delhi) are `national`; restricted ones (Annexure II)
+  are `optional`. Later official changes are applied and cited; in 2026,
+  Id-ul-Zuha moved to 28 May.
+* A `region`: that state's or union territory's own list (`state`,
+  `optional`), without the national one, because workplaces in a state follow
+  its list. The exception is a national day (26 January, 15 August, 2 October):
+  it is added when the region's list has nothing on that date.
+* No list for the country, region or year gives an empty list, and the
+  calendar then shows its own fixed national days. `regions` names the regions
+  that have a list for any year, by name.
+* Names are as printed, with the spacing tidied: one space, and " / " between
+  alternatives. The spelling is the source's own; DoPT prints
+  "Janmashtami (Vaishnva)" and "Dusshera (Saptami)".
+* 400 `bad_request` details: `bad_country`, `bad_region`, `bad_year`.
+* Adding a list:
+  1. Download the official document.
+  2. Copy every row and check each date against its printed weekday.
+  3. Write the file with its sources and notes.
+  4. Run `tests/next/calendar/test_holidays.py`, which checks every file.
+
 ## ICS feeds — `feeds.py`, `handlers.py`
 
 Flag `calendar_feeds` (off by default) and plugin `calendar`.
