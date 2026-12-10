@@ -303,3 +303,68 @@ items:
     test: "web/tests/shell/shell.test.tsx, tests/next/test_next_shell.py"
     note: "One app with a manifest per section, served on old URLs per switch. The shared side panel remains."
     detail: ", with a shared side panel. (New, A)"
+  # Handed over by the Chat session (chat.yml / meet.yml point here).
+  - id: shell.links.android-viewport
+    title: Android full-height pages
+    from: chat.links.android-viewport
+    sources:
+      - A
+    status: doing
+    test: "tests/next/test_next_shell.py › test_old_page_until_switched_on"
+    note: "The old nav pins the chat page to the visual viewport on Android so the keyboard doesn't push it around; the shell's viewport has interactive-widget=resizes-content, so 100dvh follows the keyboard (e92bb98). Still to check on an Android phone (hardening)."
+  - id: shell.fix.call-signal-assignment
+    title: "Fix: socket call signals skip the voice_video check"
+    from: chat.fix.call-signal-assignment
+    sources:
+      - A
+    status: todo
+    test: null
+    note: "Production bug (aird/plugins/chat/ws.py); offered as a fix on main, picked up here by merging main."
+  - id: shell.fix.oversize-json
+    title: "Fix: JSON bodies over 512 KiB answer an empty 200"
+    from: chat.fix.oversize-json
+    sources:
+      - A
+    status: todo
+    test: null
+    note: "Production bug; offered as a fix on main."
+  - id: shell.fix.messages-limit-500
+    title: "Fix: a non-integer messages limit gives a 500"
+    from: chat.fix.messages-limit-500
+    sources:
+      - A
+    status: todo
+    test: null
+    note: "Production bug; offered as a fix on main."
+  - id: shell.fix.bus-drops-big-frames
+    title: "Fix: large Secure Chat frames do not cross workers"
+    from: chat.fix.bus-drops-big-frames
+    sources:
+      - A
+    status: todo
+    test: null
+    note: "Production bug (hub_bus.py); offered as a fix on main."
+  - id: shell.fix.secure-join-loop
+    title: "Fix: suspected Secure Chat join loop"
+    from: chat.fix.secure-join-loop
+    sources:
+      - A
+    status: todo
+    test: null
+    note: "Production bug (ws.py and the kept Secure Chat engine); offered as a fix on main."
+  - id: shell.fix.stale-socket-close
+    title: "Fix: an old socket's close stops the heartbeat"
+    from: chat.fix.stale-socket-close
+    sources:
+      - A
+    status: todo
+    test: null
+    note: "Production bug (core/ws.js, chat-ws.js); offered as a fix on main."
+  - id: shell.fix.meet-remove-notifies-early
+    title: "Fix: Meet's hard delete notifies before the permission check"
+    from: meet.fix.remove-notifies-early
+    sources:
+      - A
+    status: todo
+    test: null
+    note: "Production bug (aird/plugins/meet/handlers.py); offered as a fix on main."

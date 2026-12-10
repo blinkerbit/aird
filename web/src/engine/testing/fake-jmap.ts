@@ -6,6 +6,7 @@
 //   const server = new FakeJmap();
 //   server.put('Mailbox', [{ id: 'inbox', name: 'Inbox', role: 'inbox' }]);
 //   const engine = startTestEngine({ server });
+import { headerFormProblem } from './header-forms';
 import { containerMatches, emailMatches } from '../jmap/filter';
 import { CAPABILITIES } from '../jmap/types';
 import type { Invocation, JmapSession } from '../jmap/types';
@@ -64,9 +65,12 @@ const MATCHERS: Readonly<Record<string, (record: Rec, filter: unknown) => boolea
   AddressBook: containerMatches,
 };
 
-/** A JMAP method error (the server answers ['error', { type }, callId]). */
+/** A JMAP method error (the server answers ['error', { type, description? }, callId]). */
 class MethodError extends Error {
-  constructor(readonly type: string) {
+  constructor(
+    readonly type: string,
+    readonly description?: string,
+  ) {
     super(type);
   }
 }
@@ -142,6 +146,25 @@ function searchText(record: Rec): string {
   const emails = record.emails;
   if (emails && typeof emails === 'object') for (const email of Object.values(emails as Args)) parts.push((email as Args | null)?.address);
   return parts.filter((part): part is string => typeof part === 'string').join(' ').toLowerCase();
+}
+
+/** Stalwart refuses the whole call when one asked-for header has a form RFC 8621 doesn't allow for it. */
+function checkHeaderForms(args: Args): void {
+  for (const key of ['properties', 'bodyProperties'] as const) {
+    const asked = args[key];
+    if (!Array.isArray(asked)) continue;
+    for (const property of asked) {
+      const problem = typeof property === 'string' ? headerFormProblem(property) : null;
+      if (problem) throw new MethodError('invalidArguments', `${key}: ${String(property)}: ${problem}`);
+    }
+  }
+}
+
+/** An Email to create that sets a header in a form its header doesn't take is refused (invalidProperties). */
+function badHeaderKeys(email: Args): Args | undefined {
+  const bad = Object.keys(email).filter((key) => headerFormProblem(key) !== null);
+  if (!bad.length) return undefined;
+  return { type: 'invalidProperties', properties: bad, description: bad.map((key) => `${key}: ${headerFormProblem(key) ?? ''}`).join('; ') };
 }
 
 /** Methods Stalwart 1.2.2 doesn't have (asked on staging, 2026-12-10): they answer unknownMethod. */
@@ -390,7 +413,7 @@ export class FakeJmap {
         responses.push([name, this.#call(name, args), callId]);
       } catch (error) {
         if (!(error instanceof MethodError)) throw error;
-        responses.push(['error', { type: error.type }, callId]);
+        responses.push(['error', { type: error.type, ...(error.description ? { description: error.description } : {}) }, callId]);
       }
     }
     return json({ methodResponses: responses, sessionState: 's1' });
@@ -416,6 +439,7 @@ export class FakeJmap {
     const [type = '', verb = ''] = name.split('/');
     if (name === 'Core/echo') return args;
     if (MISSING_METHODS.has(name)) throw new MethodError('unknownMethod');
+    if (type === 'Email' && (verb === 'get' || verb === 'parse')) checkHeaderForms(args);
     if (name.startsWith('x:') && !this.#own.length) throw new MethodError('unknownMethod');
     const store = this.#store(type);
     switch (verb) {
@@ -548,7 +572,7 @@ export class FakeJmap {
     const notCreated: Args = {};
     const createdIds: string[] = [];
     for (const [creationId, value] of create) {
-      const error = refused(creationId);
+      const error = refused(creationId) ?? (type === 'Email' ? badHeaderKeys(value as Args) : undefined);
       if (error) {
         notCreated[creationId] = error;
         continue;

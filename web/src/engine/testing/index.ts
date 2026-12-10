@@ -6,6 +6,8 @@ import type { LiveFrame, LiveTransport } from '../types';
 import { FakeJmap } from './fake-jmap';
 
 export { FakeJmap } from './fake-jmap';
+export { DEFINED_HEADER_FORMS, headerFormProblem } from './header-forms';
+export type { HeaderForm } from './header-forms';
 export { fakeChannels, fakeLocks } from './browser';
 export type { FailMode, FakeJmapOptions, FakeRequest, FakeRoute } from './fake-jmap';
 

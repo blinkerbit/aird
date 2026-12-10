@@ -5,6 +5,8 @@
 import { defineConfig, devices } from '@playwright/test';
 import { stagingBaseURL } from './staging/kit';
 
+const FAKE_MEDIA = { launchOptions: { args: ['--use-fake-device-for-media-stream'] } };
+
 export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
@@ -21,13 +23,14 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   // Full Chromium, not the headless shell: the shell stops a page's service
-  // worker about 100 ms after each start, failing the fetches it holds.
+  // worker about 100 ms after each start, failing the fetches it holds. A fake
+  // camera and microphone: the server has none, and a call waits for the mic.
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel: 'chromium' } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel: 'chromium', ...FAKE_MEDIA } },
     {
       // Budget phone: Pixel 7 viewport with a 4x slower CPU set per test via CDP.
       name: 'phone',
-      use: { ...devices['Pixel 7'], channel: 'chromium' },
+      use: { ...devices['Pixel 7'], channel: 'chromium', ...FAKE_MEDIA },
     },
   ],
 });
