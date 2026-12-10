@@ -101,10 +101,14 @@ also names the client update it needs. Those updates are a human follow-up.
   (`aird/next/calendar/holiday_data`, `GET /api/calendar/holidays`). That data,
   its endpoint and Calendar's holiday settings are removed with the old UI:
   keeping a holiday data set up to date is outside what Aird does, and
-  booking pages never used it.
+  booking pages never used it. The sidebar loses its "Holidays in India"
+  calendar, Settings loses the Holidays choice, and the few national days
+  built into the app (shown when the server had no list) go too. Birthdays
+  stay.
 - **Who is affected:** people who turned holidays on in the new Calendar
   (before the switch, only accounts already on the new Calendar).
-- **Data:** the setting `calendar.holidays` is no longer read.
+- **Data:** the setting `calendar.holidays` stays in each person's settings
+  but is no longer read; no migration.
 - **To port by hand:** nothing; subscribe to a public holiday calendar (an
   ICS feed) instead.
 
@@ -114,9 +118,53 @@ also names the client update it needs. Those updates are a human follow-up.
   `start-ms.bat`, `stop-ms.bat`, and the Caddy start in `start.sh`. Aird runs
   as one process (`python -m aird`), as myaird.com does. That layout sent
   `/admin*` to the old admin service, so it never served the new Admin.
-- **Who is affected:** self-hosters who started Aird as split services.
+  `start.sh` no longer starts Caddy on :8080: it refuses `--no-caddy` and
+  `--with-caddy` and ignores `AIRD_WITH_CADDY`, and takes its port from
+  `--port` or `AIRD_PORT` (default 8001), not `AIRD_FEATURES_PORT`. `stop.sh`
+  no longer stops Caddy or anything on 8000, 8080 or the two ports after its
+  own (it used to kill any process with "caddy" and "Caddyfile" in its
+  arguments, including other Caddies on the host).
+- **Who is affected:** self-hosters who started Aird as split services or used
+  `start.sh`'s Caddy gateway.
 - **Data:** none.
-- **To port by hand:** start Aird with `python -m aird` behind any proxy.
+- **To port by hand:** start Aird with `python -m aird` behind any proxy. A
+  Caddy an older `start.sh` started keeps running after the upgrade: stop it
+  once with `kill "$(cat .aird/run/caddy.pid)"` from the checkout.
+
+### Only the web app's build remains
+- **What changes:** the old bundles and their builds are gone: `npm run
+  js:build`, `js:share`, `js:core`, `js:browse`, `js:pages`, `css:build` and
+  the vendor scripts, with `aird-core.js`, `core/shim.js`, `share/app.js` and
+  `css/app.css`. `npm run web:build` (run by `scripts/build_frontend.py` on
+  every wheel build) is the only front-end build. `/api/static-manifest`
+  returns `{build, files, fonts}` without the old warm and worker lists.
+- **Who is affected:** self-hosters and developers who ran the old builds;
+  deploy scripts that copied the three old bundles.
+- **Data:** none.
+- **To port by hand:** delete stale copies of the three untracked bundles from
+  old checkouts (production's are removed by the deploy).
+
+### The service worker forgets the old UI's pages
+- **What changes:** the page cache is renamed (`aird-pages-v1` →
+  `aird-pages-v2`), so the first load after the update drops every cached page:
+  the old UI's pages and the cached app page. The worker also trims stale
+  static copies (old versions and the deleted old scripts) on each manifest
+  load, and no longer skips `/webmail`. A tab still open on an old page from
+  before the deploy stops working as its scripts answer 404; reloading opens
+  the new app.
+- **Who is affected:** everyone. Online, nobody notices; offline, the app opens
+  only after one online load since the update ("Aird is offline" until then).
+- **Data:** pages only, no user data. Unsent edits from the old Lists page
+  still carry over through the kept `collab/blocks/migrate.js`.
+- **To port by hand:** nothing.
+
+### The welcome letter links Mail in Aird
+- **What changes:** the "Your MyAird account is ready" email said "Webmail:
+  https://mail.<domain>/", Stalwart's host, which is no longer a webmail. It
+  now says "Mail: <Aird address>/mail" in both its text and HTML parts.
+- **Who is affected:** full-account invitees from this release on.
+- **Data:** letters already sent keep the old link.
+- **To port by hand:** nothing.
 
 ### Mail and Chat features the earlier rebuild dropped
 - **What changes:** Mail and Chat were rebuilt before this ledger existed;
