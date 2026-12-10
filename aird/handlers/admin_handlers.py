@@ -747,8 +747,10 @@ class AdminAuditHandler(BaseHandler):
 class AdminUsersHandler(BaseHandler):
     @tornado.web.authenticated
     @require_admin(redirect_url=URL_ADMIN_LOGIN)
-    def get(self):
+    async def get(self):
         """Display user management interface"""
+
+        from aird.core.admin_people import directory_note, directory_people, people_rows
 
         users = []
         db_conn = self.db_conn
@@ -765,12 +767,19 @@ class AdminUsersHandler(BaseHandler):
         invite_error = self.get_argument("invite_error", "").strip() or None
         invite_notice = self.get_argument("invite_notice", "").strip() or None
 
+        # Name and Email come from Authentik in one call that waits at most
+        # a moment; the page still renders when Authentik is slow or down.
+        directory = {"state": "off", "people": {}, "fetched_at": None}
+        if users:
+            directory = await directory_people(db_conn)
+
         self.render(
             "admin_users.html",
-            users=users,
+            users=people_rows(db_conn, users, directory),
             aird_invites=invites,
             invite_error=invite_error,
             invite_notice=invite_notice,
+            people_note=directory_note(directory),
             reset_password_plain=None,
             reset_for_username=None,
         )
