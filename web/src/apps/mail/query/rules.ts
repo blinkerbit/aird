@@ -115,12 +115,18 @@ const TEXT_FIELDS: Readonly<Record<string, TextType>> = {
 
 const one = (value: string): TrueSet => ({ [value]: true });
 
-/** How a typed value matches: "@example.com" is the domain, * and ? are wildcards, quotes mean exactly. */
+/**
+ * How a typed value matches: "@example.com" is the domain, * and ? are
+ * wildcards, and quotes keep words together as one phrase. A phrase is
+ * contained, as in search, so the rule files exactly the mail its preview
+ * counts and "run on mail already here" moves. ('is' still comes from sender
+ * rules and imported Sieve scripts.)
+ */
 function textMatch(term: Term, address: boolean): { operator: RuleOperator; value: string } {
   const value = term.value.trim();
   if (address && value.startsWith('@') && value.length > 1) return { operator: 'domain', value: value.slice(1).toLowerCase() };
   if (/[*?]/.test(value)) return { operator: 'matches', value };
-  return { operator: term.quoted ? 'is' : 'contains', value };
+  return { operator: 'contains', value };
 }
 
 class RuleCompiler {
@@ -186,7 +192,7 @@ class RuleCompiler {
     const name = (at < 0 ? term.value : term.value.slice(0, at)).trim();
     const value = at < 0 ? '' : term.value.slice(at + 1).trim();
     if (!name || !value) return this.problem(term, 'badValue');
-    return { '@type': 'Header', header: name.toLowerCase(), operator: term.quoted ? 'is' : 'contains', values: one(value) };
+    return { '@type': 'Header', header: name.toLowerCase(), operator: 'contains', values: one(value) };
   }
 
   /** spam:80, a percentage from 0 to 100. */
