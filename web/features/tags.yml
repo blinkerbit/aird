@@ -1,0 +1,616 @@
+# Features owned by "tags".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: tags
+items:
+  - id: tags.model.kinds
+    title: User tags and ABAC tags
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_create_edit_share_delete; tests/next/tags/test_api.py ›
+      test_abac_tags"
+    note: >-
+      Both kinds stay as they are. The new Tags screen shows your user tags, tags others put you on,
+      and the admin's ABAC tag names (with the files of yours each covers). Colours are theme tokens
+      on the wire (aird/next/tags/colors.py maps the stored hex).
+    detail: |-
+      - User tags belong to one person: user_tags (id, owner_username, name up to 64, access
+        none|read|write, color #rrggbb, created_at; name unique per owner, case-sensitive),
+        user_tag_members (tag_id, username) and user_tag_links (tag_id, kind, resource_key)
+        (db/schema.py:254-302; db/user_tags.py:18-28). They label files, folders, polls, lists and
+        meetings, and a tag with people on it shares those items. /tags, /tagged/<name>, Browse and
+        the poll, list and meeting dialogs use them.
+      - ABAC tags are admin glob rules: resource_tags (id, tag up to 64, glob_pattern up to 255,
+        priority, created_at, created_by; unique tag + glob) and tag_colors (tag, color)
+        (db/schema.py:233-250; db/resource_tags.py). ABAC policies and "Share by tag" read them;
+        Android and the command palette still write them (tags.abac.*).
+      - The new web app's wire contract has one tag set, the user tags: TagRef {id, name, color,
+        scope}, colours as theme token names (aird/next/contracts/wire.schema.json:19-45);
+        web/src/shell/parts/tags.tsx already reads /api/user-tags.
+      - aird/ms/routers/user_tags.py repeats the user-tag routes for the Granian service, which
+        production doesn't run.
+  - id: tags.access.flags
+    title: Flags and who can use what
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_signed_out; tests/next/tags/test_api.py ›
+      test_create_edit_share_delete"
+    detail: |-
+      - No flag: /tags, /tagged/<name> and /api/user-tags… work for anyone signed in, and the nav
+        always shows "Tags" (templates/_app_nav_header.html:97-100;
+        handlers/user_tag_handlers.py:24-31).
+      - Only a tag's owner can change it or its links; others get 404, or 403 for links
+        (db/user_tags.py:169-171, 216-218, 235-237, 263-265).
+      - /admin/api/abac/… need an admin, and pass the ABAC check "admin.access" when the
+        abac_engine flag (off by default) is on; others get 403 "Access denied", as
+        {"error":"Access denied"} when Accept is JSON (handlers/base_handler.py:189-219, 552-558,
+        891-900; constants/__init__.py:44).
+      - Writes need X-XSRFToken (or an _xsrf field) unless a bearer token is sent
+        (handlers/base_handler.py:387-408).
+    note: No flag, as before; /api/next/tags needs a signed-in person and XSRF for writes. Only the
+      owner changes a tag or its links; others get 404.
+  - id: tags.page
+    title: Tags page
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › lists your tags, the ones shared with you and the admin’s,
+      finds one, and has a right-click menu; e2e/tags/tags.spec.ts › ana makes a tag, shares it with
+      ben, and ben finds it shared with him"
+    detail: |-
+      - /tags: page "Tags · Aird", heading "My tags" and the lead "Put people on a tag’s access
+        list. They can view and edit anything you mark with that tag, so one Family tag shares
+        those files." (templates/user_tags.html:8-19; handlers/user_tag_handlers.py:24-31).
+      - Below: the new-tag control, your tags, and "Shared with me (via tags)"
+        (templates/user_tags.html:20, 73-77).
+    note: "/tags: heading Tags with the lead about sharing, New tag, the list of tags beside the open
+      one."
+  - id: tags.page.list
+    title: Your tags
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › lists your tags, the ones shared with you and the admin’s,
+      finds one, and has a right-click menu"
+    detail: |-
+      - GET /api/user-tags → {tags:[{id, owner_username, name, display_name, access, color,
+        created_at, members:[…], files:[linked paths]}], granted_files:[…]}
+        (handlers/user_tag_handlers.py:34-49; db/user_tags.py:76-90, 385-417).
+      - One card per tag, by name: the name in its colour, linking to /tagged/<name>; "Only you"
+        or "Access list · ana, ben"; a people button with the count, highlighted when shared
+        (pages/user-tags.js:26-78).
+      - Cards show no item counts; files lists only file and folder links.
+    note: Each tag shows its colour, name, how many things it is on (new) and who it is shared with; a
+      search box finds one by name.
+  - id: tags.page.empty-states
+    title: Empty and error states
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › lists your tags, the ones shared with you and the admin’s,
+      finds one, and has a right-click menu"
+    note: >-
+      "No tags yet" with New tag, "No tags match", "Nothing has this tag yet"; a failed load says so
+      with Retry (it used to look like having no tags), and failed changes say so in a toast.
+    detail: |-
+      - "No tags yet." and "Nothing shared via tags yet." (pages/user-tags.js:51-53, 89-91).
+  - id: tags.create
+    title: Create a tag
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › makes a tag with a colour and a person, and catches a name
+      you already use; e2e/tags/tags.spec.ts › ana makes a tag, shares it with ben, and ben finds it
+      shared with him"
+    note: >-
+      New tag: name (up to 64, spaces tidied), colour and people. A name you already have (ignoring
+      case) is caught before saving and by the server (409). Without a chosen colour the server
+      picks one you don't use yet.
+    detail: |-
+      - A control at the top: "Tag name" (at most 64), a colour picker ("Color for a new tag",
+        #6366f1 to start) and "Add"; Enter adds (pages/user-tags.js:159-169;
+        tags/tag-control.js:43-64, 161-204).
+      - While you type it suggests up to 8 of your tags containing the text, plus "Create
+        “name”"; ↑/↓ move (tags/tag-control.js:88-124, 187-204).
+      - POST /api/user-tags {name, access:"none", color} → 201 with the tag, and the list reloads.
+        Errors show under the control: 400 {"error":"Invalid tag name"}, "members must be a list"
+        or "Unknown user: x"; 409 {"error":"Tag already exists, invalid members, or could not be
+        created"} (handlers/user_tag_handlers.py:51-88; db/user_tags.py:109-156).
+      - The server also takes members, which makes the tag shared (access "write").
+  - id: tags.colours
+    title: Tag colours
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_tokens"
+    note: >-
+      Fifteen theme colours (TagColor) instead of any hex: stored hex shows as the nearest theme
+      colour, and a chosen one is stored as its hex, so old pages still read it. Ledger: "Tag
+      colours".
+    detail: |-
+      - Stored as #rrggbb; #rgb is expanded; anything else is invalid
+        (utils/tag_display.py:32-41).
+      - With no colour given, a new tag takes the first of 15 palette colours (#6366f1, #0ea5e9,
+        #10b981, …) that none of your tags uses, then a colour hashed from the name
+        (utils/tag_display.py:13-29, 60-68; db/user_tags.py:124-132).
+      - Chips use the colour as background, with dark or light text by brightness
+        (utils/tag_display.py:44-57; tags/tag-control.js:33-41).
+  - id: tags.rename
+    title: Rename a tag
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › renames a tag, then deletes it after asking"
+    note: >-
+      New: rename in the tag dialog (PATCH /api/next/tags/<id> {name}); a name you already use gives
+      "You already have a tag called …".
+    detail: |-
+      - PATCH /api/user-tags/<id> {name}: trimmed, not empty; a name you already use gives 404
+        {"error":"Not found or conflict"} (handlers/user_tag_handlers.py:91-130;
+        db/user_tags.py:159-212).
+  - id: tags.recolour
+    title: Change a tag's colour
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › makes a tag with a colour and a person, and catches a name
+      you already use"
+    note: >-
+      In the tag dialog. The cross-tab BroadcastChannel is gone: other screens read tags when they
+      open. Admin (ABAC) tag colours stay on the admin page.
+    detail: |-
+      - On /tagged/<name>, the owner of that user tag (or an admin, for an ABAC tag) gets a palette
+        button by the chip; chips repaint while picking, and the colour is saved on change: PATCH
+        /api/user-tags/<id> {color} or PUT /admin/api/abac/tag-colors {tag, color}
+        (templates/tagged_files.html:87-117, 249-251; pages/tagged.js:19-79).
+      - Browse chips have the same button (browse/tag-api.js:44-52; browse/tags.js:99-131).
+      - Errors: "Could not save color." under the heading; an invalid colour gets 404 from PATCH
+        (pages/tagged.js:76-78; db/user_tags.py:183-188).
+      - The new colour goes to other tabs on BroadcastChannel "aird.tag-color.v1" as {tag, hex}
+        (pages/tagged.js:69-90).
+  - id: tags.delete
+    title: Delete a tag
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › renames a tag, then deletes it after asking"
+    note: >-
+      Delete after a confirm that says how many things it is on and who loses access; the tag's
+      links and people go too (the old delete left those rows behind).
+    detail: |-
+      - "Delete tag" at the bottom of the open access panel (or in the right-click menu) asks
+        "Delete this tag?", then DELETE /api/user-tags/<id> → {"ok":true} and the list reloads
+        (pages/user-tags.js:75, 213-219, 248-252).
+      - Owner only; 404 {"error":"Not found"} otherwise (handlers/user_tag_handlers.py:132-148;
+        db/user_tags.py:215-224). The tag comes off every file, poll, list and meeting, and its
+        people lose access.
+  - id: tags.context-menu
+    title: Right-click menu
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › lists your tags, the ones shared with you and the admin’s,
+      finds one, and has a right-click menu"
+    detail: |-
+      - On a tag card: "Remove <person>" (on a person chip), "Add person" (opens the access
+        panel) and "Delete tag" (pages/user-tags.js:229-254).
+    note: "Right-click a tag of yours: Rename or recolour, Share with people, Delete tag (the same menu
+      as on the tag's page)."
+  - id: tags.share.panel
+    title: Access list
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › lists your tags, the ones shared with you and the admin’s,
+      finds one, and has a right-click menu"
+    detail: |-
+      - The people button opens a panel: "People on this list can view and edit anything with
+        this tag.", the "Access list" chips with ×, and an "Add a person" box. Opening focuses the
+        box; open panels stay open when the list redraws (pages/user-tags.js:32-46, 189-198).
+      - A status line under it says "Saved" or the error (pages/user-tags.js:58-61, 108-117).
+    note: People are in the tag dialog, with the explanation of what they get; the tag page says who it
+      is shared with.
+  - id: tags.share.add-person
+    title: Add a person
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › makes a tag with a colour and a person, and catches a name
+      you already use; tests/next/tags/test_api.py › test_create_edit_share_delete"
+    detail: |-
+      - Two or more characters search GET /api/users/search?q= after 200 ms; suggestions show
+        "Display name · username" and leave out people already on the list; clicking elsewhere
+        closes them (pages/user-tags.js:119-150, 171-181, 222-227).
+      - Choosing one sends PATCH /api/user-tags/<id> {members:[everyone]}
+        (pages/user-tags.js:199-205).
+      - The server checks each username (400 {"error":"Unknown user: x"}), drops you and
+        duplicates, replaces the list, and sets access to "write" when anyone is on it, "none"
+        when it's empty (handlers/user_tag_handlers.py:103-115; db/user_tags.py:40-59, 197-206).
+      - Errors show as "Could not save access" or the server's text.
+    note: Pick people from Aird accounts (2+ characters, /api/users/search), leaving out those on it;
+      saved with the dialog. An unknown person is refused with "Someone on the list isn't an Aird
+      account".
+  - id: tags.share.remove-person
+    title: Remove a person
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_create_edit_share_delete"
+    detail: |-
+      - × on a person, or "Remove <person>" in the right-click menu, sends PATCH {members}
+        without them (pages/user-tags.js:206-211, 235-243).
+    note: × on a person in the dialog, then Save.
+  - id: tags.share.grants
+    title: What an access list grants
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_what_a_tag_is_on"
+    note: >-
+      Unchanged (services/user_tag_access.py): people on a tag open and change what its owner put it
+      on.
+    detail: |-
+      - People on a tag can open and change everything its owner put the tag on: files and
+        folders, with everything under them, through /files/@owner/<path>, and the owner's polls,
+        lists and meetings (services/user_tag_access.py:31-104;
+        handlers/base_handler.py:116-163).
+      - Only links the owner made count.
+      - Live updates of those polls, lists and meetings reach them too
+        (plugins/collab/live.py:80-99).
+  - id: tags.share.with-me
+    title: Shared with me (via tags)
+    from: Tags page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › opens an old /tagged link to a tag shared with you, without
+      ways to change it; e2e/tags/tags.spec.ts › ana makes a tag, shares it with ben, and ben finds
+      it shared with him"
+    note: >-
+      Redesigned: "Shared with you" lists the tags you are on; opening one shows everything on it
+      you can open (files and folders through /files/@owner/…, polls, lists, meetings), not just
+      files.
+    detail: |-
+      - GET /api/user-tags granted_files: [{owner_username, path, browse_path "@owner/path", access
+        "write", tag_id, tag_name "name (owner)", color}], one row per file link on tags you're on
+        (db/user_tags.py:320-359).
+      - Each row: the tag name, then owner/path linking to /files/@owner/<path>, then "(write)"
+        (pages/user-tags.js:80-99).
+  - id: tags.links.kinds
+    title: What can be tagged
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_what_a_tag_is_on"
+    note: >-
+      Unchanged: files and folders, polls, lists and meetings. The tag page lists each kind.
+    detail: |-
+      - Link kinds: file (a file or folder path in the owner's files; a folder covers everything
+        under it), poll, list and meet (their ids) (db/user_tags.py:23-28, 227-252, 279-313).
+      - File keys are normalised: backslashes, "." and ".." collapsed; leaving the root is refused
+        (core/security.py:170-189).
+      - Lists also send kind "list_group" for list groups (plugins/lists/handlers.py:76-91,
+        847-857).
+  - id: tags.links.api
+    title: Link and unlink
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › opens a tag with what it’s on, and untags a file with Undo"
+    detail: |-
+      - POST /api/user-tags/<id>/links {kind, resource_key} → {"ok":true}; 400 {"error":"Invalid
+        tag id"} or {"error":"kind and resource_key required"}; 403 {"error":"Forbidden or invalid
+        link"} when the tag isn't yours, the kind is unknown or the key is empty
+        (handlers/user_tag_handlers.py:151-181).
+      - DELETE /api/user-tags/<id>/links {kind, resource_key} → {"ok":true}, or 404
+        {"error":"Not found"} (handlers/user_tag_handlers.py:183-208; db/user_tags.py:255-276).
+      - Linking twice is fine. The server doesn't check that the item exists or is yours.
+      - Browse goes through user-tag-api.js: attachTagToFile makes the tag if needed, then links
+        it (user-tag-api.js:59-113).
+    note: "The old link routes stay (Files and the dialogs use them; Undo uses POST …/links). New: untag
+      from the tag page, DELETE /api/next/tags/<id>/items?kind=&key=."
+  - id: tags.links.files
+    title: Tags on files and folders
+    from: Browse
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_what_a_tag_is_on"
+    note: >-
+      Files' tag UI is the files section's; its /tagged/<name> links open the new Tags screen.
+    detail: |-
+      - Browse tags with your user tags: a "+" on each row, adding tags to a selection, up to two
+        chips per row plus "+N", chips opening /tagged/<name> on Ctrl/Cmd/middle click and
+        filtering the folder (?tag=) on a plain click (browse/tags.js:82-88, 443-488, 521-559,
+        800-933; browse/tag-api.js:29-63).
+      - GET /api/files/<path> gives each entry tags (names of your tags on it or on a folder above
+        it), plus tag_colors {name: hex} and can_tag (true when signed in)
+        (handlers/api_handlers.py:467-546).
+  - id: tags.links.collab
+    title: Tags on polls, lists and meetings
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_private_polls_people_and_tags"
+    detail: |-
+      - The poll, list and meeting dialogs have a Tags field (collab-tags.js) and send tag_ids on
+        create and update; the server replaces the links between the person's own tags and the
+        item (db/user_tag_collab.py:48-86; plugins/polls/handlers.py:85-99, 162-173).
+      - Replies give tag_ids to the organizer (db/user_tag_collab.py:377-394); list cards show tag
+        chips that open /tagged/<name> (db/user_tag_collab.py:349-374; collab/tag-chips.js:24-43).
+      - Deleting a poll, list or meeting removes its tag links (plugins/collab/polls_db.py:338-341;
+        lists_db.py:1239; meet_db.py:401).
+      - On the Lists page, an empty tag menu says "No more tags. Create one." with a link to /tags
+        (pages/lists-hub.js:376).
+    note: The poll and list dialogs use the shell's tag field and send tagIds; the tag page links them
+      to /polls?id= and /lists?id=.
+  - id: tags.links.library
+    title: Tags from the Library
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_create_edit_share_delete"
+    detail: |-
+      - GET /api/user-tags first adds every tag name you used on received items in the Library
+        (library_tags) to your tags, and tagging a Library item creates the tag too
+        (handlers/user_tag_handlers.py:39-41; mail/actions.py:130-147, 166-193).
+      - Library items keep their own tag table and don't show on /tagged/<name>.
+    note: "Kept: opening Tags adds the tag names used in the Library first (promote_library_tags), as
+      GET /api/user-tags did."
+  - id: tags.catalog.browse
+    title: Tag catalog for Browse
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_create_edit_share_delete"
+    detail: |-
+      - GET /api/user-tags/browse-catalog → {names:[your tag names, sorted], colors:{name: hex},
+        tags:[full tag rows]} (handlers/user_tag_handlers.py:211-222).
+      - Browse uses it for suggestions and chip colours (user-tag-api.js:24-36;
+        browse/tag-api.js:34-36).
+      - Unlike GET /api/user-tags, it doesn't add Library tags or return granted_files.
+    note: The route stays as it is for Files (aird/handlers, foundation's); the Tags screen doesn't need
+      it.
+  - id: tags.catalog.abac
+    title: ABAC tag names
+    from: Tags API
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_abac_tags"
+    note: >-
+      The route stays as it is; the Tags screen gets the ABAC names from /api/next/tags.
+    detail: |-
+      - GET /api/tags → {names:[ABAC tag names, sorted], colors:{tag: hex}} for anyone signed in,
+        without the glob rules (handlers/abac_handlers.py:136-146).
+  - id: tags.tagged.page
+    title: Tagged page
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › opens an old /tagged link to a tag shared with you, without
+      ways to change it; web/src/apps/tags/tags.test.tsx › opens an admin tag, and offers to make a
+      tag nobody has"
+    detail: |-
+      - /tagged/<name>: page "Tag: <name> · Aird", heading "Tag" with the coloured chip, a line on
+        where the items come from ("Everything linked to this tag across your workspace.", "Files
+        matching N ABAC pattern(s).", or "No items linked to this tag yet."), "Switch tag ▾" and
+        "← Files" (templates/tagged_files.html:9, 83-141).
+      - Then the counts and the "Files & folders", "Polls", "Lists" and "Meetings" sections
+        (templates/tagged_files.html:143-244).
+      - Signed in only; the name is the last URL segment (main.py:323;
+        handlers/view_handlers.py:700-716).
+    note: "Redesigned: a tag's page is part of /tags (?tag=<id>, or ?abac=<name>); /tagged/<name> is a
+      Tags route that opens the tag of that name. Needs the Tags section switched on for the
+      person."
+  - id: tags.tagged.lookup
+    title: How the page finds items
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_what_a_tag_is_on; tests/next/tags/test_api.py ›
+      test_abac_tags"
+    note: >-
+      New JSON: GET /api/next/tags/<id>/items (yours or one you are on) and
+      /api/next/tags/abac?name=. A linked folder is listed once as a folder (not every file under
+      it). Things the reader may not open are left out; things that are gone are listed to the owner
+      to untag.
+    detail: |-
+      - TaggedFilesHandler calls build_tagged_page_context (handlers/view_handlers.py:700-716;
+        db/user_tag_collab.py:257-346). With your own user tag of exactly that name: its file links
+        that exist in your files; a linked folder adds itself and every file under it (os.walk, no
+        limit), sorted by path; plus its poll, list and meeting links, titled from the database
+        (db/user_tag_collab.py:89-159, 180-254).
+      - Otherwise the ABAC rules with that tag name, matched against every path in your files, at
+        most 5000 (core/file_operations.py:206-225).
+      - No JSON gives this list; the page is HTML only. The nearest: GET /api/user-tags (each tag's
+        linked keys in files, not expanded) and the ABAC rule list (admins only).
+  - id: tags.tagged.summary
+    title: Counts
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › opens a tag with what it’s on, and untags a file with Undo"
+    detail: |-
+      - Pills "N files", "N folders", "N polls", "N lists", "N meetings", only for counts above 0
+        (templates/tagged_files.html:143-151; db/user_tag_collab.py:162-170, 326-342).
+    note: Counts of files, folders, polls, lists and meetings, only those above 0.
+  - id: tags.tagged.files
+    title: Files and folders
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › opens a tag with what it’s on, and untags a file with Undo"
+    note: >-
+      One row per file or folder linking to /files/<path> (encoded), with its path; the owner can
+      untag (Undo puts it back). Download is in Files.
+    detail: |-
+      - One row per entry: "Folder" or "File", the icon and name linking to /files/<path>, and
+        Open (folders) or View and Download (/files/<path>?download=1)
+        (templates/tagged_files.html:169-193).
+      - No sorting, filtering, selecting or untagging. ABAC rows show the whole path as the name
+        (db/user_tag_collab.py:295-303).
+  - id: tags.tagged.collab
+    title: Polls, lists and meetings
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "tests/next/tags/test_api.py › test_what_a_tag_is_on"
+    note: >-
+      Polls, lists and meetings by title, linking to /polls?id=, /lists?id= and /meet/<slug>; gone
+      ones say so to the owner.
+    detail: |-
+      - "Polls", "Lists" and "Meetings" sections: the kind, the title and "Open"
+        (templates/tagged_files.html:195-244).
+      - Links: /polls#<id>, /lists#<id>, /meet/<slug> (/meet#<id> without a short name); a
+        missing item shows as "Poll ab12cd34…" (db/user_tag_collab.py:180-254).
+  - id: tags.tagged.switch
+    title: Switch tag
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › lists your tags, the ones shared with you and the admin’s,
+      finds one, and has a right-click menu"
+    note: >-
+      Redesigned: the list of tags beside the page is the switch; names with spaces work (links are
+      encoded, and /tagged/ links that wrote spaces as + still resolve).
+    detail: |-
+      - "Switch tag ▾" lists all your tag names and every ABAC tag name, coloured, the current one
+        in bold (templates/tagged_files.html:129-138; db/user_tag_collab.py:305-323).
+  - id: tags.tagged.empty-states
+    title: Empty states
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › opens an admin tag, and offers to make a tag nobody has"
+    detail: |-
+      - No user tag, no ABAC rules and nothing found: a warning "Tag <name> has nothing linked
+        yet." with "Configure ABAC patterns →" (/admin/tags) for admins, or "Manage tags →"
+        (/tags) for everyone else (templates/tagged_files.html:153-162).
+      - Otherwise, with nothing found: "Nothing is linked to <name> yet. Tag files from Browse, or
+        attach this tag when creating a poll or list." (templates/tagged_files.html:163-166).
+    note: An unknown name says "No tag called …" with Make "…"; an empty tag says how to put it on
+      things; admins get "Manage admin tags" (/admin/tags) on an ABAC tag.
+  - id: tags.tagged.links-in
+    title: Ways into the tagged page
+    from: Tagged files page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/tags/tags.test.tsx › opens an old /tagged link to a tag shared with you, without
+      ways to change it"
+    note: >-
+      /tagged/<name> from Files, chips, the admin and profile pages opens the Tags screen at that
+      tag, including "name (owner)" for tags shared with you.
+    detail: |-
+      - Tag names on /tags and in "Shared with me" (pages/user-tags.js:57, 95), Browse chips on
+        Ctrl/Cmd/middle click (browse/tags.js:82-88), list tag chips (collab/tag-chips.js:24-37),
+        the admin tags page (templates/admin_tags.html:84, 97, 138), and tag shares on /profile,
+        "Browse files →" (templates/profile.html:563).
+  - id: tags.abac.android
+    title: Android tags files with ABAC rules
+    from: ABAC API (Android)
+    sources:
+      - A
+    status: done
+    test: "e2e/contracts/contracts.spec.ts › android: POST and DELETE /admin/api/abac/tags tag and untag
+      a path (adam, the admin)"
+    note: >-
+      Untouched: Android's POST/DELETE /admin/api/abac/tags stay as they are (foundation's
+      handlers), pinned by the contract probe.
+    detail: |-
+      - Add (FilesRepository.addTag): POST /admin/api/abac/tags with JSON {"tag": <name>,
+        "glob_pattern": "/" + <path without leading or trailing slashes>, "auto_color": true};
+        any 2xx or 409 counts as done (airchat-android
+        app/src/main/java/com/aird/files/data/FilesRepository.kt:120-128).
+      - Remove (removeTag): DELETE /admin/api/abac/tags with JSON {"tag", "glob_pattern":
+        "/<path>"}; any 2xx counts as done (FilesRepository.kt:130-138).
+      - Each request has the WebView's cookies, Accept: application/json, Cache-Control:
+        no-cache, Origin: <server>, X-XSRFToken from the _xsrf cookie and a JSON body
+        (com/aird/session/AirdHttp.kt:45-73).
+      - Answers: POST 201 {id, tag, glob_pattern, priority, color}; 409 {error:"Tag rule already
+        exists or could not be created", tag, color}; 400 {error:"tag and glob_pattern are
+        required" | "tag or glob_pattern exceeds maximum length" | "Invalid tag color"}. DELETE
+        {tag, glob_pattern} → 200 {deleted:true, tag, glob_pattern, count}, count 0 when nothing
+        matched. Non-admins get 403 {"error":"Access denied"} (handlers/abac_handlers.py:214-275,
+        367-391).
+      - A tag name without a colour gets one: the next palette colour when auto_color is true; an
+        existing colour is kept (handlers/abac_handlers.py:164-187).
+      - The probe "android: POST and DELETE /admin/api/abac/tags tag and untag a path (adam, the
+        admin)" pins this (e2e/contracts/contracts.spec.ts:811-826).
+      - Android shows a file's tags from GET /api/files/<path> (entry tags, tag_colors, can_tag)
+        and offers "Add a tag" and chip removal when can_tag is true (FilesRepository.kt:56-93;
+        ui/FilesScreen.kt:210-232).
+  - id: tags.abac.api
+    title: ABAC tag rules
+    from: ABAC API
+    sources:
+      - A
+    status: done
+    test: "e2e/contracts/contracts.spec.ts › android: POST and DELETE /admin/api/abac/tags tag and untag
+      a path (adam, the admin)"
+    detail: |-
+      - GET /admin/api/abac/tags → {tags:[{id, tag, glob_pattern, priority, created_at,
+        created_by}], colors:{tag: hex}}, highest priority first (handlers/abac_handlers.py:204-212;
+        db/resource_tags.py:141-161).
+      - POST {import_snapshot:true, tags:[…], colors:{…}} → {ok, created, skipped}
+        (abac_handlers.py:294-316).
+      - DELETE {tag} removes all its rules and its colour → {deleted, tag, count}; {ids:[…]} (at
+        most 2000) → {deleted, ids}; {id} → {deleted, id}, or 404 "Tag not found"
+        (abac_handlers.py:318-391).
+      - PUT {id, tag?, glob_pattern?, priority?} → {updated, id}, or 404
+        (abac_handlers.py:393-427).
+      - POST /admin/api/abac/tag-rename {old_tag, new_tag} → {ok, old_tag, new_tag,
+        rules_updated}; GET and PUT /admin/api/abac/tag-colors {tag, color} ("" clears) → {ok,
+        tag, color} (abac_handlers.py:430-527).
+      - Each change writes an audit entry and clears the tag caches.
+      - Other callers: Browse's "Share by tag" reads the rules (browse/shares.js:145-175); the
+        command palette's "Tag selection as…" POSTs {tag, glob_pattern: <path>, priority: 0} for
+        each selected path and reports "… failed (likely admin-only)."
+        (common/command-palette.js:71-125).
+    note: "Untouched: the admin ABAC routes are the admin console's."
+  - id: tags.abac.admin-page
+    title: Resource tags admin page
+    from: Admin tags page
+    sources:
+      - A
+    status: dropped
+    test:
+    note: >-
+      Not the Tags section's: next/account's admin console has the Tags page at /admin/tags (route
+      /admin/:page, on /admin/api/abac/tags). The Tags screen links admins to it from an ABAC tag.
+      Ledger: "Admin tags page".
+    detail: |-
+      - /admin/tags "Resource tags": "Glob patterns map files to ABAC tags consumed by policies.";
+        Export JSON and Import JSON; "Add a tag rule" (tag, glob, priority, colour); per tag
+        Rename, Browse files, Create share and Delete tag; a rules table with Edit, Delete and
+        bulk delete (templates/admin_tags.html:23-151, 170-210; handlers/abac_handlers.py:118-133).

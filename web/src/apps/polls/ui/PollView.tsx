@@ -1,0 +1,239 @@
+// One poll: its question, the options with how many people picked each, and
+// your vote. A vote shows at once (single choice: one click; multiple choice:
+// picks are sent a moment after the last click) and can be taken back while
+// the poll is open. Votes are anonymous; everyone who can open the poll sees
+// the counts.
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Button } from '@kit/button';
+import { Chip } from '@kit/chip';
+import { confirmDialog } from '@kit/dialog';
+import type { MenuEntry } from '@kit/menu';
+import { MenuButton } from '@kit/menu';
+import { EmptyState, Skeleton } from '@kit/states';
+import { toast } from '@kit/toast';
+import { navigate, t } from '@shell';
+import { fullWhen, whenLabel } from '../data/format';
+import type { PollRecord, Tally } from '../data/model';
+import { isClosed, ms, pick, tally } from '../data/model';
+import { deletePoll, updatePoll, usePollRecord, vote } from '../data/store';
+import { ChatShare } from './ChatShare';
+
+/** Multiple choice: picks go out this long after the last click. */
+const SEND_MS = 800;
+/** setTimeout's longest wait. */
+const MAX_WAIT_MS = 2_000_000_000;
+
+const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
+
+/** Now, again when `at` passes (a poll closing while it is open on screen). */
+function useNow(at: number | null): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (at === null || at <= now) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(at - now + 50, MAX_WAIT_MS));
+    return () => clearTimeout(timer);
+  }, [at, now]);
+  return now;
+}
+
+function copy(text: string, message: string): void {
+  void navigator.clipboard.writeText(text).then(
+    () => toast({ message, tone: 'success' }),
+    () => undefined,
+  );
+}
+
+function OptionRow({ row, closed, multi, onPick }: Readonly<{ row: Tally; closed: boolean; multi: boolean; onPick: () => void }>) {
+  const percent = Math.round(row.share * 100);
+  return (
+    <li>
+      <button
+        type="button"
+        class="polls-option"
+        aria-pressed={row.mine}
+        aria-label={t('polls.option.aria', { label: row.option.label, count: row.votes, percent })}
+        disabled={closed}
+        data-mine={row.mine ? '' : undefined}
+        data-leading={row.leading ? '' : undefined}
+        data-multi={multi ? '' : undefined}
+        style={{ '--share': String(row.share) }}
+        onClick={onPick}
+      >
+        <span class="polls-option-bar" aria-hidden="true" />
+        <span class="polls-option-mark" aria-hidden="true" />
+        {/* The spaces keep the visible words apart, so they read as the start of the button's name. */}
+        <span class="polls-option-label">{row.option.label}</span>{' '}
+        <span class="polls-option-count" aria-hidden="true">
+          {t('polls.option.count', { count: row.votes })}{' '}
+          <span class="polls-option-percent">{percent}%</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Ballot({ poll, closed }: Readonly<{ poll: PollRecord; closed: boolean }>) {
+  // Picks clicked and not yet shown by the engine (multiple choice waits a moment before sending).
+  const [draft, setDraft] = useState<readonly string[] | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latest = useRef<readonly string[] | null>(null);
+  const picks = draft ?? poll.myVotes;
+
+  useEffect(() => {
+    if (draft && !timer.current && sameSet(draft, poll.myVotes)) setDraft(null);
+  }, [draft, poll.myVotes]);
+
+  const send = (next: readonly string[]) => {
+    timer.current = undefined;
+    latest.current = null;
+    vote(poll.id, next).done.then(
+      () => setDraft((current) => (current === next ? null : current)),
+      () => setDraft(null),
+    );
+  };
+  // Picks waiting to go out leave with the poll (another poll opened, the screen closed).
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+      if (latest.current) send(latest.current);
+    },
+    [poll.id],
+  );
+
+  const takeBack = () => {
+    if (timer.current) clearTimeout(timer.current);
+    latest.current = null;
+    const none: readonly string[] = [];
+    setDraft(none);
+    send(none);
+  };
+
+  const choose = (optionId: string) => {
+    const next = pick(poll, picks, optionId);
+    setDraft(next);
+    if (timer.current) clearTimeout(timer.current);
+    if (!poll.multi) {
+      send(next);
+      return;
+    }
+    latest.current = next;
+    timer.current = setTimeout(() => send(next), SEND_MS);
+  };
+
+  const { rows, voters } = tally(poll, picks);
+  return (
+    <section class="polls-ballot" aria-label={t('polls.ballot')}>
+      {closed ? null : <p class="polls-hint">{poll.multi ? t('polls.hint.multi') : t('polls.hint.single')}</p>}
+      <ul class="polls-options">
+        {rows.map((row) => (
+          <OptionRow key={row.option.id} row={row} closed={closed} multi={poll.multi} onPick={() => choose(row.option.id)} />
+        ))}
+      </ul>
+      <footer class="polls-ballot-foot">
+        <span>
+          {t('polls.voted', { count: voters })} · {t('polls.anonymous')}
+        </span>
+        {!closed && picks.length ? (
+          <Button size="sm" variant="ghost" icon="undo" onClick={takeBack}>
+            {t('polls.takeBack')}
+          </Button>
+        ) : null}
+      </footer>
+    </section>
+  );
+}
+
+function pollMenu(poll: PollRecord, closed: boolean, share: () => void): MenuEntry[] {
+  const link = `${globalThis.location.origin}/polls?id=${encodeURIComponent(poll.id)}`;
+  const entries: MenuEntry[] = [{ id: 'link', label: t('polls.menu.copyLink'), icon: 'link', run: () => copy(link, t('polls.copied.link')) }];
+  if (poll.slug) entries.push({ id: 'slug', label: t('polls.menu.copyMention'), icon: 'at-sign', run: () => copy(`$$${poll.slug}`, t('polls.copied.mention')) });
+  if (poll.canShare) entries.push({ id: 'chat', label: t('polls.menu.chat'), icon: 'message', run: share });
+  if (!poll.canEdit) return entries;
+  const remove = async () => {
+    const ok = await confirmDialog({ title: t('polls.delete.title'), body: t('polls.delete.body'), confirmLabel: t('polls.delete.confirm'), danger: true });
+    if (!ok) return;
+    deletePoll(poll.id);
+    navigate('/polls');
+  };
+  return [
+    ...entries,
+    closed
+      ? { id: 'reopen', label: t('polls.menu.reopen'), icon: 'lock-open', run: () => updatePoll(poll.id, { closesAt: null }, t('polls.change.reopen')) }
+      : { id: 'close', label: t('polls.menu.close'), icon: 'lock', run: () => updatePoll(poll.id, { closesAt: new Date().toISOString() }, t('polls.change.close')) },
+    { kind: 'separator' },
+    { id: 'delete', label: t('polls.menu.delete'), icon: 'trash', danger: true, run: remove },
+  ];
+}
+
+function Facts({ poll, closed, now }: Readonly<{ poll: PollRecord; closed: boolean; now: number }>) {
+  return (
+    <div class="polls-facts">
+      <Chip size="sm" icon={poll.visibility === 'public' ? 'globe' : 'lock'} label={poll.visibility === 'public' ? t('polls.public') : t('polls.private')} />
+      <Chip size="sm" icon="vote" label={poll.multi ? t('polls.multi') : t('polls.single')} />
+      {closed ? <Chip size="sm" icon="lock" label={t('polls.closed')} /> : null}
+      {!closed && poll.closesAt ? <Chip size="sm" icon="clock" label={t('polls.closes', { when: whenLabel(poll.closesAt, now) })} title={fullWhen(poll.closesAt)} /> : null}
+      {poll.tags.map((tag) => (
+        <Chip key={tag.name} size="sm" icon="hash" label={tag.label || tag.name} />
+      ))}
+    </div>
+  );
+}
+
+export interface PollViewProps {
+  readonly id: string;
+  readonly onEdit: (poll: PollRecord) => void;
+}
+
+export function PollView({ id, onEdit }: Readonly<PollViewProps>) {
+  const poll = usePollRecord(id);
+  const now = useNow(ms(poll?.closesAt));
+  const [sharing, setSharing] = useState(false);
+
+  if (poll === null) {
+    return (
+      <EmptyState
+        icon="vote"
+        title={t('polls.gone.title')}
+        body={t('polls.gone.body')}
+        action={
+          <Button variant="secondary" icon="arrow-left" onClick={() => navigate('/polls')}>
+            {t('polls.back')}
+          </Button>
+        }
+      />
+    );
+  }
+  if (poll === undefined) {
+    return (
+      <div class="polls-view" aria-busy="true">
+        <Skeleton lines={6} />
+      </div>
+    );
+  }
+  const closed = isClosed(poll, now);
+  return (
+    <article class="polls-view" aria-labelledby={`poll-${poll.id}`}>
+      <header class="polls-view-head">
+        <Button class="polls-back" variant="ghost" size="sm" icon="arrow-left" onClick={() => navigate('/polls')}>
+          {t('polls.back')}
+        </Button>
+        <div class="polls-view-tools">
+          {poll.canEdit ? (
+            <Button size="sm" variant="secondary" icon="pencil" onClick={() => onEdit(poll)}>
+              {t('polls.edit')}
+            </Button>
+          ) : null}
+          <MenuButton label={t('polls.menu.label')} icon="more" entries={pollMenu(poll, closed, () => setSharing(true))} />
+        </div>
+      </header>
+      <h2 id={`poll-${poll.id}`} class="polls-question">
+        {poll.question}
+      </h2>
+      <p class="polls-by">{poll.mine ? t('polls.byYou') : t('polls.by', { name: poll.organizer })}</p>
+      <Facts poll={poll} closed={closed} now={now} />
+      <Ballot key={poll.id} poll={poll} closed={closed} />
+      {poll.people.length ? <p class="polls-people">{t('polls.sharedWith', { names: poll.people.join(', ') })}</p> : null}
+      <ChatShare open={sharing} pollId={poll.id} onClose={() => setSharing(false)} />
+    </article>
+  );
+}

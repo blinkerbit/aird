@@ -8,9 +8,1439 @@ items:
     from: Calendar session, 2026-12-10
     sources:
       - A
-    status: todo
-    test: ""
-    note: "Calendar copies of list items carry only the item id (UID aird-list-<itemId>-<user>@…), so Calendar links them to /lists?note=<itemId>. The Lists screen must find the item's list and open it."
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › finds the list of a line linked alone;
+      tests/next/lists/test_api.py › test_find_an_items_list"
+    note: "/lists?note=<itemId> without id= asks the server which list holds the line (GET
+      /api/next/lists/find) and opens that list at the line, so Calendar copies of list items open
+      their list."
     detail: |-
       - /lists?note=<itemId> without id=: look the item up, open its list, scroll to and show the item.
       - An item the person can't see, or that is gone: say so, and open the lists overview.
+  - id: lists.page.open
+    title: Open the Lists page
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group;
+      e2e/lists/lists.spec.ts › ana and ben edit one list from two devices and each sees the other's
+      changes"
+    note: >-
+      /lists is the new Lists screen: the rail of lists by group on one side, the open list on the
+      other. ?id= opens a list, ?note= a line, ?new=1 the new-list dialog.
+    detail: |-
+      - /lists shows "Lists · Aird" with the app header, for a signed-in person
+        (templates/lists/index.html:11-16; plugins/lists/handlers.py:115-121).
+      - Needs the 'lists' flag (off by default) and the Lists plugin assigned to the person. Flag
+        off: 404 {"error":"Lists disabled"}; not assigned: 403 {"error":"Forbidden"}. Every
+        /api/lists* and /api/list-groups* route uses the same gate (plugins/lists/__init__.py:5-9;
+        plugins/lists/handlers.py:102-112).
+      - The nav entry "Lists" (href /lists) shows only under the 'lists' flag
+        (plugins/access.py:111-114).
+      - Database down: every API route answers 503 {"error":"Database unavailable"}.
+      - The page opens the shared /ws/chat socket for live updates, then starts the hub
+        (pages/lists.js:1-5; chat-ws.js:185-200).
+  - id: lists.page.layout
+    title: Three panes, breadcrumbs and phone views
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group;
+      e2e/lists/lists.spec.ts › ana and ben edit one list from two devices and each sees the other's
+      changes"
+    detail: |-
+      - Desktop: the rail (260px), the open list or a group board, and Details (272px)
+        (templates/lists/index.html:17-49; css/collab.css:284).
+      - ≡ collapses the rail (not remembered). "Details" and ⟩ collapse Details; remembered in
+        localStorage 'aird-lists-meta' ('0' collapsed, '1' open) (pages/lists-hub.js:1696-1704,
+        2004-2017; css/collab.css:527-529).
+      - Breadcrumbs: the group name (opens that group), "/", then the list title; the owner can
+        double-click the title to rename it. With no list open: just the group name
+        (pages/lists-hub.js:1706-1718).
+      - Phones (≤900px): one pane at a time, by data-mobile-view: 'lists' (rail), 'group' (board),
+        'detail' and 'note' (editor with Details under it). Opening a list goes to 'detail'. Back
+        on the editor returns to the group's board, Back on the board to the rail. Crossing 900px
+        repaints (pages/lists-hub.js:60-61, 96-99, 493-497, 565-573, 1848-1870;
+        css/collab.css:750-775).
+    note: "Redesigned: two panes (rail and list) instead of three, with a list's or a line's details in
+      a dialog, and the list header in place of breadcrumbs (the owner renames there). Phones show
+      one pane at a time with Back. The rail can't be hidden, so the collapse buttons and their
+      remembered state (aird-lists-meta) are gone. Ledger: \"Lists page redesign\"."
+  - id: lists.page.states
+    title: Loading, empty and error states
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group;
+      web/src/apps/lists/lists.test.tsx › shows someone else's read-only list without editing"
+    note: >-
+      Skeletons while loading, an error with Retry, "No lists yet" with New list, a gone list or
+      line says so, and edits made offline wait in the engine's outbox with a stale marker.
+    detail: |-
+      - Nothing open: the editor says "Create or select a list."; Details says "Select a group, a
+        list, or an item." (templates/lists/index.html:37; pages/lists-hub.js:1338-1357).
+      - First load GETs /api/lists, then shows the first group's board, or All lists when there
+        are no groups (pages/lists-hub.js:1941-1965).
+      - Empty board: "No lists in this group." (desktop) or "No lists here." (phone). Empty rail
+        sections: "None pinned", "No groups", "Pin tags from the filter" (pages/lists-hub.js:151-325,
+        472-535).
+      - A failed save shows a banner above the editor (p#listsBanner.list-banner): "Sync failed",
+        "Could not save", "Could not rename", "Could not delete the list" or the server's error
+        (pages/lists-hub.js:537-548).
+  - id: lists.page.help
+    title: How-to popover
+    from: Lists hub
+    sources:
+      - A
+    status: dropped
+    test:
+    detail: |-
+      - The (i) button next to the breadcrumbs opens a popover; aria-expanded follows it
+        (templates/lists/index.html:22; pages/lists-hub.js:2045-2082).
+      - Lines: "Double-click the list name, edit it, then press Enter to save. Escape cancels." /
+        "Enter adds the next item. Shift+Enter stays on the same line." / "Click the mark on a
+        line to switch Checkbox, Bullet, or Text." / "Tab indents. Shift+Tab outdents." / "Alt+↑
+        or Alt+↓ moves a line." / "Ctrl+Enter checks a task. On Mac, use Cmd instead of Ctrl." /
+        "Find under the title searches the words in items. Tags are filtered on the left." /
+        "Ctrl+K jumps to Find. Ctrl+\ hides the sidebar." / "The + under the items adds a line.
+        Details on the right sets who can open the list and its tags."
+    note: 'No how-to popover: every action on a line is in its menu with the shortcut beside it (Tab,
+      Shift+Tab, Alt+Shift+↑/↓, Ctrl+Enter, Ctrl+., Alt+Enter), and phones get a key bar. Ledger:
+      "Lists page redesign".'
+  - id: lists.page.more-menu
+    title: More menu and Markdown export
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/model.test.ts › exports Markdown; e2e/lists/lists.spec.ts › ana and
+      ben edit one list from two devices and each sees the other's changes"
+    note: >-
+      The list's ⋯ menu: Add to chat, Settings (or Details), Copy link, Open preview, Download
+      Markdown, Copy as Markdown, Delete (or Leave).
+    detail: |-
+      - ⋮ opens: New group, Edit list, Share, Export markdown, Item details, Delete list
+        (pages/lists-hub.js:2019-2043, 2175-2194).
+      - Export markdown downloads "<title>.md": "# Title", a blank line, then "- [x] text" or
+        "- [ ] text" for checkboxes, "* text" for bullets, plain lines for text, two spaces per
+        depth. Tags, people and meetings are not exported (collab/blocks/markdown-io.js:48-62;
+        collab/blocks/block-canvas.js:944-980).
+  - id: lists.page.context-menu
+    title: Right-click and long-press menus
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › ticks a line and indents another with its children;
+      e2e/lists/lists.spec.ts › ana and ben edit one list from two devices and each sees the other's
+      changes"
+    detail: |-
+      - The shared context menu: right-click, or a 520ms long-press on touch; inputs and textareas
+        keep the browser's own menu (common/context-menu.js:192-222; pages/lists-hub.js:2145-2173).
+      - On a list row or board card: Open, Rename (owner only), Share, Delete list (danger)
+        (pages/lists-hub.js:2103-2122).
+      - On a group header: Open, plus Rename and Remove group for groups you own.
+      - In the editor outside the item text: Edit list, Share, Export markdown, Item details, Delete
+        list (pages/lists-hub.js:2124-2143).
+    note: "Right-click or long-press: on a list in the rail Pin and File into a group; on a group New
+      list here, Settings and Remove; on a line the line menu (add below, indent, outdent, move,
+      turn into, fold, details, delete)."
+  - id: lists.page.shortcuts
+    title: Keyboard shortcuts and quick open
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › splits a line with Enter and saves what is typed into the
+      new one; web/src/apps/lists/lists.test.tsx › ticks a line and indents another with its
+      children"
+    note: >-
+      Line keys: Enter, Shift+Enter, Tab/Shift+Tab, Backspace/Delete joins, Alt+Shift+↑/↓,
+      Ctrl+Enter, Ctrl+., Alt+Enter, Escape; C makes a list. Ctrl/Cmd+K is the shell's command bar,
+      which finds lists and lines (search provider lists.lists), and Find in the list header filters
+      the open list. Ctrl/Cmd+\ (hide the rail) is dropped with the rail collapse. The old palette's
+      crash on lists with a description is gone.
+    detail: |-
+      - Ctrl/Cmd+\ shows or hides the rail (pages/lists-hub.js:2196-2202).
+      - Ctrl/Cmd+K: with a list open, focuses "Find in items"; with none, opens a palette "Search
+        lists and notes" (pages/lists-hub.js:2203-2208).
+      - The palette lists up to 8 matches by list title (hint "List"); arrows move, Enter opens,
+        Escape closes; nothing found: "Nothing matches." (pages/lists-hub.js:2210-2264).
+      - Inside an item, Ctrl/Cmd+K also jumps to Find (collab/blocks/block-canvas.js:778-782).
+  - id: lists.page.hide-done
+    title: Hide completed items
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › ticks a line and indents another with its children"
+    note: >-
+      Hide or show done lines per list from the list header; the choice is an account setting
+      (lists.hide_done), so it follows the person across devices.
+    detail: |-
+      - The eye button "Hide completed" hides checked checkboxes in the open list; aria-pressed
+        shows the state (templates/lists/index.html:25-27; pages/lists-hub.js:2084-2101).
+      - Ctrl/Cmd+Shift+H in an item does the same (collab/blocks/block-canvas.js:772-846).
+      - Not saved: each list opens with completed items shown.
+  - id: lists.rail.sections
+    title: Rail sections and groups
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group"
+    detail: |-
+      - Top to bottom: the open list's tag filter (lists.editor.tag-filter), "All lists N",
+        "Pinned lists", "Groups" (one fold per group, then "Ungrouped"), "Pinned tags", and
+        "+ New list" (templates/lists/index.html:32-35; pages/lists-hub.js:151-203).
+      - A group header: its name (opens its board), "@N" when N of its lists are shared (opens the
+        group and its People), the list count, and ✎ rename and ✕ remove on groups you own
+        (pages/lists-hub.js:154-168, 205-215).
+      - Owned groups come first by sort order then name, then groups shared with you
+        (plugins/collab/lists_db.py:539-578).
+      - Each fold shows its lists as rows (lists.rail.list-row); the open group or list is
+        highlighted.
+    note: Pinned, then each group with its lists, then lists in no group; a search box and filters (All,
+      Mine, Shared, Due).
+  - id: lists.rail.list-row
+    title: List rows in the rail
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group"
+    detail: |-
+      - Click opens the list. Double-click renames it in place, owner only (lists.list.rename)
+        (pages/lists-hub.js:131-139, 217-225).
+      - "@N" shows when the list is shared: "N items shared" when items have people, else "Shared
+        with N". Clicking it opens the list with Details on People (pages/lists-hub.js:121-149).
+      - ★ pins or unpins (lists.rail.pins). Rows and board cards are draggable
+        (lists.rail.drag-to-group).
+    note: "Each row: title, progress (done of total) or line count, shared/read-only marks and a due
+      marker."
+  - id: lists.rail.pins
+    title: Pinned lists and pinned tags
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/lib/legacy/lists/migrate.test.ts › sends waiting edits per list, hands back the pins,
+      then clears everything"
+    note: >-
+      Pins are an account setting (lists.pinned), so they follow the person; the old browser pins
+      are merged in once by the migration. Pinned tags are dropped: Find filters by tag instead.
+      Ledger: "Pinned tags".
+    detail: |-
+      - localStorage 'aird-list-pins' = {"lists":[listIds],"tags":[tagNames]}
+        (pages/lists-hub.js:109-115).
+      - ★ on a row pins the list into "Pinned lists". Tags are pinned from the editor's tag
+        suggestions (Pin or Pinned) (collab/blocks/block-canvas.js:556-600).
+      - A pinned tag toggles that tag in the open list's filter; ✕ unpins it. With no list open, a
+        pinned tag does nothing (pages/lists-hub.js:235-247).
+  - id: lists.rail.drag-to-group
+    title: Drag a list onto a group
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group"
+    note: >-
+      Drag a list onto one of your groups, or use File into in its menu.
+    detail: |-
+      - Rail rows and board cards are draggable (dataTransfer 'text/list-id'); each group fold and
+        "Ungrouped" are drop zones and highlight while dragging over (pages/lists-hub.js:251-276,
+        511-523).
+      - The drop calls POST /api/lists/<id>/group {group_id}, then reloads the rail and board
+        (lists.groups.file-list).
+  - id: lists.board.view
+    title: Group board
+    from: Lists hub
+    sources:
+      - A
+    status: dropped
+    test:
+    detail: |-
+      - Choosing a group, Ungrouped or All lists shows its board: heading "<name> N" and a grid of
+        cards (pages/lists-hub.js:73-85, 472-535).
+      - Phones: a Back button and one row per list (title, meta line, tag chips, "@N", +);
+        empty: "No lists here." (pages/lists-hub.js:476-503).
+      - Desktop empty: "No lists in this group."
+      - A group's Details fill the right pane while its board shows (lists.details.group).
+    note: "Redesigned into the rail: groups are sections of the rail with their lists, and a group's
+      menu holds New list here, Settings and Remove. No separate board of cards. Ledger: \"Lists
+      page redesign\"."
+  - id: lists.board.card
+    title: List cards
+    from: Lists hub
+    sources:
+      - A
+    status: dropped
+    test:
+    note: >-
+      No cards (see lists.board.view); the rail row shows the same title, progress and shared marks.
+    detail: |-
+      - A card: the title, a meta line "<organizer> · <done>/<total> · Due <next due>", tag chips
+        (links to /tagged/<name>), "@N" when shared, up to 3 preview lines, and + to add a tag
+        (owner only) (pages/lists-hub.js:446-470; collab/tag-chips.js:24-43).
+      - Preview lines come from GET /api/lists 'preview': the first 3 non-empty items, the first
+        line of each, cut at 80 characters; • for bullets, ☐ otherwise
+        (plugins/collab/lists_db.py:292-303).
+      - Click opens the list; the card highlights when it is the open list.
+  - id: lists.board.card-tags
+    title: Tag a list from its card
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_index_round_trip"
+    detail: |-
+      - + on a card (owner only) opens a menu with the list's tags (✕ removes one) and a field
+        "Type to add a tag" that searches your tags, 8 at most (pages/lists-hub.js:346-415).
+      - Empty texts: "No tags", "No matching tags", and "No more tags. Create one." linking to
+        /tags.
+      - Saves with PATCH /api/lists/<id> {tag_ids} (lists.list.tags).
+    note: "Redesigned: a list's tags are set in its Settings (the shell's tag field, which can make a
+      tag), not from a card."
+  - id: lists.editor.header
+    title: Editor header and list toolbar
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › shows someone else's read-only list without editing;
+      e2e/lists/lists.spec.ts › ana and ben edit one list from two devices and each sees the other's
+      changes"
+    detail: |-
+      - The list title as a heading; the owner double-clicks it to rename ("Double-click to
+        rename"). Clicking the title puts Details back on the whole list
+        (pages/lists-hub.js:550-612).
+      - Phones: a Back button above the title.
+      - Toolbar under the title: "@N" (people the list is shared with), a calendar mark with the
+        list-level meeting count, "#N" (list tags). Each opens Details on that section
+        (collab/blocks/block-canvas.js:220-229; pages/lists-hub.js:596-610).
+    note: Title (rename in place for the owner), who it is shared with or whose it is, progress, Hide
+      done, Meetings and the ⋯ menu.
+  - id: lists.editor.block-types
+    title: Checkbox, bullet and text lines
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › ticks a line and indents another with its children"
+    note: >-
+      Checkbox, bullet and text lines; Turn into in the line menu or the phone key bar changes a
+      line's kind.
+    detail: |-
+      - Each line is a checkbox, a bullet or a text paragraph; the API also accepts check/todo
+        (checkbox) and note/text (paragraph) (collab/blocks/types.js:1-7).
+      - Clicking a checkbox mark checks or unchecks it. Shift- or Alt-click, or right-click, opens
+        the type menu: Checkbox, Bullet, Text (collab/blocks/block-canvas.js:382-396, 888-908).
+      - Ctrl/Cmd+Enter checks or unchecks a checkbox line (collab/blocks/block-canvas.js:772-846).
+      - Done checkboxes get a done style. Turning a line into a bullet or text clears its check;
+        the server also clears its due and remind times (plugins/collab/list_sync.py:357-371).
+  - id: lists.editor.typing
+    title: Type in lines
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › splits a line with Enter and saves what is typed into the
+      new one; e2e/lists/lists.spec.ts › ana and ben edit one list from two devices and each sees
+      the other's changes"
+    note: >-
+      Each line is a text field; typing is saved after a short pause and on leaving the line,
+      through the engine (offline-safe, newest edit wins per field).
+    detail: |-
+      - Each line is a growing textarea; Shift+Enter adds a line break inside the item
+        (collab/blocks/block-canvas.js:290-317, 366-379).
+      - Edits are sent 350ms after the last keystroke as UPDATE_CONTENT with the full text
+        (collab/blocks/block-canvas.js:160-170).
+      - ArrowUp/ArrowDown move to the line above/below and keep the caret column; inside a line
+        with breaks, only from its start (Up) or end (Down) (collab/blocks/block-canvas.js:44-75,
+        830-845).
+      - The server trims the text and keeps 8000 characters at most; empty text is stored as " "
+        (plugins/collab/list_sync.py:116-118, 338-355).
+  - id: lists.editor.enter
+    title: Enter splits or ends a list
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › splits a line with Enter and saves what is typed into the
+      new one; web/src/apps/lists/lists.test.tsx › keeps a new line and its caret while the server's
+      list catches up"
+    detail: |-
+      - Enter on an empty checkbox or bullet turns it into a text line at depth 0 (ends the list).
+        Otherwise Enter splits the line at the caret; the new line keeps the type and depth, is
+        unchecked and has no tags (collab/blocks/block-canvas.js:783-790;
+        collab/blocks/list-reducer.js:47-71).
+      - Enter at the very start of a line leaves an empty line above; that empty line keeps the
+        old item's id, people and meetings.
+    note: Enter splits the line at the caret (or adds one below); Enter on an empty indented line
+      outdents it; Shift+Enter breaks the line. A new line stays put, caret and all, while the
+      server catches up.
+  - id: lists.editor.backspace
+    title: Backspace at the start of a line
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/model.test.ts › indents and outdents whole branches"
+    note: >-
+      Backspace at the start outdents an indented line or joins it to the line above; Delete at the
+      end joins the next line. A line with notes, people or meetings is not joined away (it says
+      why); a joined line's children move up a level.
+    detail: |-
+      - At caret 0, in order: an indented line outdents; a checkbox or bullet becomes text; an
+        empty line is deleted; otherwise the line merges into the one above and the caret lands
+        at the join (collab/blocks/block-canvas.js:772-846; collab/blocks/list-reducer.js:149-167).
+  - id: lists.editor.indent
+    title: Indent and outdent
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › ticks a line and indents another with its children;
+      web/src/apps/lists/data/model.test.ts › indents and outdents whole branches"
+    note: >-
+      Tab and Shift+Tab move a line with its children.
+    detail: |-
+      - Tab indents, Shift+Tab outdents; also the phone key bar and swipe right
+        (collab/blocks/block-canvas.js:751-755, 772-846).
+      - Depth is 0 to 5 and at most one deeper than the line above
+        (collab/blocks/list-reducer.js:92-115; plugins/collab/list_sync.py:404-461).
+      - Sent as MOVE {depth, order, isCollapsed}.
+  - id: lists.editor.move-lines
+    title: Move lines up and down
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/model.test.ts › moves branches among their siblings;
+      web/src/apps/lists/data/model.test.ts › drops a branch anywhere, at a depth that fits;
+      web/src/apps/lists/data/order.test.ts › makes runs of keys for moving a branch"
+    note: >-
+      Alt+Shift+↑/↓, the line menu, or dragging the handle moves a line with its children.
+    detail: |-
+      - Alt+↑ / Alt+↓ swaps the line's order key with its neighbour's (REORDER)
+        (collab/blocks/list-reducer.js:169-181).
+      - The ⋮⋮ grip drags a line to a new place (HTML5 drag and drop)
+        (collab/blocks/block-canvas.js:601-638, 987-994).
+  - id: lists.editor.fold
+    title: Fold nested lines
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/model.test.ts › finds branches and visible rows"
+    detail: |-
+      - A line with deeper lines under it shows a fold button (Collapse/Expand); a folded line
+        shows "N nested items" and hides its children (collab/blocks/block-canvas.js:18-42,
+        290-317).
+      - Folding is shared with everyone: TOGGLE_COLLAPSE sends MOVE {isCollapsed}, stored as
+        list_items.collapsed.
+      - While a tag filter is on, folding is ignored so matches inside folds show
+        (collab/blocks/block-canvas.js:184-195).
+    note: Fold and unfold a line's children (Ctrl+. or the chevron); folding is saved on the line, as
+      before.
+  - id: lists.editor.add-item
+    title: Add a line and pick its type
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › splits a line with Enter and saves what is typed into the
+      new one; web/src/apps/lists/data/model.test.ts › places new items and orphans"
+    note: >-
+      An add field under the lines takes the list's kind (checkbox for to-do lists); the per-list
+      "last added kind" (aird-add-type:*) is dropped.
+    detail: |-
+      - "+ Add item" under the lines adds an empty line at the end, at depth 0, and focuses it
+        (collab/blocks/block-canvas.js:244-249, 479).
+      - The button beside it picks the next new line's type: Todo (checkbox), Note (bullet),
+        Journal (paragraph); remembered per list in localStorage 'aird-add-type:<listId>'
+        (collab/blocks/block-canvas.js:99-121, 848-887).
+      - A list's first type follows its kind: bullet or notes → bullet, journal → paragraph,
+        otherwise checkbox.
+  - id: lists.editor.find
+    title: Find in items
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/model.test.ts › keeps parents of matches"
+    note: >-
+      Find in the list header filters lines by words, keeping the parents of matches.
+    detail: |-
+      - "Find in items" under the title filters lines to those whose text contains the words
+        (case-insensitive); ✕ clears it. No match: "No matching items."
+        (collab/blocks/block-canvas.js:184-195, 235-241).
+      - Ctrl/Cmd+K jumps here (lists.page.shortcuts).
+  - id: lists.editor.tag-filter
+    title: Filter lines by tag
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/model.test.ts › keeps parents of matches"
+    note: >-
+      Redesigned: Find also offers the tags used in the list's lines; choosing one keeps lines with
+      that tag. No AND/OR switch, and nothing matching says "No lines match" (the old page said "No
+      items yet").
+    detail: |-
+      - Shown at the top of the rail for the open list: a "Filter tags" search, an AND/OR switch,
+        and one chip per tag used in this list's lines with its count, most used first
+        (collab/blocks/block-canvas.js:172-182, 197-214).
+      - Chips toggle; AND keeps lines with all chosen tags, OR with any. Escape in the search
+        clears the filter.
+      - Typing shows up to 8 matching tags with counts and Pin/Pinned (lists.rail.pins), plus
+        "Create #<name>" which adds the tag to the active line (or the first line); with no tags:
+        "No tags yet" (collab/blocks/block-canvas.js:556-600).
+  - id: lists.editor.item-tags
+    title: Tags on lines
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    detail: |-
+      - Line tags are plain names stored on the item (labels/tags), separate from the user tags
+        put on a whole list (lists.list.tags).
+      - Added from the filter's "Create #name" (SET_TAGS over sync) or in Details "Tags" for the
+        line (PATCH /api/lists/<id>/items/<itemId> {labels}) (pages/lists-hub.js:1790-1837).
+      - "#N" on a line shows its tag count and opens Details on Tags.
+    note: Line tags (labels) are edited in the line's Details; Find offers them as filters.
+  - id: lists.editor.delete-undo
+    title: Delete a line and undo
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › deletes a line with its children, and Undo brings them
+      back"
+    note: >-
+      Delete a line with its children; Undo in the toast brings them back with their ids, order and
+      details.
+    detail: |-
+      - ✕ on a line (hidden on locked lines), swipe left, Backspace on an empty line, or Delete in
+        the selection bar removes it (collab/blocks/block-canvas.js:724-745).
+      - "Block deleted. Undo" shows for 5 seconds; Undo puts it back with the same id (INSERT).
+      - The server outdents the deleted line's children and drops its people and meetings.
+  - id: lists.editor.select-mode
+    title: Select several lines
+    from: Lists editor
+    sources:
+      - A
+    status: dropped
+    test:
+    detail: |-
+      - A 250ms long-press on a line starts selecting; each line gets a pick button
+        (collab/blocks/block-canvas.js:639-701).
+      - The bar: "N selected", Mark done (toggles each picked checkbox), Checkboxes (turns picked
+        lines into checkboxes), Indent, Outdent, Delete, Done (collab/blocks/block-canvas.js:337-346,
+        702-723).
+    note: 'No select mode: the same actions are one line at a time in the line menu and key bar. Ledger:
+      "Lists page redesign".'
+  - id: lists.editor.touch
+    title: Touch gestures and the phone key bar
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › ticks a line and indents another with its children"
+    detail: |-
+      - Swipe right more than 40px indents; swipe left past 72px deletes (with undo)
+        (collab/blocks/block-canvas.js:639-693).
+      - While editing on a phone, a bar fixed to the bottom offers Check, Bullet, Text, Outdent,
+        Indent for the active line (collab/blocks/block-canvas.js:250-256, 746-755).
+    note: 'Phones get a key bar while a line is focused (check, kind, outdent, indent, move, details)
+      and long-press opens the line menu. Swipe to indent or delete is dropped. Ledger: "Lists page
+      redesign".'
+  - id: lists.editor.paste
+    title: Paste several lines
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/model.test.ts › reads pasted lines"
+    note: >-
+      Pasting several lines makes one line each, keeping indentation and - [ ] / [x] / bullet
+      markers.
+    detail: |-
+      - Pasting text with line breaks turns it into lines: "- [ ] " / "- [x] " (or "*") →
+        checkbox, "- " / "* " / "• " → bullet, anything else → text; two spaces or a tab per
+        depth, up to 5; leading blank lines are skipped, later ones become empty text lines;
+        headings are not recognised (collab/blocks/markdown-io.js:4-46).
+      - A single-line paste is a normal paste.
+  - id: lists.editor.row-actions
+    title: People, meetings and tags on a line
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    detail: |-
+      - Each line ends with "@N" (people invited to that item), a calendar mark with its meeting
+        count, and "#N" (its tags); each is highlighted when non-zero
+        (collab/blocks/block-canvas.js:290-317).
+      - Clicking one makes that line the Details subject and scrolls Details to People, Meetings
+        or Tags (pages/lists-hub.js:423-429, 596-610, 1326-1336).
+      - Focusing a line also makes it the Details subject; clicking the title goes back to the list
+        (pages/lists-hub.js:575-605).
+    note: Marks on a line show notes, people and meetings; the line's Details (Alt+Enter, or the mark)
+      holds notes, due and reminder times, people and tags.
+  - id: lists.editor.locks
+    title: Read-only lists and lines
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › shows someone else's read-only list without editing"
+    note: >-
+      Read-only lists show as text with no editing. The old bug where people invited to one line
+      could type but lost their edits is gone: the server takes their edits to that line, and the
+      screen only lets them edit lines they may change.
+    detail: |-
+      - With no edit right on the list or any line the editor gets 'is-locked'; with rights to
+        some lines only, 'is-item-locked' (pages/lists-hub.js:848-854).
+      - A line is read-only when the list's can_edit is false and the line's can_edit is false:
+        its textarea is readonly, it has no ✕, and clicking its mark does nothing
+        (collab/blocks/block-canvas.js:288-317, 382-387, 772-773).
+      - Server fields: list.can_edit (full editor) and item.can_edit (full editor, or invited to
+        the item while the list is not read_only) (plugins/collab/lists_db.py:675-715).
+  - id: lists.editor.item-inspector
+    title: Item details panel
+    from: Lists editor
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    note: >-
+      Redesigned: Details is a dialog for the line (notes, due, reminder, people, tags,
+      created/updated) instead of a side panel.
+    detail: |-
+      - "Item details" (⋮ or right-click) opens a panel above Details for the active line: Type,
+        Depth, Created, Updated, with ✕ to close (pages/lists-hub.js:1559-1578, 1674-1694).
+      - It refreshes on live updates and closes when the line is gone.
+  - id: lists.details.list
+    title: Details for a whole list
+    from: Lists details
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_sharing_access_and_leaving"
+    note: >-
+      The list's Settings dialog (owner) or Details (others): name, description, kind, who can open
+      it, people, read-only, onward sharing, tags and group.
+    detail: |-
+      - Heading "This list", the title, "People here can open this whole list."
+        (pages/lists-hub.js:1359-1386).
+      - People: the organizer chip (fixed), then everyone the list is shared with (participants
+        plus members of chats it was sent to, minus removed people); the owner adds and removes
+        them (lists.details.people-picker) → PATCH /api/lists/<id> {participants}
+        (pages/lists-hub.js:1727-1747; plugins/collab/lists_db.py:327-374).
+      - Who can open it and onward sharing (lists.list.visibility); Tags (lists.list.tags).
+      - Meetings: list-level meetings from GET /api/lists/<id>/calendar (cards without item_id),
+        the note "The email and the calendar invite carry the text for this level.", and the
+        schedule form for editors (lists.events.schedule) (pages/lists-hub.js:1839-1846).
+  - id: lists.details.people-picker
+    title: Pick people by name
+    from: Lists details
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_sharing_access_and_leaving"
+    detail: |-
+      - "Type a username" with an Add button; after 2 letters and a 200ms pause it searches GET
+        /api/users/search?q= → {users:[{username, display_name}]}; ArrowUp/Down and Enter pick
+        (pages/lists-hub.js:688-846).
+      - Errors: "That is you", "No user with that name", "Type at least 2 letters", "Choose a name
+        from the list", "Could not look up that user".
+      - Chips show the display name with × to remove; empty: "No one else yet". Each change saves
+        at once.
+      - The server keeps only active users, matched case-insensitively, and drops the organizer
+        (plugins/lists/handlers.py:17-42).
+    note: People are picked by name from Aird accounts (/api/users/search), leaving out those already on
+      it.
+  - id: lists.details.item
+    title: Details for one line
+    from: Lists details
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    note: >-
+      See lists.editor.item-inspector.
+    detail: |-
+      - Heading "This item", the line's first line, "People here are invited to this item only.",
+        and "This list is also shared with …" (pages/lists-hub.js:1388-1425).
+      - People: the item's members; editable when item.can_edit → PATCH
+        /api/lists/<id>/items/<itemId>/members {participants} → list detail. Invited people can
+        open the whole list and edit that line (lists.access.view).
+      - Tags: chips with ×, "Add a tag" + Add or Enter → PATCH /api/lists/<id>/items/<itemId>
+        {labels} (pages/lists-hub.js:1790-1837).
+      - Meetings for that item only, and the schedule form aimed at it ("On this item: <title>")
+        (pages/lists-hub.js:1069-1080).
+  - id: lists.details.group
+    title: Details for a group
+    from: Lists details
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_groups"
+    detail: |-
+      - With a group's board showing: GET /api/list-groups/<id>; "This group", "People here can
+        open the lists in this group." (pages/lists-hub.js:1427-1467).
+      - The owner edits People (PATCH {participants}) and Tags (PATCH {tag_ids}); others see them
+        read-only.
+      - Meetings for the group (lists.groups.events). Load failure: "Could not load this group."
+    note: "A group's Settings dialog (owner: name, people, remove) or Details (others), and its
+      meetings."
+  - id: lists.list.create
+    title: Create a list
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › makes a new list and opens it; e2e/lists/lists.spec.ts ›
+      ana and ben edit one list from two devices and each sees the other's changes"
+    note: >-
+      New list (button, C, or ?new=1): name, kind, who can open it, people, tags and group; it opens
+      once made. Short names can no longer be set (ledger: "List short names").
+    detail: |-
+      - "+ New list" (rail) and the hidden New list button open "New list" (collab-ui.js:243-295;
+        pages/lists-hub.js:1991-2002):
+        Type: Todo "Check items off and set due dates" / Notes "Short lines you can reorder" /
+        Journal "Markdown pages, one entry at a time"; Title (required: "Add a title."; examples
+        Grocery list, Scratch notes, Morning pages); Description ("Optional. Shown under the
+        title."); Short name ("In chat, type #name. Example: #grocery-nov1"); Who can open the link
+        (Anyone signed in / Only people you invite); People who can open this (comma-separated);
+        Tags. Button "Create list".
+      - POST /api/lists {title, kind, notes, slug, visibility, participants, tag_ids}, then the new
+        list opens (lists.api.index).
+  - id: lists.list.settings
+    title: Edit list settings
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_index_round_trip"
+    note: >-
+      Settings change only what was changed (name, description, kind, visibility, people, read-only,
+      onward sharing, tags, group).
+    detail: |-
+      - "Edit list" (⋮, right-click) opens "List settings" with Type, Title, Description and Short
+        name; "Save list" → PATCH /api/lists/<id> {title, notes, slug, kind}
+        (pages/lists-hub.js:1580-1585).
+      - PATCH also takes visibility, participants, allow_forward, read_only and tag_ids; owner only
+        (plugins/lists/handlers.py:286-346; plugins/collab/lists_db.py:796-841).
+  - id: lists.list.rename
+    title: Rename a list in place
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_index_round_trip"
+    detail: |-
+      - The owner double-clicks the title, a rail row or the breadcrumb, or picks Rename on the
+        context menu; an input replaces the text (pages/lists-hub.js:1487-1531).
+      - Enter or leaving the field saves (PATCH {title}); Escape or an unchanged or empty name
+        cancels; failure: "Could not rename".
+    note: The owner renames in the list header (Enter saves, Escape cancels) or in Settings.
+  - id: lists.list.delete-or-leave
+    title: Delete a list, or leave a shared one
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_sharing_access_and_leaving"
+    note: >-
+      The owner deletes after a confirm (with what goes with it); others Leave a shared list.
+    detail: |-
+      - Owner: confirm "Delete this list?" → DELETE /api/lists/<id> → {ok, deleted}; items,
+        people, filings, chat links, tag links, meetings and calendar copies go
+        (pages/lists-hub.js:1587-1611; plugins/collab/lists_db.py:1217-1251).
+      - Anyone else: confirm "Remove this list from your lists? You will lose access. The owner
+        keeps it." → {ok, left}: their participant row and item memberships go and they are added
+        to list_share_exclusions, which also hides public lists
+        (plugins/collab/lists_db.py:1188-1216).
+      - Error: "Could not delete the list". The open list closes and the board shows.
+  - id: lists.list.share-to-chat
+    title: Add a list to a chat
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group"
+    note: >-
+      Add to chat picks a conversation and posts the list there (POST
+      /api/chat/conversations/<id>/refs {kind:list}); offered only when the list may be shared.
+    detail: |-
+      - Share (⋮, right-click) opens "Add to a chat" with a Conversation select from GET
+        /api/chat/conversations → POST /api/chat/conversations/<cid>/refs {kind:'list', id}
+        (collab-ui.js:326-354).
+      - Errors: "Chat is not available.", "Start a conversation before sharing.", or the server's.
+      - The server links the list, posts a card the first time, and for a private list adds the
+        chat's members as participants; only the owner, or anyone when allow_forward is on, may
+        do this (plugins/chat/collab_refs_http.py:53-110; plugins/collab/refs.py:46-93, 160-167).
+  - id: lists.list.tags
+    title: Tag a whole list
+    from: Lists hub
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_index_round_trip"
+    detail: |-
+      - The owner picks user tags in Details, on a board card (+), or when creating the list;
+        PATCH /api/lists/<id> {tag_ids} (collab-tags.js:20-84; pages/lists-hub.js:346-415,
+        1779-1788).
+      - The picker can create a tag (POST /api/user-tags, access 'none').
+      - Tags show as coloured chips linking to /tagged/<name>; members of a tag the owner put on
+        the list can open it, and edit it when the tag gives write (lists.access.view).
+    note: Your tags on a list are set in Settings with the shell's tag field (/api/next/lists set tagIds
+      → user_tag_links), and show on the list.
+  - id: lists.list.visibility
+    title: Who can open a list, and onward sharing
+    from: Lists details
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_sharing_access_and_leaving"
+    detail: |-
+      - Owner, in Details: "Who can open it": Anyone signed in (public, the default) / Only people
+        you invite (private) → PATCH {visibility}; and "Let people this list is shared with share
+        it onward" → PATCH {allow_forward} (pages/lists-hub.js:1749-1777).
+      - Others see "Only invited people can open this list." or "Anyone signed in can open this
+        list."
+      - Public means every signed-in person with the Lists plugin can open and edit it
+        (lists.access.edit).
+    note: Anyone signed in (public) or only people you add (private), and onward sharing, in Settings;
+      the access rules are the old ones (records.may_view / may_edit).
+  - id: lists.groups.manage
+    title: Create, rename and remove groups
+    from: Lists groups
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_groups"
+    note: >-
+      New group, rename, people and remove (its lists stay, ungrouped).
+    detail: |-
+      - New group (⋮) shows a "Group name" field; Enter or leaving it saves → POST
+        /api/list-groups {name} (≤80 characters; empty: 400 "Name required")
+        (pages/lists-hub.js:1967-1989; plugins/collab/lists_db.py:1152-1168).
+      - ✎ on an owned group swaps in a name field; Enter or blur saves (PATCH {name}), Escape
+        cancels (pages/lists-hub.js:296-325).
+      - ✕ asks "Remove this group? Lists will become ungrouped for you." → DELETE; its lists stay,
+        its meetings are deleted (plugins/collab/lists_db.py:1252-1282).
+  - id: lists.groups.share
+    title: Share a group
+    from: Lists groups
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_groups"
+    note: >-
+      People on a group can open its lists.
+    detail: |-
+      - The group owner sets People (PATCH /api/list-groups/<id> {participants}) and Tags (PATCH
+        {tag_ids}) in the group's Details (pages/lists-hub.js:1427-1467).
+      - People in a group can open every list the owner filed in it, read-only unless the list is
+        public; the group shows in their rail under the owner's name for it
+        (plugins/collab/lists_db.py:1298-1331).
+  - id: lists.groups.file-list
+    title: File a list into a group
+    from: Lists groups
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_groups"
+    detail: |-
+      - Filing is per person: each person files the lists they can open into their own groups
+        (list_group_items, one group per list per person) (plugins/collab/lists_db.py:1352-1376).
+      - POST /api/lists/<id>/group {group_id} → {ok, group_id}; '' ungroups; the group must be
+        yours; 403 otherwise (plugins/lists/handlers.py:1003-1026).
+      - GET /api/lists gives each list's group_id: your filing, else a shared group that lets you
+        open it (plugins/collab/lists_db.py:517-537).
+      - Old UI: only the broken rail drop uses it (lists.rail.drag-to-group).
+    note: File into from a list's menu, drag onto a group, or the group field in Settings.
+  - id: lists.groups.events
+    title: Group meetings
+    from: Lists groups
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_groups"
+    note: >-
+      A group's Meetings use the same form as a list's (the old /api/list-groups/<id>/events routes,
+      which stay).
+    detail: |-
+      - The group owner schedules meetings in the group's Details with the same form
+        (lists.events.schedule) → POST /api/list-groups/<id>/events
+        (plugins/lists/handlers.py:889-926; plugins/collab/lists_db.py:1697-1755).
+      - Invites go to the owner and the group's people; the invite text lists the group's lists
+        ("Lists:" then "- <title>") (plugins/collab/lists_db.py:180-229).
+      - PATCH .../events/<eventId> {participants}, DELETE, and POST .../invite as for lists
+        (lists.events.manage).
+  - id: lists.events.schedule
+    title: Schedule a meeting on a list or line
+    from: Lists meetings
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    note: >-
+      Meetings on a list or a line: title, date, time, length, repeat and a call room; saved through
+      the old events routes (POST /api/lists/<id>/events), which still send the invites and calendar
+      copies.
+    detail: |-
+      - Fields: Title; Starts (default: the next whole hour); Ends (an hour later); Repeat
+        (lists.events.recurrence); "Meeting" checkbox (on by default: makes a call room)
+        (pages/lists-hub.js:893-951).
+      - POST /api/lists/<id>/events {title, starts_at, ends_at (ISO), item_id?, meet, repeat}
+        (pages/lists-hub.js:999-1067; plugins/lists/handlers.py:552-594).
+      - Who: list editors for list meetings; for a line, anyone who may edit that line. Errors:
+        "Title required", "Start and end required", "End must be after the start", "Item not
+        found", repeat errors; client: "Open an item to schedule it.", "Could not schedule".
+      - Everyone involved in the list (organizer, people, item people) plus the scheduler gets
+        it; invites are emailed at once (lists.events.invite-email)
+        (plugins/collab/lists_db.py:1629-1695).
+  - id: lists.events.recurrence
+    title: Repeating meetings
+    from: Lists meetings
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    note: >-
+      Repeat: never, daily, weekdays, weekly or monthly (an RRULE as before).
+    detail: |-
+      - Repeat: none, daily (every N days, or every weekday), weekly (every N weeks on chosen days,
+        with Weekdays/Weekends presets), monthly (day D every N months, or the nth weekday),
+        yearly (every N years on a month and day, or the nth weekday of a month)
+        (pages/lists-hub.js:893-997).
+      - Ends: never, after N occurrences (1-500, default 10), or on a date.
+      - Sent as repeat {freq, end, count, until, daily_mode, interval, by_day, monthly_mode,
+        month_day, nth, nth_day, yearly_mode, year_month}; the server builds an RRULE, labels it
+        (repeat_label) and shows occurrences for the next 180 days, 30 at most
+        (plugins/collab/recurrence.py:39-108, 239-324).
+      - Errors: "Pick at least one day", "Occurrences must be between 1 and 500", "Pick an end
+        date", "Repeat interval must be between 1 and 99", "Pick a month", "Pick a week of the
+        month", "Pick a day of the week", "Day of the month must be between 1 and 31".
+  - id: lists.events.cards
+    title: Meeting cards
+    from: Lists meetings
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    note: >-
+      Meetings show as cards with Join, Resend and Cancel.
+    detail: |-
+      - Each card: when, title, repeat label, Join (the call room, or an http location), Resend
+        invite and Remove for managers, and people chips (organizer first, fixed)
+        (pages/lists-hub.js:1151-1254).
+      - Empty: "No meetings yet."
+      - Card fields from the server: {id, title, starts_at, ends_at, repeat_label, join, item_id,
+        list_url, organizer, can_manage, people:[{username, display_name}]}; can_manage = the
+        event's organizer or the list owner (plugins/collab/lists_db.py:2074-2134).
+  - id: lists.events.manage
+    title: Change people, resend or remove a meeting
+    from: Lists meetings
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    note: >-
+      Resend the invite and Cancel (with a confirm) use the old routes; changing a meeting's people
+      is by cancelling and scheduling again (the people come from the list or line).
+    detail: |-
+      - Managers add or remove people on a card → PATCH /api/lists/<id>/events/<eventId>
+        {participants} (plugins/collab/lists_db.py:1780-1834).
+      - "Resend invite" → POST .../invite → "Invite sent to …", or "Sent to … Not sent to …", or
+        the error (pages/lists-hub.js:1176-1254).
+      - Remove → DELETE .../events/<eventId> → {ok}; ends its call room and removes calendar
+        copies (plugins/collab/lists_db.py:1952-1962).
+  - id: lists.events.invite-email
+    title: Invite emails
+    from: Lists meetings
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    note: >-
+      Unchanged: the server sends the invites (aird/plugins/collab/lists_db.py). The raw ISO times
+      in the email are the old server's (foundation's file).
+    detail: |-
+      - Sent from the organizer's mailbox to everyone else on the event, subject "Invite:
+        <title>", body "<organizer> invited you to <title>." + times + the invite text + "The
+        calendar invite is attached.", with an ICS request (plugins/collab/lists_db.py:1835-1950).
+      - Invite text: "Items:" (or "Item:") with the lines under that level, indented, then
+        "Join: <url>" and "List: <preview url>" (plugins/collab/lists_db.py:127-229).
+      - Result {emailed, failed, error}; errors "No one else is on this event", "Mail is not
+        available", "The organizer has no mailbox", "Invite was not sent", "Some invites were
+        not sent".
+  - id: lists.events.meet-room
+    title: Call room for a meeting
+    from: Lists meetings
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    detail: |-
+      - With "Meeting" on, the server creates a private Meet room for the involved people, keeps
+        it open through the series, and puts it on their calendars (source 'meet')
+        (plugins/collab/lists_db.py:1553-1628).
+      - For a list (not group) meeting it also attaches a meeting chat and returns its
+        conversation_id (plugins/lists/handlers.py:583-587).
+      - Cards show Join → /meet/<slug> while live.
+    note: The call-room switch makes a Meet room for the meeting, as before.
+  - id: lists.events.calendar-copies
+    title: Meetings on people's calendars
+    from: Lists meetings
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    detail: |-
+      - Each involved person gets a calendar copy: source 'list-event' (or 'meet'), UID
+        aird-list-event-<eventId>-<user>@<domain>, series aird-list-event-<eventId>@<domain>; the
+        description is the invite text (mail/calendar.py:52-76; plugins/collab/lists_db.py:1523-1552).
+      - Calendar opens these at the "/lists…" path in the description, i.e. the preview link
+        (web/src/apps/calendar/model/links.ts; mail/calendar.py:131-167).
+      - GET /api/lists/<id>/calendar reads these copies back into cards (lists.api.events).
+    note: "Unchanged: the server writes the calendar copies; their /lists?note= links open the line
+      (lists.open-item-by-id)."
+  - id: lists.items.due-reminders
+    title: Due dates and reminders on checkboxes
+    from: Lists API
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_due_times_and_kinds"
+    note: >-
+      Due date and time and a reminder on a line's Details; the server's reminder job reads the same
+      fields (dueAt/remindAt → due_at/remind_at).
+    detail: |-
+      - Checkbox items take due_at and remind_at (remind defaults to due); turning an item into
+        another type clears them (plugins/collab/lists_db.py:842-994).
+      - Through REST, an open checkbox with a time is copied to the organizer's and the editor's
+        calendars: source 'list', 15 minutes, description = list title, UID
+        aird-list-<itemId>-<user>@<domain> (mail/bridge.py:78-127; lists.open-item-by-id).
+      - With the 'reminders' flag (off by default) a loop every 60s sends "<text> is due" through
+        notify_event (main.py:634-638; plugins/collab/reminders.py:17-43).
+      - Board cards show "Due <next due>" from next_due.
+  - id: lists.items.members
+    title: Invite people to one line
+    from: Lists API
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    detail: |-
+      - PATCH /api/lists/<id>/items/<itemId>/members {participants} → list detail; needs a full
+        editor (plugins/lists/handlers.py:496-527; plugins/collab/lists_db.py:1486-1522).
+      - Invited people can open the whole list, may edit that line's text over REST (not sync),
+        and are involved (they get the list's meetings).
+      - Item members show as "@N" on the line and count toward item_share_count on cards.
+    note: People on one line, in its Details; they can open the list and edit that line (the old page
+      let them type but dropped the edits).
+  - id: lists.preview.page
+    title: List preview page
+    from: List preview
+    sources:
+      - A
+    status: done
+    test: "web/src/public/lists/preview.test.tsx › shows the lines and opens the list;
+      web/src/public/lists/preview.test.tsx › asks a signed-out visitor to sign in and come back;
+      web/src/public/lists/preview.test.tsx › tells someone without access that they can't open it;
+      tests/next/lists/test_api.py › test_preview; e2e/lists/lists.spec.ts › the preview link shows
+      ben the lines and opens the list"
+    detail: |-
+      - /lists/<id>/preview[?item=<itemId>]: the link carried by invites and calendar copies; no-store
+        and noindex (plugins/lists/handlers.py:124-169; plugins/collab/lists_db.py:127-157).
+      - Signed out: "List", "Sign in to view this list.", Sign in → /login?next=<preview path>.
+        Plugin not assigned or no access: 403 with "You don't have access to this list." Flag
+        off: 404 "Not found"; DB down: 503 "Lists are unavailable" (templates/lists/preview.html).
+      - Otherwise the title and up to 40 lines (first line of each, 500 characters, indented by
+        depth, checkboxes drawn checked or not); with ?item= only that line and its children.
+        More than 40: "Open the list to see the rest." Then "Open list" →
+        /lists?id=<id>[&note=<itemId>] (plugins/collab/lists_db.py:230-275).
+      - A missing item shows the title with no lines.
+    note: "Redesigned: /lists/<id>/preview is a small page of its own (web/src/public/lists) that reads
+      GET /api/next/lists/<id>/preview: the first lines with their marks, \"and N more\", and Open
+      in Aird (to ?id=&note=). Signed out it asks to sign in and come back; without access it says
+      so. ListPreviewHandler serves it (through served_by: a build without it gets the old page)."
+  - id: lists.live.updates
+    title: Live updates
+    from: Lists live updates
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/source.test.ts › reads live frames for its topic only;
+      tests/next/lists/test_api.py › test_changes_reach_everyone_who_can_open_the_list;
+      tests/next/lists/test_api.py › test_a_deleted_list_reaches_everyone_who_could_open_it;
+      tests/next/lists/test_api.py › test_old_writers_reach_the_same_people; e2e/lists/lists.spec.ts
+      › ana and ben edit one list from two devices and each sees the other's changes"
+    note: >-
+      Changes reach everyone who can open the list over the live hub (topic lists), and the engine
+      fetches only what changed. A deleted list reaches everyone who could have had it open (people
+      on it, and anyone who could see a public one), and an open copy then says it is gone. Changes
+      through the old page, chat or reminders reach the same people through changed_elsewhere, which
+      notify_changed calls.
+    detail: |-
+      - Server frame on /ws/chat: {"type":"collab_update","kind":"list","id":<listId>}, plus
+        conversation_ids for named people (organizer, participants, item members, chat members,
+        tag members) (plugins/collab/live.py:11-24, 281-330).
+      - Sent after list changes, item REST changes, sync with ops, event changes and chat links;
+        public lists go to every connected user, private ones to those who may view.
+      - The hub reloads GET /api/lists (rail and board), then, if that list is open, GET
+        /api/lists/<id>. While a field in the editor has focus, the pull waits until focus leaves
+        (pages/lists-hub.js:1872-1939).
+  - id: lists.live.notifications
+    title: Change notifications
+    from: Lists live updates
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_changes_reach_everyone_who_can_open_the_list"
+    note: >-
+      List changes notify the people on the list ("Updated the list") as before; line edits don't
+      (the old editor's sync didn't either). Their links open the list (/lists?id=<id>).
+    detail: |-
+      - notify_event sends "Updated the list", "Added an item", "Checked an item", "Unchecked an
+        item", "Updated an item", "Removed an item", and "<text> is due" (plugins/lists/handlers.py;
+        plugins/collab/live.py:108-208).
+      - Socket {type:'chat_notify', kind:'collab', conversation_id, sender, preview, title,
+        url:'/lists', collab_kind:'list', collab_id}; push {title, body, url:'/lists',
+        tag:'aird-list-<id>'}.
+  - id: lists.sync.protocol
+    title: Sync protocol
+    from: Lists sync
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/source.test.ts › maps changes and sends when a change left the
+      device; tests/next/lists/test_api.py › test_index_round_trip; tests/next/lists/test_states.py
+      › test_changes_between"
+    detail: |-
+      - Every editor change becomes ops and goes to POST /api/lists/<id>/sync {actor_id, since_hlc,
+        ops:[…]} (collab/blocks/sync-client.js:16-47; plugins/lists/handlers.py:675-713).
+      - Op: {opId, blockId, listId, actorId, hlcTimestamp, action, payload}; actions and payloads:
+        INSERT {content, type, depth, order, afterId, tags, isChecked}; UPDATE_CONTENT {content};
+        CHANGE_TYPE {type}; TOGGLE {isChecked}; MOVE {depth, order, isCollapsed}; SET_TAGS
+        {tags}; DELETE {} (collab/blocks/list-reducer.js:207-304).
+      - HLC "<13-digit ms>:<6-digit counter>"; ids are crypto.randomUUID (collab/blocks/hlc.js).
+      - Answer: {applied:[op], rejected:[{opId, reason}], remote_ops (hlc > since_hlc, oldest first,
+        2000 max), tip_hlc, actor_id, list: <full list detail>}. The client adopts 'list'
+        wholesale and ignores remote_ops (plugins/collab/list_sync.py:481-540).
+      - Server: ops are applied only for full editors (others are silently ignored); each op is
+        kept in list_ops and applied to list_items; a repeated opId answers "duplicate"; actor_id
+        is whatever the client sends.
+    note: "Redesigned: JMAP-style get/query/changes/queryChanges/set under /api/next/lists with states
+      per list, instead of the HLC op log. The old /sync route stays for the migration and old
+      clients."
+  - id: lists.sync.conflicts
+    title: Conflicts between editors
+    from: Lists sync
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_an_older_edit_arriving_late_loses;
+      tests/next/lists/test_api.py › test_a_slow_device_clock_keeps_its_own_edits;
+      tests/next/lists/test_api.py › test_future_times_count_as_now"
+    note: >-
+      The newest edit wins per field (text, done, notes, due, reminder, kind, labels), by when it
+      was made; a slow device clock can't undo its own later edits, and times from the future count
+      as now.
+    detail: |-
+      - Text, type and check share one last-writer-wins clock per line.
+      - MOVE, SET_TAGS, INSERT and DELETE: last to arrive wins; INSERT of an existing id does
+        nothing; text, check and move ops on a deleted line are rejected "missing block", type and
+        tag ops do nothing.
+      - While a line has focus the editor keeps its local text over the server's.
+  - id: lists.sync.order-keys
+    title: Line order keys
+    from: Lists sync
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/data/order.test.ts › always finds a key between two neighbours;
+      web/src/apps/lists/data/order.test.ts › works with the old engine keys;
+      tests/next/lists/test_api.py › test_order_keys_sort_as_plain_text"
+    note: >-
+      Fractional order keys that sort as plain text and work alongside the old engine's keys.
+    detail: |-
+      - New keys are "<decimal>#<6 hex>": the midpoint of the neighbours, or neighbour + 1 at the
+        ends (collab/blocks/order-key.js:8-18; plugins/collab/list_sync.py:80-103).
+      - The server stores the client's key as is; ties fall back to created_at.
+  - id: lists.sync.offline
+    title: Offline edits
+    from: Lists sync
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_creates_are_safe_to_retry;
+      web/src/apps/lists/data/source.test.ts › maps changes and sends when a change left the device"
+    note: >-
+      Edits wait in the engine's outbox (shared by all sections) and are sent when back online;
+      creates are safe to retry; refusals are shown and undone instead of silently kept. The old
+      since_hlc bug is gone with the protocol.
+    detail: |-
+      - Ops are queued in IndexedDB before sending; the next push sends every pending op
+        (collab/blocks/local-db.js; collab/blocks/sync-client.js:40-47).
+      - If IndexedDB fails nothing is sent and "Sync failed" shows.
+  - id: lists.sync.browser-storage
+    title: What the browser stores
+    from: Lists sync
+    sources:
+      - A
+    status: done
+    test: "web/src/lib/legacy/lists/migrate.test.ts › sends waiting edits per list, hands back the pins,
+      then clears everything; web/src/lib/legacy/lists/migrate.test.ts › counts edits to lists that
+      are gone, or no longer editable, as lost; e2e/lists/lists.spec.ts › edits the old page never
+      sent reach the server on the first visit"
+    detail: |-
+      - IndexedDB 'aird-list-blocks' v1: 'blocks' (lines by id, index listId), 'ops' (queued ops
+        by opId, indexes listId and pending), 'meta' ({listId, tipHlc, updatedAt})
+        (collab/blocks/local-db.js:1-106).
+      - localStorage 'aird-list-actor': "<username>:<8 random base36>", made once per browser
+        (collab/blocks/sync-client.js:6-14).
+      - localStorage 'aird-list-pins', 'aird-lists-meta' and 'aird-add-type:<listId>'
+        (lists.rail.pins, lists.page.layout, lists.editor.add-item).
+    note: "The old page's IndexedDB aird-list-blocks and its localStorage keys are read once on the
+      first visit: unsent edits are sent to /api/lists/<id>/sync, pins become the account setting,
+      then everything is deleted. Ledger: \"Old Lists browser data\"."
+  - id: lists.links.open-list
+    title: Open a list, or a line in it, from a link
+    from: Lists links
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › finds the list of a line linked alone;
+      e2e/lists/lists.spec.ts › ana and ben edit one list from two devices and each sees the other's
+      changes"
+    note: >-
+      /lists?id=<id>&note=<itemId> opens a list at a line; links from chat, notifications and
+      calendar copies keep working.
+    detail: |-
+      - /lists?id=<listId> opens that list; /lists?id=<listId>&note=<itemId> should show that line.
+        The URL follows what is open via history.replaceState (pages/lists-hub.js:50-51, 101-107,
+        1650-1672).
+      - Links in: chat cards and the list dialog "View in lists" (/lists?id=), the preview page
+        "Open list" (/lists?id=&note=), Calendar list-item copies (/lists?note=)
+        (pages/chat.js:2135-2136; collab-ui.js:456, 536; web/src/apps/chat/data/collab.ts:107).
+      - e2e/contracts/contracts.spec.ts:1117 probes the /lists/<id>/preview?item= and
+        /lists?id=&note= links.
+  - id: lists.links.tagged-hash
+    title: Open a list from the tagged page
+    from: Lists links
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group"
+    note: >-
+      /lists#<id> opens that list (manifest legacyUrls); the new Tags screen links lists as
+      /lists?id=.
+    detail: |-
+      - /lists#<listId> should open that list, like ?id=.
+  - id: lists.chat.card
+    title: List cards in chat
+    from: Chat
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/lists.test.tsx › has its route, and lists your lists by group"
+    note: >-
+      Chat's card links to /lists?id=<id>, which opens the list; the card itself is chat's.
+    detail: |-
+      - A shared list posts a card {card:{kind:'list', id, title, snapshot:{title, kind, done,
+        total}}}; chat shows "<done>/<total> done" and "View in lists" → /lists?id=<id>
+        (plugins/collab/chat_cards.py:12-58; plugins/collab/lists_db.py:2239-2249;
+        pages/chat.js:2128-2140).
+      - The old dialog card listed items with check toggles (PATCH {done}) (collab-ui.js:444-476).
+      - Cards refresh on collab_update (pages/chat.js:3422; collab-ui.js:625-645).
+  - id: lists.chat.token
+    title: Mention a list in chat by its short name
+    from: Chat
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_search_lists_and_lines"
+    detail: |-
+      - A list's chat token is #<slug>; chat suggests matches by slug or title, 8 at most, from the
+        newest 300 lists you can open (plugins/collab/refs.py:129-158, 179-201).
+      - The short name is set in the list dialog (lists.list.create, lists.list.settings).
+    note: "Chat's #token still finds lists by short name or title; new lists have no short name (ledger:
+      \"List short names\")."
+  - id: lists.access.view
+    title: Who can open a list
+    from: Lists access
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_sharing_access_and_leaving; tests/next/lists/test_api.py
+      › test_signed_out_flag_off_and_plugin_off"
+    detail: |-
+      - The organizer always. Anyone in list_share_exclusions never. Then: public lists, anyone
+        signed in; private lists, the participants; anyone invited to any of its items (whole
+        list); people in a group it is filed in; members of the organizer's tag on it with read
+        or write (plugins/collab/lists_db.py:594-612).
+      - Chat members are added as participants when a private list is shared into their chat;
+        people who join the chat later are listed in "shared with" but cannot open it
+        (plugins/collab/refs.py:46-56; plugins/collab/lists_db.py:327-374).
+      - Everyone needs the 'lists' flag and the plugin assigned (lists.page.open).
+    note: Same rules as before (owner, public, people on the list, its group or a tag on it, people on
+      one line), checked by the server for every record.
+  - id: lists.access.edit
+    title: Who can change a list
+    from: Lists access
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_sharing_access_and_leaving;
+      web/src/apps/lists/lists.test.tsx › shows someone else's read-only list without editing"
+    detail: |-
+      - Edit lines (and sync): the organizer; otherwise not when read_only, else public lists'
+        viewers, private lists' participants, and write-tag members. Group people and item people
+        are not full editors (plugins/collab/lists_db.py:632-655).
+      - One line: full editors, or people invited to that line unless read_only.
+      - List settings, people, tags, visibility, rename, delete: owner only; leaving is for
+        everyone else.
+      - Onward sharing (chat): the owner, or anyone who can open it when allow_forward is on
+        (plugins/collab/lists_db.py:614-624).
+    note: Same rules; the screen shows read-only lists and lines as text.
+  - id: lists.api.index
+    title: List index and create routes
+    from: Lists API
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_index_round_trip"
+    note: >-
+      The new screen uses /api/next/lists (Lists, Groups and Items as JMAP-style records). The old
+      /api/lists routes stay as they are (aird/plugins/lists, foundation's) for old clients.
+    detail: |-
+      - GET /api/lists[?q=] → {lists, groups, reminders, tag_catalog}; q matches title,
+        description and item text and notes (plugins/lists/handlers.py:172-189;
+        plugins/collab/lists_db.py:1058-1150).
+      - Each list: {id, organizer, title, kind, visibility, created_at, updated_at, slug, notes,
+        allow_forward, read_only, progress {done,total}, preview [{id,kind,type,title}], active,
+        next_due, group_id, may_share, can_edit, share_count, item_share_count, tags}.
+      - groups: [{id, name, sort_order, can_edit}], yours first.
+      - POST /api/lists {title (required), kind, visibility (default public), items, participants,
+        slug, notes, group_id, tag_ids} → the list detail with tag_ids and shared_with; 400 "Title
+        required" (plugins/lists/handlers.py:191-245; plugins/collab/lists_db.py:717-795).
+  - id: lists.api.detail
+    title: One list's routes
+    from: Lists API
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_index_round_trip"
+    detail: |-
+      - GET /api/lists/<id> → detail: the list fields plus items, event_count, participants,
+        involved, progress, active, group_id, may_share, can_edit, tags, shared_with
+        [{username, display_name}] and, for the owner, tag_ids; 403 "Forbidden"
+        (plugins/lists/handlers.py:246-285; plugins/collab/lists_db.py:675-715).
+      - Item: {id, text, content, done, isChecked, sort_order, labels, tags, notes, due_at,
+        remind_at, kind, type, depth, order_key, order, collapsed, isCollapsed, version, members,
+        event_count, can_edit}.
+      - PATCH (owner) {title, kind, visibility, participants, slug, notes, allow_forward,
+        read_only, tag_ids} → detail; 400 "Could not update list" (plugins/lists/handlers.py:286-346).
+      - DELETE → {ok, deleted} or {ok, left}; 403 (lists.list.delete-or-leave).
+    note: See lists.api.index.
+  - id: lists.api.items
+    title: Item routes
+    from: Lists API
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    detail: |-
+      - POST /api/lists/<id>/items {text|content, labels (array or comma string), notes, due_at,
+        remind_at (reminders flag only), type|kind} → detail; 400 "Could not add item"
+        (plugins/lists/handlers.py:371-412).
+      - PATCH /api/lists/<id>/items/<itemId> {done|isChecked, text|content, labels|tags, notes,
+        due_at, remind_at, sort_order, type|kind} → detail; 403 "Forbidden"
+        (plugins/lists/handlers.py:414-471).
+      - DELETE /api/lists/<id>/items/<itemId> → detail; PATCH .../members {participants} → detail
+        (plugins/lists/handlers.py:473-527).
+      - The hub uses only labels and members here; lines change through sync.
+    note: See lists.api.index.
+  - id: lists.api.events
+    title: Meeting and calendar routes
+    from: Lists API
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_items_round_trip"
+    detail: |-
+      - GET /api/lists/<id>/calendar → {people, events, scheduled, cards}; only involved people or
+        group people, else 403 (plugins/lists/handlers.py:529-549;
+        plugins/collab/lists_db.py:2136-2180).
+      - POST /api/lists/<id>/events → the event {id, list_id, item_id, group_id, organizer, title,
+        starts_at, ends_at, meet_id, rrule, created_at, repeat_label?, join_path?, live?, invite,
+        conversation_id?}; 400 with the error text (plugins/lists/handlers.py:552-594;
+        plugins/collab/lists_db.py:1963-1992).
+      - PATCH .../events/<eventId> {participants} → event; DELETE → {ok}; POST .../invite →
+        {emailed, failed, error}; 403 when not the event's organizer or the list owner
+        (plugins/lists/handlers.py:597-672).
+    note: The meeting routes stay the old ones (/api/lists/<id>/events…, /api/list-groups/<id>/events…),
+      which the new screen calls.
+  - id: lists.api.groups
+    title: Group routes
+    from: Lists API
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_groups"
+    detail: |-
+      - POST /api/list-groups {name} → group; GET /api/list-groups/<id> → {id, name, owner,
+        can_edit, participants [{username, display_name}], lists [{id, title, shared_with}],
+        people, cards, tags, tag_ids}; 404 "Not found" (plugins/lists/handlers.py:763-811;
+        plugins/collab/lists_db.py:2182-2237).
+      - PATCH {name, sort_order, participants, tag_ids} → group; DELETE → owner only
+        (plugins/lists/handlers.py:812-887).
+      - POST /api/list-groups/<id>/events, PATCH and DELETE .../events/<eventId>, POST
+        .../events/<eventId>/invite, as for lists (plugins/lists/handlers.py:889-1001).
+    note: See lists.api.index.
+  - id: lists.api.other
+    title: Group filing, item order and share routes
+    from: Lists API
+    sources:
+      - A
+    status: done
+    test: "tests/next/lists/test_api.py › test_order_keys_sort_as_plain_text"
+    detail: |-
+      - POST /api/lists/<id>/group {group_id} → {ok, group_id} (lists.groups.file-list).
+      - POST /api/lists/<id>/order {ids} → detail; rewrites keys as %08d#0000. Used only by dead code
+        (plugins/lists/handlers.py:1027-1055; plugins/collab/lists_db.py:1378-1390).
+      - POST /api/lists/<id>/share {conversation_id} posts a card into a chat; needs chat and
+        may_share ("Only the author can share this list"). The hub uses the chat refs route
+        instead (plugins/lists/handlers.py:716-761).
+      - POST /api/lists/<id>/sync (lists.sync.protocol).
+    note: Filing, order and sharing are fields of the records in /api/next/lists set; the old routes
+      stay.
+  - id: lists.legacy.dead-code
+    title: Old code with no effect
+    from: Lists hub
+    sources:
+      - A
+    status: dropped
+    test: ""
+    note: >-
+      Dead in the old UI: nothing calls it, so there is nothing to port. Listed so a rebuild does
+      not copy it.
+    detail: |-
+      - Modules with no importers: collab/list-editor.js (had due-date and read-only controls),
+        collab/list-outline.js, collab/list-md.js; CSS .block-fab, .lists-ro-switch.
+      - In pages/lists-hub.js: remindersEnabled, calendarBlock, loadCalendar, openListShare,
+        openListCalendar, openItemCalendar, focusIn, shareEditorHtml, peopleEditorHtml, armDraft,
+        noteMode, selected, tagFilter and its [data-tag-filter] rail handler (pages/lists-hub.js:278);
+        the lists-is-reordering class is never set; tagCatalog is only assigned.
+      - In collab/blocks: openTagEditor and root._blocks.sync (block-canvas.js:909, 964), loadBlocks
+        (local-db.js:48), HybridClock.receive (hlc.js).

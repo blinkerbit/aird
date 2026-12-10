@@ -1,0 +1,241 @@
+"""Polls as one reader sees them: the engine's type ``Poll`` in account ``me``.
+
+A record leaves the reader's own votes out of the counts (``options[].others``,
+``othersVoted``) and lists them in ``myVotes``. The page shows ``others`` plus
+its own picks, so a vote shows at once and an undo puts the counts back,
+before the server has answered. Votes stay anonymous: nobody, the organizer
+included, learns who picked what.
+
+Who sees a poll (and may vote while it is open): its organizer; everyone, for
+a public poll; the people on a private poll; and people on one of the
+organizer's tags linked to the poll. Only the organizer changes or deletes it.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from datetime import datetime, timezone
+from typing import Any
+
+TYPE_POLL = "Poll"
+ME = "me"
+TYPES = (TYPE_POLL,)
+#: Polls listed at most (newest activity first).
+MAX_POLLS = 2000
+
+_TAGGED = """
+    SELECT 1 FROM user_tags ut
+    JOIN user_tag_members m ON m.tag_id = ut.id
+    JOIN user_tag_links l ON l.tag_id = ut.id
+    WHERE ut.owner_username = p.organizer AND m.username = :me
+      AND l.kind = 'poll' AND l.resource_key = p.id
+"""
+_VISIBLE = """
+    SELECT p.* FROM polls p
+    WHERE p.organizer = :me
+       OR lower(trim(coalesce(p.visibility, ''))) != 'private'
+       OR EXISTS (SELECT 1 FROM poll_participants pp WHERE pp.poll_id = p.id AND pp.username = :me)
+       {tagged}
+    ORDER BY p.updated_at DESC, p.id
+    LIMIT {limit}
+"""
+
+
+def is_private(row: sqlite3.Row) -> bool:
+    return str(row["visibility"] or "").strip().lower() == "private"
+
+
+def poll_row(conn: sqlite3.Connection, poll_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM polls WHERE id = ?", (poll_id,)).fetchone()
+
+
+def participants(conn: sqlite3.Connection, poll_id: str) -> set[str]:
+    rows = conn.execute("SELECT username FROM poll_participants WHERE poll_id = ?", (poll_id,)).fetchall()
+    return {str(row[0]) for row in rows if row[0]}
+
+
+def _tagged(conn: sqlite3.Connection, row: sqlite3.Row, username: str) -> bool:
+    try:
+        found = conn.execute(
+            "SELECT 1 FROM (SELECT :id AS id, :organizer AS organizer) p WHERE EXISTS (" + _TAGGED + ")",
+            {"id": str(row["id"]), "organizer": str(row["organizer"] or ""), "me": username},
+        ).fetchone()
+    except sqlite3.Error:
+        return False
+    return found is not None
+
+
+def may_view(conn: sqlite3.Connection, row: sqlite3.Row | None, username: str) -> bool:
+    """Whether *username* may open (and vote in) the poll of *row*."""
+    if row is None or not username:
+        return False
+    if str(row["organizer"] or "") == username or not is_private(row):
+        return True
+    return username in participants(conn, str(row["id"])) or _tagged(conn, row, username)
+
+
+def visible_rows(conn: sqlite3.Connection, username: str) -> list[sqlite3.Row]:
+    """Every poll *username* may open, most recent activity first."""
+    params = {"me": username}
+    try:
+        return conn.execute(_VISIBLE.format(tagged=f"OR EXISTS ({_TAGGED})", limit=MAX_POLLS), params).fetchall()
+    except sqlite3.OperationalError:
+        # No tag tables (a bare collab database): tags grant nothing.
+        return conn.execute(_VISIBLE.format(tagged="", limit=MAX_POLLS), params).fetchall()
+
+
+def iso(value: Any) -> str | None:
+    """A stored time as ISO 8601 in UTC, or None."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        moment = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def is_open(row: sqlite3.Row, now: datetime | None = None) -> bool:
+    closes = iso(row["closes_at"])
+    if closes is None:
+        return True
+    moment = now or datetime.now(timezone.utc)
+    return moment < datetime.fromisoformat(closes.replace("Z", "+00:00"))
+
+
+def _chunks(ids: Sequence[str], size: int = 500) -> Iterable[Sequence[str]]:
+    for start in range(0, len(ids), size):
+        yield ids[start : start + size]
+
+
+def _options(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, list[sqlite3.Row]]:
+    found: dict[str, list[sqlite3.Row]] = defaultdict(list)
+    for chunk in _chunks(ids):
+        marks = ",".join("?" * len(chunk))
+        for row in conn.execute(
+            f"SELECT id, poll_id, label, sort_order FROM poll_options WHERE poll_id IN ({marks}) ORDER BY sort_order, rowid",
+            tuple(chunk),
+        ).fetchall():
+            found[str(row["poll_id"])].append(row)
+    return found
+
+
+def _votes(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, list[tuple[str, str]]]:
+    """(option id, username) of every vote, by poll."""
+    found: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for chunk in _chunks(ids):
+        marks = ",".join("?" * len(chunk))
+        for row in conn.execute(
+            f"SELECT poll_id, option_id, username FROM poll_votes WHERE poll_id IN ({marks})", tuple(chunk)
+        ).fetchall():
+            found[str(row[0])].append((str(row[1]), str(row[2])))
+    return found
+
+
+def _people(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = defaultdict(set)
+    for chunk in _chunks(ids):
+        marks = ",".join("?" * len(chunk))
+        for row in conn.execute(
+            f"SELECT poll_id, username FROM poll_participants WHERE poll_id IN ({marks})", tuple(chunk)
+        ).fetchall():
+            if row[1]:
+                found[str(row[0])].add(str(row[1]))
+    return found
+
+
+def _tags(main: sqlite3.Connection | None, organizer: str, poll_id: str, username: str) -> tuple[list[dict[str, Any]], list[int]]:
+    """Tags shown on a poll (the organizer's shared ones and the reader's own) and the organizer's tag ids."""
+    if main is None:
+        return [], []
+    try:
+        from aird.db import user_tags as user_tags_db
+        from aird.db.user_tag_collab import augment_detail_tag_ids, tags_for_resource_display
+
+        shown = tags_for_resource_display(main, organizer, user_tags_db.KIND_POLL, poll_id, username) or []
+        detail = augment_detail_tag_ids(main, {"id": poll_id, "organizer": organizer}, viewer=username, kind=user_tags_db.KIND_POLL) or {}
+    except Exception:
+        return [], []
+    tags = [
+        {
+            "id": int(tag["id"]) if str(tag.get("id") or "").isdigit() else None,
+            "name": str(tag.get("name") or ""),
+            "label": str(tag.get("display_name") or tag.get("name") or ""),
+            "color": str(tag.get("color") or ""),
+        }
+        for tag in shown
+        if isinstance(tag, dict) and tag.get("name")
+    ]
+    ids = sorted({int(value) for value in (detail.get("tag_ids") or []) if str(value).isdigit()})
+    return tags, ids
+
+
+def _record(
+    row: sqlite3.Row,
+    options: list[sqlite3.Row],
+    votes: list[tuple[str, str]],
+    people: set[str],
+    tags: tuple[list[dict[str, Any]], list[int]],
+    username: str,
+) -> dict[str, Any]:
+    organizer = str(row["organizer"] or "")
+    private = is_private(row)
+    others: dict[str, int] = defaultdict(int)
+    other_voters: set[str] = set()
+    mine: set[str] = set()
+    for option_id, voter in votes:
+        if voter == username:
+            mine.add(option_id)
+        else:
+            others[option_id] += 1
+            other_voters.add(voter)
+    keys = row.keys()
+    return {
+        "id": str(row["id"]),
+        "slug": str(row["slug"] or "") if "slug" in keys else "",
+        "question": str(row["question"] or ""),
+        "organizer": organizer,
+        "mine": organizer == username,
+        "visibility": "private" if private else "public",
+        "multi": bool(row["allow_multi"]),
+        "options": [{"id": str(o["id"]), "label": str(o["label"] or ""), "others": int(others.get(str(o["id"]), 0))} for o in options],
+        "othersVoted": len(other_voters),
+        "myVotes": [str(o["id"]) for o in options if str(o["id"]) in mine],
+        "people": sorted(people - {organizer}, key=str.casefold) if private else [],
+        "tags": tags[0],
+        "tagIds": tags[1],
+        "closesAt": iso(row["closes_at"]),
+        "createdAt": iso(row["created_at"]) or "",
+        "updatedAt": iso(row["updated_at"]) or "",
+        "canEdit": organizer == username,
+        # Add to chat: anyone may pin a public poll; a private one only its organizer.
+        "canShare": organizer == username or not private,
+    }
+
+
+def records(conn: sqlite3.Connection, main: sqlite3.Connection | None, username: str, rows: Sequence[sqlite3.Row]) -> list[dict[str, Any]]:
+    ids = [str(row["id"]) for row in rows]
+    options = _options(conn, ids)
+    votes = _votes(conn, ids)
+    people = _people(conn, ids)
+    return [
+        _record(
+            row,
+            options.get(str(row["id"]), []),
+            votes.get(str(row["id"]), []),
+            people.get(str(row["id"]), set()),
+            _tags(main, str(row["organizer"] or ""), str(row["id"]), username),
+            username,
+        )
+        for row in rows
+    ]
+
+
+def polls(conn: sqlite3.Connection, main: sqlite3.Connection | None, username: str) -> list[dict[str, Any]]:
+    """Every poll record *username* sees, most recent activity first."""
+    return records(conn, main, username, visible_rows(conn, username))
