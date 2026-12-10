@@ -274,7 +274,7 @@ describe('chat page attach contract', () => {
     expect(html).toContain('id="chatBrowseAttach"');
     expect(html).toContain('class="chat-file-picker"');
     expect(html).not.toContain('class="chat-attach-menu"');
-    expect(html).toMatch(/type="module" src="\/static\/js\/pages\/chat\.js/);
+    expect(html).toMatch(/type="module" src="\{\{ static_url\('js\/pages\/chat\.js'\) \}\}"/);
     expect(js).toMatch(/from '\.\.\/chat-attach\.js/);
     expect(js).toContain('createBrowsePicker');
     expect(js).toContain('filesApiUrl');

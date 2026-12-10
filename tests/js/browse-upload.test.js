@@ -19,7 +19,7 @@ describe('browse pick/drop contract', () => {
     const zone = html.slice(html.indexOf('id="uploadZone"'), html.indexOf('id="newFolderBtn"'));
     expect(zone).toContain('id="fileInput"');
     expect(zone).toContain('Drop files or folders');
-    expect(html).toMatch(/type="module" src="\/static\/js\/browse\/upload\.js/);
+    expect(html).toMatch(/type="module" src="\{\{ static_url\('js\/browse\/upload\.js'\) \}\}"/);
     expect(js).not.toMatch(/fileInput\.click\(/);
     expect(js).not.toMatch(/folderInput\.click\(/);
     expect(js).toContain('bindPickDrop');
