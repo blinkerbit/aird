@@ -1,12 +1,13 @@
 // Mail rules: the list in the order they run, with an on/off switch, how much
 // mail each matches now, and Edit, Duplicate, Run now, Export and Delete (with
-// undo). New rules start blank, from a template, or from a message ("Filter
-// mail like this"). When another app's Sieve script is active, the list is
-// read only until its filters are brought over (data/sieve).
+// undo). New rules start blank, from a template, from a message ("Filter mail
+// like this", ?like=<account>:<id>) or from a search ("make a rule from this
+// search", ?new=<query>). When another app's Sieve script is active, the list
+// is read only until its filters are brought over (data/sieve).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getEngine } from '@engine';
 import { Button, IconButton } from '@kit/button';
-import { confirmDialog, Dialog } from '@kit/dialog';
+import { confirmDialog, Dialog, promptDialog } from '@kit/dialog';
 import { Check, Select } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { MenuButton, type MenuEntry } from '@kit/menu';
@@ -14,22 +15,27 @@ import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { getSetting, navigate, t } from '@shell';
 import type { MailAccount } from '../../data/accounts';
+import { createFolder } from '../../data/folders';
 import { mailboxName, mailboxPath, type MailboxSet } from '../../data/mailboxes';
-import { activeClientScript, countMatches, deleteRules, readRules, reorderRules, rulesByAccount, runOnExisting, saveRule, scriptText, type ClientScript } from '../../data/rules';
+import { activeClientScript, countMatches, createRules, deleteRules, managedScript, readRules, reorderRules, rulesByAccount, runOnExisting, saveRule, scriptText, type ClientScript } from '../../data/rules';
 import { importSieve } from '../../data/sieve';
-import { compileRule, EMPTY_ACTIONS, EMPTY_CONDITIONS, ruleText, type MailRule, type RuleActions } from '../../query/rules';
+import { whereOf } from '../../data/types';
+import { isAddress } from '../../compose/model';
+import { compileRule, EMPTY_ACTIONS, EMPTY_CONDITIONS, ruleText, type MailRule, type RuleActions, type RuleCondition } from '../../query/rules';
 import { ask } from '../../pickers/host';
 import { mailboxSets } from '../../state/context';
 import { plural } from '../../i18n';
 import type { MailTagDef } from '../defs';
 import { keywordFor } from '../../pickers/TagPicker';
-import { blankRule, folderChoices, RuleEditor, ruleContext, type EditorResult, type RuleInput, type Suggestion } from '../RuleEditor';
+import { blankRule, folderChoices, NOT_JUNK, RuleEditor, ruleContext, type EditorResult, type RuleInput, type Suggestion } from '../RuleEditor';
 import { SettingsGroup } from '../rows';
+import { parseEntries } from './senders';
 
-/** "Mark as read", "Star" or "Tag Bills". */
+/** "Mark as read", "Star", "Keep out of Junk" or "Tag Bills". */
 function keywordAction(keyword: string, tags: readonly MailTagDef[]): string {
   if (keyword === '$seen') return t('mail.rules.does.read');
   if (keyword === '$flagged') return t('mail.rules.does.star');
+  if (keyword === NOT_JUNK) return t('mail.rules.does.notJunk');
   return t('mail.rules.does.tag', { tag: tags.find((tag) => tag.keyword === keyword)?.name ?? keyword });
 }
 
@@ -45,7 +51,11 @@ export function describeActions(actions: RuleActions, set: MailboxSet | undefine
   const folder = (id: string) => mailboxName(set?.byId.get(id)) || t('mail.rules.unknownFolder');
   const out: string[] = [];
   const trash = set?.byRole.get('trash')?.id;
-  for (const id of Object.keys(actions.moveTo)) out.push(id === trash ? t('mail.rules.does.trash') : t('mail.rules.does.move', { folder: folder(id) }));
+  // Keeping mail out of Junk puts it in the Inbox: that move goes without saying.
+  const implied = actions.addKeywords[NOT_JUNK] ? set?.byRole.get('inbox')?.id : undefined;
+  for (const id of Object.keys(actions.moveTo)) {
+    if (id !== implied) out.push(id === trash ? t('mail.rules.does.trash') : t('mail.rules.does.move', { folder: folder(id) }));
+  }
   for (const id of Object.keys(actions.copyTo)) out.push(t('mail.rules.does.copy', { folder: folder(id) }));
   for (const keyword of Object.keys(actions.addKeywords)) out.push(keywordAction(keyword, tags));
   if (actions.setImportance) out.push(t(`mail.rules.does.importance.${actions.setImportance}`));
@@ -60,39 +70,123 @@ export function describeActions(actions: RuleActions, set: MailboxSet | undefine
 
 const skipFolders = (set: MailboxSet | undefined) => ['trash', 'junk', 'drafts', 'sent'].map((role) => set?.byRole.get(role)?.id).filter((id): id is string => !!id);
 
+/** Where a template starts: the account, its folders, and where the new rule goes in the list. */
+export interface TemplateContext {
+  readonly account: string;
+  readonly set: MailboxSet | undefined;
+  readonly position: number;
+}
+
+/** A template's rule, and how to take back what picking it made (a folder) if the rule isn't saved. */
+export interface TemplateStart {
+  readonly rule: RuleInput;
+  readonly undo?: () => void;
+}
+
 interface Template {
   readonly id: string;
   readonly label: string;
-  readonly build: (set: MailboxSet | undefined, position: number) => RuleInput;
+  /** The rule to start from; null when the person cancelled a question it asked. */
+  readonly start: (ctx: TemplateContext) => Promise<TemplateStart | null>;
 }
 
 const folderNamed = (set: MailboxSet | undefined, name: string) => set?.list.find((box) => (box.name ?? '').toLowerCase() === name.toLowerCase())?.id;
 
-function templates(): Template[] {
+/** A top-level folder by name, made when there is none; `made` says whether it is new. */
+export async function ensureFolder(account: string, set: MailboxSet | undefined, name: string): Promise<{ id: string; made: boolean }> {
+  const existing = folderNamed(set, name);
+  if (existing) return { id: existing, made: false };
+  const [outcome] = await createFolder(account, name, null, t('mail.folder.created', { name })).done;
+  const id = outcome?.created.folder;
+  if (!id) throw new Error('no folder');
+  return { id, made: true };
+}
+
+/** Take back a folder a template made (it is still empty). */
+function dropFolder(account: string, id: string): void {
+  getEngine().change({ ...whereOf(account, 'Mailbox'), destroy: [id], label: t('mail.rules.template.folderRemoved') });
+}
+
+/** A template that files mail into a folder it makes when missing. */
+async function intoFolder(ctx: TemplateContext, folderName: string, build: (folder: string) => RuleInput): Promise<TemplateStart> {
+  const { id, made } = await ensureFolder(ctx.account, ctx.set, folderName);
+  return { rule: build(id), ...(made ? { undo: () => dropFolder(ctx.account, id) } : {}) };
+}
+
+const fromCondition = (entry: string): RuleCondition =>
+  entry.startsWith('@') ? { '@type': 'From', operator: 'domain', values: { [entry.slice(1)]: true } } : { '@type': 'From', operator: 'is', values: { [entry]: true } };
+
+/** Ask for addresses and @domains; null when cancelled. */
+async function askSenders(title: string, body: string): Promise<string[] | null> {
+  const text = await promptDialog({
+    title,
+    label: t('mail.senders.entries'),
+    body,
+    placeholder: 'name@example.com, @school.example',
+    confirmLabel: t('mail.rules.template.next'),
+    validate: (value) => {
+      const { good, bad } = parseEntries(value);
+      if (bad.length) return t('mail.senders.badEntries', { list: bad.join(', ') });
+      return good.length ? null : t('mail.senders.nothing');
+    },
+  });
+  return text === null ? null : parseEntries(text).good;
+}
+
+export function templates(): Template[] {
   const parse = (text: string) => compileRule(text, ruleContext()).conditions ?? blankRule(0).conditions;
+  const actions = (part: Partial<RuleActions>): RuleActions => ({ ...EMPTY_ACTIONS, ...part });
   return [
     {
       id: 'newsletters',
-      label: t('mail.rules.template.newsletters'),
-      build: (set, position) => {
-        const later = folderNamed(set, t('mail.rules.template.readLater'));
-        return { ...blankRule(position), name: t('mail.rules.template.newsletters'), conditions: parse('list:*'), actions: { ...blankRule(0).actions, moveTo: later ? { [later]: true } : {} } };
-      },
+      label: t('mail.rules.template.newslettersLabel'),
+      start: (ctx) =>
+        intoFolder(ctx, t('mail.rules.template.readLater'), (folder) => ({ ...blankRule(ctx.position), name: t('mail.rules.template.newsletters'), conditions: parse('list:*'), actions: actions({ moveTo: { [folder]: true } }) })),
     },
     {
       id: 'bills',
-      label: t('mail.rules.template.bills'),
-      build: (_set, position) => ({
-        ...blankRule(position),
-        name: t('mail.rules.template.bills'),
-        conditions: parse('(subject:invoice OR subject:bill OR subject:"payment due" OR subject:receipt)'),
-        actions: { ...blankRule(0).actions, addKeywords: { [keywordFor(t('mail.rules.template.billsTag'))]: true, $flagged: true } },
-      }),
+      label: t('mail.rules.template.billsLabel'),
+      start: (ctx) =>
+        Promise.resolve({
+          rule: {
+            ...blankRule(ctx.position),
+            name: t('mail.rules.template.bills'),
+            conditions: parse('(subject:invoice OR subject:bill OR subject:"payment due" OR subject:receipt)'),
+            actions: actions({ addKeywords: { [keywordFor(t('mail.rules.template.billsTag'))]: true, $flagged: true } }),
+          },
+        }),
+    },
+    {
+      id: 'kids',
+      label: t('mail.rules.template.kids'),
+      start: async (ctx) => {
+        const allowed = await askSenders(t('mail.rules.template.kids'), t('mail.rules.template.kidsAsk'));
+        if (!allowed) return null;
+        const none = Object.fromEntries(allowed.map((entry, index) => [String(index), fromCondition(entry)]));
+        return intoFolder(ctx, t('mail.rules.template.kidsFolder'), (folder) => ({
+          ...blankRule(ctx.position),
+          name: t('mail.rules.template.kids'),
+          conditions: { ...EMPTY_CONDITIONS, matchNone: none },
+          actions: actions({ moveTo: { [folder]: true }, stopProcessing: true }),
+        }));
+      },
     },
     {
       id: 'accountant',
       label: t('mail.rules.template.accountant'),
-      build: (_set, position) => ({ ...blankRule(position), name: t('mail.rules.template.accountant'), conditions: parse('subject:invoice has:attachment'), actions: { ...blankRule(0).actions, redirect: { addresses: {}, keepCopy: true } } }),
+      start: async (ctx) => {
+        const address = await promptDialog({
+          title: t('mail.rules.template.accountant'),
+          label: t('mail.rules.template.accountantAddress'),
+          placeholder: 'accounts@example.com',
+          confirmLabel: t('mail.rules.template.next'),
+          validate: (value) => (isAddress(value.trim()) ? null : t('mail.settings.badAddress')),
+        });
+        if (address === null) return null;
+        return {
+          rule: { ...blankRule(ctx.position), name: t('mail.rules.template.accountant'), conditions: parse('subject:invoice has:attachment'), actions: actions({ redirect: { addresses: { [address.trim()]: true }, keepCopy: true } }) },
+        };
+      },
     },
   ];
 }
@@ -113,12 +207,13 @@ function listIdOf(header: string): string {
   return open >= 0 && close > open + 1 ? header.slice(open + 1, close) : header;
 }
 
-function exportRules(rules: readonly MailRule[], set: MailboxSet | undefined): void {
+/** The export file for these rules: each folder they file into goes with its path, so another account finds its own. */
+export function rulesFile(rules: readonly MailRule[], set: MailboxSet | undefined): ExportFile {
   const pathOf = (id: string) => {
     const box = set?.byId.get(id);
     return box && set ? mailboxPath(box, set.byId) : '';
   };
-  const file: ExportFile = {
+  return {
     kind: 'aird.mail.rules',
     version: 1,
     rules: rules.map((rule) => {
@@ -126,6 +221,10 @@ function exportRules(rules: readonly MailRule[], set: MailboxSet | undefined): v
       return { name: rule.name, isEnabled: rule.isEnabled, conditions: rule.conditions, actions: rule.actions, folders: Object.fromEntries(ids.map((id) => [id, pathOf(id)])) };
     }),
   };
+}
+
+function exportRules(rules: readonly MailRule[], set: MailboxSet | undefined): void {
+  const file = rulesFile(rules, set);
   const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
@@ -146,7 +245,7 @@ function fileRules(text: string): FileRule[] {
 }
 
 /** Rules from an export file, with folders matched by path in this account; unknown folders are dropped. */
-function rulesFromFile(text: string, set: MailboxSet | undefined, start: number): { rules: RuleInput[]; missing: string[] } {
+export function rulesFromFile(text: string, set: MailboxSet | undefined, start: number): { rules: RuleInput[]; missing: string[] } {
   const entries = fileRules(text);
   const byPath = new Map((set?.list ?? []).map((box) => [mailboxPath(box, set?.byId ?? new Map()).toLowerCase(), box.id]));
   const missing: string[] = [];
@@ -174,19 +273,23 @@ function rulesFromFile(text: string, set: MailboxSet | undefined, start: number)
   return { rules, missing };
 }
 
-function ScriptDialog({ name, text, onDone }: Readonly<{ name: string; text: string; onDone: (value: null) => void }>) {
+/** A Sieve script, read only (another app's, or the one Stalwart writes from the rules). */
+function ScriptDialog({ title, note, text, onDone }: Readonly<{ title: string; note: string; text: string; onDone: (value: null) => void }>) {
   const [open, setOpen] = useState(true);
   return (
     <Dialog
       open={open}
       size="lg"
-      title={t('mail.rules.scriptTitle', { name })}
+      title={title}
+      description={note}
       onClose={() => {
         setOpen(false);
         onDone(null);
       }}
     >
-      <pre class="mail-source-text">{text}</pre>
+      <pre class="mail-source-text" tabIndex={0} aria-label={title}>
+        {text}
+      </pre>
     </Dialog>
   );
 }
@@ -368,12 +471,23 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
       .catch(() => undefined);
   };
 
-  const edit = async (rule: RuleInput, suggestions: readonly Suggestion[] = [], forAccount = account) => {
-    const result = await ask<EditorResult>((done) => <RuleEditor account={forAccount} set={mailboxSets.peek().get(forAccount)} rule={rule} suggestions={suggestions} onDone={done} />);
-    if (!result) return;
+  /** Open the editor; true when the rule was saved. */
+  const edit = async (rule: RuleInput, options: { suggestions?: readonly Suggestion[]; account?: string; text?: string } = {}): Promise<boolean> => {
+    const forAccount = options.account ?? account;
+    // The folders are read as the dialog renders, so one a template just made shows up in it.
+    const result = await ask<EditorResult>((done) => <RuleEditor account={forAccount} set={mailboxSets.value.get(forAccount)} rule={rule} text={options.text} suggestions={options.suggestions ?? []} onDone={done} />);
+    if (!result) return false;
     toast({ message: t(rule.id ? 'mail.rules.saved' : 'mail.rules.created', { name: result.name }), tone: 'success' });
     if (result.run) announceRun(result.run, result.name);
     recount(rulesByAccount.peek().get(forAccount) ?? []);
+    return true;
+  };
+
+  /** Saving a rule while another app's filters run would switch those off: say why it can't open instead. */
+  const blocked = () => {
+    if (!readOnly) return false;
+    toast({ message: t('mail.rules.readOnlyNow', { name: script?.name || t('mail.rules.otherAppUnnamed') }), tone: 'warning' });
+    return true;
   };
 
   // "Filter mail like this" from a message: /mail/settings/rules?like=<account>:<id>
@@ -381,13 +495,64 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
     const like = query.like;
     if (!like || status !== 'ready') return;
     navigate('/mail/settings/rules', { replace: true });
+    if (blocked()) return;
     void quickSuggestions(like).then((found) => {
       if (!found) return;
       const first = found.suggestions[0];
       const rule = { ...blankRule(rules.length), name: first?.name ?? '', conditions: first ? (compileRule(first.query, ruleContext()).conditions ?? blankRule(0).conditions) : blankRule(0).conditions };
-      void edit(rule, found.suggestions, found.account);
+      void edit(rule, { suggestions: found.suggestions, account: found.account });
     });
   }, [query.like, status]);
+
+  // "Make a rule from this search": /mail/settings/rules?new=<query>. The query
+  // goes into Conditions as typed; anything a rule can't do shows as a problem there.
+  useEffect(() => {
+    const text = query.new;
+    if (text === undefined || status !== 'ready') return;
+    navigate('/mail/settings/rules', { replace: true });
+    if (blocked()) return;
+    const compiled = compileRule(text, ruleContext());
+    void edit({ ...blankRule(rules.length), name: text.trim(), conditions: compiled.conditions ?? blankRule(0).conditions }, { text });
+  }, [query.new, status]);
+
+  // "New rule filing mail here…" from a folder's menu: /mail/settings/rules?moveTo=<account>:<mailboxId>.
+  // A new rule that moves mail into that folder, for the conditions to be filled in
+  // (once that account's rules are read: the page switches to it first).
+  const [moveTo, setMoveTo] = useState<{ readonly account: string; readonly folder: string } | null>(null);
+  useEffect(() => {
+    const target = query.moveTo;
+    if (!target) return;
+    navigate('/mail/settings/rules', { replace: true });
+    const at = target.indexOf(':');
+    const wanted = { account: at > 0 ? target.slice(0, at) : account, folder: target.slice(at + 1) };
+    if (!wanted.folder || !ruleAccounts.some((item) => item.id === wanted.account)) {
+      toast({ message: t('mail.rules.moveToNotHere'), tone: 'warning' });
+      return;
+    }
+    if (wanted.account !== account) {
+      setStatus('loading');
+      setAccount(wanted.account);
+    }
+    setMoveTo(wanted);
+  }, [query.moveTo]);
+  useEffect(() => {
+    if (moveTo?.account !== account || status !== 'ready') return;
+    setMoveTo(null);
+    if (blocked()) return;
+    const rule = blankRule(rules.length);
+    void edit({ ...rule, actions: { ...rule.actions, moveTo: { [moveTo.folder]: true } } });
+  }, [moveTo, status, account]);
+
+  const startTemplate = async (template: Template) => {
+    try {
+      const started = await template.start({ account, set: mailboxSets.peek().get(account), position: rules.length });
+      if (!started) return;
+      const saved = await edit(started.rule);
+      if (!saved) started.undo?.();
+    } catch {
+      toast({ message: t('mail.rules.templateFailed', { name: template.label }), tone: 'error' });
+    }
+  };
 
   const toggle = async (rule: MailRule, on: boolean) => {
     try {
@@ -438,21 +603,30 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
     }
   };
 
+  /**
+   * Copy the other app's filters into rules. Stalwart then runs the rules
+   * instead of that script (it keeps the script but switches it off); the page
+   * checks that afterwards and says which filters really run.
+   */
   const bringOver = async () => {
     if (!script) return;
+    const otherName = script.name || t('mail.rules.otherAppUnnamed');
     try {
       const text = await scriptText(account, script);
       const byName = new Map((set?.list ?? []).flatMap((box) => [[(box.name ?? '').toLowerCase(), box.id] as const, [mailboxPath(box, set?.byId ?? new Map()).toLowerCase(), box.id] as const]));
       const result = importSieve(text, (name) => byName.get(name.toLowerCase()) ?? byName.get(name.replaceAll('.', '/').toLowerCase()) ?? (name.toLowerCase() === 'inbox' ? (set?.byRole.get('inbox')?.id ?? null) : null));
       const ok = await ask<boolean>((done) => <ImportPreview rules={result.rules.map((rule, index) => ({ ...rule, position: rules.length + index }))} skipped={result.skipped} set={set} onDone={done} />);
       if (!ok) return;
-      let made = 0;
-      for (const [index, rule] of result.rules.entries()) {
-        await saveRule(account, { ...rule, position: rules.length + index });
-        made += 1;
-      }
-      toast({ message: plural('mail.rules.imported', made), tone: 'success' });
+      const made = await createRules(
+        account,
+        result.rules.map((rule, index) => ({ ...rule, position: rules.length + index })),
+      );
+      if (made.refused.length) toast({ message: t('mail.rules.importRefused', { list: made.refused.map((item) => `${item.name} (${item.reason})`).join('; ') }), tone: 'error', timeoutMs: 0 });
       await load();
+      const still = await activeClientScript(account).catch(() => null);
+      if (!made.made.length) return;
+      if (still) toast({ message: plural('mail.rules.importedStillOff', made.made.length, { name: otherName }), tone: 'warning', timeoutMs: 0 });
+      else toast({ message: plural('mail.rules.importedNowOn', made.made.length, { name: otherName }), tone: 'success' });
     } catch {
       toast({ message: t('mail.rules.importFailed'), tone: 'error' });
     }
@@ -462,7 +636,22 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
     if (!script) return;
     try {
       const text = await scriptText(account, script);
-      await ask<null>((done) => <ScriptDialog name={script.name} text={text} onDone={done} />);
+      await ask<null>((done) => <ScriptDialog title={t('mail.rules.scriptTitle', { name: script.name })} note={t('mail.rules.scriptNote')} text={text} onDone={done} />);
+    } catch {
+      toast({ message: t('mail.rules.scriptFailed'), tone: 'error' });
+    }
+  };
+
+  /** The script Stalwart writes from the rules, for people who read Sieve. */
+  const showManaged = async () => {
+    try {
+      const managed = await managedScript(account);
+      if (!managed) {
+        toast({ message: t('mail.rules.noManagedScript'), tone: 'info' });
+        return;
+      }
+      const text = await scriptText(account, managed);
+      await ask<null>((done) => <ScriptDialog title={t('mail.rules.managedTitle')} note={t('mail.rules.managedNote')} text={text} onDone={done} />);
     } catch {
       toast({ message: t('mail.rules.scriptFailed'), tone: 'error' });
     }
@@ -471,8 +660,9 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
   const importFile = async (file: File) => {
     try {
       const { rules: found, missing } = rulesFromFile(await file.text(), set, rules.length);
-      for (const rule of found) await saveRule(account, rule);
-      toast({ message: plural('mail.rules.imported', found.length), tone: 'success' });
+      const made = await createRules(account, found);
+      toast({ message: plural('mail.rules.imported', made.made.length), tone: made.made.length ? 'success' : 'info' });
+      if (made.refused.length) toast({ message: t('mail.rules.importRefused', { list: made.refused.map((item) => `${item.name} (${item.reason})`).join('; ') }), tone: 'error', timeoutMs: 0 });
       if (missing.length) toast({ message: t('mail.rules.importMissing', { list: [...new Set(missing)].join(', ') }), tone: 'warning' });
       recount(rulesByAccount.peek().get(account) ?? []);
     } catch {
@@ -484,7 +674,7 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
     { id: 'blank', label: t('mail.rules.newBlank'), icon: 'plus', run: () => void edit(blankRule(rules.length)) },
     { kind: 'separator' },
     { kind: 'heading', label: t('mail.rules.templates') },
-    ...templates().map((template): MenuEntry => ({ id: template.id, label: template.label, icon: 'sparkles', run: () => void edit(template.build(set, rules.length)) })),
+    ...templates().map((template): MenuEntry => ({ id: template.id, label: template.label, icon: 'sparkles', run: () => void startTemplate(template) })),
   ];
 
   if (!ruleAccounts.length) return <EmptyState icon="filter" title={t('mail.rules.noAccount')} />;
@@ -498,7 +688,7 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
         </div>
       ) : null}
       {script ? (
-        <div class="mail-banner mail-banner-warning" role="status">
+        <div class="mail-banner mail-banner-warning mail-rules-other" role="status">
           <Icon name="warning" size={18} />
           <span class="mail-banner-text">{t('mail.rules.otherApp', { name: script.name || t('mail.rules.otherAppUnnamed') })}</span>
           <Button size="sm" variant="ghost" onClick={() => showScript()}>
@@ -536,6 +726,8 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
               entries={[
                 { id: 'import', label: t('mail.rules.importFile'), icon: 'upload', disabled: readOnly, run: () => fileInput.current?.click() },
                 { id: 'export', label: t('mail.rules.exportAll'), icon: 'download', disabled: !rules.length, run: () => exportRules(rules, set) },
+                { kind: 'separator' },
+                { id: 'sieve', label: t('mail.rules.showManaged'), icon: 'file-text', hint: t('mail.rules.showManagedHint'), run: () => showManaged() },
               ]}
             />
             <MenuButton label={t('mail.rules.new')} icon="plus" variant="primary" size="sm" disabled={status !== 'ready' || readOnly} entries={newMenu}>

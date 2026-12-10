@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildItems, findCode, type BuildOptions, type RowFacts, type Slot } from './model';
+import { buildItems, findCode, rowSpan, type BuildOptions, type RowFacts, type Slot } from './model';
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 
@@ -74,5 +74,51 @@ describe('buildItems', () => {
   it('merges accounts newest first', () => {
     const items = buildItems([slot(['e3']), { ...slot(['e1']), account: 'a2' }], options({ groupByDate: false, merge: true }));
     expect(items.map((item) => (item.kind === 'row' ? `${item.account}/${item.id}` : item.kind))).toEqual(['a2/e1', 'a1/e3']);
+  });
+
+  it('heads each section with its count, skips empty ones, and calls the rest Updates after kinds of mail', () => {
+    const items = buildItems(
+      [slot([], 0, 'snoozed'), slot(['e3'], 1, 'invitations'), slot([], 0, 'bills'), slot(['e1', 'e4'], 2, 'newsletters'), slot(['e2'], 1, 'rest')],
+      options({ groupByDate: false }),
+    );
+    expect(shape(items)).toEqual(['# invitations', 'row e3', '# newsletters', 'row e1', 'row e4', '# updates', 'row e2']);
+    expect(items.filter((item) => item.kind === 'header').map((item) => (item.kind === 'header' ? [item.section, item.count] : null))).toEqual([
+      ['invitations', 1],
+      ['newsletters', 2],
+      ['rest', 1],
+    ]);
+    // A folded section keeps its heading and hides its rows.
+    const folded = buildItems([slot(['e3'], 1, 'invitations'), slot(['e2'], 1, 'rest')], options({ groupByDate: false, folded: new Set(['section:invitations:']) }));
+    expect(shape(folded)).toEqual(['# invitations', '# updates', 'row e2']);
+  });
+
+  it('groups by date within each section, keyed by the section', () => {
+    const items = buildItems([slot(['e1'], 1, 'pinned'), slot(['e2', 'e1'], 2, 'rest')], options());
+    expect(shape(items)).toEqual(['# pinned', '# today', 'row e1', '# rest', '# yesterday', 'row e2', '# today', 'row e1']);
+    expect(items.filter((item) => item.kind === 'header').map((item) => item.key)).toEqual([
+      'section:pinned:',
+      'section:pinned:group:today',
+      'section:rest:',
+      'section:rest:group:yesterday',
+      'section:rest:group:today',
+    ]);
+  });
+
+  it('merges accounts section by section, holes keyed apart', () => {
+    const a2 = (ids: readonly string[], total: number, section: Slot['section']): Slot => ({ ...slot(ids, total, section), account: 'a2' });
+    const items = buildItems([slot(['e3'], 2, 'pinned'), a2(['e1'], 1, 'pinned'), slot(['e4'], 1, 'rest'), a2(['e2'], 2, 'rest')], options({ groupByDate: false, merge: true }));
+    expect(items.map((item) => (item.kind === 'row' ? `${item.account}/${item.id}` : describeItem(item)))).toEqual(['# pinned', 'a2/e1', 'a1/e3', 'hole 2', '# rest', 'a2/e2', 'a1/e4', 'hole 2']);
+    const holes = items.filter((item) => item.kind === 'hole').map((item) => item.key);
+    expect(new Set(holes).size).toBe(holes.length);
+    expect(items.every((item) => item.kind !== 'row' || item.slot === -1)).toBe(true);
+  });
+
+  it('counts where the rows on screen sit among all the rows: 1–50 of 1,234', () => {
+    const items = buildItems([slot(['e1', 'e2', 'e3'], 5)], options());
+    // # today, row e1, # yesterday, row e2, # lastMonth, row e3, hole 3, hole 4
+    expect(rowSpan(items, 0, 3)).toEqual({ from: 1, to: 2 });
+    expect(rowSpan(items, 4, 7)).toEqual({ from: 3, to: 5 });
+    expect(rowSpan(items, 0, 0)).toBeNull();
+    expect(rowSpan([], 0, 10)).toBeNull();
   });
 });

@@ -1,14 +1,14 @@
 // Changing mail: keywords (read, star, pin, tags), moving between folders,
-// junk, delete. Every change goes through the engine, so it shows at once,
-// survives going offline, and can be undone. Conversations act on their
+// junk, delete, restore. Every change goes through the engine, so it shows at
+// once, survives going offline, and can be undone. Conversations act on their
 // messages: moving a conversation out of a folder moves only its messages in
 // that folder (the copy in Sent stays in Sent).
 import { getEngine } from '@engine';
 import type { ChangeHandle, ChangeOutcome } from '@engine';
 import { loadConversations, loadRecords } from './load';
 import { MEMBER_PROPS } from './props';
-import type { Email, Mailbox } from './types';
-import { KEYWORD, has, whereOf } from './types';
+import type { Email, Flags, Mailbox } from './types';
+import { KEYWORD, ORIGIN_PREFIX, has, whereOf } from './types';
 
 /** Most messages one change sends (the gateway's maxObjectsInSet). */
 export const SET_CHUNK = 500;
@@ -31,6 +31,8 @@ export interface Done {
   readonly undo: () => Promise<void>;
   /** Settles when the server took every part. */
   readonly done: Promise<readonly ChangeOutcome[]>;
+  /** When set (ms since 1970): after this, Undo can no longer bring it back (a deletion for good, once sent). */
+  readonly until?: number;
 }
 
 const latestFirst = (a: Email, b: Email) => (b.receivedAt ?? '').localeCompare(a.receivedAt ?? '');
@@ -77,14 +79,14 @@ export function applyUpdates(account: string, update: ReadonlyMap<string, Readon
   return finish(handles, entries.length);
 }
 
-/** Delete for good, held a moment so Undo can still cancel it. */
+/** Delete for good, held a moment so Undo can still cancel it; once sent, it can't be undone. */
 export function destroyEmails(account: string, ids: readonly string[], label: string, holdMs = 8000): Done {
   const engine = getEngine();
   const handles = chunks(ids).map((part) => engine.change({ ...whereOf(account, 'Email'), destroy: part, label, holdMs }));
-  return finish(handles, ids.length);
+  return finish(handles, ids.length, Date.now() + holdMs);
 }
 
-function finish(handles: readonly ChangeHandle[], count: number): Done {
+function finish(handles: readonly ChangeHandle[], count: number, until?: number): Done {
   return {
     handles,
     count,
@@ -93,6 +95,7 @@ function finish(handles: readonly ChangeHandle[], count: number): Done {
       for (const handle of [...handles].reverse()) await handle.undo();
     },
     done: Promise.all(handles.map((handle) => handle.done)),
+    ...(until === undefined ? {} : { until }),
   };
 }
 
@@ -132,6 +135,8 @@ export interface MoveOptions {
   readonly keywords?: Readonly<Record<string, boolean>>;
   /** Copy instead of move (keep the folder it's in). */
   readonly copy?: boolean;
+  /** Note the folders each message leaves, so Restore can put it back (moving to Trash). */
+  readonly remember?: boolean;
 }
 
 /** Folders a message leaves when moved "out of everything" (search results). */
@@ -143,13 +148,38 @@ function leavesFolder(box: string, scope: Scope, byId: ReadonlyMap<string, Mailb
   return !KEEP_ROLES.has(byId.get(box)?.role ?? '');
 }
 
+/** A mailbox id that can be part of a keyword (RFC 8621 keywords take no spaces or ( ) { ] % * " \). */
+const KEYWORD_SAFE = /^[^\s(){\]%*"\\]{1,200}$/;
+
+/** The folders Restore puts a message back in, from the notes a move to Trash left on it. */
+export function originsOf(email: Email): string[] {
+  return Object.keys(email.keywords ?? {})
+    .filter((keyword) => has(email.keywords, keyword) && keyword.startsWith(ORIGIN_PREFIX))
+    .map((keyword) => keyword.slice(ORIGIN_PREFIX.length));
+}
+
+/** Notes that only mean something where the message is now: Restore's origins and "back from snooze". */
+function clearNotes(email: Email, patch: Record<string, unknown>): void {
+  for (const keyword of Object.keys(email.keywords ?? {})) {
+    if (keyword.startsWith(ORIGIN_PREFIX) || keyword === KEYWORD.wasSnoozed) patch[`keywords/${keyword}`] = null;
+  }
+}
+
 /** The folder part of a move: into the target, and out of the folders it leaves (none for a copy). */
-function movePatch(email: Email, target: string, leaves: (box: string) => boolean, copy: boolean): Record<string, unknown> {
+function movePatch(email: Email, target: string, leaves: (box: string) => boolean, options: MoveOptions): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   if (!has(email.mailboxIds, target)) patch[`mailboxIds/${target}`] = true;
-  if (copy) return patch;
+  if (options.copy) return patch;
+  const left: string[] = [];
   for (const box of Object.keys(email.mailboxIds ?? {})) {
-    if (box !== target && has(email.mailboxIds, box) && leaves(box)) patch[`mailboxIds/${box}`] = null;
+    if (box === target || !has(email.mailboxIds, box) || !leaves(box)) continue;
+    patch[`mailboxIds/${box}`] = null;
+    left.push(box);
+  }
+  if (!Object.keys(patch).length) return patch;
+  clearNotes(email, patch);
+  if (options.remember) {
+    for (const box of left) if (KEYWORD_SAFE.test(box)) patch[`keywords/${ORIGIN_PREFIX}${box}`] = true;
   }
   return patch;
 }
@@ -160,7 +190,28 @@ export async function moveTo(scope: Scope, target: string, label: string, byId: 
   const leaves = (box: string) => leavesFolder(box, scope, byId);
   const update = new Map<string, Record<string, unknown>>();
   for (const email of emails) {
-    const patch = { ...movePatch(email, target, leaves, !!options.copy), ...keywordPatch(email, options.keywords ?? {}) };
+    const patch = { ...movePatch(email, target, leaves, options), ...keywordPatch(email, options.keywords ?? {}) };
+    if (Object.keys(patch).length) update.set(email.id, patch);
+  }
+  return applyUpdates(scope.account, update, label);
+}
+
+/** Restore's patch: back to the folders it left for Trash that still exist (else the fallback, the Inbox), out of Trash. */
+export function restorePatch(email: Email, trash: string, fallback: string, exists: (id: string) => boolean): Record<string, unknown> {
+  const origins = originsOf(email).filter((id) => id !== trash && exists(id));
+  const patch: Record<string, unknown> = {};
+  for (const id of origins.length ? origins : [fallback]) if (!has(email.mailboxIds, id)) patch[`mailboxIds/${id}`] = true;
+  if (has(email.mailboxIds, trash)) patch[`mailboxIds/${trash}`] = null;
+  for (const keyword of Object.keys(email.keywords ?? {})) if (keyword.startsWith(ORIGIN_PREFIX)) patch[`keywords/${keyword}`] = null;
+  return patch;
+}
+
+/** Put mail in Trash back where it was before it was deleted. */
+export async function restoreFromTrash(scope: Scope, trash: string, fallback: string, byId: ReadonlyMap<string, Mailbox>, label: string): Promise<Done> {
+  const emails = (await messagesFor({ ...scope, folder: trash }, 'folder')).filter((email) => has(email.mailboxIds, trash));
+  const update = new Map<string, Record<string, unknown>>();
+  for (const email of emails) {
+    const patch = restorePatch(email, trash, fallback, (id) => byId.has(id));
     if (Object.keys(patch).length) update.set(email.id, patch);
   }
   return applyUpdates(scope.account, update, label);
@@ -190,9 +241,73 @@ export async function deleteForever(scope: Scope, label: string): Promise<Done> 
   );
 }
 
-/** Junk: move to the junk folder and train the filter; not junk does the reverse. */
-export async function markJunk(scope: Scope, junk: boolean, byRole: ReadonlyMap<string, Mailbox>, byId: ReadonlyMap<string, Mailbox>, label: string): Promise<Done | null> {
+/** Junk: move to the junk folder and train the filter; not junk does the reverse. Phishing also says so. */
+export async function markJunk(scope: Scope, junk: boolean, byRole: ReadonlyMap<string, Mailbox>, byId: ReadonlyMap<string, Mailbox>, label: string, phishing = false): Promise<Done | null> {
   const target = byRole.get(junk ? 'junk' : 'inbox');
   if (!target) return null;
-  return moveTo(scope, target.id, label, byId, { keywords: { [KEYWORD.junk]: junk, [KEYWORD.notJunk]: !junk } });
+  const keywords: Record<string, boolean> = { [KEYWORD.junk]: junk, [KEYWORD.notJunk]: !junk, ...(phishing ? { [KEYWORD.phishing]: true } : {}) };
+  return moveTo(scope, target.id, label, byId, { keywords });
+}
+
+// -- Other mailboxes (shared mailboxes, other accounts) ------------------------------
+
+/** Most messages one Email/copy carries. */
+const COPY_CHUNK = 200;
+
+interface Copied {
+  readonly from: string;
+  readonly to: string;
+  readonly mailboxIds: Flags;
+  readonly keywords: Flags;
+}
+
+type Jmap = ReturnType<typeof getEngine>['jmap'];
+
+/** Keywords to carry over: tags and state, but not notes about folders of the other account. */
+function carried(keywords: Flags | undefined): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const [keyword, on] of Object.entries(keywords ?? {})) if (on && !keyword.startsWith(ORIGIN_PREFIX)) out[keyword] = true;
+  return out;
+}
+
+/** One Email/copy per chunk; returns what was made, source id to new id. */
+async function copyAcross(jmap: Jmap, from: string, to: string, items: readonly { id: string; mailboxIds: Flags; keywords: Flags }[], destroy: boolean): Promise<Map<string, string>> {
+  const made = new Map<string, string>();
+  for (const part of chunks(items, COPY_CHUNK)) {
+    const create = Object.fromEntries(part.map((item, index) => [`c${index}`, { id: item.id, mailboxIds: item.mailboxIds, keywords: item.keywords }]));
+    const [answer] = await jmap([['Email/copy', { fromAccountId: from, accountId: to, create, onSuccessDestroyOriginal: destroy }]]);
+    const created = (answer?.created ?? {}) as Readonly<Record<string, { readonly id?: string } | undefined>>;
+    part.forEach((item, index) => {
+      const id = created[`c${index}`]?.id;
+      if (id) made.set(item.id, id);
+    });
+  }
+  return made;
+}
+
+/**
+ * Move or copy mail into a folder of another account the person can reach (a
+ * shared mailbox). Email/copy makes the new messages; a move then removes the
+ * originals. Undo takes the copies back (or moves the mail home again).
+ */
+export async function transferTo(scope: Scope, toAccount: string, target: string, move: boolean, label: string): Promise<Done> {
+  const emails = await messagesFor(scope, scope.folder ? 'folder' : 'all');
+  const engine = getEngine();
+  const jmap: Jmap = (calls) => engine.jmap(calls);
+  const items = emails.map((email) => ({ id: email.id, mailboxIds: { [target]: true }, keywords: carried(email.keywords) }));
+  const made = await copyAcross(jmap, scope.account, toAccount, items, move);
+  const copied: Copied[] = emails.flatMap((email) => {
+    const to = made.get(email.id);
+    return to ? [{ from: email.id, to, mailboxIds: email.mailboxIds ?? {}, keywords: email.keywords ?? {} }] : [];
+  });
+  const undo = async (): Promise<void> => {
+    if (!copied.length) return;
+    if (!move) {
+      await engine.change({ ...whereOf(toAccount, 'Email'), destroy: copied.map((item) => item.to), label }).done;
+      return;
+    }
+    const back = copied.map((item) => ({ id: item.to, mailboxIds: item.mailboxIds, keywords: carried(item.keywords) }));
+    await copyAcross(jmap, toAccount, scope.account, back, true);
+  };
+  return { handles: [], count: copied.length, undo, done: Promise.resolve([]) };
 }

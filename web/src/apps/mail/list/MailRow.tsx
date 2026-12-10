@@ -11,9 +11,12 @@ import type { TagRef } from '@contracts/wire.generated';
 import { formatInstant, localTimeZone, todayIn, zonedParts, compareDates } from '@lib/time';
 import { t } from '@shell';
 import type { Density, HoverStyle, ListAction, RowShape } from '../settings/defs';
-import { has, KEYWORD, SYSTEM_KEYWORDS, whereOf, type Email, type EmailAddress, type Thread } from '../data/types';
-import { formatSize } from '../reader/attachments-data';
+import { has, KEYWORD, SYSTEM_KEYWORDS, whereOf, type Email, type EmailAddress, type EmailBodyPart, type Thread } from '../data/types';
+import { fileIcon, formatSize } from '../reader/attachments-data';
+import { attachmentChips, highPriority, senderFailed } from './extras';
+import { SnippetText } from '../query/snippets';
 import { findCode } from './model';
+import { photoFor } from './people';
 import type { GridRowItem, GridRowState } from './MailGrid';
 
 export type RowCommand = ListAction | 'star' | 'pin' | 'unread' | 'copyCode' | 'expand';
@@ -29,6 +32,8 @@ export interface RowEnv {
   readonly tags: ReadonlyMap<string, TagRef>;
   /** My own addresses, lower case ("me" in conversations). */
   readonly me: ReadonlySet<string>;
+  /** My own picture, for mail I sent. */
+  readonly myPicture?: string;
   /** Show which folder each message is in (search results, views across folders). */
   readonly showFolders: boolean;
   readonly folderName: (account: string, id: string) => string | null;
@@ -37,9 +42,14 @@ export interface RowEnv {
   /** Hover actions as a strip over the row's end, or a small floating bar. */
   readonly hoverStyle: HoverStyle;
   readonly now: number;
+  /** Messages waiting to be sent later ("account\nid"). */
+  readonly scheduled?: ReadonlySet<string>;
   readonly run: (command: RowCommand, item: GridRowItem, event?: Event) => void;
+  /** Open an attachment from its chip (a preview, or a download). */
+  readonly openFile?: (account: string, part: EmailBodyPart) => void;
 }
 
+/** Row heights in px; mail.css ("Rows") and MailGrid.tsx (HEADER_HEIGHT, MEMBER_HEIGHT) must agree. */
 const HEIGHTS: Readonly<Record<RowShape, Readonly<Record<Density, number>>>> = {
   stacked: { xcompact: 52, compact: 60, regular: 76, nopics: 72, comfortable: 92 },
   oneline: { xcompact: 28, compact: 32, regular: 40, nopics: 40, comfortable: 48 },
@@ -62,6 +72,9 @@ const HOVER_ICON: Readonly<Record<ListAction, string>> = {
   move: 'folder-input',
   none: 'circle',
 };
+
+/** Attachment chips a row shows by name; the rest are "+N". */
+const MAX_CHIPS = 2;
 
 export function shortTime(at: number, now: number, timeZone = localTimeZone()): string {
   const today = todayIn(timeZone, now);
@@ -162,11 +175,24 @@ function HoverActions({ env, item, unread }: Readonly<{ env: RowEnv; item: GridR
   );
 }
 
-function Indicators({ email, conversation }: Readonly<{ email: Email; conversation: readonly (Email | null | undefined)[] }>) {
+interface IndicatorFacts {
+  readonly email: Email;
+  readonly conversation: readonly (Email | null | undefined)[];
+  /** Waiting to be sent later. */
+  readonly scheduled: boolean;
+  /** The sender check failed (one-line rows have no picture to put the shield on). */
+  readonly shield: boolean;
+}
+
+function Indicators({ email, conversation, scheduled, shield }: Readonly<IndicatorFacts>) {
   const any = (key: string) => conversation.some((member) => has(member?.keywords, key)) || has(email.keywords, key);
-  const icons: { name: string; label: string }[] = [];
+  const icons: { name: string; label: string; tone?: string }[] = [];
+  if (shield) icons.push({ name: 'shield-alert', label: t('mail.state.senderUnverified'), tone: 'mail-row-icon-error' });
+  if (scheduled) icons.push({ name: 'calendar-clock', label: t('mail.state.scheduled') });
+  if (any(KEYWORD.wasSnoozed) && !any('$snoozed')) icons.push({ name: 'alarm-clock', label: t('mail.state.backFromSnooze') });
   if (any(KEYWORD.pinned)) icons.push({ name: 'pin', label: t('mail.state.pinned') });
-  if (any(KEYWORD.important)) icons.push({ name: 'chevrons-right', label: t('mail.state.important') });
+  if (highPriority(email)) icons.push({ name: 'alert-circle', label: t('mail.state.highPriority'), tone: 'mail-row-icon-error' });
+  if (any(KEYWORD.important)) icons.push({ name: 'chevrons-right', label: t('mail.state.important'), tone: 'mail-row-icon-warning' });
   if (any(KEYWORD.followUp)) icons.push({ name: 'bell-ring', label: t('mail.state.followUp') });
   if (any(KEYWORD.muted)) icons.push({ name: 'bell-off', label: t('mail.state.muted') });
   if (has(email.keywords, KEYWORD.answered)) icons.push({ name: 'reply', label: t('mail.state.answered') });
@@ -176,7 +202,9 @@ function Indicators({ email, conversation }: Readonly<{ email: Email; conversati
   return (
     <span class="mail-row-icons">
       {icons.map((icon) => (
-        <Icon key={icon.name} name={icon.name} size={14} label={icon.label} />
+        <span key={icon.name} class={cx('mail-row-icon', icon.tone)} title={icon.label}>
+          <Icon name={icon.name} size={14} label={icon.label} />
+        </span>
       ))}
     </span>
   );
@@ -212,10 +240,43 @@ function CodeChip({ code, env, item }: Readonly<{ code: string; env: RowEnv; ite
         event.stopPropagation();
         env.run('copyCode', item, event);
       }}
+      onDblClick={(event) => event.stopPropagation()}
     >
       <Icon name="copy" size={12} />
       <span>{code}</span>
     </button>
+  );
+}
+
+/** The files attached, by name: a press previews one (or downloads what can't be previewed). */
+function FileChips({ files, env, item }: Readonly<{ files: readonly EmailBodyPart[]; env: RowEnv; item: GridRowItem }>) {
+  const open = env.openFile;
+  if (!files.length || !open) return null;
+  return (
+    // Pointer shortcuts: the reader lists the same files for the keyboard.
+    <span class="mail-row-files" aria-hidden="true">
+      {files.slice(0, MAX_CHIPS).map((part, index) => {
+        const name = part.name || t('mail.list.unnamedFile');
+        return (
+          <button
+            key={part.blobId ?? index}
+            type="button"
+            tabIndex={-1}
+            class="mail-file-chip"
+            title={t('mail.list.openFile', { name, size: formatSize(part.size ?? 0) })}
+            onClick={(event) => {
+              event.stopPropagation();
+              open(item.account, part);
+            }}
+            onDblClick={(event) => event.stopPropagation()}
+          >
+            <Icon name={fileIcon(part.type ?? '', name)} size={12} />
+            <span class="truncate">{name}</span>
+          </button>
+        );
+      })}
+      {files.length > MAX_CHIPS ? <span class="mail-file-more">+{files.length - MAX_CHIPS}</span> : null}
+    </span>
   );
 }
 
@@ -231,7 +292,7 @@ export function SkeletonRow() {
 type Member = Email | null | undefined;
 
 /** What a row shows, worked out once for both row shapes. */
-interface RowModel {
+export interface RowModel {
   readonly email: Email;
   readonly members: readonly Member[];
   readonly draft: boolean;
@@ -247,6 +308,10 @@ interface RowModel {
   /** Messages in the conversation (0 for a lone message). */
   readonly count: number;
   readonly tint: string | null;
+  readonly scheduled: boolean;
+  /** The sender check failed. */
+  readonly forged: boolean;
+  readonly files: readonly EmailBodyPart[];
   /** State for screen readers: unread, starred, draft, how many messages. */
   readonly spoken: string;
 }
@@ -256,25 +321,33 @@ const isUnread = (email: Email) => !has(email.keywords, KEYWORD.seen) && !has(em
 function otherFolders(email: Email, item: GridRowItem, env: RowEnv): string[] {
   if (!env.showFolders) return [];
   return Object.keys(email.mailboxIds ?? {})
-    .filter((id) => id !== env.currentFolder)
+    .filter((id) => id !== env.currentFolder && has(email.mailboxIds, id))
     .map((id) => env.folderName(item.account, id))
     .filter((name): name is string => !!name);
 }
 
-function spokenState(unread: boolean, starred: boolean, draft: boolean, count: number): string {
-  const parts = [unread && t('mail.state.unread'), starred && t('mail.state.starred'), draft && t('mail.state.draft'), count > 0 && t('mail.list.messages', { count })];
+function spokenState(model: Pick<RowModel, 'unread' | 'starred' | 'draft' | 'count' | 'forged'>): string {
+  const parts = [
+    model.unread && t('mail.state.unread'),
+    model.starred && t('mail.state.starred'),
+    model.draft && t('mail.state.draft'),
+    model.forged && t('mail.state.senderUnverified'),
+    model.count > 0 && t('mail.list.messages', { count: model.count }),
+  ];
   return parts.filter(Boolean).join(', ');
 }
 
-function rowModel(email: Email, members: readonly Member[], item: GridRowItem, env: RowEnv): RowModel {
-  const draft = has(email.keywords, KEYWORD.draft);
+export function rowModel(email: Email, members: readonly Member[], item: GridRowItem, env: RowEnv): RowModel {
   const several = members.length > 0;
+  // A reply being written in the conversation shows as "Draft" on its row.
+  const draft = has(email.keywords, KEYWORD.draft) || members.some((member) => has(member?.keywords, KEYWORD.draft));
   const unread = several ? members.some((member) => !!member && isUnread(member)) : isUnread(email);
   const starred = several ? members.some((member) => has(member?.keywords, KEYWORD.flagged)) : has(email.keywords, KEYWORD.flagged);
   const at = email.receivedAt ? Date.parse(email.receivedAt) : null;
   const tags = userTags(email, env.tags);
   const first = tags[0];
   const count = members.length;
+  const forged = senderFailed(email);
   return {
     email,
     members,
@@ -289,7 +362,10 @@ function rowModel(email: Email, members: readonly Member[], item: GridRowItem, e
     folders: otherFolders(email, item, env),
     count,
     tint: env.tagTint && first ? toneClass(first.color) : null,
-    spoken: spokenState(unread, starred, draft, count),
+    scheduled: !!env.scheduled?.has(`${item.account}\n${email.id}`),
+    forged,
+    files: attachmentChips(email),
+    spoken: spokenState({ unread, starred, draft, count, forged }),
   };
 }
 
@@ -335,6 +411,7 @@ function CountBadge({ model, item, env }: Readonly<{ model: RowModel; item: Grid
         event.stopPropagation();
         env.run('expand', item, event);
       }}
+      onDblClick={(event) => event.stopPropagation()}
     >
       {model.count}
     </button>
@@ -345,7 +422,7 @@ function FolderChips({ names }: Readonly<{ names: readonly string[] }>) {
   return (
     <>
       {names.map((name) => (
-        <span key={name} class="mail-folder-chip">
+        <span key={name} class="mail-folder-chip" title={t('mail.list.inFolder', { folder: name })}>
           {name}
         </span>
       ))}
@@ -361,6 +438,9 @@ interface ShapeProps {
 }
 
 const bodyClass = (shape: string, model: RowModel) => cx('mail-row-body', shape, model.unread && 'mail-unread', model.tint && `mail-tint ${model.tint}`);
+
+/** Files show from the regular density up (there is no room in the smaller ones). */
+const roomForFiles = (density: Density) => density !== 'xcompact' && density !== 'compact';
 
 /** One line (and the columns shape, and conversation members under an open row). */
 function LineRow({ model, item, state, env }: ShapeProps) {
@@ -382,11 +462,12 @@ function LineRow({ model, item, state, env }: ShapeProps) {
         <CountBadge model={model} item={item} env={env} />
       </span>
       <span class="mail-line-main">
-        <Indicators email={email} conversation={model.members} />
+        <Indicators email={email} conversation={model.members} scheduled={model.scheduled} shield={model.forged} />
         {model.code ? <CodeChip code={model.code} env={env} item={item} /> : null}
-        <span class="mail-subject">{model.subject}</span>
-        {env.preview && email.preview ? <span class="mail-preview"> — {email.preview}</span> : null}
+        <span class="mail-subject"><SnippetText account={item.account} id={item.id} part="subject" text={model.subject} /></span>
+        {env.preview && email.preview ? <span class="mail-preview"> — <SnippetText account={item.account} id={item.id} part="preview" text={email.preview} /></span> : null}
       </span>
+      {roomForFiles(env.density) && env.shape !== 'columns' ? <FileChips files={model.files} env={env} item={item} /> : null}
       <FolderChips names={model.folders} />
       <TagDots list={model.tags} />
       {env.shape === 'columns' ? <span class="mail-size">{formatSize(email.size ?? 0)}</span> : null}
@@ -398,11 +479,40 @@ function LineRow({ model, item, state, env }: ShapeProps) {
   );
 }
 
-function RowAvatar({ model, env }: Readonly<{ model: RowModel; env: RowEnv }>) {
+/** Who sent it (or who it went to): a contact's photo, mine for mail I sent, else initials. */
+function pictureOf(model: RowModel, env: RowEnv): { name: string; email?: string; avatarUrl?: string } {
   const person = model.showTo ? model.email.to?.[0] : model.email.from?.[0];
+  const address = person?.email?.toLowerCase();
+  const avatarUrl = (address && env.me.has(address) ? env.myPicture : undefined) ?? photoFor(address);
+  return { name: addressLabel(person), ...(person?.email ? { email: person.email } : {}), ...(avatarUrl ? { avatarUrl } : {}) };
+}
+
+/**
+ * The picture doubles as the tick box: a press ticks the row (Shift ticks a
+ * range), hovering shows the box, and a ticked row shows a tick instead of the
+ * picture. A shield on it says the sender check failed.
+ */
+function PictureCheck({ model, state, env }: Readonly<{ model: RowModel; state: GridRowState; env: RowEnv }>) {
   return (
-    <span class="mail-row-avatar" aria-hidden="true">
-      <Avatar person={{ name: addressLabel(person), email: person?.email ?? undefined }} size={env.density === 'comfortable' ? 40 : 32} />
+    <span
+      class={cx('mail-row-avatar mail-pick', state.selected && 'mail-pick-on')}
+      aria-hidden="true"
+      title={state.selected ? t('mail.list.untick') : t('mail.list.tick')}
+      onClick={(event) => {
+        event.stopPropagation();
+        state.toggle(event);
+      }}
+      onDblClick={(event) => event.stopPropagation()}
+    >
+      <Avatar person={pictureOf(model, env)} size={env.density === 'comfortable' ? 40 : 32} label="" />
+      <span class="mail-pick-check">
+        <Icon name="check" size={16} strokeWidth={3} />
+      </span>
+      {model.forged ? (
+        <span class="mail-pick-shield">
+          <Icon name="shield-alert" size={12} />
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -410,15 +520,18 @@ function RowAvatar({ model, env }: Readonly<{ model: RowModel; env: RowEnv }>) {
 /** Two or three lines: who and when, the subject, a preview. */
 function StackedRow({ model, item, state, env }: ShapeProps) {
   const { email } = model;
-  const avatars = env.density !== 'nopics' && env.density !== 'xcompact';
+  const pictures = env.density !== 'nopics' && env.density !== 'xcompact';
   const preview = env.preview && env.density !== 'xcompact';
   return (
     <div class={bodyClass('mail-row-stacked', model)} data-density={env.density}>
       {model.spoken ? <span class="sr-only">{model.spoken}</span> : null}
-      <span class="mail-row-lead">
-        <RowCheck checked={state.selected} onToggle={state.toggle} />
-      </span>
-      {avatars ? <RowAvatar model={model} env={env} /> : null}
+      {pictures ? (
+        <PictureCheck model={model} state={state} env={env} />
+      ) : (
+        <span class="mail-row-lead">
+          <RowCheck checked={state.selected} onToggle={state.toggle} />
+        </span>
+      )}
       <span class="mail-row-text">
         <span class="mail-row-top">
           <span class="mail-who">
@@ -427,7 +540,7 @@ function StackedRow({ model, item, state, env }: ShapeProps) {
             <Who model={model} env={env} />
             <CountBadge model={model} item={item} env={env} />
           </span>
-          <Indicators email={email} conversation={model.members} />
+          <Indicators email={email} conversation={model.members} scheduled={model.scheduled} shield={model.forged && !pictures} />
           <span class="mail-row-end">
             <RowTime model={model} env={env} />
             <HoverActions env={env} item={item} unread={model.unread} />
@@ -435,12 +548,15 @@ function StackedRow({ model, item, state, env }: ShapeProps) {
         </span>
         <span class="mail-row-mid">
           {model.code ? <CodeChip code={model.code} env={env} item={item} /> : null}
-          <span class="mail-subject">{model.subject}</span>
+          <span class="mail-subject"><SnippetText account={item.account} id={item.id} part="subject" text={model.subject} /></span>
+          {/* Without a preview line, the folder chips sit after the subject. */}
+          {preview ? null : <FolderChips names={model.folders} />}
           <Star on={model.starred} env={env} item={item} />
         </span>
         {preview ? (
           <span class="mail-row-bottom">
-            <span class="mail-preview">{email.preview ?? ''}</span>
+            <span class="mail-preview"><SnippetText account={item.account} id={item.id} part="preview" text={email.preview ?? ''} /></span>
+            {roomForFiles(env.density) ? <FileChips files={model.files} env={env} item={item} /> : null}
             <FolderChips names={model.folders} />
             <TagDots list={model.tags} />
           </span>

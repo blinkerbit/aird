@@ -5,7 +5,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { getEngine } from '@engine';
 import { Button } from '@kit/button';
 import { confirmDialog, promptDialog } from '@kit/dialog';
-import { Select, TextField } from '@kit/field';
+import { Check, Select, TextField } from '@kit/field';
 import { EmptyState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { t, useMe, useSetting } from '@shell';
@@ -17,7 +17,8 @@ import { formatRecipient, isAddress, parseRecipients } from '../../compose/model
 import { ChoiceSetting, saveSetting, SettingsGroup, SwitchSetting } from '../rows';
 import { RichField } from '../RichField';
 
-const MAX_IDENTITIES = 20;
+/** Addresses a person may have (the server holds the same line). */
+export const MAX_IDENTITIES = 20;
 
 const listText = (list: readonly EmailAddress[] | null | undefined) => (list ?? []).map((item) => formatRecipient({ ...(item.name ? { name: item.name } : {}), email: item.email })).join(', ');
 
@@ -43,6 +44,15 @@ const draftOf = (identity: Identity): IdentityDraft => ({
   html: identity.htmlSignature ?? '',
   text: identity.textSignature ?? '',
 });
+
+/** Kept for replies only: not offered in From for new messages (the reply to mail sent to it still uses it). */
+function ReplyOnly({ account, identity }: Readonly<{ account: string; identity: Identity }>) {
+  const [all] = useSetting<Readonly<Record<string, readonly string[]>>>('mail.reply_only');
+  const list = (all ?? {})[account] ?? [];
+  const on = list.includes(identity.id);
+  const change = (next: boolean) => void saveSetting('mail.reply_only', { ...(all ?? {}), [account]: next ? [...list, identity.id] : list.filter((id) => id !== identity.id) });
+  return <Check variant="switch" label={t('mail.settings.identityReplyOnly')} description={t('mail.settings.identityReplyOnlyHint')} checked={on} onChange={change} />;
+}
 
 function IdentityCard({ account, identity }: Readonly<{ account: string; identity: Identity }>) {
   const [draft, setDraft] = useState<IdentityDraft>(() => draftOf(identity));
@@ -100,6 +110,7 @@ function IdentityCard({ account, identity }: Readonly<{ account: string; identit
         <TextField label={t('mail.settings.identityName')} value={draft.name} onValue={(name) => setDraft({ ...draft, name })} />
         <TextField label={t('mail.settings.identityReplyTo')} hint={t('mail.settings.identityReplyToHint')} value={draft.replyTo} error={replyError} onValue={(replyTo) => setDraft({ ...draft, replyTo })} />
         <TextField label={t('mail.settings.identityBcc')} hint={t('mail.settings.identityBccHint')} value={draft.bcc} error={bccError} onValue={(bcc) => setDraft({ ...draft, bcc })} />
+        <ReplyOnly account={account} identity={identity} />
         <RichField key={editorKey} label={t('mail.settings.signature')} html={draft.html || (draft.text ? `<p>${draft.text.replaceAll('<', '&lt;').replaceAll('\n', '<br>')}</p>` : '')} placeholder={t('mail.settings.signaturePlaceholder')} onChange={(html, text) => setDraft((now) => ({ ...now, html: text.trim() ? html : '', text: text.trim() }))} />
       </div>
       <footer class="mail-settings-card-foot">
@@ -122,7 +133,24 @@ function IdentityCard({ account, identity }: Readonly<{ account: string; identit
   );
 }
 
+/** The domains an address of mine can be on: those of my addresses so far, and of my main address. */
+function ownDomains(identities: readonly Identity[], primary: string | null | undefined): Set<string> {
+  const domains = [...identities.map((identity) => identity.email ?? ''), primary ?? ''].map((email) => email.split('@')[1]?.toLowerCase() ?? '');
+  return new Set(domains.filter(Boolean));
+}
+
+/** What's wrong with an address to add: not an address, not on my domains (the server refuses others), or there already. */
+export function newIdentityProblem(text: string, identities: readonly Identity[], primary: string | null | undefined): string | null {
+  const email = text.trim().toLowerCase();
+  if (!isAddress(email)) return t('mail.settings.badAddress');
+  const domains = ownDomains(identities, primary);
+  if (domains.size && !domains.has(email.split('@')[1] ?? '')) return t('mail.settings.identityNotYours', { domains: [...domains].join(', ') });
+  if (identities.some((identity) => identity.email?.toLowerCase() === email)) return t('mail.settings.identityExists');
+  return null;
+}
+
 function AccountIdentities({ account }: Readonly<{ account: MailAccount }>) {
+  const me = useMe();
   const identities = useIdentities(account.id);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -132,13 +160,14 @@ function AccountIdentities({ account }: Readonly<{ account: MailAccount }>) {
   }, [identities.length]);
 
   const add = async () => {
+    const validate = (text: string): string | null => newIdentityProblem(text, identities, me?.mail.primary);
     const email = await promptDialog({
       title: t('mail.settings.identityAddTitle'),
       label: t('mail.settings.identityAddress'),
       body: t('mail.settings.identityAddBody'),
       placeholder: 'name@example.com',
       confirmLabel: t('mail.settings.identityAdd'),
-      validate: (text) => (isAddress(text.trim()) ? null : t('mail.settings.badAddress')),
+      validate,
     });
     if (!email) return;
     try {
@@ -157,7 +186,7 @@ function AccountIdentities({ account }: Readonly<{ account: MailAccount }>) {
       hint={account.isPersonal ? t('mail.settings.yourAddressesHint') : t('mail.settings.sharedAddressesHint')}
       actions={
         account.isPersonal ? (
-          <Button size="sm" variant="secondary" icon="plus" disabled={identities.length >= MAX_IDENTITIES} onClick={() => void add()}>
+          <Button size="sm" variant="secondary" icon="plus" disabled={identities.length >= MAX_IDENTITIES} title={identities.length >= MAX_IDENTITIES ? t('mail.settings.identityMax', { count: MAX_IDENTITIES }) : undefined} onClick={() => void add()}>
             {t('mail.settings.identityAdd')}
           </Button>
         ) : null
@@ -192,14 +221,24 @@ function SharedSending({ accounts }: Readonly<{ accounts: readonly MailAccount[]
   );
 }
 
+/** The footer added under every message; locked, it can't be left out of one. */
+interface FooterValue {
+  readonly html: string;
+  readonly text: string;
+  readonly locked?: boolean;
+}
+
+const NO_FOOTER: FooterValue = { html: '', text: '' };
+
 function CompanyFooter() {
-  const [footer] = useSetting<{ html: string; text: string } | null>('mail.company_signature');
-  const [draft, setDraft] = useState<{ html: string; text: string } | null>(null);
-  const value = draft ?? footer ?? { html: '', text: '' };
-  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(footer ?? { html: '', text: '' });
+  const [footer] = useSetting<FooterValue | null>('mail.company_signature');
+  const [draft, setDraft] = useState<FooterValue | null>(null);
+  const value = draft ?? footer ?? NO_FOOTER;
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(footer ?? NO_FOOTER);
   return (
     <div class="mail-settings-row">
-      <RichField label={t('mail.settings.footer')} hint={t('mail.settings.footerHint')} html={value.html} onChange={(html, text) => setDraft({ html: text.trim() ? html : '', text: text.trim() })} />
+      <RichField label={t('mail.settings.footer')} hint={t('mail.settings.footerHint')} html={value.html} onChange={(html, text) => setDraft({ ...value, html: text.trim() ? html : '', text: text.trim() })} />
+      <Check variant="switch" label={t('mail.settings.footerLocked')} description={t('mail.settings.footerLockedHint')} checked={!!value.locked} disabled={!value.text} onChange={(locked) => setDraft({ ...value, locked })} />
       <div class="mail-settings-row-actions">
         <Button
           size="sm"

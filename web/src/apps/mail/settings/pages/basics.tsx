@@ -5,6 +5,8 @@ import { t, useSetting } from '@shell';
 import { ChoiceSetting, NumberChoiceSetting, NumberSetting, saveSetting, SettingsGroup, SwitchSetting, toggleIn } from '../rows';
 import type { ListAction } from '../defs';
 import { plural } from '../../i18n';
+import { ListExtraSettings, ReorganiseArchive } from '../../list/settings';
+import { MailtoHandler } from '../../compose/mailto-handler';
 
 const LIST_ACTIONS: readonly ListAction[] = ['archive', 'delete', 'read', 'star', 'spam', 'tag', 'pin', 'snooze', 'move'];
 
@@ -18,18 +20,19 @@ export function ListPage() {
     <>
       <SettingsGroup title={t('mail.settings.group.list')}>
         <SwitchSetting setting="mail.conversations" label={t('mail.settings.conversations')} hint={t('mail.settings.conversationsHint')} />
-        <ChoiceSetting setting="mail.sort" label={t('mail.settings.sort')} options={options('mail.sort', ['newest', 'oldest', 'unread', 'starred', 'sender', 'subject', 'size'] as const)} />
+        <ChoiceSetting setting="mail.sort" label={t('mail.settings.sort')} options={[...options('mail.sort', ['newest', 'oldest', 'unread', 'starred', 'sender', 'subject', 'size'] as const), { value: 'custom', label: t('mail.sort.customMenu') }]} />
         <SwitchSetting setting="mail.sort_everywhere" label={t('mail.settings.sortEverywhere')} hint={t('mail.settings.sortEverywhereHint')} />
         <SwitchSetting setting="mail.group_by_date" label={t('mail.settings.groupByDate')} />
         <SwitchSetting setting="mail.unread_first" label={t('mail.settings.unreadFirst')} />
         <SwitchSetting setting="mail.pinned_on_top" label={t('mail.settings.pinnedOnTop')} />
+        <ListExtraSettings />
       </SettingsGroup>
       <SettingsGroup title={t('mail.settings.group.look')}>
         <ChoiceSetting setting="mail.density" label={t('mail.settings.density')} options={options('mail.settings.densityChoice', ['xcompact', 'compact', 'regular', 'comfortable', 'nopics'] as const)} />
         <ChoiceSetting setting="mail.row_shape" label={t('mail.settings.rowShape')} options={options('mail.settings.rowShapeChoice', ['stacked', 'oneline', 'columns'] as const)} />
         <SwitchSetting setting="mail.preview_text" label={t('mail.settings.previewText')} />
         <SwitchSetting setting="mail.tag_tint" label={t('mail.settings.tagTint')} hint={t('mail.settings.tagTintHint')} />
-        <ChoiceSetting setting="mail.panes" label={t('mail.settings.panes')} options={options('mail.settings.panesChoice', ['split', 'list'] as const)} />
+        <ChoiceSetting setting="mail.panes" label={t('mail.settings.panes')} options={options('mail.settings.panesChoice', ['split', 'bottom', 'list'] as const)} />
       </SettingsGroup>
       <SettingsGroup title={t('mail.settings.group.quickActions')} hint={t('mail.settings.quickActionsHint')}>
         <fieldset class="mail-settings-row mail-settings-checks">
@@ -83,11 +86,21 @@ export function ReadingPage() {
         <SwitchSetting setting="mail.reader_my_font" label={t('mail.settings.myFont')} hint={t('mail.settings.myFontHint')} />
         <SwitchSetting setting="mail.plain_view" label={t('mail.settings.plainView')} />
         <SwitchSetting setting="mail.mono_plain" label={t('mail.settings.monoPlain')} />
+        <ChoiceSetting setting="mail.reader_column" label={t('mail.settings.readerColumn')} options={options('mail.settings.readerColumnChoice', ['full', 'comfortable'] as const)} />
+        <SwitchSetting setting="mail.reader_my_colours" label={t('mail.settings.myColours')} hint={t('mail.settings.myColoursHint')} />
+        <SwitchSetting setting="mail.reader_still_images" label={t('mail.settings.stillImages')} hint={t('mail.settings.stillImagesHint')} />
+        <SwitchSetting setting="mail.reading_mask" label={t('mail.settings.readingMask')} hint={t('mail.settings.readingMaskHint')} />
+      </SettingsGroup>
+      <SettingsGroup title={t('mail.settings.group.readerTools')}>
+        <ChoiceSetting setting="mail.toolbar_position" label={t('mail.settings.toolbarPosition')} hint={t('mail.settings.toolbarPositionHint')} options={options('mail.settings.toolbarPositionChoice', ['top', 'bottom'] as const)} />
+        <SwitchSetting setting="mail.toolbar_labels" label={t('mail.settings.toolbarLabels')} />
+        <SwitchSetting setting="mail.quick_reply" label={t('mail.settings.quickReply')} hint={t('mail.settings.quickReplyHint')} />
+        <SwitchSetting setting="mail.reply_docked" label={t('mail.settings.replyDocked')} hint={t('mail.settings.replyDockedHint')} />
       </SettingsGroup>
       <SettingsGroup title={t('mail.settings.group.safety')}>
         <ChoiceSetting setting="mail.remote_images" label={t('mail.settings.remoteImages')} hint={t('mail.settings.remoteImagesHint')} options={options('mail.settings.remoteImagesChoice', ['ask', 'block', 'allow'] as const)} />
         <SwitchSetting setting="mail.link_check" label={t('mail.settings.linkCheck')} hint={t('mail.settings.linkCheckHint')} />
-        <ChoiceSetting setting="mail.receipts" label={t('mail.settings.receipts')} hint={t('mail.settings.receiptsHint')} options={options('mail.settings.receiptsChoice', ['ask', 'never'] as const)} />
+        <ChoiceSetting setting="mail.receipts" label={t('mail.settings.receipts')} hint={t('mail.settings.receiptsHint')} options={options('mail.settings.receiptsChoice', ['ask', 'always', 'never'] as const)} />
         <div class="mail-settings-row">
           <span class="mail-settings-label">{t('mail.settings.trusted')}</span>
           <p class="mail-settings-hint">{t('mail.settings.trustedHint')}</p>
@@ -97,6 +110,7 @@ export function ReadingPage() {
       <SettingsGroup title={t('mail.settings.group.tidying')}>
         <ChoiceSetting setting="mail.delete_mode" label={t('mail.settings.deleteMode')} options={options('mail.settings.deleteModeChoice', ['trash', 'trashRead', 'permanent'] as const)} />
         <ChoiceSetting setting="mail.archive_mode" label={t('mail.settings.archiveMode')} options={options('mail.settings.archiveModeChoice', ['single', 'year', 'month'] as const)} />
+        <ReorganiseArchive />
         <SwitchSetting setting="mail.snooze_unread" label={t('mail.settings.snoozeUnread')} />
       </SettingsGroup>
     </>
@@ -132,7 +146,8 @@ export function WritingPage() {
         <ChoiceSetting setting="mail.compose_size" label={t('mail.settings.size')} options={options('mail.settings.sizeChoice', ['small', 'normal', 'large'] as const)} />
         <ChoiceSetting setting="mail.compose_direction" label={t('mail.settings.direction')} options={options('mail.settings.directionChoice', ['auto', 'ltr', 'rtl'] as const)} />
         <ChoiceSetting setting="mail.compose_language" label={t('mail.settings.language')} hint={t('mail.settings.languageHint')} options={LANGUAGES.map((code) => ({ value: code, label: languageName(code) }))} />
-        <ChoiceSetting setting="mail.compose_window" label={t('mail.settings.composeWindow')} options={options('mail.settings.composeWindowChoice', ['docked', 'full'] as const)} />
+        <ChoiceSetting setting="mail.compose_window" label={t('mail.settings.composeWindow')} options={options('mail.settings.composeWindowChoice', ['docked', 'full', 'window'] as const)} />
+        <MailtoHandler />
       </SettingsGroup>
     </>
   );

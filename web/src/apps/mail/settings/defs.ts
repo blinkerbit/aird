@@ -29,6 +29,8 @@ export interface SavedSearch {
   /** Shown as an inbox tab (Primary, Promotions, …). */
   readonly tab?: boolean;
   readonly icon?: string;
+  /** Where it looks: 'everything' includes Junk and Trash; absent, all mail but those. */
+  readonly scope?: 'mail' | 'everything';
 }
 
 export interface MailTagDef {
@@ -99,6 +101,16 @@ export const MAIL_SETTINGS: readonly SettingDef[] = [
   { key: 'mail.plain_view', default: false, scope: 'device' },
   { key: 'mail.mono_plain', default: false, scope: 'device' },
   { key: 'mail.toolbar_labels', default: false, scope: 'device' },
+  // The reader's look, aids and tools (reader/**)
+  { key: 'mail.toolbar_position', default: 'top', scope: 'device' },
+  { key: 'mail.reply_docked', default: true, scope: 'device' },
+  { key: 'mail.quick_reply', default: true, scope: 'account' },
+  { key: 'mail.reader_column', default: 'full', scope: 'device' },
+  { key: 'mail.reader_my_colours', default: false, scope: 'device' },
+  { key: 'mail.reader_still_images', default: false, scope: 'device' },
+  { key: 'mail.reading_mask', default: false, scope: 'device' },
+  { key: 'mail.read_voice', default: '', scope: 'device' },
+  { key: 'mail.read_rate', default: 1, scope: 'device' },
   { key: 'mail.receipts', default: 'ask', scope: 'account' },
   { key: 'mail.link_check', default: true, scope: 'account' },
   // Writing
@@ -120,9 +132,15 @@ export const MAIL_SETTINGS: readonly SettingDef[] = [
   { key: 'mail.templates', default: [], scope: 'account' },
   { key: 'mail.recent_recipients', default: [], scope: 'account' },
   { key: 'mail.compose_window', default: 'docked', scope: 'device' },
+  /** Identities kept for replies only (not offered for new mail): account id → identity ids. */
+  { key: 'mail.reply_only', default: {}, scope: 'account' },
+  /** +tags sent from before, offered again in From. */
+  { key: 'mail.plus_tags', default: [], scope: 'account' },
   { key: 'mail.large_file_limit', default: 20, scope: 'account' },
   /** Shared mailboxes: account id → 'as' (send as the mailbox) or 'behalf' (on behalf of it). */
   { key: 'mail.send_mode', default: {}, scope: 'account' },
+  /** Out of office beyond the server's reply: account id → AwayPlan (settings/away-state.ts). */
+  { key: 'mail.away', default: {}, scope: 'account' },
   // Notices (read by the server too: MailNotifySettings in the wire schema)
   { key: 'mail.notifications', default: {}, scope: 'account' },
 ];

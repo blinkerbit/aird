@@ -38,6 +38,11 @@ export class DraftSaver {
     return this.#id;
   }
 
+  /** The account the draft is saved in. */
+  get account(): string {
+    return this.#account;
+  }
+
   /** The saves so far; before the first, the draft the composer started from. */
   #saves(): Promise<string | null> {
     this.#chain ??= Promise.resolve(this.#first);
@@ -100,11 +105,21 @@ export interface SendRequest {
   /** Send at this moment (ms) instead of now. */
   readonly sendAt: number | null;
   readonly label: string;
+  /** The SMTP sender, when From isn't the identity's own address (a +tag of it). */
+  readonly envelopeFrom?: string;
+  /** Ask for delivery reports (DSN: NOTIFY on each recipient, RET=HDRS). */
+  readonly dsn?: boolean;
+  /** Only over verified TLS all the way (REQUIRETLS, RFC 8689). */
+  readonly requireTls?: boolean;
+  /** More changes to the sent copy: a folder to file it in, tags. */
+  readonly file?: Readonly<Record<string, unknown>>;
 }
 
 export interface Sent {
   /** Take it back: within the undo seconds (or before a scheduled time), the message returns to Drafts. */
   readonly undo: () => Promise<void>;
+  /** Stop waiting out the undo seconds and send it at once (false: it had gone, or there was nothing to skip). */
+  readonly sendNow: () => Promise<boolean>;
   /** Settles once the server has the submission (or the timer). */
   readonly done: Promise<unknown>;
   /** The scheduled timer, when Aird's queue sends it. */
@@ -118,6 +133,18 @@ function holdParameters(later: number | null, undoSeconds: number, hold: number)
   if (later !== null) return { HOLDUNTIL: isoSeconds(later) };
   if (undoSeconds > 0 && hold > 0) return { HOLDFOR: String(undoSeconds) };
   return null;
+}
+
+type Parameters = Readonly<Record<string, string | null>> | null;
+
+/** The SMTP envelope: the sender with its hold, report and TLS options, and each recipient with its report option. */
+export function envelopeOf(draft: Draft, options: { readonly from?: string; readonly hold: Parameters; readonly dsn?: boolean; readonly requireTls?: boolean }): { mailFrom: { email: string; parameters: Parameters }; rcptTo: { email: string; parameters: Parameters }[] } {
+  const mailFrom: Record<string, string | null> = { ...options.hold, ...(options.dsn ? { RET: 'HDRS' } : {}), ...(options.requireTls ? { REQUIRETLS: null } : {}) };
+  const rcpt = options.dsn ? { NOTIFY: 'SUCCESS,FAILURE,DELAY' } : null;
+  return {
+    mailFrom: { email: options.from ?? draft.from.email, parameters: Object.keys(mailFrom).length ? mailFrom : null },
+    rcptTo: envelopeRecipients(draft).map((email) => ({ email, parameters: rcpt })),
+  };
 }
 
 function backToDrafts(account: string, emailId: string, boxes: Boxes, label: string): ChangeHandle {
@@ -143,43 +170,63 @@ export async function sendDraft(request: SendRequest): Promise<Sent> {
       key: `mail.send_later:${account}:${emailId}`,
       payload: { accountId: account, emailId, identityId: request.identityId, sendAt: isoSeconds(later), draftsMailboxId: boxes.drafts, ...(boxes.sent ? { sentMailboxId: boxes.sent } : {}) },
     });
-    return { timer, done: Promise.resolve(timer), undo: () => engine.http.del(`/api/timers/${encodeURIComponent(timer.id)}`).then(() => undefined) };
+    return { timer, done: Promise.resolve(timer), undo: () => engine.http.del(`/api/timers/${encodeURIComponent(timer.id)}`).then(() => undefined), sendNow: () => Promise.resolve(false) };
   }
 
-  const parameters = holdParameters(later, request.undoSeconds, hold);
   const clientHold = later === null && request.undoSeconds > 0 && hold <= 0 ? request.undoSeconds * 1000 : 0;
-  const onSent: Record<string, unknown> = { [`keywords/${KEYWORD.draft}`]: null, [`mailboxIds/${boxes.drafts}`]: null, ...(boxes.sent ? { [`mailboxIds/${boxes.sent}`]: true } : {}) };
-  const handle = engine.change({
-    ...whereOf(account, 'EmailSubmission'),
-    create: {
-      send: {
-        identityId: request.identityId,
-        emailId,
-        envelope: { mailFrom: { email: draft.from.email, parameters }, rcptTo: envelopeRecipients(draft).map((email) => ({ email, parameters: null })) },
+  const onSent: Record<string, unknown> = { [`keywords/${KEYWORD.draft}`]: null, [`mailboxIds/${boxes.drafts}`]: null, ...(boxes.sent ? { [`mailboxIds/${boxes.sent}`]: true } : {}), ...request.file };
+  const submit = (held: boolean) =>
+    engine.change({
+      ...whereOf(account, 'EmailSubmission'),
+      create: {
+        send: {
+          identityId: request.identityId,
+          emailId,
+          envelope: envelopeOf(draft, { from: request.envelopeFrom, hold: held ? holdParameters(later, request.undoSeconds, hold) : null, dsn: request.dsn, requireTls: request.requireTls }),
+        },
       },
-    },
-    args: { onSuccessUpdateEmail: { '#send': onSent } },
-    label: request.label,
-    ...(clientHold ? { holdMs: clientHold } : {}),
-  });
+      args: { onSuccessUpdateEmail: { '#send': onSent } },
+      label: request.label,
+      ...(held && clientHold ? { holdMs: clientHold } : {}),
+    });
+  const handle = submit(true);
   let submitted: string | null = null;
+  let finished = later !== null || request.undoSeconds <= 0;
   const done = handle.done.then((outcome) => {
     submitted = outcome.created.send ?? null;
     return outcome;
   });
   done.catch(() => undefined);
-  const undo = async () => {
-    if (!submitted) {
-      // Still held in the outbox: it never leaves.
+  if (!finished) setTimeout(() => (finished = true), request.undoSeconds * 1000);
+  /** Cancel what's waiting. */
+  const cancel = async (): Promise<void> => {
+    if (!submitted && (clientHold > 0 || !engine.status.value.online)) {
+      // Still in the outbox (held for undo, or waiting for the connection): taken out, it never leaves.
       await handle.undo();
       if (!submitted) return;
     }
-    // Held by the server: cancel the submission and bring the message back to Drafts.
-    const cancel = engine.change({ ...whereOf(account, 'EmailSubmission'), update: { [submitted]: { undoStatus: 'canceled' } }, label: request.label });
-    await cancel.done;
-    await backToDrafts(account, emailId, boxes, request.label).done;
+    // Held by the server (on its way there at most): cancel the submission. Undoing the change
+    // itself would delete the submission record, which doesn't stop it.
+    const id = submitted ?? (await done.then((outcome) => outcome.created.send ?? null, () => null));
+    if (id) await engine.change({ ...whereOf(account, 'EmailSubmission'), update: { [id]: { undoStatus: 'canceled' } }, label: request.label }).done;
   };
-  return { timer: null, done, undo };
+  const undo = async () => {
+    await cancel();
+    if (submitted) await backToDrafts(account, emailId, boxes, request.label).done;
+  };
+  const sendNow = async (): Promise<boolean> => {
+    if (finished) return false;
+    finished = true;
+    await cancel();
+    await submit(false).done;
+    return true;
+  };
+  return { timer: null, done, undo, sendNow };
+}
+
+/** Send a saved message at once (Scheduled's "Send now", after it's taken off the schedule). */
+export function sendSavedNow(account: string, emailId: string, identityId: string, boxes: Boxes, label: string): Promise<Sent> {
+  return scheduleSaved(account, emailId, identityId, Date.now(), boxes, 0, label);
 }
 
 /** Cancel a scheduled send (a held submission or a timer); the message goes back to Drafts. */

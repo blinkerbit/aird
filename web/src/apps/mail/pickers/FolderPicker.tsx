@@ -17,8 +17,13 @@ export interface FolderPickerProps {
   /** Folders that can't be picked (the one the mail is in). */
   readonly exclude?: ReadonlySet<string>;
   readonly confirmLabel?: string;
+  /** Offer the top level too (moving a folder), with this label; picking it gives TOP_LEVEL. */
+  readonly topLevel?: string;
   readonly onDone: (id: string | null) => void;
 }
+
+/** What the picker gives for "top level". */
+export const TOP_LEVEL = '';
 
 const RECENT = 'mail.recent_folders';
 
@@ -28,7 +33,7 @@ export function rememberFolder(account: string, id: string): void {
   void setSetting(RECENT, [key, ...recent.filter((item) => item !== key)].slice(0, 8));
 }
 
-export function FolderPicker({ title, set, exclude, confirmLabel, onDone }: Readonly<FolderPickerProps>) {
+export function FolderPicker({ title, set, exclude, confirmLabel, topLevel, onDone }: Readonly<FolderPickerProps>) {
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const [creating, setCreating] = useState(false);
@@ -99,6 +104,11 @@ export function FolderPicker({ title, set, exclude, confirmLabel, onDone }: Read
             setActive(0);
           }}
         />
+        {topLevel && !text.trim() ? (
+          <Button variant="ghost" icon="folder-tree" block class="mail-picker-top" onClick={() => onDone(TOP_LEVEL)}>
+            {topLevel}
+          </Button>
+        ) : null}
         <ul class="mail-picker-list" role="listbox" aria-label={confirmLabel ?? title}>
           {choices.map(({ box, recent: isRecent }, index) => (
             <li

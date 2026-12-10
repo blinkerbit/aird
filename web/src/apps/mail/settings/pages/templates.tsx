@@ -65,7 +65,7 @@ function TemplateEditor({ template, onDone }: Readonly<{ template: Template; onD
             onChange={(identityId) => patch({ identityId: identityId || undefined })}
           />
         ) : null}
-        <RichField label={t('mail.templates.body')} hint={t('mail.templates.fieldsHint', { fields: TEMPLATE_FIELDS.join(' ') })} html={draft.html} onChange={(html) => patch({ html })} />
+        <RichField label={t('mail.templates.body')} hint={t('mail.templates.fieldsHint', { fields: TEMPLATE_FIELDS.join(' '), example: '{{company|your company}}' })} html={draft.html} onChange={(html) => patch({ html })} />
         <Check label={t('mail.templates.favourite')} checked={!!draft.favourite} onChange={(favourite) => patch({ favourite })} />
       </div>
     </Dialog>

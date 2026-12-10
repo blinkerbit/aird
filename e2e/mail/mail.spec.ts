@@ -4,7 +4,7 @@
 // Each run tags its subjects, so mail from earlier runs never matches.
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { Person } from '../staging/kit';
-import { address, Jmap, L, newMailForEveryone, openMail, R, runTag } from './helpers';
+import { address, Jmap, L, newMailForEveryone, openMail, R, runTag, secondsFromNow } from './helpers';
 
 // One flow at a time: they share the seeded mailboxes. Mail moves between
 // real accounts here, and the server also runs production: allow minutes.
@@ -27,15 +27,8 @@ test.afterEach(async () => {
   await Promise.all(open.splice(0).map((context) => context.close()));
 });
 
-/**
- * Service workers are off for now: once sw.js controls a tab, its re-fetch of a
- * page load is sent as Sec-Fetch-Dest: empty, and the server answers a reload
- * of any new-app URL with 404 (reported to the foundation; remove when fixed).
- */
-const PAGE_CONTEXT = { serviceWorkers: 'block' } as const;
-
 async function personPage(browser: Browser, who: Person, url = '/mail'): Promise<Page> {
-  const context = await browser.newContext(PAGE_CONTEXT);
+  const context = await browser.newContext();
   open.push(context);
   const page = await context.newPage();
   await openMail(page, who, url);
@@ -231,6 +224,61 @@ test('the cached inbox shows within 300 ms of start', async ({ browser }, info) 
   console.log(`cached inbox on screen ${String(ms)} ms after the shell started`);
   expect(ms).not.toBeNull();
   expect(ms ?? Infinity).toBeLessThan(300);
+});
+
+/** Wait for a list row, reloading if the new mail hasn't shown yet. */
+async function rowFor(page: Page, subject: string): Promise<Locator> {
+  const row = page.getByRole('row').filter({ hasText: subject });
+  await expect(async () => {
+    if (!(await row.isVisible())) await page.reload();
+    await expect(row).toBeVisible({ timeout: 5000 });
+  }).toPass({ timeout: 60_000 });
+  return row;
+}
+
+test('a conversation reads oldest first, folding what was read before', async ({ browser }, info) => {
+  desktopOnly(info);
+  const tag = runTag();
+  const subject = `Thread check ${tag}`;
+  const ana = await personPage(browser, 'ana');
+  const mail = await Jmap.open(ana);
+  const inbox = (await mail.folder('inbox')) ?? '';
+  const ben = { name: 'Ben Thread', email: address('ben') };
+  const firstId = `first-${tag}@s3.staging.test`;
+  const first = await mail.plant(inbox, { from: ben, to: address('ana'), subject, text: 'The first message.', receivedAt: secondsFromNow(-120), read: true, messageId: firstId });
+  const second = await mail.plant(inbox, { from: ben, to: address('ana'), subject: `Re: ${subject}`, text: 'The second message.', receivedAt: secondsFromNow(-60), messageId: `second-${tag}@s3.staging.test`, inReplyTo: firstId });
+  expect(second.threadId, 'the server puts the reply in the same conversation').toBe(first.threadId);
+
+  await (await rowFor(ana, subject)).click();
+  const cards = ana.getByRole('article', { name: L('reader.messageFrom', { name: ben.name }) });
+  await expect(cards).toHaveCount(2);
+  // Oldest first: the earlier message, already read, folds to a line; the newest is open.
+  await expect(cards.first()).toHaveClass(/mail-card-folded/);
+  await expect(cards.first()).toContainText('The first message.');
+  await expect(cards.last()).not.toHaveClass(/mail-card-folded/);
+  // A folded message opens in place.
+  await cards.first().getByRole('button', { expanded: false }).click();
+  await expect(cards.first()).not.toHaveClass(/mail-card-folded/);
+});
+
+test('deleting the open message opens the next one in the list', async ({ browser }, info) => {
+  desktopOnly(info);
+  const tag = runTag();
+  const older = `Next up ${tag}`;
+  const newer = `Delete me ${tag}`;
+  const ana = await personPage(browser, 'ana');
+  const mail = await Jmap.open(ana);
+  const inbox = (await mail.folder('inbox')) ?? '';
+  const ben = { name: 'Ben', email: address('ben') };
+  await mail.plant(inbox, { from: ben, to: address('ana'), subject: older, text: 'Read me next.', receivedAt: secondsFromNow(-2) });
+  await mail.plant(inbox, { from: ben, to: address('ana'), subject: newer, text: 'Delete me first.', receivedAt: secondsFromNow(-1) });
+
+  await (await rowFor(ana, newer)).click();
+  await expect(ana.getByRole('heading', { name: newer })).toBeVisible();
+  await ana.getByRole('toolbar', { name: L('reader.toolbar') }).getByRole('button', { name: L('action.delete'), exact: true }).click();
+  // "After deleting, open the next message" is the default: the next one down the list.
+  await expect(ana.getByRole('heading', { name: older })).toBeVisible();
+  await expect(ana.getByRole('row').filter({ hasText: newer })).toHaveCount(0);
 });
 
 test('on a phone, the list opens a message and goes back', async ({ browser }, info) => {

@@ -1,13 +1,15 @@
 // What the message list asks the server for: one JMAP Email/query per account
 // (several for views across accounts), built from where Mail is, the search
-// typed and the person's list settings.
+// typed and the person's list settings. Sections above the rest of a list
+// (back from snooze, pinned, unread, the Inbox's kinds of mail) are the same
+// query narrowed by a filter each, so the server sorts and counts them.
 import type { Comparator, QuerySpec } from '@engine';
 import type { MessageKey } from '@contracts/ui';
 import { t } from '@shell';
 import type { MailTagDef, SavedSearch, SortChoice, SortLevel } from '../settings/defs';
 import type { MailRoute } from '../state/route';
-import type { CompileProblem, JmapFilter } from '../query/jmap';
-import { andFilters, compileMailText } from '../query/jmap';
+import type { CompileProblem, JmapFilter, MailQueryContext } from '../query/jmap';
+import { andFilters, compileMailText, mentionsFolder, namesFolder } from '../query/jmap';
 import type { MailAccount } from './accounts';
 import type { MailboxSet } from './mailboxes';
 import { mailboxName, mailboxPath } from './mailboxes';
@@ -23,6 +25,12 @@ export interface ListSettings {
   readonly pinnedOnTop: boolean;
   readonly savedSearches: readonly SavedSearch[];
   readonly tags: readonly MailTagDef[];
+  /** The Inbox in sections by kind of mail (People, Bills & receipts, …). */
+  readonly inboxSections?: boolean;
+  /** The Inbox in tabs: Primary, then the saved searches marked as tabs. */
+  readonly inboxTabs?: boolean;
+  /** Addresses of people the person knows (contacts, people written to), lower case: the People section. */
+  readonly people?: readonly string[];
 }
 
 export interface ListPart {
@@ -31,6 +39,16 @@ export interface ListPart {
   /** The folder these rows are listed from (moves act from it). */
   readonly folder: string | null;
 }
+
+/** The Inbox's kinds of mail, in the order a message is sorted into them (the rest are Updates). */
+export const CATEGORIES = ['invitations', 'people', 'bills', 'newsletters'] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+/** Sections above the rest of a list, in order. */
+export type ExtraSection = 'snoozed' | 'pinned' | 'unread' | Category;
+export type Section = ExtraSection | 'rest';
+
+export const isCategory = (section: string | null | undefined): section is Category => (CATEGORIES as readonly string[]).includes(section ?? '');
 
 export interface ListPlan {
   /** One per account; more than one merges by date. */
@@ -42,12 +60,14 @@ export interface ListPlan {
   readonly problems: readonly CompileProblem[];
   /** The plan shows search results. */
   readonly searching: boolean;
-  /** Extra filters for the "Pinned" and "Unread" sections above the rest. */
-  readonly sections: readonly ('pinned' | 'unread')[];
+  /** Sections above the rest (each the same query narrowed by its filter). */
+  readonly sections: readonly ExtraSection[];
   /** The folder's role, if it is one (sent and drafts show recipients). */
   readonly role: string | null;
   /** The account the plan lists from (the first part's). */
   readonly account: string | null;
+  /** Known people's addresses for the People section (empty without it). */
+  readonly people: readonly string[];
 }
 
 const DATE_DESC: Comparator = { property: 'receivedAt', isAscending: false };
@@ -99,6 +119,11 @@ export function tagResolver(tags: readonly MailTagDef[]): (name: string) => stri
     const found = tags.find((tag) => tag.name.toLowerCase() === wanted || tag.keyword.toLowerCase() === wanted);
     return found?.keyword ?? name.replace(/[^A-Za-z0-9_.-]/g, '_');
   };
+}
+
+/** What compiling a search needs in one account: its folders by name, and the tags. */
+export function queryContext(set: MailboxSet, tags: readonly MailTagDef[]): MailQueryContext {
+  return { mailbox: mailboxResolver(set), tag: tagResolver(tags), tagKeywords: tags.map((tag) => tag.keyword) };
 }
 
 interface Where {
@@ -156,10 +181,30 @@ function combinedBase(kind: string, set: MailboxSet): Base | null {
   }
 }
 
-function folderBase(route: MailRoute, set: MailboxSet): Base {
+/** The saved searches shown as Inbox tabs, when tabs are on (sections win when both are). */
+export function inboxTabs(settings: ListSettings): readonly SavedSearch[] {
+  return settings.inboxTabs && !settings.inboxSections ? settings.savedSearches.filter((saved) => saved.tab) : [];
+}
+
+function compileSaved(saved: SavedSearch, set: MailboxSet, settings: ListSettings): JmapFilter | null {
+  return compileMailText(saved.query, queryContext(set, settings.tags)).filter;
+}
+
+/** Primary: the Inbox without what the other tabs show. */
+function primaryFilter(set: MailboxSet, settings: ListSettings): JmapFilter | null {
+  const others = inboxTabs(settings)
+    .map((saved) => compileSaved(saved, set, settings))
+    .filter((filter): filter is JmapFilter => !!filter);
+  return others.length ? { operator: 'NOT', conditions: others } : null;
+}
+
+function folderBase(route: MailRoute, set: MailboxSet, settings: ListSettings): Base {
   const box = route.box ? set.byId.get(route.box) : set.byRole.get('inbox');
   const id = box?.id ?? route.box;
-  return { filter: id ? { inMailbox: id } : null, folder: id ?? null, title: box ? mailboxName(box) : t('mail.role.inbox'), role: box?.role ?? null };
+  // The Inbox with tabs lists Primary: what no other tab shows.
+  const primary = box?.role === 'inbox' ? primaryFilter(set, settings) : null;
+  const filter = id ? andFilters({ inMailbox: id }, primary) : null;
+  return { filter, folder: id ?? null, title: box ? mailboxName(box) : t('mail.role.inbox'), role: box?.role ?? null };
 }
 
 function viewBase(route: MailRoute, set: MailboxSet, settings: ListSettings): Base | null {
@@ -172,19 +217,29 @@ function viewBase(route: MailRoute, set: MailboxSet, settings: ListSettings): Ba
   if (view.startsWith('saved:') || view.startsWith('tab:')) {
     const saved = settings.savedSearches.find((item) => item.id === view.slice(view.indexOf(':') + 1));
     if (!saved) return null;
-    const compiled = compileMailText(saved.query, { mailbox: mailboxResolver(set), tag: tagResolver(settings.tags) });
+    const compiled = compileSaved(saved, set, settings);
     const inbox = view.startsWith('tab:') ? roleFilter(set, 'inbox') : null;
-    return { filter: andFilters(inbox, compiled.filter), folder: inbox ? (set.byRole.get('inbox')?.id ?? null) : null, title: saved.name, role: null };
+    // A saved search looks where it was saved to: all mail but Junk and Trash, or everything (an in: in it says itself).
+    const within = inbox ?? (namesFolder(saved.query) ? null : scopeFilter({ scope: saved.scope ?? 'mail' } as MailRoute, set, null));
+    return { filter: andFilters(within, compiled), folder: inbox ? (set.byRole.get('inbox')?.id ?? null) : null, title: saved.name, role: null };
   }
   return null;
 }
 
-/** The accounts a list shows: all of them for a combined view, else the route's (or the primary) one. */
-function chosenAccounts(route: MailRoute, accounts: readonly MailAccount[], combined: boolean): readonly MailAccount[] {
+/**
+ * The accounts a list shows: all of them for a combined view, else the route's
+ * (or the primary) one. A search of mail or of everything looks in every
+ * account (own, shared and group mailboxes), the route's first.
+ */
+function chosenAccounts(route: MailRoute, accounts: readonly MailAccount[], combined: boolean, everywhere: boolean): readonly MailAccount[] {
   if (combined) return accounts;
   const wanted = route.account ?? accounts.find((item) => item.isPrimary)?.id ?? accounts[0]?.id;
-  return accounts.filter((account) => account.id === wanted);
+  const own = accounts.filter((account) => account.id === wanted);
+  return everywhere && own.length ? [...own, ...accounts.filter((account) => account.id !== wanted)] : own;
 }
+
+/** A search that looks through every account: one of mail or everything, not of one folder or within a view. */
+const searchesEverywhere = (route: MailRoute): boolean => route.q.trim() !== '' && !route.view && route.scope !== 'folder';
 
 /** What planning each account's part needs. */
 interface Planning {
@@ -198,17 +253,20 @@ interface Planning {
 /** What one account's part lists before any search: a combined view, a tag or saved search, or a folder. */
 function baseOf(planning: Planning, set: MailboxSet): Base | null {
   if (planning.combined) return combinedBase(planning.combined, set);
-  return viewBase(planning.route, set, planning.settings) ?? folderBase(planning.route, set);
+  return viewBase(planning.route, set, planning.settings) ?? folderBase(planning.route, set, planning.settings);
 }
 
 /** A part's filter: its base, narrowed by the search when there is one; and the search terms the server can't use. */
 function partFilter(planning: Planning, set: MailboxSet, base: Base): { filter: JmapFilter | null; problems: readonly CompileProblem[] } {
   const { route, settings } = planning;
   if (!planning.searching) return { filter: base.filter, problems: [] };
-  const compiled = compileMailText(route.q, { mailbox: mailboxResolver(set), tag: tagResolver(settings.tags) });
+  const compiled = compileMailText(route.q, queryContext(set, settings.tags));
   // A view (a combined one too), or a search of this folder only, is searched
-  // as it is; other searches look through the whole search scope.
-  const within = route.scope === 'folder' || route.view ? base.filter : scopeFilter(route, set, base.folder);
+  // as it is; other searches look through the whole search scope, unless the
+  // search names a folder itself (in:trash looks in Trash).
+  let within: JmapFilter | null;
+  if (route.scope === 'folder' || route.view) within = base.filter;
+  else within = mentionsFolder(compiled.node, compiled.problems) ? null : scopeFilter(route, set, base.folder);
   return { filter: andFilters(within, compiled.filter), problems: compiled.problems };
 }
 
@@ -239,56 +297,117 @@ function planPart(planning: Planning, { account, set }: Where): PlannedPart | nu
   return { part: { account: account.id, spec: spec(account.id, filter, sort, settings.conversations), folder }, base, byDate: isDateSort(sort), problems };
 }
 
-/** The "Pinned" and "Unread" sections, above the rest of one inbox (not of search results). */
-function sectionsOf(settings: ListSettings, searching: boolean, parts: number, role: string | null): ('pinned' | 'unread')[] {
-  const sections: ('pinned' | 'unread')[] = [];
-  if (searching || parts !== 1 || role !== 'inbox') return sections;
+/** Most known people the People section asks about (a filter with more gets heavy). */
+export const MAX_PEOPLE = 200;
+
+/**
+ * The sections above the rest of a list: mail back from snooze (Inbox), pinned
+ * mail (every list, when pinned goes on top), then either the Inbox's kinds of
+ * mail or its unread mail.
+ */
+export function sectionsOf(settings: ListSettings, searching: boolean, role: string | null): ExtraSection[] {
+  // Search results keep pinned mail on top too, but nothing else.
+  const inbox = role === 'inbox' && !searching;
+  const sections: ExtraSection[] = [];
+  if (inbox) sections.push('snoozed');
   if (settings.pinnedOnTop) sections.push('pinned');
-  if (settings.unreadFirst) sections.push('unread');
+  if (inbox && settings.inboxSections) sections.push(...CATEGORIES.filter((kind) => kind !== 'people' || (settings.people?.length ?? 0) > 0));
+  else if (inbox && settings.unreadFirst) sections.push('unread');
   return sections;
 }
 
 /** The list for a route, or null until the folders it needs are known. */
 export function planList(route: MailRoute, accounts: readonly MailAccount[], sets: ReadonlyMap<string, MailboxSet>, settings: ListSettings): ListPlan | null {
   const combined = route.view?.startsWith('all:') ? route.view.slice(4) : null;
-  const chosen = chosenAccounts(route, accounts, !!combined);
+  const everywhere = searchesEverywhere(route);
+  const chosen = chosenAccounts(route, accounts, !!combined, everywhere);
   const places: Where[] = chosen.flatMap((account) => {
     const set = sets.get(account.id);
     return set && set.status !== 'loading' ? [{ account, set }] : [];
   });
-  // A combined view waits for the folders of every account.
-  if (!places.length || (combined && places.length < chosen.length)) return null;
+  // A combined view, or a search of every account, waits for the folders of each.
+  if (!places.length || ((combined || everywhere) && places.length < chosen.length)) return null;
   const planning: Planning = { route, settings, combined, searching: route.q.trim() !== '' };
-  const planned = places.map((place) => planPart(planning, place)).filter((item): item is PlannedPart => item !== null);
+  const all = places.map((place) => planPart(planning, place)).filter((item): item is PlannedPart => item !== null);
+  // A search of every account that names a folder looks only where there is one.
+  const found = everywhere ? all.filter((item) => !item.problems.some((problem) => problem.reason === 'unknownFolder')) : all;
+  const planned = found.length ? found : all.slice(0, 1);
   const last = planned.at(-1);
   if (!last) return null;
   const parts = planned.map((item) => item.part);
   // Each account's search has the same problems: the first ones found are shown.
   const problems = [...(planned.find((item) => item.problems.length)?.problems ?? [])];
-  // Title and role come from the last part (the same view in every account).
-  const { title, role } = last.base;
+  // Title and role come from the last part (the same view in every account);
+  // a search of every account is just search results.
+  const { title, role } = everywhere ? { title: t('mail.search.results'), role: null } : last.base;
   const { searching } = planning;
-  return { parts, byDate: last.byDate || parts.length > 1, title, problems, searching, sections: sectionsOf(settings, searching, parts.length, role), role, account: parts[0]?.account ?? null };
+  const sections = sectionsOf(settings, searching, role);
+  const people = sections.includes('people') ? (settings.people ?? []).slice(0, MAX_PEOPLE) : [];
+  return { parts, byDate: last.byDate || parts.length > 1, title, problems, searching, sections, role, account: parts[0]?.account ?? null, people };
+}
+
+// -- Section filters ------------------------------------------------------------
+
+const NEWSLETTER: JmapFilter = {
+  operator: 'OR',
+  conditions: [{ header: ['List-Id'] }, { header: ['List-Unsubscribe'] }, { hasKeyword: '$canunsubscribe' }],
+};
+
+const INVITATION: JmapFilter = {
+  operator: 'OR',
+  conditions: [{ subject: 'invitation' }, { header: ['Content-Class', 'calendarmessage'] }, { header: ['Sender', 'calendar-notification'] }],
+};
+
+/** Words bills, receipts and order notices put in their subjects. */
+export const BILL_WORDS = ['receipt', 'invoice', 'bill', 'payment', 'statement', 'order', 'transaction', 'purchase', 'refund', 'paid'] as const;
+
+const BILL: JmapFilter = { operator: 'OR', conditions: BILL_WORDS.map((word) => ({ subject: word })) };
+
+const not = (filter: JmapFilter): JmapFilter => ({ operator: 'NOT', conditions: [filter] });
+
+/** Mail from someone the person knows, not sent through a mailing list. */
+function peopleFilter(people: readonly string[]): JmapFilter {
+  const from: JmapFilter = people.length === 1 ? { from: people[0] } : { operator: 'OR', conditions: people.map((address) => ({ from: address })) };
+  return andFilters(from, not(NEWSLETTER)) ?? from;
+}
+
+/** What puts a message (or, with conversations, a conversation) in a section, and what keeps it out. */
+function sectionFilters(section: ExtraSection, threads: boolean, people: readonly string[]): { is: JmapFilter; isNot: JmapFilter } {
+  const keyword = (word: string) =>
+    threads ? { is: { someInThreadHaveKeyword: word }, isNot: { noneInThreadHaveKeyword: word } } : { is: { hasKeyword: word }, isNot: { notKeyword: word } };
+  switch (section) {
+    case 'snoozed':
+      return keyword(KEYWORD.wasSnoozed);
+    case 'pinned':
+      return keyword(KEYWORD.pinned);
+    case 'unread': {
+      // A conversation is unread while any of its messages is.
+      const readAll: JmapFilter = threads ? { allInThreadHaveKeyword: KEYWORD.seen } : { hasKeyword: KEYWORD.seen };
+      return { is: not(readAll), isNot: readAll };
+    }
+    case 'invitations':
+      return { is: INVITATION, isNot: not(INVITATION) };
+    case 'people': {
+      const filter = peopleFilter(people);
+      return { is: filter, isNot: not(filter) };
+    }
+    case 'bills':
+      return { is: BILL, isNot: not(BILL) };
+    default:
+      return { is: NEWSLETTER, isNot: not(NEWSLETTER) };
+  }
 }
 
 /**
- * The same query narrowed to one section ('pinned' or 'unread'), or with both
- * taken out ('rest'). With conversations on, a conversation is pinned when any
- * of its messages is, and unread while any of them is.
+ * The same query narrowed to one section, or with every section taken out
+ * ('rest'). A section leaves out what the ones before it show, so each
+ * message is listed once. With conversations on, a conversation is pinned
+ * when any of its messages is, and unread while any of them is.
  */
-export function sectionSpec(base: QuerySpec, section: 'pinned' | 'unread' | 'rest', sections: readonly ('pinned' | 'unread')[]): QuerySpec {
+export function sectionSpec(base: QuerySpec, section: Section, sections: readonly ExtraSection[], people: readonly string[] = []): QuerySpec {
   const threads = base.args?.collapseThreads === true;
-  const pinnedIs: JmapFilter = threads ? { someInThreadHaveKeyword: KEYWORD.pinned } : { hasKeyword: KEYWORD.pinned };
-  const pinnedNot: JmapFilter = threads ? { noneInThreadHaveKeyword: KEYWORD.pinned } : { notKeyword: KEYWORD.pinned };
-  const readAll: JmapFilter = threads ? { allInThreadHaveKeyword: KEYWORD.seen } : { hasKeyword: KEYWORD.seen };
-  const unreadAny: JmapFilter = { operator: 'NOT', conditions: [readAll] };
-  const parts: JmapFilter[] = [];
-  const pinned = sections.includes('pinned');
-  if (section === 'pinned') parts.push(pinnedIs);
-  if (section === 'unread') parts.push(unreadAny, ...(pinned ? [pinnedNot] : []));
-  if (section === 'rest') {
-    if (pinned) parts.push(pinnedNot);
-    if (sections.includes('unread')) parts.push(readAll);
-  }
+  const at = section === 'rest' ? sections.length : sections.indexOf(section);
+  const parts: JmapFilter[] = sections.slice(0, Math.max(0, at)).map((earlier) => sectionFilters(earlier, threads, people).isNot);
+  if (section !== 'rest') parts.push(sectionFilters(section, threads, people).is);
   return { ...base, filter: andFilters((base.filter as JmapFilter | undefined) ?? null, ...parts) ?? undefined };
 }

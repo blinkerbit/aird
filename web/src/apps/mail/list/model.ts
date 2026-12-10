@@ -3,18 +3,28 @@
 // functions, so grouping and folding are tested without a screen.
 import { addDays, compareDates, startOfWeek, todayIn, weekStartFor, zonedParts, formatLocale, localTimeZone } from '@lib/time';
 import type { PlainDate } from '@lib/time';
+import { isCategory, type Section } from '../data/list';
 
 export type DateGroup = 'today' | 'yesterday' | 'weekday' | 'lastWeek' | 'lastMonth' | 'older';
 
 export type ListItem =
-  | { readonly kind: 'header'; readonly key: string; readonly label: string; readonly count: number | null; readonly folded: boolean; readonly level: 'section' | 'group' }
+  | {
+      readonly kind: 'header';
+      readonly key: string;
+      readonly label: string;
+      readonly count: number | null;
+      readonly folded: boolean;
+      readonly level: 'section' | 'group';
+      /** The section a section heading starts. */
+      readonly section?: Section;
+    }
   | { readonly kind: 'row'; readonly key: string; readonly account: string; readonly id: string; readonly slot: number; readonly index: number; readonly expandable: boolean; readonly expanded: boolean }
   | { readonly kind: 'member'; readonly key: string; readonly account: string; readonly id: string; readonly parent: string; readonly last: boolean }
   | { readonly kind: 'hole'; readonly key: string; readonly slot: number; readonly position: number };
 
 export interface Slot {
   /** The section this slot fills: null for a plain list. */
-  readonly section: 'pinned' | 'unread' | 'rest' | null;
+  readonly section: Section | null;
   readonly account: string;
   readonly ids: readonly (string | undefined)[];
   readonly total: number | null;
@@ -40,7 +50,7 @@ export interface BuildOptions {
   readonly now?: number;
   readonly timeZone?: string;
   readonly weekStart?: number;
-  /** Merge slots by date (views across accounts). */
+  /** Merge slots by date (views across accounts), section by section. */
   readonly merge: boolean;
 }
 
@@ -115,20 +125,68 @@ function loadedPrefix(slot: Slot, index: number): { rows: Placed[]; holes: numbe
   return { rows, holes: Math.max(0, known - at) };
 }
 
-function pushHoles(items: ListItem[], slot: number, from: number, count: number): void {
-  for (let at = 0; at < count; at += 1) items.push({ kind: 'hole', key: `hole:${slot}:${from + at}`, slot, position: from + at });
+function pushHoles(items: ListItem[], slot: number, from: number, count: number, sectionKey: string | null): void {
+  for (let at = 0; at < count; at += 1) items.push({ kind: 'hole', key: `hole:${sectionKey ?? ''}${slot}:${from + at}`, slot, position: from + at });
 }
 
 /** Rows of several accounts merged newest first (only what is loaded can be placed). */
-function mergedRows(slots: readonly Slot[], options: BuildOptions): { rows: Placed[]; holes: number } {
-  const parts = slots.map(loadedPrefix);
+function mergedRows(slots: readonly { readonly slot: Slot; readonly index: number }[], options: BuildOptions): { rows: Placed[]; holes: number } {
+  const parts = slots.map(({ slot, index }) => loadedPrefix(slot, index));
   const rows = parts.flatMap((part) => part.rows);
   const at = (row: Placed) => options.facts(row.account, row.id)?.at ?? 0;
   rows.sort((a, b) => at(b) - at(a));
   return { rows, holes: parts.reduce((sum, part) => sum + part.holes, 0) };
 }
 
-const SECTION_LABEL: Readonly<Record<'pinned' | 'unread' | 'rest', string>> = { pinned: 'pinned', unread: 'unread', rest: 'rest' };
+interface Group {
+  readonly section: Section | null;
+  readonly slots: { readonly slot: Slot; readonly index: number }[];
+}
+
+/** Slots side by side in sections (one slot per account in each), in the order they came. */
+function groupSlots(slots: readonly Slot[]): Group[] {
+  const groups: Group[] = [];
+  slots.forEach((slot, index) => {
+    const group = groups.find((item) => item.section === slot.section);
+    if (group) group.slots.push({ slot, index });
+    else groups.push({ section: slot.section, slots: [{ slot, index }] });
+  });
+  return groups;
+}
+
+const sizeOf = (slot: Slot) => slot.total ?? slot.ids.length;
+
+/**
+ * A section's heading: its key (rows and groups under it are keyed by it too),
+ * and whether its rows show (not folded; an empty section above the rest gets
+ * no heading and takes no room).
+ */
+function sectionHeading(builder: Builder, group: Group, restLabel: string): { key: string | null; show: boolean } {
+  if (!group.section) return { key: null, show: true };
+  const key = `section:${group.section}:`;
+  const count = group.slots.reduce((sum, { slot }) => sum + sizeOf(slot), 0);
+  if (group.section !== 'rest' && count === 0) return { key, show: false };
+  const folded = builder.options.folded.has(key);
+  const label = builder.options.label(group.section === 'rest' ? restLabel : group.section);
+  builder.items.push({ kind: 'header', key, label, count, folded, level: 'section', section: group.section });
+  return { key, show: !folded };
+}
+
+/** A group's rows, then holes for the rows not loaded yet. */
+function pushGroupRows(builder: Builder, group: Group, sectionKey: string | null): void {
+  if (builder.options.merge) {
+    // Rows of every account interleave, so the position within a slot means nothing: -1.
+    const { rows, holes } = mergedRows(group.slots, builder.options);
+    pushRows(builder, rows.map((row) => ({ ...row, slot: -1 })), sectionKey);
+    pushHoles(builder.items, -1, rows.length, holes, sectionKey);
+    return;
+  }
+  for (const { slot, index } of group.slots) {
+    const { rows, holes } = loadedPrefix(slot, index);
+    pushRows(builder, rows, sectionKey);
+    pushHoles(builder.items, index, rows.length, holes, sectionKey);
+  }
+}
 
 export function buildItems(slots: readonly Slot[], options: BuildOptions): ListItem[] {
   const zone = options.timeZone ?? localTimeZone();
@@ -139,32 +197,31 @@ export function buildItems(slots: readonly Slot[], options: BuildOptions): ListI
     today: todayIn(zone, options.now ?? Date.now()),
     weekStart: options.weekStart ?? weekStartFor(formatLocale()),
   };
-  if (options.merge) {
-    const { rows, holes } = mergedRows(slots, options);
-    // Rows of every account interleave, so the position within a slot means nothing: -1.
-    pushRows(builder, rows.map((row) => ({ ...row, slot: -1 })), null);
-    pushHoles(builder.items, -1, rows.length, holes);
-    return builder.items;
-  }
-  // Section headers only when a Pinned or Unread section has mail: on its own,
+  // Section headers only when a section above the rest has mail: on its own,
   // "Everything else" is just the list.
-  const sectioned = slots.some((slot) => slot.section && slot.section !== 'rest' && (slot.total ?? slot.ids.length) > 0);
-  slots.forEach((slot, index) => {
-    const { rows, holes } = loadedPrefix(slot, index);
-    let sectionKey: string | null = null;
-    if (sectioned && slot.section) {
-      sectionKey = `section:${slot.section}:`;
-      const count = slot.total ?? rows.length + holes;
-      // An empty Pinned or Unread section takes no room.
-      if (slot.section !== 'rest' && count === 0) return;
-      const folded = options.folded.has(sectionKey);
-      builder.items.push({ kind: 'header', key: sectionKey, label: options.label(SECTION_LABEL[slot.section]), count, folded, level: 'section' });
-      if (folded) return;
-    }
-    pushRows(builder, rows, sectionKey);
-    pushHoles(builder.items, index, rows.length, holes);
-  });
+  const sectioned = slots.some((slot) => slot.section && slot.section !== 'rest' && sizeOf(slot) > 0);
+  // With the Inbox's kinds of mail, the rest are Updates.
+  const restLabel = slots.some((slot) => isCategory(slot.section)) ? 'updates' : 'rest';
+  for (const group of groupSlots(slots)) {
+    const heading = sectioned ? sectionHeading(builder, group, restLabel) : { key: null, show: true };
+    if (heading.show) pushGroupRows(builder, group, heading.key);
+  }
   return builder.items;
+}
+
+/**
+ * Where items first..last sit among the listed rows (loaded or not), counted
+ * from 1: "1–50" of "1–50 of 1,234". Null when no row is in that stretch.
+ */
+export function rowSpan(items: readonly ListItem[], first: number, last: number): { from: number; to: number } | null {
+  let before = 0;
+  let inside = 0;
+  items.forEach((item, at) => {
+    if (item.kind !== 'row' && item.kind !== 'hole') return;
+    if (at < first) before += 1;
+    else if (at <= last) inside += 1;
+  });
+  return inside ? { from: before + 1, to: before + inside } : null;
 }
 
 // ── One-time codes ─────────────────────────────────────────────────────────

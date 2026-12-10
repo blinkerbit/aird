@@ -10,8 +10,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "list/MailRow.test.tsx › marks a conversation with a reply being written as Draft"
     detail: |-
       - Conversations can be switched on or off.
       - A thread row shows the names and a count, and is bold if anything in it is unread.
@@ -22,8 +22,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "list/parts.test.ts › custom sort levels › reads and writes unread first and starred first as keyword sorts; data/list.test.ts › sorts other folders newest first unless asked to sort everywhere"
     detail: |-
       - Newest, oldest, unread first, starred first, sender, subject, size.
       - Custom sort with up to 3 levels, for the Inbox only or for every folder. (B, S)
@@ -32,8 +32,8 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/model.test.ts › groups by date within each section, keyed by the section"
     detail: |-
       - Today, Yesterday, the weekday, Last week, Last month, Older.
       - The groups fold, and pinned mail has its own group. (B)
@@ -42,32 +42,32 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/list.test.ts › lists the primary account's inbox, with its sections and sort"
     detail: above everything else, Gmail style. (B)
   - id: mail.1.density
     title: Density
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/heights.test.ts › row heights › agree for %s rows"
     detail: extra compact, compact, regular, regular without pictures, comfortable (2 preview lines). (B)
   - id: mail.1.row-shapes
     title: Row shapes
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/MailRow.test.tsx › shows the source folder in views across folders, with or without the preview line"
     detail: stacked, one line, or columns (From, Subject, Date, Size). (B)
   - id: mail.1.row-extras
     title: Row extras
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/MailRow.test.tsx › marks mail waiting to be sent, high priority, back from snooze and failing the sender check"
     detail: |-
       - Preview text.
       - Recipients in Sent and Drafts.
@@ -80,8 +80,9 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: "list/MailRow.test.tsx › ticks the row from its picture; list/parts.test.ts › takes a photo before a logo, and only pictures held in the card"
+    note: "BIMI and site icons need a server fetch with caching (server)"
     detail: |-
       - The contact's photo, else the BIMI logo, else the company favicon, else initials.
       - The picture doubles as the checkbox.
@@ -91,40 +92,40 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/MailRow.test.tsx › opens a file from its chip, and runs the quick actions; list/parts.test.ts › shows files as chips, not the pictures the body shows"
     detail: in rows, with a preview straight from the list. (B)
   - id: mail.1.one-time-codes
     title: One-time codes
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/model.test.ts › findCode › finds a one-time code, preferring six digits"
     detail: verification codes are detected and can be copied from the row; shown for 24 h. (B)
   - id: mail.1.counts
     title: Counts
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/parts.test.ts › says which rows are on screen, of how many; list/model.test.ts › counts where the rows on screen sit among all the rows"
     detail: such as "1–50 of 1,234"; screen readers hear when a folder has loaded. (B)
   - id: mail.1.hover-actions
     title: Hover actions
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/MailRow.test.tsx › opens a file from its chip, and runs the quick actions"
     detail: chosen by the user (delete, star, read, archive, tag, spam), inline or floating. (B)
   - id: mail.1.swipes
     title: Swipes
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/MailGrid.test.ts › rowSwiper › uses the swipe settings of now, not those of when the row first showed"
     detail: |-
       - Left and right are chosen by the user: archive, delete, read, star or spam.
       - A long press opens the menu. (B)
@@ -134,8 +135,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "list/everything.test.ts › pages through every id the query finds, up to the cap; list/actions.test.ts › Shift+J and Shift+K › tick the row under the cursor and reach out from it"
     detail: |-
       - Checkbox or picture; Ctrl and Shift ranges; Shift+J/K.
       - Select all, or "select all N in this folder" (up to 5,000, Stalwart's query cap). (B, S)
@@ -144,8 +145,8 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/mutate.test.ts › report phishing › is junk, said louder"
     detail: archive, delete, move, read/unread, tag (three-state), remove from this folder, spam/not
       spam, report phishing. (B)
   - id: mail.1.selection-view
@@ -153,16 +154,16 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/SelectionView.test.tsx › shows what can be done to several ticked rows, as large buttons"
     detail: the reading pane shows a grid of actions for the current selection. (B)
   - id: mail.1.right-click-menu
     title: Right-click menu
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/actions.test.ts › row menu › offers only real Mail actions, including the ones a row needs"
     detail: |-
       - Edit draft, reply, reply all, forward, edit as new, restore.
       - Archive, delete forever, move, copy to another mailbox or account.
@@ -175,16 +176,16 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "compose/send.test.ts › asks the server to hold the message until a later time; list/MailRow.test.tsx › marks mail waiting to be sent, high priority, back from snooze and failing the sender check"
     detail: reschedule, cancel and edit, or cancel the send. (B, S)
   - id: mail.1.move-menu
     title: Move menu
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/mutate.test.ts › transferTo › copies into another mailbox with tags but without notes, and Undo takes the copies back"
     detail: |-
       - Recent folders and a filter box.
       - Your own, shared and other accounts. (B)
@@ -193,8 +194,9 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/parts.test.ts › dragging rows › names the .eml after the subject, safely"
+    note: "several messages as one .zip needs a server endpoint (server)"
     detail: |-
       - Onto a folder to move, or onto a tag to apply it.
       - Out of the app as .eml (or .zip for several); onto a new tab for a link. (B)
@@ -203,32 +205,32 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "state/undo-history.test.ts › walks back the last ten actions, newest first"
     detail: an 8-second toast; Ctrl+Z walks back the last 10 actions. (B)
   - id: mail.1.pin
     title: Pin
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/list.test.ts › puts mail back from snooze on top of the Inbox, and pinned mail on top of every list and of search results"
     detail: ($pinned floats to the top) and **star** ($flagged). (B)
   - id: mail.1.mark-as-read
     title: Mark as read
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/helpers.test.ts › marks a reply answered and read, and archives it when the setting says so"
     detail: instantly, after 3 s, after 5 s, or never; also after replying. (B)
   - id: mail.1.delete
     title: Delete
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/delete.test.ts › asks before moving several to Trash, and does nothing when told no; data/mutate.test.ts › restores to the folders noted, or to the Inbox when they are gone"
     detail: |-
       - Mail goes to Trash, to Trash and marked read, or is deleted permanently.
       - Restore puts it back in its original folder.
@@ -238,24 +240,24 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/parts.test.ts › reorganising the archive › moves a message within the archive only, and only when it is elsewhere"
     detail: into one folder, or per year or per month; existing archives can be reorganised. (B)
   - id: mail.1.emptying
     title: Emptying
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/actions.test.ts › emptying › empties an ordinary folder into Trash, but not Trash, Junk or search results"
     detail: an empty Trash/Junk banner; empty a folder; empty every trash. (B)
   - id: mail.1.combined-views
     title: Combined views
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/list.test.ts › gathers combined views from every account"
     detail: >-
       - All inboxes, all sent, drafts, trash, archive, junk; optionally all mail, unread and
       starred.
@@ -266,8 +268,8 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/list.test.ts › lists Primary as the Inbox without what the tabs show; list/parts.test.ts › turns a tag into a search, quoting names with spaces"
     detail: "such as Primary and Promotions, based on a search or a tag. (B: a plugin there, built in
       here)"
   - id: mail.1.refreshing-and-loading
@@ -275,8 +277,8 @@ items:
     from: catalog 1. Mail list
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "list/actions.test.ts › refreshing › asks every query and folder again, and settles once the answers are in"
     detail: |-
       - Pull to refresh; F5 refreshes the data, not the page.
       - Infinite scroll and skeleton rows; folders already in the cache appear instantly. (B)
@@ -285,8 +287,9 @@ items:
     from: catalog 1. Mail list
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: "data/list.test.ts › puts mail back from snooze on top of the Inbox; list/parts.test.ts › lists mail back from snooze until it is read and left"
+    note: "other clients' snoozes need aird/next/mail/timers.py to set $wassnoozed on return (server)"
     detail: "until a chosen time, such as later today, tomorrow morning or next week; the mail returns
       to the top. (A: an Aird timer. Stalwart has a Snoozed folder role but no timer.)"
   - id: mail.1.inbox-sections
@@ -294,8 +297,8 @@ items:
     from: catalog 1. Mail list
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "data/list.test.ts › sorts kinds of mail by headers, subjects and known senders, each once; list/model.test.ts › heads each section with its count, skips empty ones, and calls the rest Updates after kinds of mail"
     detail: |-
       - People, Bills & receipts, Newsletters, Updates, Invitations.
       - Sorted by headers and by whether the sender is in your contacts.
@@ -305,32 +308,35 @@ items:
     from: catalog 1. Mail list
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "sidebar/Sidebar.test.tsx › mail sidebar › counts the unread mail a saved search finds, and opens it"
     detail: as smart folders in the sidebar, with unread counts. (New)
   - id: mail.2.panes
     title: Panes
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "e2e: on a phone, the list opens a message and goes back"
+    note: "the 'bottom' panes option needs an e2e (coordinator)"
     detail: split, list only, or bottom; full-screen reading with its own link. (B)
   - id: mail.2.after-delete-archive-or-move
     title: After delete, archive or move
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
+    status: doing
     test: null
+    note: "e2e \"deleting the open message opens the next one in the list\" is written but has not run on staging yet"
     detail: ", the next conversation opens. (B)"
   - id: mail.2.conversation-view
     title: Conversation view
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
+    status: doing
     test: null
+    note: "e2e \"a conversation reads oldest first, folding what was read before\" is written but has not run on staging yet; folding a long middle into \"N more\" has no test"
     detail: |-
       - Oldest first, with the newest and unread messages open.
       - Long runs fold into "Show N older".
@@ -340,16 +346,16 @@ items:
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/frame.test.ts › foldQuotes › folds Gmail's quoted history"
     detail: for Gmail, Apple, Outlook and plain ">" quotes. (B)
   - id: mail.2.remote-images
     title: Remote images
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/images.test.ts › remote images › “Always show” shows them, “Never show” never does, trusted or not; reader/sanitize.test.ts › cleanHtml › holds remote pictures back, counts them and leaves a placeholder"
     detail: |-
       - Ask, block or allow, plus "always trust this sender".
       - Blocked images stay hidden, including in quotes and when printing. (B)
@@ -359,8 +365,8 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: "reader/sanitize.test.ts › cleanHtml › shows remote pictures through the image proxy"
     detail: remote images are fetched through Aird without cookies or referrer, so senders can't see
       your IP. (B, A)
   - id: mail.2.safe-rendering
@@ -368,8 +374,8 @@ items:
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/sanitize.test.ts › cleanHtml › lets no script, handler or javascript: link through; reader/frame.test.ts › the reading frame stays safe › sandboxes the frame without scripts and sends no referrer"
     detail: |-
       - The mail is sanitised and shown in a sandboxed frame with no scripts and a strict CSP.
       - cid: images become blob URLs.
@@ -379,48 +385,50 @@ items:
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/frame.test.ts › dark mode › recolours light backgrounds dark and dark text light, keeping hues, instead of inverting"
     detail: recolours the mail instead of inverting it; each message has a light/dark toggle. (B)
   - id: mail.2.layout
     title: Layout
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/frame.test.ts › the look › sets a fixed-width font for plain text when asked"
     detail: fit wide messages, reading width, plain or formatted view, monospace plain text. (B)
   - id: mail.2.reading-aids
     title: Reading aids
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/mask.test.ts › reading mask › centres the band on the pointer; reader/frame.test.ts › the look › drops the sender layout in reader view, keeping words and pictures"
     detail: text size, "use my font and colours", reading mask, reader view, pause animated images. (B)
   - id: mail.2.read-aloud
     title: Read aloud
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/tools.test.ts › read aloud › carries on from the last word with a new voice and speed"
     detail: with highlighting, a choice of voice and speed. (B)
   - id: mail.2.translate
     title: Translate
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/translate.test.ts › translateDocument › translates text in place, keeping the spaces around it, and puts it back"
+    note: "uses the browser's on-device Translator; a LibreTranslate proxy for other browsers is a server need"
     detail: a message through a self-hosted LibreTranslate, with no outside service. (B; optional)
   - id: mail.2.header-badges
     title: Header badges
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/headers.test.ts › authentication results › calls a sender verified on a DMARC pass, or a DKIM pass for the From domain"
+    note: "BIMI needs a server verification result"
     detail: external sender, BIMI, sender check, importance. (B)
   - id: mail.2.details
     title: Details
@@ -428,8 +436,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "reader/details.test.ts › sender checks in plain words › explains each check with the domain it is about; reader/headers.test.ts › Received headers › reads the sending server, its reverse DNS, address, the receiver and the time"
     detail: |-
       - Reply-To, and the sent, received and delivered times.
       - SPF/DKIM/DMARC with explanations, from Stalwart's Authentication-Results.
@@ -440,16 +448,17 @@ items:
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/people.test.ts › person card › offers to add someone who isn’t in contacts"
+    note: "\"View contact\" needs a Contacts route (Contacts section)"
     detail: copy, new message, view or add contact, find emails from. (B)
   - id: mail.2.view-source
     title: View source
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "pickers/SourceDialog.test.tsx › show original › shows the headers and the body apart, and offers the .eml"
     detail: and **export .eml**. (B)
   - id: mail.2.attachments
     title: Attachments
@@ -457,8 +466,8 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: "reader/attachments-data.test.ts › attachments › shows real files, and pictures the body didn’t show; e2e: ana sends ben mail with attachments, and ben previews them"
     detail: |-
       - Tiles and thumbnails; rename.
       - Save to Aird Files; download all as a ZIP; save to a folder. (B, A)
@@ -468,8 +477,9 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: "reader/preview.test.ts › previews › previews pictures, PDFs, text, Markdown and attached messages only; e2e: ana sends ben mail with attachments, and ben previews them"
+    note: "audio, video and HTML previews left out (only safe types are previewed); Office and winmail.dat need server decoding"
     detail: |-
       - Images (zoom, rotate), PDF, audio, video, Markdown, text and code, HTML.
       - .eml, with "import to a folder".
@@ -480,8 +490,9 @@ items:
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/banners.test.ts › read receipts › names who asks for one"
+    note: "the receipt Send button needs MDN/send in the gateway allowlist and the jmap:mdn capability (foundation/server)"
     detail: >-
       - Unsubscribe in one click: the link is checked first; a mailto unsubscribe is sent from your
       account after you confirm.
@@ -496,8 +507,8 @@ items:
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/schema.test.ts › travel and order cards › reads a flight: number, airline, airports, times, seat and the manage link; reader/cards.test.ts › travel cards in the calendar › makes a flight an event at its own times, with the journey and booking"
     detail: |-
       - Flights, trains, buses, hotels, cars, events, restaurants, and parcels with tracking.
       - Add or update the calendar event.
@@ -508,8 +519,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "data/mutate.test.ts › report phishing › is junk, said louder; reader/sanitize.test.ts › cleanHtml › counts links that name one site and go to another"
+    note: "filter training from $junk/$notjunk (Stalwart config) and an ARF/abuse report endpoint (server)"
     detail: >-
       - Spam / not spam trains Stalwart's filter.
 
@@ -520,24 +532,24 @@ items:
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/tools.test.ts › printing › prints the headers, the body as shown and the files, with held-back pictures hidden"
     detail: with headers and the attachment list; Ctrl+P. (B)
   - id: mail.2.pop-out-windows
     title: Pop-out windows
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "state/windows.test.ts › opens a message in a window of its own; compose/Composer.test.tsx › minimises to the continue-draft bar, goes full screen, or pops out into a window of its own"
     detail: ", kept in sync with each other. (B)"
   - id: mail.2.navigation
     title: Navigation
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/nav.test.ts › position in the list › counts from one, out of the server’s total"
     detail: previous/next and "1 of N"; on phones a bottom bar with previous, reply, reply all, forward
       and next. (B)
   - id: mail.2.toolbar
@@ -545,16 +557,16 @@ items:
     from: catalog 2. Reading
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/reply.test.tsx › replying from the reader › offers a quick reply box that opens a reply to the newest message"
     detail: position and labels; quick reply box; docked reply. (B)
   - id: mail.2.invitations-from-outside-senders
     title: Invitations from outside senders
     from: catalog 2. Reading
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: "reader/ics.test.ts › reading iCalendar › reads an invitation: method, times, text, people and repeats"
     detail: an "Add to calendar" button. Stalwart adds invitations on its own only when the sender is
       local or in your contacts. (S caveat)
   - id: mail.2.turn-this-into
@@ -563,16 +575,17 @@ items:
     sources:
       - New
       - B
-    status: todo
-    test: null
+    status: done
+    test: "reader/turn-into.test.ts › turn into an event › makes a timed event in the person’s zone"
+    note: "task and chat message need the Tasks and Chat sections' APIs"
     detail: an event, a task or a chat message from any email. (New; B has "create event")
   - id: mail.2.plain-words-safety-notes
     title: Plain-words safety notes
     from: catalog 2. Reading
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "reader/sanitize.test.ts › cleanHtml › counts links that name one site and go to another; reader/details.test.ts › sender checks in plain words › explains each check with the domain it is about"
     detail: such as "first time this sender has written to you" and "this link goes to a different
       site". (New)
   - id: mail.3.rich-editor
@@ -580,8 +593,8 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/editor.test.ts › formats text: bold, headings, lists, alignment, colour and safe links only"
     detail: |-
       - Font sizes; bold, italic, underline, strikethrough; text colours.
       - Headings, lists, quotes, code, alignment, links.
@@ -591,24 +604,24 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/editor.test.ts › makes tables with lines that show in other mail apps, and row and colour tools; compose/paste.test.ts › folds Excel's class styling into each cell, and onto its text"
     detail: with row and column tools; pasting from Excel or Word keeps the styling. (B)
   - id: mail.3.inline-images
     title: Inline images
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/editor.test.ts › puts pictures in the text, with their alt text, and resize handles; compose/body.test.ts › sends the pictures in the text as cid: parts, and only those"
     detail: paste or drop, resize, add alt text. (B)
   - id: mail.3.plain-text
     title: Plain text
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/Composer.test.tsx › keeps what was typed when switching plain text to rich and back; compose/paste.test.ts › turns pasted bullets and numbers into lists"
     detail: plain-text mode for everything or for one message; paste as plain text; pasted bullets
       become lists. (B)
   - id: mail.3.defaults
@@ -616,16 +629,17 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/body.test.ts › writes in the font, size, direction and language set as defaults"
     detail: font and size, writing direction, writing language. (B)
   - id: mail.3.recipient-chips
     title: Recipient chips
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/Recipients.test.tsx › turns typed and pasted addresses into chips, each person once"
+    note: "a contact group as one chip needs groups from Contacts people search (Contacts)"
     detail: |-
       - Edit a chip, move it between To/Cc/Bcc, or drag it.
       - Pasted lists are split and de-duplicated.
@@ -636,8 +650,8 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: "compose/Recipients.test.tsx › offers people written to lately, then the shared mailboxes, by name or address"
     detail: from contacts, the directory (Aird users), recent recipients and shared-mailbox recipients.
       (B, A)
   - id: mail.3.mentions
@@ -645,24 +659,24 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/Composer.test.tsx › adds an @mentioned person to the message; compose/editor.test.ts › notices an @mention being typed"
     detail: add the person to the message. (B)
   - id: mail.3.priority
     title: Priority
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/model.test.ts › asks for a read receipt, sets the priority, and names the real sender of a shared address"
     detail: high, normal or low. (B)
   - id: mail.3.reply-rules
     title: Reply rules
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/model.test.ts › answers Reply-To, else the sender; Reply all adds the others but not me"
     detail: |-
       - Reply-To wins over From.
       - Reply all drops your own addresses, including +tags.
@@ -672,16 +686,16 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/model.test.ts › adds one Re: and removes the prefixes other mail apps add; compose/model.test.ts › quotes text and lists the forwarded headers"
     detail: "Re:/Fwd: in many languages; a quote header; the original is collapsed. (B)"
   - id: mail.3.forwarding
     title: Forwarding
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/prepare.test.ts › forwards inline with the files sent again, pictures in the text kept as they were; compose/prepare.test.ts › forwards several messages as attachments, one .eml each"
     detail: |-
       - Inline, which re-attaches the files.
       - As an attachment, including several mails in one.
@@ -691,16 +705,17 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/Composer.test.tsx › minimises to the continue-draft bar, goes full screen, or pops out into a window of its own; state/windows.test.ts › beside the list, or over the whole screen, as the setting says"
     detail: full screen, minimised to a "continue draft" bar, docked, or popped out. (B)
   - id: mail.3.drafts
     title: Drafts
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/Composer.test.tsx › saves 2 s after typing stops, and Discard throws the draft away with Undo; compose/send.test.ts › replaces the draft it started from, then each version with the next"
+    note: "saving on sign-out needs the shell to flush the outbox before wipe (foundation)"
     detail: |-
       - Saved 2 s after you stop typing, or with Ctrl+S.
       - Saved on close, with Undo on discard.
@@ -711,8 +726,8 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: "compose/Composer.test.tsx › attaches files from the device, refusing one over the server's upload limit; e2e: ana sends ben mail with attachments, and ben previews them"
     detail: |-
       - Size limits come from the server; upload progress with cancel; rename.
       - Attach from Aird Files without uploading again; a drop zone. (B, A)
@@ -721,16 +736,17 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/model.test.ts › notices an attachment mentioned in what was written, not in the quote; compose/checks.test.ts › asks about a missing subject, an empty message and a forgotten attachment"
     detail: ", with keywords in many languages. (B)"
   - id: mail.3.signatures
     title: Signatures
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/body.test.ts › puts the signature at the very end when asked"
+    note: "one company footer for everyone needs org-wide settings (foundation/server)"
     detail: |-
       - Text and HTML per address; a delimiter; placed below the quote; inserted automatically.
       - A company template with fields, locked or as a default, plus a disclaimer. (B)
@@ -738,8 +754,9 @@ items:
     title: Identities
     from: catalog 3. Writing and sending
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: "settings/pages/identities.test.ts › takes only my own addresses, each once; compose/helpers.test.ts › starts new mail from the first address that isn't kept for replies"
+    note: "a gateway guard on Identity/set is a server need"
     detail: |-
       - Name, Reply-To and automatic Bcc per address.
       - Addresses used only for replies; From follows the open mailbox. (B, S)
@@ -749,8 +766,8 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/helpers.test.ts › replies from the address the message was sent to, matched on +tags and Delivered-To; compose/model.test.ts › replies from the address the message came to, its +tag kept"
     detail: the one the mail was sent to, matched on To, Cc, Bcc, +tag or Delivered-To. (B)
   - id: mail.3.plus-addresses
     title: Plus addresses
@@ -758,8 +775,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "compose/model.test.ts › reads, adds and replaces a +tag; compose/send.test.ts › asks for delivery reports and verified TLS, and sends from a +tag"
     detail: send as you+tag@, with suggestions. (B, S)
   - id: mail.3.send-as-a-shared-or-group-mailbox
     title: Send as a shared or group mailbox
@@ -767,16 +784,16 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "compose/Composer.test.tsx › moves the draft when From moves to another account, without touching the other account's mail; compose/helpers.test.ts › goes out from the shared address, with me as the sender when it is set to \"on behalf of\""
     detail: ; the draft and the Sent copy stay in that mailbox. (B, S)
   - id: mail.3.checks-before-sending
     title: Checks before sending
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/Composer.test.tsx › stops for missing recipients without saving or sending anything; compose/checks.test.ts › asks about a missing subject, an empty message and a forgotten attachment"
     detail: >-
       - No subject, empty body, attachment mentioned but missing, leftover placeholders such as
       {{name}}, TODO or [CAPS].
@@ -790,8 +807,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "compose/send.test.ts › cancels the submission the server holds and puts the message back in Drafts; e2e: undo send keeps the message, and send later waits until cancelled"
     detail: |-
       - Off, 5, 10 or 30 seconds, using a real server hold (HOLDFOR).
       - "Send now" skips the wait. (B, S)
@@ -800,8 +817,8 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: "compose/helpers.test.ts › offers what is left of today, tomorrow, and Monday morning; compose/send.test.ts › keeps mail for later than the server holds in Aird's queue; Undo takes it off; e2e: undo send keeps the message, and send later waits until cancelled"
     detail: >-
       - Presets (this morning, this afternoon, tomorrow, Monday) or a custom time.
 
@@ -815,8 +832,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "compose/model.test.ts › asks for a read receipt, sets the priority, and names the real sender of a shared address"
+    note: "answering receipts needs MDN/send in the gateway (server)"
     detail: "ask for a read receipt; answer receipts with ask, always or never. (B, S: MDN/send)"
   - id: mail.3.delivery-reports-dsn
     title: Delivery reports (DSN)
@@ -824,32 +842,33 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "compose/send.test.ts › asks for delivery reports and verified TLS, and sends from a +tag"
     detail: and **REQUIRETLS** when asked for. (B, S)
   - id: mail.3.filing
     title: Filing
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/helpers.test.ts › marks a reply answered and read, and archives it when the setting says so; compose/send.test.ts › files the sent copy where asked, as it leaves Drafts"
     detail: archive after replying; file the reply and the original in a folder; tag while writing. (B)
   - id: mail.3.offline-outbox
     title: Offline outbox
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/Composer.test.tsx › without a connection, saves the draft and keeps the send for when it is back"
     detail: (B)
   - id: mail.3.templates
     title: Templates
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "compose/templates.test.tsx › shows the ones used lately first, searches all of them, and picks one"
+    note: "team and company templates need org-wide storage (server)"
     detail: |-
       - Name, category, subject, body, default recipients, identity, favourites.
       - Fields with defaults, such as {{name}} and the date.
@@ -860,8 +879,9 @@ items:
     from: catalog 3. Writing and sending
     sources:
       - B
-    status: todo
+    status: dropped
     test: null
+    note: "Aird has no self-hosted LanguageTool server or endpoint; the browser's own spellcheck is on in the writing language (server)"
     detail: through a self-hosted LanguageTool; only changed paragraphs are sent. (B; optional)
   - id: mail.3.mailto-links
     title: mailto links
@@ -869,16 +889,18 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: "compose/mailto-handler.test.tsx › asks the browser to open mailto: links as a new message here"
+    note: "the phone share sheet needs share_target in the web manifest (foundation)"
     detail: and the phone share sheet open a draft. (B, A)
   - id: mail.3.suggest-times
     title: Suggest times
     from: catalog 3. Writing and sending
     sources:
       - New
-    status: todo
+    status: dropped
     test: null
+    note: "needs Calendar free/busy and public booking pages, which don't exist yet (Calendar)"
     detail: insert free slots from your calendar; the recipient clicks one to book, with no account. (New)
   - id: mail.3.large-files
     title: Large files
@@ -886,16 +908,17 @@ items:
     sources:
       - New
       - A
-    status: todo
-    test: null
+    status: done
+    test: "compose/FilesPicker.test.ts › attaches what fits and sends the rest, and anything over the large-file size, as links"
+    note: "download count and a chosen password need the Files share API (Files)"
     detail: go as Aird share links with expiry, password and download count. (New, A)
   - id: mail.3.send-when-they-re-likely-awake
     title: Send when they're likely awake
     from: catalog 3. Writing and sending
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "compose/menus.test.ts › lists the presets, their morning when it is night for them"
     detail: ", in the recipient's time zone. (New)"
   - id: mail.3.follow-up-nudge
     title: Follow-up nudge
@@ -903,15 +926,16 @@ items:
     sources:
       - New
       - A
-    status: todo
-    test: null
+    status: done
+    test: "compose/send.test.ts › sets a reminder for when nobody has answered"
     detail: "\"remind me if there's no reply in 3 days\". (New, A)"
   - id: mail.3.sending-signed-or-encrypted-mail
     title: Sending signed or encrypted mail
     from: catalog 3. Writing and sending
     sources: []
-    status: todo
+    status: dropped
     test: null
+    note: "the catalog says S/MIME and PGP come later"
     detail: (S/MIME or PGP) comes later. Stalwart can already encrypt stored mail with your key (see
       section 10).
   - id: mail.4.free-text
@@ -919,8 +943,9 @@ items:
     from: catalog 4. Search
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: "search.test.ts › words in any language › looks for every word, and for words starting with what ends in *"
+    note: "searching From/To/Cc/Bcc/body/attachments is Stalwart's own search"
     detail: words are combined with AND; "phrases" and word* prefixes work. It looks in From, To, Cc,
       Bcc, Subject, the body **and attachments**. (S)
   - id: mail.4.attachment-text
@@ -928,16 +953,18 @@ items:
     from: catalog 4. Search
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: "search.test.ts › words in any language › sends words and phrases in any script to the server as typed"
+    note: "reading text inside attachments is Stalwart's"
     detail: is searched inside PDF, Word, Excel, PowerPoint, OpenDocument, EPUB and RTF. (S)
   - id: mail.4.languages
     title: Languages
     from: catalog 4. Search
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: "search.test.ts › words in any language › sends words and phrases in any script to the server as typed"
+    note: "language detection and stemming are Stalwart's"
     detail: the language is detected and words are stemmed (Tamil included); a prefix such as `ta:`
       forces a language. (S)
   - id: mail.4.highlighted-snippets
@@ -946,8 +973,8 @@ items:
     sources:
       - S
       - B
-    status: todo
-    test: null
+    status: done
+    test: "query/search.test.ts › highlighted snippets › splits the server snippet at its marks, as text"
     detail: (SearchSnippet). (S, B)
   - id: mail.4.operators-in-the-mail-search-box
     title: Operators in the mail search box
@@ -955,8 +982,8 @@ items:
     sources:
       - S
       - New
-    status: todo
-    test: null
+    status: done
+    test: "query/search.test.ts › mail search operators › reads every operator of the mail search box; query/SearchBox.test.tsx › mail search box › keeps what is typed and searches it on Enter"
     detail: |-
       (Bulwark's mail search has none):
       - `from:` `to:` `cc:` `bcc:` `subject:` `body:`
@@ -973,8 +1000,8 @@ items:
     from: catalog 4. Search
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "query/SearchBox.test.tsx › mail search box › opens the search options; query/search.test.ts › search options form"
     detail: |-
       that writes the same query
       - Chips: unread, starred, attachments, no tags.
@@ -984,8 +1011,8 @@ items:
     from: catalog 4. Search
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "query/search.test.ts › where a search looks › searches every mailbox (own, shared, group), Junk and Trash left out"
     detail: all folders except Spam and Trash, all folders, or this folder; shared and group mailboxes
       included. (B)
   - id: mail.4.suggestions
@@ -993,8 +1020,8 @@ items:
     from: catalog 4. Search
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "query/search.test.ts › recent and saved searches › keeps recent searches newest first, once each, up to the limit"
     detail: recent searches and people. (B)
   - id: mail.4.search-everything
     title: Search everything
@@ -1002,8 +1029,9 @@ items:
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: done
+    test: "search.test.ts › mail in the command bar › asks every mail account, their own first"
+    note: "contacts, events, files, lists and chats need those sections' command-bar search (other sections)"
     detail: mail, contacts, events, files, lists and chats from one box. (B covers mail, contacts,
       events and files; A)
   - id: mail.4.saved-searches
@@ -1011,24 +1039,25 @@ items:
     from: catalog 4. Search
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "query/SearchBox.test.tsx › search bar › takes one filter out, saves, makes a rule and clears; sidebar/Sidebar.test.tsx › mail sidebar › counts the unread mail a saved search finds, and opens it"
     detail: as smart folders. (New)
   - id: mail.4.search-rule
     title: Search → rule
     from: catalog 4. Search
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "query/SearchBox.test.tsx › search bar › takes one filter out, saves, makes a rule and clears"
     detail: '"do this to mail like this from now on". (New)'
   - id: mail.4.offline-search
     title: Offline search
     from: catalog 4. Search
     sources:
       - B
-    status: todo
+    status: dropped
     test: null
+    note: "the engine has no public way to search the cached mail on the device or check text conditions locally (foundation: engine search over cached Email records)"
     detail: of cached mail. (B)
   - id: mail.5.conditions
     title: Conditions
@@ -1036,8 +1065,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "query/rules.test.ts › compileRule › reads text fields, with domains, wildcards and exact phrases"
+    note: "envelope/Delivered-To, date windows and regex need a Stalwart probe of x:MailRule (server)"
     detail: |-
       - From, To or Cc: contains, is, starts or ends with, matches, or domain.
       - Subject, any header, body, size.
@@ -1050,8 +1080,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "settings/rules-page.test.tsx › Keep out of Junk › marks the message not spam and keeps it in the Inbox, and reads back the same way"
     detail: |-
       - Mark read, star, add tags, copy to, move to.
       - Forward, keeping a copy if wanted; Stalwart allows 1 forward address.
@@ -1061,24 +1091,24 @@ items:
     from: catalog 5. Rules, blocking and spam
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "settings/rules-page.test.tsx › Rules page › lists the rules in order; the switch turns one off, and Duplicate saves a copy at the end; data/rules.test.ts › countMatches › counts each searchable rule outside the skipped folders, sixteen to a request"
     detail: drag to reorder, an on/off switch, undo on delete, a live count of matching mail. (B)
   - id: mail.5.apply-to-existing-mail
     title: Apply to existing mail
     from: catalog 5. Rules, blocking and spam
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/rules.test.ts › runOnExisting › moves, copies and changes keywords on matching mail outside the skipped folders"
     detail: new mail only, one folder, or all mail. (B)
   - id: mail.5.quick-rules-from-a-message
     title: Quick rules from a message
     from: catalog 5. Rules, blocking and spam
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "settings/rules-page.test.tsx › Rules page › offers rules like a message: its sender, their domain, the mailing list or the subject (?like=)"
     detail: always move from this sender, domain or list; always mark read; always tag; block the
       sender. (B)
   - id: mail.5.raw-sieve-editor
@@ -1087,24 +1117,25 @@ items:
     sources:
       - B
       - S
-    status: todo
+    status: dropped
     test: null
+    note: "a hand-edited script can't live beside Stalwart's managed script: saving one switches the rules, the reply and the sender lists off, and the gateway's SieveScript/set may not activate scripts; read-only views remain (another app's script, and \"Show as Sieve\")"
     detail: with validation, for advanced users. (B, S)
   - id: mail.5.rules-written-by-other-apps
     title: Rules written by other apps
     from: catalog 5. Rules, blocking and spam
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "settings/rules-page.test.tsx › Rules page › brings another app's filters over, and says when they still run instead; data/sieve.test.ts › importSieve › imports a filter with its folder, skipping require and comments"
     detail: are shown and kept. (B)
   - id: mail.5.storage
     title: Storage
     from: catalog 5. Rules, blocking and spam
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: "data/rules.test.ts › createRules › makes several rules in one request, and names the ones the server turned down with its reason; data/senders.test.ts › the lists › adds each entry once, in lower case, and takes it off again"
     detail: "rules, vacation and the sender lists live together in Stalwart's \"managed\" script,
       through x:MailRule, x:BlockedSender and x:SafeSender. (S; to decide: Stalwart's rule objects
       or our own generated Sieve)"
@@ -1114,8 +1145,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "settings/away.test.ts › applying a plan › replies to colleagues only, sends new mail to the deputy, and blocks the calendar; settings/away-banner.test.tsx › Out of office banner › says you're out of office until when"
+    note: "audience rules switch while an Aird page is open; exact timing needs a server timer; company templates need an org store"
     detail: |-
       - Dates, subject, rich or plain text.
       - Reply to everyone, internal senders only, or external only.
@@ -1125,8 +1157,9 @@ items:
     from: catalog 5. Rules, blocking and spam
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "settings/away.test.ts › applying a plan › makes the rules switched off for a later absence, then switches them on at the start and removes them at the end"
+    note: "same server timer need"
     detail: to a deputy, only during the absence. (B)
   - id: mail.5.blocked-and-safe-senders
     title: Blocked and safe senders
@@ -1134,8 +1167,8 @@ items:
     sources:
       - S
       - New
-    status: todo
-    test: null
+    status: done
+    test: "data/senders.test.ts › what the page takes › reads addresses and domains, written either way, and names what it cannot read"
     detail: lists of addresses and domains, with a settings page (Bulwark has no page for this). (S, New)
   - id: mail.5.spam-not-spam
     title: Spam / not spam
@@ -1143,16 +1176,16 @@ items:
     sources:
       - S
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/mutate.test.ts › markJunk › moves to Junk and back, training the filter; settings/rules-page.test.tsx › Keep out of Junk › marks the message not spam and keeps it in the Inbox, and reads back the same way"
     detail: trains Stalwart's classifier; the spam score is shown. (S, B)
   - id: mail.5.rule-templates
     title: Rule templates
     from: catalog 5. Rules, blocking and spam
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "settings/rules-page.test.tsx › Ready-made rules › asks for the accountant's address, and won't take one that isn't"
     detail: "\"newsletters to Read later\", \"bills → tag and remind\", \"kids' safe mode\", \"copy
       invoices to the accountant\". (New)"
   - id: mail.5.rule-import-export-and-duplicate
@@ -1160,16 +1193,16 @@ items:
     from: catalog 5. Rules, blocking and spam
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "settings/rules-page.test.tsx › Rule files › carry each folder by its path, and land in the folders of the same name in another account"
     detail: (New)
   - id: mail.6.tags
     title: Tags
     from: catalog 6. Tags and folders
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "sidebar/Sidebar.test.tsx › mail sidebar › shows tags as each is set to, nested, with unread counts; settings/pages/tags.test.tsx › tags page › sorts the tags A to Z"
     detail: |-
       - Name, colour (palette or hex), parent (nesting with /).
       - In the sidebar: show, show if unread, or hide.
@@ -1179,16 +1212,17 @@ items:
     from: catalog 6. Tags and folders
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "settings/pages/tags.test.tsx › tags page › finds labels other apps left on mail and makes one a tag, keeping its mail"
+    note: "looks through the newest 500 messages in each mailbox"
     detail: can be found and turned into tags; renaming a tag moves its mail across. (B)
   - id: mail.6.tag-picker
     title: Tag picker
     from: catalog 6. Tags and folders
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "pickers/TagPicker.test.tsx › tag picker"
     detail: with a filter, three states and inline "new tag"; badges or lettered dots that are safe for
       colour blindness. (B)
   - id: mail.6.sidebar-tag-views
@@ -1196,8 +1230,8 @@ items:
     from: catalog 6. Tags and folders
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "sidebar/Sidebar.test.tsx › mail sidebar › shows tags as each is set to, nested, with unread counts; sidebar/Sidebar.test.tsx › mail sidebar › tags the mail dropped on a tag"
     detail: with counts; drop mail on a tag. (B)
   - id: mail.6.shared-tags
     title: Shared tags
@@ -1205,8 +1239,9 @@ items:
     sources:
       - B
       - S
-    status: todo
+    status: dropped
     test: null
+    note: "Stalwart's metadata can't be reached over JMAP, so group mailboxes can't share tag names and colours; keywords on group mail are shared already (server: storage for tag names and colours in group mailboxes)"
     detail: in group mailboxes, stored in Stalwart metadata. (B, S)
   - id: mail.6.folders
     title: Folders
@@ -1214,8 +1249,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "data/folders.test.ts › nesting folders › nests ten levels deep unless the server says otherwise, never inside itself; sidebar/Sidebar.test.tsx › mail sidebar › drags a folder into another"
+    note: "drag sets draggable on the kit Tree's rows by hand (kit: drag-and-drop in Tree)"
     detail: |-
       - Create, nest (10 levels), rename.
       - Delete, except protected role folders.
@@ -1226,8 +1262,8 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "sidebar/Sidebar.test.tsx › mail sidebar › keeps compact mode and what a folder counts in the sidebar settings"
     detail: a counter style per folder; hide unsubscribed folders. (B, S)
   - id: mail.6.folder-menu
     title: Folder menu
@@ -1235,8 +1271,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "sidebar/sidebar-parts.test.tsx › a folder's menu › offers everything for a folder of your own; data/folders.test.ts › work on all of a folder's mail › marks a folder and its subfolders read"
+    note: "adding a person to a share needs the server to list people (server)"
     detail: |-
       - Mark all read (with subfolders), new subfolder.
       - Share as read only, read & write, manager or custom rights.
@@ -1246,8 +1283,8 @@ items:
     from: catalog 6. Tags and folders
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: "data/mailboxes.test.ts › standard folders"
     detail: Inbox, Drafts, Sent, Trash, Junk, Archive, plus Important, Memos, Scheduled and Snoozed. (S)
   - id: mail.6.one-tag-across-apps
     title: One tag across apps
@@ -1255,8 +1292,9 @@ items:
     sources:
       - New
       - A
-    status: todo
+    status: dropped
     test: null
+    note: "there is no shared tag store or tag page across apps; Mail tags are JMAP keywords plus the mail.tags setting (foundation: a tag store shared across apps)"
     detail: |-
       - The same tag works on mail, events, contacts, list items and files.
       - A tag page gathers everything with that tag. (New, A: Aird already has user tags for files.)
@@ -1265,8 +1303,8 @@ items:
     from: catalog 6. Tags and folders
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "sidebar/Sidebar.test.tsx › mail sidebar › pins favourite folders, tags and saved searches at the top"
     detail: (New)
   - id: mail.9.one-sidebar
     title: One sidebar
@@ -1274,16 +1312,16 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "sidebar/Sidebar.test.tsx › mail sidebar › puts own, shared and group mailboxes in one sidebar, in the chosen order, shared ones hideable"
     detail: for your own, shared and group mailboxes; hide or reorder the shared ones; compact mode. (B, S)
   - id: mail.9.combined-inbox
     title: Combined inbox
     from: catalog 9. Accounts, sharing and teams
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "data/list.test.ts › gathers combined views from every account; sidebar/Sidebar.test.tsx › mail sidebar › puts own, shared and group mailboxes in one sidebar, in the chosen order, shared ones hideable"
     detail: across all of them. (B)
   - id: mail.9.delegates-page
     title: Delegates page
@@ -1291,8 +1329,9 @@ items:
     sources:
       - B
       - S
-    status: todo
+    status: dropped
     test: null
+    note: "needs a delegation API: principal lookup and shareWith grants for mail, calendar and contacts through the gateway, plus a \"who has access\" read (server/foundation)"
     detail: >-
       - Give someone your mail (all of it or the Inbox only), calendar and contacts, as read or read
       & write, in one step.
@@ -1303,16 +1342,18 @@ items:
     from: catalog 9. Accounts, sharing and teams
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: "settings/sharing.test.tsx › Send on behalf of › names me as the Sender of mail from a shared mailbox set to \"on behalf of\""
+    note: "Stalwart accepting Sender ≠ From needs a staging e2e"
     detail: someone who delegated to you; Bulwark lacks this. (New; first check Stalwart's identity rules.)
   - id: mail.9.team-mailboxes
     title: Team mailboxes
     from: catalog 9. Accounts, sharing and teams
     sources:
       - B
-    status: todo
+    status: dropped
     test: null
+    note: "assignees, done/reopen, notes with @mentions and the tabs all need a server store; aird has none (server)"
     detail: |-
       - Assign and unassign, several assignees, done and reopen.
       - Notes with @mentions.
@@ -1323,8 +1364,9 @@ items:
     sources:
       - New
       - A
-    status: todo
-    test: null
+    status: done
+    test: "tests/next/test_next_socket.py › test_presence_goes_to_everyone_else_following; tests/next/mail/test_live.py › test_topic_area_authorises_only_reachable_accounts"
+    note: "composer display is compose's — verify at review"
     detail: such as "Ravi is replying", through Aird's live connection. (New, A)
   - id: mail.9.internal-notes-thread
     title: Internal notes thread
@@ -1332,16 +1374,17 @@ items:
     sources:
       - New
       - A
-    status: todo
+    status: dropped
     test: null
+    note: "needs a Chat thread tied to one email plus an action from the reader; there is no chat section in this worktree (Chat section)"
     detail: on any email, through Aird chat. (New, A)
   - id: mail.9.mailboxes-are-created-only-by-aird
     title: Mailboxes are created only by Aird
     from: catalog 9. Accounts, sharing and teams
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: "settings/sharing.test.tsx › Mailboxes are made only by Aird › tells a person the gateway has no mailbox for that they don't have one yet; tests/next/mail/test_gateway.py › test_people_without_a_mailbox"
     detail: (an existing rule). (A)
   - id: mail.11.import-mail
     title: Import mail
@@ -1349,8 +1392,9 @@ items:
     sources:
       - B
       - S
-    status: todo
-    test: null
+    status: done
+    test: "settings/io-run.test.ts › importMessages › counts each message on its own, keeps the refused ones, and retries only those next time; workers/mail-io.worker.test.ts › reads a picked file and hands the messages back without copying them"
+    note: ".pst isn't read"
     detail: |-
       - .eml, .zip, .mbox and Outlook .pst (processed in a worker).
       - Resumable, and paced to Stalwart's limit of 1,000 uploads or 50 MB per hour.
@@ -1361,30 +1405,33 @@ items:
     sources:
       - New
       - A
-    status: todo
+    status: dropped
     test: null
+    note: "needs a server IMAP import job; the browser can't reach IMAP. Google Takeout .mbox and .zip of .eml import work now (server: IMAP import)"
     detail: over IMAP; Bulwark lacks this. (New, A)
   - id: mail.11.export-mail
     title: Export mail
     from: catalog 11. Import and export
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "settings/io-run.test.ts › export › pages through all the mail, oldest first, writing each message as it comes; workers/mail-io.test.ts › writing a message at a time › switches to ZIP64 records past the limits, and reads the result back"
     detail: a folder or the whole account, as mbox or a ZIP of .eml files. (B)
   - id: mail.11.other-exports
     title: Other exports
     from: catalog 11. Import and export
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "settings/io-run.test.ts › export › writes a spreadsheet: a header, then one quoted, formula-safe line per message"
+    note: "CSV only; .ics and .vcf come from Calendar and Contacts"
     detail: .ics, .vcf, CSV, settings, templates. (B)
   - id: mail.11.open-files-from-the-device
     title: Open files from the device
     from: catalog 11. Import and export
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: "settings/open-file.test.tsx › Open a message file › has the server read it, keeps nothing, and shows it under its subject"
+    note: ".eml only; .ics and .vcf need the Calendar and Contacts viewers"
     detail: .eml, .ics and .vcf. (B)

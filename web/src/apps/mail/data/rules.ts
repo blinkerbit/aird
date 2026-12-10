@@ -2,9 +2,12 @@
 // have no /changes, so the page re-reads the list after each change.
 //
 // One Sieve script runs per account. Rules are Stalwart's "managed" script;
-// an older mail app may have its own script active instead, and saving a rule
-// would switch that one off. So while another script is active, rules are
-// shown read only, with a one-time import of what that script does.
+// an older mail app may have its own script active instead. Creating a rule
+// makes Stalwart run "managed" and switch the other script off (day-one
+// finding (c), aird/next/mail/README.md), and nothing here can switch a
+// script on or off by itself (the gateway refuses it). So while another
+// script is active, rules are shown read only, with a one-time import of what
+// that script does; afterwards the page checks which script really runs.
 import { signal } from '@preact/signals';
 import { getEngine } from '@engine';
 import type { JmapFilter } from '../query/jmap';
@@ -14,6 +17,7 @@ import { applyUpdates, type Done } from './mutate';
 import { loadRecords } from './load';
 import { MEMBER_PROPS } from './props';
 import { has, whereOf, type Email } from './types';
+import { stalwartJmap } from './stalwart';
 
 export const rulesByAccount = signal<ReadonlyMap<string, readonly MailRule[]>>(new Map());
 
@@ -42,7 +46,7 @@ function normalise(raw: Partial<MailRule> & { id: string }): MailRule {
 }
 
 export async function readRules(account: string): Promise<readonly MailRule[]> {
-  const [result] = await getEngine().jmap([['x:MailRule/get', { accountId: account, ids: null }]]);
+  const [result] = await stalwartJmap([['x:MailRule/get', { accountId: account, ids: null }]]);
   const list = ((result?.list as readonly (Partial<MailRule> & { id: string })[] | undefined) ?? []).map(normalise).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
   rulesByAccount.value = new Map(rulesByAccount.value).set(account, list);
   return list;
@@ -55,15 +59,14 @@ function body(rule: Omit<MailRule, 'id'>): Record<string, unknown> {
 
 /** Create (no id) or update a rule; returns its id. */
 export async function saveRule(account: string, rule: Omit<MailRule, 'id'> & { id?: string }): Promise<string> {
-  const engine = getEngine();
   if (rule.id) {
-    const [result] = await engine.jmap([['x:MailRule/set', { accountId: account, update: { [rule.id]: body(rule) } }]]);
+    const [result] = await stalwartJmap([['x:MailRule/set', { accountId: account, update: { [rule.id]: body(rule) } }]]);
     const problem = failure(result, 'notUpdated');
     if (problem) throw new Error(problem);
     await readRules(account);
     return rule.id;
   }
-  const [result] = await engine.jmap([['x:MailRule/set', { accountId: account, create: { rule: body(rule) } }]]);
+  const [result] = await stalwartJmap([['x:MailRule/set', { accountId: account, create: { rule: body(rule) } }]]);
   const problem = failure(result, 'notCreated');
   if (problem) throw new Error(problem);
   const id = (result?.created as Record<string, { id: string }> | undefined)?.rule?.id ?? '';
@@ -71,8 +74,34 @@ export async function saveRule(account: string, rule: Omit<MailRule, 'id'> & { i
   return id;
 }
 
+export interface CreateResult {
+  /** Ids of the rules made, in the order asked. */
+  readonly made: readonly string[];
+  /** Rules the server turned down, by name, with its reason. */
+  readonly refused: readonly { readonly name: string; readonly reason: string }[];
+}
+
+/** Create several rules in one request; each is made or refused on its own. */
+export async function createRules(account: string, rules: readonly Omit<MailRule, 'id'>[]): Promise<CreateResult> {
+  if (!rules.length) return { made: [], refused: [] };
+  const create = Object.fromEntries(rules.map((rule, index) => [`r${index}`, body(rule)]));
+  const [result] = await stalwartJmap([['x:MailRule/set', { accountId: account, create }]]);
+  const created = (result?.created ?? {}) as Readonly<Record<string, { id: string } | undefined>>;
+  const notCreated = (result?.notCreated ?? {}) as Readonly<Record<string, { type?: string; description?: string; properties?: string[] } | undefined>>;
+  const made: string[] = [];
+  const refused: { name: string; reason: string }[] = [];
+  rules.forEach((rule, index) => {
+    const id = created[`r${index}`]?.id;
+    const error = notCreated[`r${index}`];
+    if (id) made.push(id);
+    else refused.push({ name: rule.name, reason: error ? [error.description || error.type || 'refused', error.properties?.join(', ')].filter(Boolean).join(': ') : 'refused' });
+  });
+  await readRules(account);
+  return { made, refused };
+}
+
 export async function deleteRules(account: string, ids: readonly string[]): Promise<void> {
-  const [result] = await getEngine().jmap([['x:MailRule/set', { accountId: account, destroy: ids }]]);
+  const [result] = await stalwartJmap([['x:MailRule/set', { accountId: account, destroy: ids }]]);
   const problem = failure(result, 'notDestroyed');
   if (problem) throw new Error(problem);
   await readRules(account);
@@ -81,7 +110,7 @@ export async function deleteRules(account: string, ids: readonly string[]): Prom
 /** Put rules in this order (positions 0, 1, 2 …). */
 export async function reorderRules(account: string, ids: readonly string[]): Promise<void> {
   const update = Object.fromEntries(ids.map((id, position) => [id, { position }]));
-  const [result] = await getEngine().jmap([['x:MailRule/set', { accountId: account, update }]]);
+  const [result] = await stalwartJmap([['x:MailRule/set', { accountId: account, update }]]);
   const problem = failure(result, 'notUpdated');
   if (problem) throw new Error(problem);
   await readRules(account);
@@ -98,6 +127,14 @@ export async function activeClientScript(account: string): Promise<ClientScript 
 export async function scriptText(account: string, script: ClientScript): Promise<string> {
   const blob = await getEngine().download(account, script.blobId, `${script.name || 'script'}.sieve`, 'application/sieve');
   return blob.text();
+}
+
+/** The Sieve script Stalwart writes from the rules (read only), or null before there is one. */
+export async function managedScript(account: string): Promise<ClientScript | null> {
+  const [result] = await getEngine().jmap([['SieveScript/get', { accountId: account, ids: null }]]);
+  const list = (result?.list as readonly { id: string; name?: string | null; blobId: string }[] | undefined) ?? [];
+  const managed = list.find((script) => script.name === 'managed');
+  return managed ? { id: managed.id, name: 'managed', blobId: managed.blobId } : null;
 }
 
 export interface RunResult {
