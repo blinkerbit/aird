@@ -189,17 +189,19 @@ describe('Picker', () => {
         [
           { ref: { kind: 'person', id: 'ana' }, title: 'Ana Lima', subtitle: 'ana@staging.test', icon: 'user' },
           { ref: { kind: 'person', id: 'ben' }, title: 'Ben Ray', subtitle: 'ben@staging.test', icon: 'user' },
+          { ref: { kind: 'person', id: 'cleo' }, title: 'Cleo Park', subtitle: 'cleo@staging.test', icon: 'user' },
         ].filter((hit) => hit.title.toLowerCase().includes(text.toLowerCase())) as SearchHit[],
       ),
   };
 
-  function Harness({ onChange }: { onChange: (value: readonly SearchHit[]) => void }) {
+  function Harness({ onChange, minChars }: { onChange: (value: readonly SearchHit[]) => void; minChars?: number }) {
     const [value, setValue] = useState<readonly SearchHit[]>([]);
     return (
       <Picker
         label="To"
         providers={[people]}
         multiple
+        minChars={minChars}
         value={value}
         onChange={(next) => {
           setValue(next);
@@ -218,6 +220,13 @@ describe('Picker', () => {
       await Promise.resolve();
     });
   }
+
+  /** Past the debounce, and every answer that is in. */
+  const settle = () =>
+    act(async () => {
+      vi.advanceTimersByTime(200);
+      for (let tick = 0; tick < 6; tick++) await Promise.resolve();
+    });
 
   it('searches, picks with Enter and removes with Backspace', async () => {
     const onChange = vi.fn();
@@ -262,6 +271,121 @@ describe('Picker', () => {
       for (let tick = 0; tick < 6; tick++) await Promise.resolve();
     });
     expect((input as HTMLInputElement).value).toBe('nobody');
+  });
+
+  it('keeps the list shut after Enter adds a value, until asked for again', async () => {
+    // Suggesting on focus (minChars 0, as the tag field does): suggestions for
+    // the emptied box used to reopen the list over a dialog's Save button.
+    render(<Harness onChange={() => undefined} minChars={0} />);
+    const input = screen.getByRole('combobox', { name: 'To' });
+    act(() => input.focus());
+    await settle();
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+
+    await type(input, 'an');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+    expect(screen.getByRole('button', { name: 'Remove Ana Lima' })).toBeTruthy();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    await settle();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      expect.stringContaining('Ben Ray'),
+      expect.stringContaining('Cleo Park'),
+    ]);
+
+    // Enter ahead of the results: the pick and the suggestions both land late.
+    fireEvent.input(input, { target: { value: 'ben' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+    expect(screen.getByRole('button', { name: 'Remove Ben Ray' })).toBeTruthy();
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    fireEvent.click(input);
+    await settle();
+    expect(screen.getByRole('option', { name: /Cleo Park/ })).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await type(input, 'c');
+    expect(screen.getByRole('option', { name: /Cleo Park/ })).toBeTruthy();
+  });
+
+  describe('while the parent re-renders', () => {
+    interface Asked {
+      readonly by: SearchProvider;
+      readonly signal: AbortSignal;
+      readonly answer: (hits: readonly SearchHit[]) => void;
+    }
+    /** A provider that answers when the test says so. */
+    function waiting(id: string, asked: Asked[]): SearchProvider {
+      const provider: SearchProvider = {
+        id,
+        section: 'core',
+        label: 'core.picker.people',
+        search: (_query, _text, { signal }) => new Promise((answer) => asked.push({ by: provider, signal, answer })),
+      };
+      return provider;
+    }
+    const ana: SearchHit = { ref: { kind: 'person', id: 'ana' }, title: 'Ana Lima', icon: 'user' };
+    const ben: SearchHit = { ref: { kind: 'person', id: 'ben' }, title: 'Ben Ray', icon: 'user' };
+
+    /** Passes a new array on every render, as callers write it. */
+    function Parent({ provider }: { provider: SearchProvider }) {
+      const [value, setValue] = useState<readonly SearchHit[]>([]);
+      return <Picker label="To" providers={[provider]} multiple value={value} onChange={setValue} />;
+    }
+
+    async function answer(item: Asked | undefined, hits: readonly SearchHit[]) {
+      await act(async () => {
+        item?.answer(hits);
+        for (let tick = 0; tick < 4; tick++) await Promise.resolve();
+      });
+    }
+
+    it('keeps a search going when the providers are the same', async () => {
+      const asked: Asked[] = [];
+      const { rerender } = render(<Parent provider={waiting('people', asked)} />);
+      const input = screen.getByRole('combobox', { name: 'To' });
+      act(() => input.focus());
+      fireEvent.input(input, { target: { value: 'an' } });
+      // Contacts makes a new provider, same id, on every render: the search
+      // that starts uses the newest.
+      const newest = waiting('people', asked);
+      rerender(<Parent provider={newest} />);
+      await settle();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.by).toBe(newest);
+
+      // The parent keeps re-rendering while the search waits (data arriving).
+      rerender(<Parent provider={newest} />);
+      rerender(<Parent provider={waiting('people', asked)} />);
+      await settle();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.signal.aborted).toBe(false);
+      await answer(asked[0], [ana]);
+      expect(screen.getByRole('option', { name: /Ana Lima/ })).toBeTruthy();
+    });
+
+    it('starts the search over for a provider with another id', async () => {
+      const asked: Asked[] = [];
+      const { rerender } = render(<Parent provider={waiting('people', asked)} />);
+      const input = screen.getByRole('combobox', { name: 'To' });
+      act(() => input.focus());
+      await type(input, 'a');
+      expect(asked).toHaveLength(1);
+
+      const contacts = waiting('contacts', asked);
+      rerender(<Parent provider={contacts} />);
+      expect(asked[0]?.signal.aborted).toBe(true);
+      await settle();
+      expect(asked).toHaveLength(2);
+      expect(asked[1]?.by).toBe(contacts);
+      await answer(asked[0], [ana]); // too late: let go
+      await answer(asked[1], [ben]);
+      expect(screen.getByRole('option', { name: /Ben Ray/ })).toBeTruthy();
+      expect(screen.queryByRole('option', { name: /Ana Lima/ })).toBeNull();
+    });
   });
 
   it('offers a free entry when nothing matches', async () => {
