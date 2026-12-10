@@ -95,7 +95,8 @@ interface Fixtures {
   poll: Made<string>;
   list: Made<{ id: string; item: string }>;
   conversation: Made<string>;
-  feedToken: Made<string>;
+  /** ana's calendar feed token, and where Profile showed it. */
+  feed: Made<{ token: string; from: string }>;
 }
 
 let fx: Fixtures;
@@ -573,16 +574,30 @@ test.beforeAll(async ({ playwright }, testInfo) => {
     return chat.id;
   });
 
-  // Only the old profile page shows the feed link today (aird/mail/profile.py mints the
-  // token). When Profile moves to the new web app, take the token from where it goes.
-  const feedToken = await make("ana's calendar feed token, from /profile", async () => {
+  // Profile shows the feed link: the new one in GET /api/account/mail (feedUrl, the full
+  // https URL), the old one in the /profile page until that page is deleted. Both show
+  // the same token (store.ensure_feed_token()); the probe below names the one it used.
+  const feed = await make("ana's calendar feed token, from Profile", async () => {
+    const FEED_LINK = /\/calendar\/feed\/([\w-]+)\.ics/;
+    const reply = await ana.get('/api/account/mail', { headers: { Accept: 'application/json' } });
+    let feedUrl = '';
+    if (reply.ok()) {
+      try {
+        const { feedUrl: url } = JSON.parse(await reply.text()) as { feedUrl?: unknown };
+        if (typeof url === 'string') feedUrl = url;
+      } catch {
+        // Not the new Profile's reply: the old page has the link.
+      }
+    }
+    const fromJson = FEED_LINK.exec(feedUrl)?.[1];
+    if (fromJson) return { token: fromJson, from: 'GET /api/account/mail (feedUrl)' };
     const page = await ana.get('/profile');
-    const found = /\/calendar\/feed\/([\w-]+)\.ics/.exec(await page.text());
-    if (!found?.[1]) throw new Error(`no /calendar/feed/<token>.ics link on /profile (HTTP ${page.status()})`);
-    return found[1];
+    const fromPage = FEED_LINK.exec(await page.text())?.[1];
+    if (!fromPage) throw new Error(`no feed link: /api/account/mail HTTP ${reply.status()}, /profile HTTP ${page.status()}`);
+    return { token: fromPage, from: 'the old /profile page' };
   });
 
-  fx = { ana, ben, adam, dir, file, share, meet, poll, list, conversation, feedToken };
+  fx = { ana, ben, adam, dir, file, share, meet, poll, list, conversation, feed };
 });
 
 test.afterAll(async ({}, testInfo) => {
@@ -1185,7 +1200,9 @@ test('link: /admin/plugins?p= opens the plugin page for adam, the admin', async 
 
 test('link: /calendar/feed/<token>.ics answers the ICS feed (calendar apps, and opened as a page)', async ({ playwright }) => {
   // A feed is not a page: whoever opens it, calendar app or browser, gets the calendar.
-  const path = `/calendar/feed/${need(fx.feedToken)}.ics`;
+  const feed = need(fx.feed);
+  test.info().annotations.push({ type: 'feed token', description: `from ${feed.from}` });
+  const path = `/calendar/feed/${feed.token}.ics`;
   const expectFeed = async (response: APIResponse, what: string): Promise<void> => {
     expect(response.status(), what).toBe(200);
     expect(response.headers()['content-type'] ?? '', what).toContain('text/calendar');

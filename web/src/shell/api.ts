@@ -10,6 +10,7 @@
 //   <Picker providers={[peopleSearch]} … />        // contacts and Aird users, one hit per address
 //   await pickFiles({…}), await pickFolder({…})  // pick in Files from anywhere (files-pick.tsx)
 //   const stop = registerBusy(() => uploading()) // hold automatic reloads while work runs (lib/busy.ts)
+//   void signOut()                               // wipe this device's data, then POST /logout
 //
 // Shell parts with weight of their own are imported on their own, so only the
 // sections that use them load them (as kit parts are):
@@ -23,6 +24,7 @@ export { registerNoticeRenderer } from './notices';
 export type { NoticeRenderer } from './notices';
 export { peopleSearch } from './people';
 export { getSetting, setSetting, useSetting } from './settings';
+export { signOut } from './sign-out';
 export { pickFiles, pickFolder } from './files-pick';
 export type { PickedFile, PickFilesOptions, PickFolderOptions } from './files-pick';
 export { closePanel, navigate, openPanel, setBadge } from './state';
