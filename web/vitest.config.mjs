@@ -33,6 +33,10 @@ export default defineConfig({
     environmentOptions: { happyDOM: { settings: { device: { prefersReducedMotion: 'reduce' } } } },
     include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
     setupFiles: ['tests/setup.ts'],
+    // The server is shared with production and tests run niced: a lazy screen
+    // can take seconds to load under load (the defaults are 5 s and 10 s).
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
     restoreMocks: true,
     clearMocks: true,
   },
