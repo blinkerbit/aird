@@ -34,6 +34,4 @@ Short, **page-specific** notes: routes, templates, handlers, and contracts to pr
 **Product overview:** [../README.md](../README.md)  
 **ABAC roadmap (extended):** [abac.md](abac.md) — implemented engine details also in `specdoc.md` §12.
 
-**Orphan:** `aird/templates/directory.html` appears unused by handlers; do not assume it is wired unless you add a route.
-
 **Bootstrap:** `GET /` (`RootHandler`) redirects to `/files/`.
