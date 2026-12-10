@@ -4,7 +4,7 @@ import { createHttp } from '@engine/http';
 import { JmapClient } from '@engine/jmap/client';
 import type { JmapClientOptions } from '@engine/jmap/client';
 import type { JmapSession } from '@engine/jmap/types';
-import { FakeJmap } from '@engine/testing';
+import { FakeJmap, headerFormProblem } from '@engine/testing';
 import sessionFixture from '../fixtures/jmap/session.json';
 import type { FakeJmapOptions } from '@engine/testing';
 
@@ -176,5 +176,49 @@ describe('JmapClient', () => {
     expect(uploaded).toMatchObject({ accountId: 'a1', size: 5, type: 'text/plain' });
     const blob = await client.download('a1', uploaded.blobId, { name: 'hello.txt', type: 'text/plain' });
     expect(await blob.text()).toBe('hello');
+  });
+});
+
+describe('header forms', () => {
+  it('knows which forms the server takes for each header (RFC 8621 4.1.2)', () => {
+    expect(headerFormProblem('header:Received:asText:all')).toMatch(/Received takes only raw/);
+    expect(headerFormProblem('header:Return-Path:asAddresses')).toMatch(/takes only raw$/);
+    expect(headerFormProblem('header:Subject:asAddresses')).toMatch(/takes only raw, text/);
+    expect(headerFormProblem('header:list-unsubscribe:asText')).toMatch(/takes only raw, urls/);
+    expect(headerFormProblem('header:X-Thing:asNumber')).toMatch(/unknown form/);
+    expect(headerFormProblem('header:Bad Name')).toMatch(/not a header property/);
+    const fine = ['subject', 'header:Received:all', 'header:Return-Path', 'header:Received:asRaw:all', 'header:List-Id:asText', 'header:List-Unsubscribe:asURLs', 'header:X-Spam-Score:asText:all', 'header:Delivered-To:asAddresses:all', 'header:Message-ID:asMessageIds', 'header:Date:asDate', 'header:from:asGroupedAddresses'];
+    for (const property of fine) expect(headerFormProblem(property), property).toBeNull();
+  });
+
+  it('refuses the whole Email/get over one form the header does not take, as Stalwart does', async () => {
+    const { server, client } = setup();
+    server.put('Email', [{ id: 'e1', subject: 'Hi', receivedAt: '2026-12-01T10:00:00Z', mailboxIds: { inbox: true } }]);
+    await expect(client.call('Email/get', { accountId: 'a1', ids: ['e1'], properties: ['subject', 'header:Received:asText:all'] })).rejects.toMatchObject({
+      code: 'jmap',
+      jmapType: 'invalidArguments',
+    });
+    await expect(client.call('Email/get', { accountId: 'a1', ids: ['e1'], properties: ['subject'], bodyProperties: ['partId', 'header:Subject:asDate'] })).rejects.toMatchObject({
+      jmapType: 'invalidArguments',
+    });
+    await expect(client.call('Email/get', { accountId: 'a1', ids: ['e1'], properties: ['subject', 'header:Received:all', 'header:List-Unsubscribe:asURLs'] })).resolves.toMatchObject({
+      list: [{ id: 'e1', subject: 'Hi' }],
+    });
+  });
+
+  it('refuses to create an email that sets a header in a form it does not take', async () => {
+    const { server, client } = setup();
+    const before = server.all('Email').length;
+    const answer = await client.call('Email/set', {
+      accountId: 'a1',
+      create: {
+        ok: { subject: 'Read receipt', 'header:Disposition-Notification-To:asAddresses': [{ email: 'ana@example.com' }], 'header:Importance:asText': 'high', 'header:X-Priority:asText': '1' },
+        bad: { subject: 'Nope', 'header:Subject:asAddresses': [{ email: 'x@example.com' }] },
+      },
+    });
+    expect(Object.keys(answer.created ?? {})).toEqual(['ok']);
+    expect(answer).toMatchObject({ notCreated: { bad: { type: 'invalidProperties', properties: ['header:Subject:asAddresses'] } } });
+    expect(server.all('Email')).toHaveLength(before + 1);
+    expect(server.all('Email').some((email) => email.subject === 'Nope')).toBe(false);
   });
 });

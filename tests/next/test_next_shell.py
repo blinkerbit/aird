@@ -227,6 +227,8 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         assert response.headers["X-Aird-Shell"] == "1" and response.headers["X-Aird-Shell-Scope"] == "next,chat"
         # The app reads the same from the page, for until /api/me loads.
         assert 'data-scope="next,chat"' in body
+        # On Android the keyboard shrinks the page instead of pushing it around.
+        assert "interactive-widget=resizes-content" in body
         assert "_xsrf=" in response.headers.get("Set-Cookie", "")
         assert "no-store" in response.headers["Cache-Control"]
         assert "nonce-" in response.headers["Content-Security-Policy"]

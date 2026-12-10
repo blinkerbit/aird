@@ -135,3 +135,5 @@ class TestBaseHandler:
 
         assert f"'nonce-{nonce}'" in csp_value
         assert "'unsafe-inline'" not in csp_value.split("script-src")[1].split(";")[0]
+        # Without media-src the call ring (blob:) and the audio unlock (data:) are blocked.
+        assert "media-src 'self' data: blob:;" in csp_value

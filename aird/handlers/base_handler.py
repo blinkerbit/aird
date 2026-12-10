@@ -1173,6 +1173,9 @@ class BaseHandler(tornado.web.RequestHandler):
             f"style-src 'self' 'unsafe-inline'; "
             f"font-src 'self' data:; "
             f"img-src 'self' data: blob: https:; "
+            # Sounds and clips the page makes itself: the call ring (a blob: WAV),
+            # the audio unlock (a data: WAV), voice notes and decrypted attachments.
+            f"media-src 'self' data: blob:; "
             f"connect-src {connect}; "
             f"worker-src {worker_src()}; "
             f"frame-src 'self' blob:; "

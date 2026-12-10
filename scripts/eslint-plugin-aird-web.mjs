@@ -103,8 +103,11 @@ function check(fromRel, target) {
   if (tArea === '@legacy' && !fromRel.startsWith('lib/legacy/')) {
     return 'Kept engines in aird/static/js are used only through typed wrappers in lib/legacy.';
   }
-  if (/^engine\/testing(\/|$)/.test(t) && !fromRel.startsWith('engine/testing/') && !isTest(fromRel)) {
-    return "Only tests import '@engine/testing'.";
+  if (/^engine\/testing(\/|$)/.test(t) && !fromRel.startsWith('engine/testing/')) {
+    if (!isTest(fromRel)) return "Only tests import '@engine/testing'.";
+    // Any test may use the testing entry (FakeJmap, startTestEngine); its insides stay private.
+    if (t === 'engine/testing' || t === 'engine/testing/index') return null;
+    return "Import '@engine/testing', not its files.";
   }
   if (isSourceModule(stripExt(fromRel))) return checkSource(fromRel, t);
   if (isWorkerModule(stripExt(fromRel))) return checkWorker(fromRel, t);
