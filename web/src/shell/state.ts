@@ -78,10 +78,11 @@ export const manifests = signal<readonly SectionManifest[]>(allSections);
 /** Sections this server has (staging-only ones only on staging). */
 export const sections = computed(() => manifests.value.filter((section) => boot.value.staging || !section.staging));
 
-/** Whether the person may use the section (its plugin is on for them). Unknown until /api/me: yes. */
+/** Whether the person may use the section (its plugin and flag are on for them). Unknown until /api/me: yes. */
 export function mayUse(section: SectionManifest, who: Me | null = me.value): boolean {
-  if (!section.plugin || !who) return true;
-  return who.plugins[section.plugin] !== false;
+  if (!who) return true;
+  if (section.flag && who.flags[section.flag] === false) return false;
+  return !section.plugin || who.plugins[section.plugin] !== false;
 }
 
 /**
