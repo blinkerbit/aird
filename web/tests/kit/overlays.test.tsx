@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/preact';
 import { render as renderNow } from 'preact';
+import { useState } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { confirmDialog, Dialog, DialogHost, openDialog, promptDialog } from '@kit/dialog';
 import { MenuButton, type MenuEntry } from '@kit/menu';
@@ -267,5 +268,97 @@ describe('dialogs of your own', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Escape in a dialog', () => {
+  /**
+   * Escape as a browser handles it with a modal dialog open: keydown at whatever
+   * has focus; unless that is prevented ('kept'), `cancel` at the dialog; unless
+   * that is refused ('refused'), the dialog closes and focus falls out ('closed').
+   * Chromium lets a page refuse a close request only after a click or key press
+   * (Escape doesn't count), so a second Escape in a row can't be refused.
+   */
+  function pressEscape(dialog: HTMLDialogElement, { refusable = true } = {}): 'kept' | 'refused' | 'closed' {
+    if (!fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })) return 'kept';
+    if (!dialog.dispatchEvent(new Event('cancel', { cancelable: refusable }))) return 'refused';
+    (document.activeElement as HTMLElement | null)?.blur();
+    dialog.close(); // happy-dom fires `close` at once; browsers queue it
+    return 'closed';
+  }
+
+  it('asks onClose, and a dialog its parent keeps stays open with focus inside', async () => {
+    const onClose = vi.fn(); // the parent keeps it: unsaved input
+    render(
+      <Dialog open onClose={onClose} title="Rename file" dismissable={false} initialFocus="input">
+        <label>
+          Name <input />
+        </label>
+      </Dialog>,
+    );
+    await flush();
+    const dialog = document.querySelector('dialog')!;
+    const name = screen.getByLabelText('Name');
+    expect(document.activeElement).toBe(name);
+
+    // The dialog handles the key, so the browser has no close request to force.
+    expect(pressEscape(dialog)).toBe('kept');
+    expect(pressEscape(dialog)).toBe('kept');
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(name);
+
+    // Focus had left (a press on the dialog's text), so the key went to <body>.
+    act(() => name.blur());
+    expect(pressEscape(dialog)).toBe('refused');
+    expect(onClose).toHaveBeenCalledTimes(3);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(name);
+
+    // A close request the page couldn't refuse: the dialog comes straight back.
+    act(() => name.blur());
+    expect(pressEscape(dialog, { refusable: false })).toBe('closed');
+    expect(onClose).toHaveBeenCalledTimes(4);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(name);
+  });
+
+  it('closes when the parent lets it, dismissable or not', async () => {
+    function Host({ dismissable }: Readonly<{ dismissable: boolean }>) {
+      const [open, setOpen] = useState(true);
+      return (
+        <Dialog open={open} onClose={() => setOpen(false)} title="Event" dismissable={dismissable}>
+          <button type="button">Save</button>
+        </Dialog>
+      );
+    }
+    for (const dismissable of [true, false]) {
+      const { unmount } = render(<Host dismissable={dismissable} />);
+      await flush();
+      const dialog = document.querySelector('dialog')!;
+      act(() => screen.getByRole('button', { name: 'Save' }).focus());
+      expect(pressEscape(dialog)).toBe('kept');
+      await flush();
+      expect(dialog.open).toBe(false);
+      unmount();
+    }
+  });
+
+  it('closes only the dialog opened inside another', async () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    render(
+      <Dialog open onClose={outer} title="Edit event" dismissable={false}>
+        <Dialog open onClose={inner} title="Pick a colour">
+          <button type="button">Red</button>
+        </Dialog>
+      </Dialog>,
+    );
+    await flush();
+    const red = screen.getByRole('button', { name: 'Red' });
+    act(() => red.focus());
+    expect(pressEscape(red.closest('dialog')!)).toBe('kept');
+    expect(inner).toHaveBeenCalledOnce();
+    expect(outer).not.toHaveBeenCalled();
   });
 });

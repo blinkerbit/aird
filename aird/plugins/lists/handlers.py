@@ -130,9 +130,15 @@ class ListPreviewHandler(BaseHandler):
             self.set_status(404)
             self.write("Not found")
             return
+        item_id = self.get_argument("item", "")
+        # The new app's guest page (aird/next/lists/preview.py) once the build has
+        # it; it reads the list through /api/next/lists/<id>/preview, which checks access.
+        from aird.next.hooks import served_by
+
+        if served_by("aird.next.lists.preview", "render_page", self, list_id, item_id):
+            return
         self.set_header("Cache-Control", "no-store")
         self.set_header("X-Robots-Tag", "noindex")
-        item_id = self.get_argument("item", "")
         user = self.current_user if isinstance(self.current_user, dict) else None
         name = str((user or {}).get("username") or "")
         path = lists_db.preview_path(list_id, item_id)
