@@ -225,8 +225,14 @@ def finalize_upload_to_disk(
     audit_service,
     remote_ip: str | None,
     upload_bytes: int,
+    actor: str | None = None,
 ) -> tuple[bool, int, str]:
-    """Move a staged upload file into the user's tree. Returns (ok, status, message)."""
+    """Move a staged upload file into the user's tree. Returns (ok, status, message).
+
+    *username* is the login (``users.username``): the quota and the network-share
+    mounts are kept under it. *actor* is how the audit log names the person (the
+    display label its other entries use); it defaults to *username*.
+    """
     reserved = False
     if quota_service and is_feature_enabled("storage_quotas", False):
         if not quota_service.reserve_bytes(db_conn, username, upload_bytes):
@@ -270,7 +276,7 @@ def finalize_upload_to_disk(
         audit_service.log(
             db_conn,
             "file_upload",
-            username=username,
+            username=actor or username,
             details=path_to_rel(final_path_abs, user_root),
             ip=remote_ip,
         )
@@ -824,12 +830,13 @@ class UploadHandler(BaseHandler):
             filename=self.filename,
             temp_path=self._temp_path,
             user_root=get_user_root(self),
-            username=self.get_display_username(),
+            username=get_username_string_for_db(self) or self.get_display_username(),
             db_conn=self.db_conn,
             quota_service=self.get_service("quota_service"),
             audit_service=self.get_service("audit_service"),
             remote_ip=self.request.remote_ip,
             upload_bytes=upload_bytes,
+            actor=self.get_display_username(),
         )
         if success:
             self._moved = True
@@ -956,7 +963,7 @@ class DeleteHandler(BaseHandler):
         os.remove(abspath)
         if is_feature_enabled("storage_quotas", False) and file_size > 0:
             self.get_service("quota_service").update_used_bytes(
-                self.db_conn, self.get_display_username(), -file_size
+                self.db_conn, get_username_string_for_db(self) or self.get_display_username(), -file_size
             )
         self.audit("file_delete", path_to_rel(abspath, get_user_root(self)))
         return True
