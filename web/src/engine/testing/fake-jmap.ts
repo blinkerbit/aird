@@ -49,6 +49,12 @@ export interface FakeJmapOptions {
   readonly maxCallsInRequest?: number;
   readonly maxObjectsInGet?: number;
   readonly maxObjectsInSet?: number;
+  /**
+   * false: a JMAP server that isn't Stalwart. Its session lists no
+   * urn:stalwart:jmap, so the engine refuses x: methods (x:CalendarSettings)
+   * without asking. Default true, as behind Aird's gateway.
+   */
+  readonly stalwart?: boolean;
 }
 
 const MATCHERS: Readonly<Record<string, (record: Rec, filter: unknown) => boolean | undefined>> = {
@@ -170,6 +176,8 @@ export class FakeJmap {
   readonly #routes = new Map<string, FakeRoute>();
   readonly #blobs = new Map<string, Blob>();
   readonly #limits: { maxCallsInRequest: number; maxObjectsInGet: number; maxObjectsInSet: number };
+  /** Stalwart's own capability, listed per account only (none for another server). */
+  readonly #own: readonly string[];
   #nextId = 1;
 
   constructor(options: FakeJmapOptions = {}) {
@@ -180,6 +188,7 @@ export class FakeJmap {
       maxObjectsInGet: options.maxObjectsInGet ?? 500,
       maxObjectsInSet: options.maxObjectsInSet ?? 500,
     };
+    this.#own = options.stalwart === false ? [] : [CAPABILITIES.stalwart];
   }
 
   /** The fetch to give the engine. */
@@ -230,10 +239,10 @@ export class FakeJmap {
           name: `${this.username}@example.com`,
           isPersonal: true,
           isReadOnly: false,
-          accountCapabilities: Object.fromEntries([...caps, CAPABILITIES.stalwart, 'urn:ietf:params:jmap:principals:owner'].map((cap) => [cap, {}])),
+          accountCapabilities: Object.fromEntries([...caps, ...this.#own, 'urn:ietf:params:jmap:principals:owner'].map((cap) => [cap, {}])),
         },
       },
-      primaryAccounts: Object.fromEntries([...caps, CAPABILITIES.stalwart].map((cap) => [cap, this.accountId])),
+      primaryAccounts: Object.fromEntries([...caps, ...this.#own].map((cap) => [cap, this.accountId])),
       username: this.username,
       apiUrl: '/api/mail/jmap',
       downloadUrl: '/api/mail/download/{accountId}/{blobId}/{name}?accept={type}',
@@ -407,6 +416,7 @@ export class FakeJmap {
     const [type = '', verb = ''] = name.split('/');
     if (name === 'Core/echo') return args;
     if (MISSING_METHODS.has(name)) throw new MethodError('unknownMethod');
+    if (name.startsWith('x:') && !this.#own.length) throw new MethodError('unknownMethod');
     const store = this.#store(type);
     switch (verb) {
       case 'get':
