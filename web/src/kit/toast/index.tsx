@@ -14,7 +14,11 @@ export interface ToastItem extends ToastOptions {
 }
 
 const DEFAULT_MS = 5000;
-const UNDO_MS = 8000;
+/**
+ * How long a toast with Undo shows. A change that can't be taken back once
+ * sent (a delete) is held this long: engine change()'s holdMs.
+ */
+export const UNDO_MS = 8000;
 const MAX_VISIBLE = 3;
 
 export const toasts = signal<readonly ToastItem[]>([]);

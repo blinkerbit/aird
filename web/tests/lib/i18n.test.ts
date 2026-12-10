@@ -1,10 +1,44 @@
 // Translation: messages with placeholders, English underneath, and guest pages
 // loading only the namespaces they name.
 import { afterEach, describe, expect, it } from 'vitest';
-import { currentLanguage, setLanguage, t } from '@lib/i18n';
+import { currentLanguage, formatMessage, setLanguage, t } from '@lib/i18n';
 
 afterEach(async () => {
   await setLanguage('en');
+});
+
+describe('formatMessage', () => {
+  const events = '{count, plural, =0 {No events} one {# event} other {# events}}';
+
+  it('picks the plural form for the number, exact matches first', () => {
+    expect(formatMessage(events, { count: 0 }, 'en')).toBe('No events');
+    expect(formatMessage(events, { count: 1 }, 'en')).toBe('1 event');
+    expect(formatMessage(events, { count: 1234 }, 'en')).toBe('1,234 events');
+    expect(formatMessage(events, { count: 1234 }, 'hi')).toBe('1,234 events'); // Indian grouping from 1 lakh
+    expect(formatMessage(events, { count: 123456 }, 'hi')).toBe('1,23,456 events');
+  });
+
+  it('follows the language: categories it lacks fall back to other', () => {
+    const items = '{n, plural, one {# item} few {# items (few)} other {# items}}';
+    expect(formatMessage(items, { n: 3 }, 'en')).toBe('3 items');
+    expect(formatMessage(items, { n: 3 }, 'pl')).toBe('3 items (few)');
+    expect(formatMessage(items, { n: 1 }, 'ta')).toBe('1 item');
+  });
+
+  it('fills placeholders inside forms, and # of the nearest plural', () => {
+    expect(formatMessage('{name} has {count, plural, one {# new message} other {# new messages}}', { name: 'Ana', count: 2 }, 'en')).toBe(
+      'Ana has 2 new messages',
+    );
+    const nested = '{a, plural, one {# list with {b, plural, one {# item} other {# items}}} other {# lists}}';
+    expect(formatMessage(nested, { a: 1, b: 5 }, 'en')).toBe('1 list with 5 items');
+  });
+
+  it('leaves what it cannot fill as it is', () => {
+    expect(formatMessage('{count, plural, one {# event} other {# events}}', {}, 'en')).toBe('{count, plural, one {# event} other {# events}}');
+    expect(formatMessage('{count, plural, one {# event}}', { count: 2 }, 'en')).toBe('{count, plural, one {# event}}');
+    expect(formatMessage('Hello {name} and {other}', { name: 'Ana' }, 'en')).toBe('Hello Ana and {other}');
+    expect(formatMessage('Broken {name', { name: 'Ana' }, 'en')).toBe('Broken {name');
+  });
 });
 
 describe('t', () => {
