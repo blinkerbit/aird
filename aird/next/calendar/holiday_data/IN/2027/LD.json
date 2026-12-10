@@ -1,0 +1,272 @@
+{
+ "country": "IN",
+ "region": "LD",
+ "year": 2027,
+ "sources": [
+  {
+   "title": "Holidays to be observed in Government Offices under Lakshadweep Administration and Banks in Lakshadweep during the calendar year 2027",
+   "issuer": "Lakshadweep Administration, Secretariat, General Administration & Protocol, Kavaratti (District Collector & Secretary)",
+   "reference": "Notification F.No.35/02/2018-Genl: (serial number left blank) dated 9th December 2026, under Section 25 of the Negotiable Instruments Act, 1881, Annexures I and II; posted on lakshadweep.gov.in on 09/12/2026",
+   "url": "https://cdn.s3waas.gov.in/s358238e9ae2dd305d79c2ebc8c1883422/uploads/2026/12/17968132877223.pdf"
+  }
+ ],
+ "notes": [
+  "Source is the signed notification posted on lakshadweep.gov.in (notice 'Holiday List for the year 2027', https://lakshadweep.gov.in/notice/holiday-list-for-the-year-2027/). It is addressed to the Govt. Press for publication in the Extraordinary Gazette; the gazette version was not yet available.",
+  "'state' = Annexure-I (holidays for all Government offices under the Administration and banks); 'optional' = Annexure-II Restricted Holidays (any two).",
+  "Annexure-I marks Independence Day/ Navroz and Milad-un-Nabi or Id-e-Milad (both 15.08.2027), Onam (12.09.2027) and Guru Nanak's Birthday (14.11.2027) with '*', footnoted 'Have not been notified as General Holidays as they fall on Sundays.' They are included as 'state' Sunday holidays with the asterisk dropped; drop them if only notified closures are wanted.",
+  "Excluded, banks only: 01.04.2027, a closed holiday for banks for annual closing of accounts.",
+  "'Holika Dahan, Dolyatra' is one printed row and kept as one entry. Names are kept as printed, including 'Guru Rabindranath Tagor's Birthday' and 'Vaisakhi/ Vishu/ Meshadi (Tamil New Year's Day'."
+ ],
+ "holidays": [
+  {
+   "date": "2027-01-01",
+   "name": "New Year's Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-01-05",
+   "name": "Rajab 27",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-01-14",
+   "name": "Makar Sankranti / Magha Bihu",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-01-15",
+   "name": "Pongal",
+   "kind": "state"
+  },
+  {
+   "date": "2027-01-26",
+   "name": "Republic Day",
+   "kind": "state"
+  },
+  {
+   "date": "2027-02-11",
+   "name": "Basant Panchami / Sri Panchami",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-02-19",
+   "name": "Shiva ji Jayanthi",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-02-20",
+   "name": "Guru Ravidas's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-03-02",
+   "name": "Swami Dayananda Saraswati's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-03-05",
+   "name": "Jamat-Ul-Vida / Ramzan 27",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-03-06",
+   "name": "MahaShivratri",
+   "kind": "state"
+  },
+  {
+   "date": "2027-03-10",
+   "name": "Id-ul-Fitr",
+   "kind": "state"
+  },
+  {
+   "date": "2027-03-22",
+   "name": "Holika Dahan, Dolyatra",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-03-23",
+   "name": "Holi",
+   "kind": "state"
+  },
+  {
+   "date": "2027-03-26",
+   "name": "Good Friday",
+   "kind": "state"
+  },
+  {
+   "date": "2027-03-28",
+   "name": "Easter Sunday",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-04-07",
+   "name": "ChaithraSukladi / GudiPadava / Ugadi / Cheti Chand / 1st Navratra",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-04-14",
+   "name": "Vaisakhi / Vishu / Meshadi (Tamil New Year's Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-04-15",
+   "name": "Ram Navami",
+   "kind": "state"
+  },
+  {
+   "date": "2027-04-15",
+   "name": "Vaisakhadi (Bengal) / Bahag Bihu (Assam)",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-04-19",
+   "name": "Mahavir Jayanti",
+   "kind": "state"
+  },
+  {
+   "date": "2027-05-09",
+   "name": "Guru Rabindranath Tagor's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-05-17",
+   "name": "Id-ul-Zuha (Bakrid)",
+   "kind": "state"
+  },
+  {
+   "date": "2027-05-20",
+   "name": "Budha Purnima",
+   "kind": "state"
+  },
+  {
+   "date": "2027-06-16",
+   "name": "Muharram",
+   "kind": "state"
+  },
+  {
+   "date": "2027-07-05",
+   "name": "Rath Yatra",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-08-15",
+   "name": "Independence Day / Navroz",
+   "kind": "state"
+  },
+  {
+   "date": "2027-08-15",
+   "name": "Milad-un-Nabi or Id-e-Milad",
+   "kind": "state"
+  },
+  {
+   "date": "2027-08-15",
+   "name": "Parsi New Year's Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-08-17",
+   "name": "Raksha Bandhan",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-08-25",
+   "name": "Janmashtami (Vaishnav)",
+   "kind": "state"
+  },
+  {
+   "date": "2027-09-04",
+   "name": "Ganesh Chaturthi / Vinayak Chaturthi",
+   "kind": "state"
+  },
+  {
+   "date": "2027-09-12",
+   "name": "Onam",
+   "kind": "state"
+  },
+  {
+   "date": "2027-10-02",
+   "name": "Gandhi Jayanti",
+   "kind": "state"
+  },
+  {
+   "date": "2027-10-06",
+   "name": "Dussehra (Saptami)",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-07",
+   "name": "Dussehra (Mahashtami)",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-08",
+   "name": "Dussehra (Mahanavmi)",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-09",
+   "name": "Dussehra (Vijaya Dashmi)",
+   "kind": "state"
+  },
+  {
+   "date": "2027-10-15",
+   "name": "Maharshi Valmiki's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-18",
+   "name": "Karaka Chathurthi (Karva Chauth)",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-28",
+   "name": "Naraka Cheturdasi",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-29",
+   "name": "Diwali (Deepavali)",
+   "kind": "state"
+  },
+  {
+   "date": "2027-10-30",
+   "name": "Govardhan Puja",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-10-31",
+   "name": "Bhai Duj",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-11-04",
+   "name": "Pratihar Shashti or Surya Shashthi (Chhat Puja)",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-11-14",
+   "name": "Guru Nanak's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2027-11-24",
+   "name": "Guru Teg Bahadur's Martyrdom Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-12-12",
+   "name": "Hazrat Ali's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-12-24",
+   "name": "Christmas Eve",
+   "kind": "optional"
+  },
+  {
+   "date": "2027-12-25",
+   "name": "Christmas Day",
+   "kind": "state"
+  }
+ ]
+}

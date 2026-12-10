@@ -1,0 +1,307 @@
+{
+ "country": "IN",
+ "region": "DL",
+ "year": 2026,
+ "sources": [
+  {
+   "title": "Holidays to be observed in all Government offices under GNCTD during the Year 2026 (Delhi Gazette Extraordinary, Part IV, No. 379, N.C.T.D. No. 366, SG-DL-E-04122025-268239)",
+   "issuer": "General Administration Department, Government of National Capital Territory of Delhi",
+   "reference": "No. F. 53/812/GAD/CN/2025/4540-4576 dated 4 December 2025",
+   "url": "https://egazette.gov.in/WriteReadData/2025/268239.pdf"
+  },
+  {
+   "title": "Amendment: 14 April 2026 declared a holiday (birth anniversary of Dr. B. R. Ambedkar) (Delhi Gazette Extraordinary, Part IV, No. 99, SG-DL-E-13042026-271790)",
+   "issuer": "General Administration Department (Co-ordination Branch), Government of National Capital Territory of Delhi",
+   "reference": "F. No. 53/841/GAD/CN/2026/2191-2233 dated 13 April 2026",
+   "url": "https://egazette.gov.in/WriteReadData/2026/271790.pdf"
+  },
+  {
+   "title": "Amendment: Id-ul-Zuha (Bakrid) holiday moved from 27 May 2026 to 28 May 2026 (Delhi Gazette Extraordinary, Part IV, No. 145, SG-DL-E-26052026-272884)",
+   "issuer": "General Administration Department (Co-ordination Branch), Government of National Capital Territory of Delhi",
+   "reference": "F. No. 53/849/GAD/CN/2026/3175-3218 dated 26 May 2026",
+   "url": "https://egazette.gov.in/WriteReadData/2026/272884.pdf"
+  },
+  {
+   "title": "Amendment: 16 November 2026 declared a holiday (Pratihar Shashthi or Surya Shashthi, Chhath Puja) (Delhi Gazette Extraordinary, Part IV, No. 337, SG-DL-E-10112026-277824)",
+   "issuer": "General Administration Department (Co-ordination Branch), Government of National Capital Territory of Delhi",
+   "reference": "F. No. 53/876/GAD/CN/2026/6376-6418 dated 9 November 2026",
+   "url": "https://egazette.gov.in/WriteReadData/2026/277824.pdf"
+  }
+ ],
+ "notes": [
+  "Base list: 18 holidays for all GNCTD offices plus 33 restricted holidays (an employee may avail any two), Delhi Gazette Extraordinary No. 379 of 4 Dec 2025. The gazette prints the list in Hindi and English; English names are used. The base list prints dates as month and day in separate columns, recorded here as 'Month DD'.",
+  "Amendments applied: 14 Apr 2026 (Tuesday) added for Dr. B. R. Ambedkar's birth anniversary (F. No. 53/841/GAD/CN/2026/2191-2233, 13 Apr 2026); Id-ul-Zuha (Bakrid) moved from 27 May 2026 (Wednesday) to 28 May 2026 (Thursday) (F. No. 53/849/GAD/CN/2026/3175-3218, 26 May 2026); 16 Nov 2026 (Monday) added for Chhath Puja (F. No. 53/876/GAD/CN/2026/6376-6418, 9 Nov 2026). The 16 Nov notification does not touch the restricted holiday for Chhat Puja on 15 Nov, which stays in the list.",
+  "Left out (one-off closures): 11 Sep 2026 (Friday), declared a holiday 'in view of the BRICS Summit and the arrangements connected therewith' (F. No. 53/868/GAD/CN/2026/5235-5277, 3 Sep 2026, Gazette No. 261); half-day holiday after 2:00 P.M. on 19 Mar 2026 for Phool Waalon Ki Sair (No. F.53/34/2016/GAD/CN/1668-1711, 18 Mar 2026).",
+  "Left out (elections): Labour Department order declaring 23 Apr 2026 a paid holiday for Delhi employees who are electors in the Tamil Nadu and West Bengal (Phase-I) Assembly elections.",
+  "Left out (bank-only list): the separate Negotiable Instruments Act holiday notifications published with the base list and with the 14 Apr and Bakrid amendments.",
+  "Directorate of Education (edudel.nic.in) circulars forwarding the base list and amendments were downloaded as cross-checks only.",
+  "Weekday check: every date matches the printed weekday."
+ ],
+ "holidays": [
+  {
+   "date": "2026-01-01",
+   "name": "New Year's Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-03",
+   "name": "Hazarat Ali's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-14",
+   "name": "Makar Sankranti",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-14",
+   "name": "Magh Bihu / Pongal",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-23",
+   "name": "Sri Panchami, Basant Panchami",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-26",
+   "name": "Republic Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-02-01",
+   "name": "Guru Ravi Das's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-02-12",
+   "name": "Birthday of Swami Dayananda Saraswati",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-02-15",
+   "name": "Maha Shivratri",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-02-19",
+   "name": "Shiva ji Jayanti",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-03",
+   "name": "Holika Dahan",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-03",
+   "name": "Dolyatra",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-04",
+   "name": "Holi",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-19",
+   "name": "Chaitra Sukladi / Gudi Padava / Ugadi / Cheti Chand",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-20",
+   "name": "Jamat-ul-Vida",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Id-ul-Fitr",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-26",
+   "name": "Ram Navami",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-31",
+   "name": "Mahavir Jayanti",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-03",
+   "name": "Good Friday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-05",
+   "name": "Easter Sunday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Birth anniversary of Dr. B. R. Ambedkar",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Vaisakhi / Visu / Meshadi (Tamil New Year's Day)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-04-15",
+   "name": "Vaisakhadi (Bengal) / Bahag Bihu (Assam)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Buddha Purnima",
+   "kind": "state"
+  },
+  {
+   "date": "2026-05-09",
+   "name": "Birthday of Guru Rabindranath Tagore",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-05-28",
+   "name": "Id-ul-Zuha (Bakrid)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-06-26",
+   "name": "Muharram",
+   "kind": "state"
+  },
+  {
+   "date": "2026-07-16",
+   "name": "Rath Yatra",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Independence Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Parsi New Year's day / Nauraj",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Milad-un-Nabi or Id-e Milad (Birthday of Prophet Mohammad)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Onam or Thiru Onam Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Raksha Bandhan",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-09-04",
+   "name": "Janmashtami (Vaishnva)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-09-14",
+   "name": "Ganesh Chaturthi / Vinayaka Chaturthi",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-02",
+   "name": "Mahatma Gandhi's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-18",
+   "name": "Dussehra (Saptami)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-19",
+   "name": "Dussehra (Mahashtami)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dussehra",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dussehra (Mahanavmi)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "Maharishi Valmiki's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-29",
+   "name": "Karaka Chaturthi (Karva Chouth)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Diwali (Deepavali)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Naraka Chaturdasi",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "Govardhan Puja",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "Bhai Duj",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "Pratihar Shashthi or Surya Shashthi (Chhat Puja)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "Pratihar Shashthi or Surya Shashthi (Chhath Puja)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Nanak's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Teg Bahadur's Martyrdom Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-23",
+   "name": "Hazarat Ali's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-24",
+   "name": "Christmas Eve",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-25",
+   "name": "Christmas Day",
+   "kind": "state"
+  }
+ ]
+}

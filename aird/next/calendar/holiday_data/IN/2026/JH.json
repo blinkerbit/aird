@@ -1,0 +1,304 @@
+{
+ "country": "IN",
+ "region": "JH",
+ "year": 2026,
+ "sources": [
+  {
+   "title": "अधिसूचना: वर्ष 2026 के लिए झारखण्ड राज्य में एन०आई० एक्ट, 1881, कार्यपालक आदेश एवं बैंक लेखा के तहत घोषित अवकाश - Jharkhand Gazette (Extraordinary) No. 542, 15 December 2025 (e-Gazette file 542_2_2025.pdf; served by the e-Gazette notification search, department 'Personnel,Administrative Reforms & Rajbhasha Department', notification no. 7244)",
+   "issuer": "Department of Personnel, Administrative Reforms & Rajbhasha (कार्मिक, प्रशासनिक सुधार तथा राजभाषा विभाग), Government of Jharkhand",
+   "reference": "संख्या-10/सा०अव०-03-03/2025 का०-7244 dated 10 December 2025",
+   "url": "https://egazette.jharkhand.gov.in/SearchNotific.aspx"
+  },
+  {
+   "title": "अधिसूचना: रामनवमी का अवकाश 26.03.2026 के स्थान पर 27.03.2026 (शुक्रवार) - Jharkhand Gazette (Extraordinary) No. 373, 6 July 2026 (e-Gazette file 373_2_2026.pdf, notification no. 1857)",
+   "issuer": "Department of Personnel, Administrative Reforms & Rajbhasha (कार्मिक, प्रशासनिक सुधार तथा राजभाषा विभाग), Government of Jharkhand",
+   "reference": "संख्या-10/सा०अव०-03-03/2025 का०-1857 dated 25 March 2026",
+   "url": "https://egazette.jharkhand.gov.in/SearchNotific.aspx"
+  },
+  {
+   "title": "अधिसूचना: ईद-उल-जुहा (बकरीद) का अवकाश 27.05.2026 के स्थान पर 28.05.2026 (गुरुवार) - Jharkhand Gazette (Extraordinary) No. 279, 1 June 2026 (e-Gazette file 279_2_2026.pdf, notification no. 3453)",
+   "issuer": "Department of Personnel, Administrative Reforms & Rajbhasha (कार्मिक, प्रशासनिक सुधार तथा राजभाषा विभाग), Government of Jharkhand",
+   "reference": "संख्या-10/सा०अव०-03-03/2025 का०-3453 dated 25 May 2026",
+   "url": "https://egazette.jharkhand.gov.in/SearchNotific.aspx"
+  },
+  {
+   "title": "अधिसूचना, शुद्धि-पत्र: अनुसूची-1 के टिप्पणी में अंकित महाशिवरात्रि-15 जनवरी को महाशिवरात्रि-15 फरवरी पढ़ा जाय - Jharkhand Gazette (Extraordinary) No. 572, 22 December 2025 (e-Gazette file 572_2_2025.pdf, notification no. 7254)",
+   "issuer": "Department of Personnel, Administrative Reforms & Rajbhasha (कार्मिक, प्रशासनिक सुधार तथा राजभाषा विभाग), Government of Jharkhand",
+   "reference": "संख्या-10/सा०अव०-03-03/2025 का०-7254 dated 10 December 2025 (corrigendum to notification 7244)",
+   "url": "https://egazette.jharkhand.gov.in/SearchNotific.aspx"
+  }
+ ],
+ "notes": [
+  "The notification is in Hindi only: 'name' is the usual English name and 'local_name' is the name as printed; 'printed' and 'weekday' are as printed (the tables print day and month without the year).",
+  "State = अनुसूची-1 (21 gazetted holidays under the N.I. Act, 1881) plus अनुसूची-2 (13 days on which all State Government offices and revenue offices close under executive order). Jharkhand's notification has no optional/restricted list.",
+  "The notes under अनुसूची-1 and अनुसूची-2 name 9 festivals not declared separately because they fall on Sundays (they are holidays where Sunday is a working day); they are included, with weekday 'रविवारीय' as worded in the note.",
+  "Corrected per corrigendum 7254 (10 December 2025, Gazette No. 572): the note under अनुसूची-1 of notification 7244 printed 'महाशिवरात्रि- 15 जनवरी' (15 January 2026 is a Thursday, not a Sunday); the corrigendum says it is to be read as 'महाशिवरात्रि-15 फरवरी' (a Sunday). The entry uses 15 February as printed in the corrigendum.",
+  "Amended per notification 1857 (25 March 2026): Ram Navami moved from 26.03.2026 (Thursday) to 27.03.2026 (Friday); offices open on 26.03.2026.",
+  "Amended per notification 3453 (25 May 2026): Eid-ul-Zuha (Bakrid) moved from 27.05.2026 (Wednesday) to 28.05.2026 (Thursday); offices open on 27.05.2026.",
+  "Rows that name several occasions separated by '/' are one holiday each in the list and are kept as one entry.",
+  "Notes in the list: Muslim festival dates may change with the sighting of the moon; Secretariat and attached offices keep a 5-day week, field offices a 6-day week.",
+  "Left out (bank-only): अनुसूची-3, annual bank account closing, 01 April 2026 (Wednesday); note iii says it does not apply to government offices.",
+  "Left out (one-off): N.I. Act public holiday for municipal general election polling on 23.02.2026 (notification 886 dated 13.02.2026).",
+  "The PDFs have no direct link: the e-Gazette serves them through its notification search (Personnel department, notification no. 7244 / 1857 / 3453). The site's certificate chain is incomplete; the missing GlobalSign intermediate was fetched from GlobalSign to verify it."
+ ],
+ "holidays": [
+  {
+   "date": "2026-01-12",
+   "name": "Sohrai",
+   "kind": "state",
+   "local_name": "सोहराय"
+  },
+  {
+   "date": "2026-01-13",
+   "name": "Sohrai (Khuntaw)",
+   "kind": "state",
+   "local_name": "सोहराय (खुन्टाव)"
+  },
+  {
+   "date": "2026-01-14",
+   "name": "Makar Sankranti",
+   "kind": "state",
+   "local_name": "मकर संक्राति"
+  },
+  {
+   "date": "2026-01-23",
+   "name": "Subhash Chandra Bose Jayanti / Basant Panchami",
+   "kind": "state",
+   "local_name": "सुभाष चन्द्र बोस जयंती / बसंत पंचमी"
+  },
+  {
+   "date": "2026-01-26",
+   "name": "Republic Day",
+   "kind": "state",
+   "local_name": "गणतंत्र दिवस"
+  },
+  {
+   "date": "2026-02-01",
+   "name": "Sant Ravidas Jayanti",
+   "kind": "state",
+   "local_name": "संत रविदास जयंती"
+  },
+  {
+   "date": "2026-02-15",
+   "name": "Maha Shivaratri",
+   "kind": "state",
+   "local_name": "महाशिवरात्रि"
+  },
+  {
+   "date": "2026-03-03",
+   "name": "Holika Dahan",
+   "kind": "state",
+   "local_name": "होलिका दहन"
+  },
+  {
+   "date": "2026-03-04",
+   "name": "Holi",
+   "kind": "state",
+   "local_name": "होली"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Eid-ul-Fitr / Sarhul",
+   "kind": "state",
+   "local_name": "ईद-उल-फितर / सरहुल"
+  },
+  {
+   "date": "2026-03-22",
+   "name": "Sarhul (Phulkhonsi)",
+   "kind": "state",
+   "local_name": "सरहुल (फुलखोंसी)"
+  },
+  {
+   "date": "2026-03-27",
+   "name": "Ram Navami",
+   "kind": "state",
+   "local_name": "रामनवमी"
+  },
+  {
+   "date": "2026-03-31",
+   "name": "Mahavir Jayanti",
+   "kind": "state",
+   "local_name": "महावीर जयंती"
+  },
+  {
+   "date": "2026-04-03",
+   "name": "Good Friday",
+   "kind": "state",
+   "local_name": "गुड फ्राइडे"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Ambedkar Jayanti",
+   "kind": "state",
+   "local_name": "अम्बेदकर जयंती"
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Buddha Purnima / Birthday of Pandit Raghunath Murmu",
+   "kind": "state",
+   "local_name": "बुद्ध पूर्णिमा / पंडित रघुनाथ मुर्मू का जन्म दिवस"
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Labour Day",
+   "kind": "state",
+   "local_name": "मजदूर दिवस"
+  },
+  {
+   "date": "2026-05-28",
+   "name": "Eid-ul-Zuha (Bakrid)",
+   "kind": "state",
+   "local_name": "ईद-उल-जुहा (बकरीद)"
+  },
+  {
+   "date": "2026-06-26",
+   "name": "Muharram",
+   "kind": "state",
+   "local_name": "मुहर्रम"
+  },
+  {
+   "date": "2026-06-30",
+   "name": "Hul Diwas",
+   "kind": "state",
+   "local_name": "हुल दिवस"
+  },
+  {
+   "date": "2026-07-16",
+   "name": "Rath Yatra",
+   "kind": "state",
+   "local_name": "रथ यात्रा"
+  },
+  {
+   "date": "2026-08-09",
+   "name": "World Adivasi Day",
+   "kind": "state",
+   "local_name": "विश्व आदिवासी दिवस"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Independence Day",
+   "kind": "state",
+   "local_name": "स्वतंत्रता दिवस"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Milad-un-Nabi or Eid-e-Milad (Birthday of Prophet Mohammad)",
+   "kind": "state",
+   "local_name": "मिलाद-उन-नबी या ईद-ए- मिलाद (पैगम्बर मोहम्मद का जन्म दिवस)"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Raksha Bandhan",
+   "kind": "state",
+   "local_name": "रक्षा बंधन"
+  },
+  {
+   "date": "2026-09-04",
+   "name": "Janmashtami",
+   "kind": "state",
+   "local_name": "जन्माष्टमी"
+  },
+  {
+   "date": "2026-09-14",
+   "name": "Ganesh Chaturthi",
+   "kind": "state",
+   "local_name": "गणेश चतुर्थी"
+  },
+  {
+   "date": "2026-09-17",
+   "name": "Vishwakarma Puja",
+   "kind": "state",
+   "local_name": "विश्वकर्मा पूजा"
+  },
+  {
+   "date": "2026-09-22",
+   "name": "Karma Puja",
+   "kind": "state",
+   "local_name": "करमा पूजा"
+  },
+  {
+   "date": "2026-09-23",
+   "name": "Karma Puja (Phulkhonsi)",
+   "kind": "state",
+   "local_name": "करमा पूजा (फुलखोंसी)"
+  },
+  {
+   "date": "2026-10-02",
+   "name": "Mahatma Gandhi's Birthday",
+   "kind": "state",
+   "local_name": "महात्मा गाँधी का जन्म दिवस"
+  },
+  {
+   "date": "2026-10-11",
+   "name": "Sharadiya Navratri / Kalash Sthapana",
+   "kind": "state",
+   "local_name": "शारदीय नवरात्र / कलश स्थापन"
+  },
+  {
+   "date": "2026-10-18",
+   "name": "Dussehra (Maha Saptami)",
+   "kind": "state",
+   "local_name": "दशहरा (महासप्तमी)"
+  },
+  {
+   "date": "2026-10-19",
+   "name": "Maha Ashtami",
+   "kind": "state",
+   "local_name": "महाअष्टमी"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Maha Navami / Vijayadashami",
+   "kind": "state",
+   "local_name": "महानवमी / विजयादशमी"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Deepawali",
+   "kind": "state",
+   "local_name": "दीपावली"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "Govardhan Puja",
+   "kind": "state",
+   "local_name": "गोवर्धन पूजा"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "Bhaiya Dooj / Chitragupta Puja",
+   "kind": "state",
+   "local_name": "भैया दुज / चित्रगुप्त पूजा"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "Surya Shashthi Dala (evening arghya)",
+   "kind": "state",
+   "local_name": "सूर्य षष्ठी डाला (सायं अर्घ्य)"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "Bhagwan Birsa Munda Jayanti / State Foundation Day",
+   "kind": "state",
+   "local_name": "भगवान बिरसा मुण्डा जयंती / राज्य स्थापना दिवस"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "Surya Shashthi Dala Chhath (morning arghya)",
+   "kind": "state",
+   "local_name": "सूर्य षष्ठी डाला छठ (प्रातः अर्घ्य)"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Nanak Jayanti",
+   "kind": "state",
+   "local_name": "गुरूनानक जयंती"
+  },
+  {
+   "date": "2026-12-25",
+   "name": "Christmas",
+   "kind": "state",
+   "local_name": "क्रिसमस"
+  }
+ ]
+}
