@@ -53,14 +53,17 @@ items:
       web/src/apps/gitlab/data/data.test.ts › paths and URLs › keeps the deep link Files uses, adding
       only what is not the default; web/src/apps/gitlab/data/data.test.ts › paths and URLs › cleans a
       folder the way the old page did; web/src/apps/gitlab/GitlabScreen.test.tsx › opening the page ›
-      opens the folder of a file path, with the file open; e2e/gitlab/gitlab.spec.ts › a folder from
-      unlinked to linked and back: deep link, link form, inherited link, remove
+      opens the folder of a file path, with the file open; web/src/apps/gitlab/GitlabScreen.test.tsx ›
+      opening the page › keeps %, # and non-ASCII names intact in the deep link, the links and the
+      requests; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked and back: deep link, link
+      form, inherited link, remove
     note: >-
       The path is cleaned like the server did (\ → /, outer slashes, any .. → home) and the URL is
       rewritten in place. Folder changes replace the URL as before; opening a file's comments or an MR
       pushes an entry so Back closes it. The URL also keeps the tab (&tab=), the open entry (&open=) and
       the MR (&mr=). A file path opens its folder with that file's comments (the old page showed "Not
-      Found").
+      Found"). Names with %, # or non-ASCII letters come through the URL, the links, the requests and
+      the comments socket intact.
     detail: |-
       - Server-side cleaning of ?path= (handlers.py:288-291); every folder change rewrites ?path= with
         history.replaceState and drops it at home (gitlab.js:444-452).
@@ -78,8 +81,11 @@ items:
     note: >-
       The status comes first; then the list, counts, CI and the open tab load side by side, each with
       its own loading and error state. A failed status says why with "Try again" (it used to leave a
-      blank page, quirk 16). Nothing that needs GitLab is asked for until the folder is linked and a
-      token is set.
+      blank page, quirk 16). Without a token nothing asks GitLab. With one, the Overview asks for
+      /dashboard even on an unlinked folder: the server answers that without GitLab unless an admin
+      board is set up, and then reads that board's account, issues and MRs from GitLab (as the old page
+      did). Tickets, CI, merge requests and the board wait for a link as well as a token. A token
+      change reads the status again in place, so nothing open below it goes away meanwhile.
     detail: |-
       - bootGitlab: GET status (a failure only logged), strip, CI and dashboard in parallel, then the
         folder list; re-run on every navigation and after saving or removing a link
@@ -178,9 +184,9 @@ items:
       web/src/apps/gitlab/GitlabScreen.test.tsx › the token › asks for a token when there is none, and
       saves it; web/src/apps/gitlab/data/data.test.ts › links out to GitLab › only follows http(s)
     note: >-
-      In the strip: a coloured dot and the status word, the ref and pipeline number linking to GitLab,
-      and when it ran; "No pipelines yet"; a failure says so with a retry button. Read again after a
-      token change.
+      In the strip: a coloured dot, the status word and the pipeline number (#iid, else its id) as one
+      link to the pipeline on GitLab, then the ref and when it ran; "No pipelines yet"; a failure says
+      so with a retry button. Read again after a token change.
     detail: |-
       - "CI —" without a link, "CI none", "CI <status> #<iid>" coloured by status, "CI error" with the
         message as a tooltip (gitlab.js:401-436; gitlab.css:8-19).
@@ -194,18 +200,22 @@ items:
       web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › checks the form, then saves the
       link; web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › shows the server's refusal
       at its field; web/src/apps/gitlab/GitlabScreen.test.tsx › linking a folder › says where an
-      inherited link is set, and goes there to change it; web/src/apps/gitlab/data/data.test.ts › the
-      link form › needs a code project, an https host and a board number in range;
-      web/src/apps/gitlab/data/data.test.ts › the link form › takes a project as typed, pasted or
-      cloned; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked and back: deep link, link
-      form, inherited link, remove
+      inherited link is set, and goes there to change it; web/src/apps/gitlab/GitlabScreen.test.tsx ›
+      linking a folder › asks before leaving edited settings for the folder that holds the link;
+      web/src/apps/gitlab/data/data.test.ts › the link form › needs a code project, an https host and a
+      board number in range; web/src/apps/gitlab/data/data.test.ts › the link form › takes a host with a
+      port as a host, not as a scheme; web/src/apps/gitlab/data/data.test.ts › the link form › takes a
+      project as typed, pasted or cloned; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked
+      and back: deep link, link form, inherited link, remove
     note: >-
-      A dialog with hints and field-level errors: https only (quirk 20), code project required and
-      shaped like group/app, lengths as the server checks them, board 1–10,000,000, no '..' in the
+      A dialog with hints and field-level errors: https only (quirk 20; a host without a scheme, also
+      host:port like gitlab.example.org:8443, gets https:// as on the server), code project required
+      and shaped like group/app, lengths as the server checks them, board 1–10,000,000, no '..' in the
       prefix. A pasted project address or clone URL becomes its path (and fills the host). The server's
       refusals show at their field. On a folder that follows another's link it says where that link is
       set and offers "Edit the link on <folder> instead" (quirk 14); saving there makes the folder's own
-      link, as before. Unsaved changes ask before closing. Toast on save.
+      link, as before. Unsaved changes ask before closing, and before going to that folder. Toast on
+      save.
     detail: |-
       - Five fields prefilled from the effective binding; Save PUTs every field as a string; errors as
         alert(); the binding's folder never shown (gitlab.js:605-644; handlers.py:142-160;
@@ -256,12 +266,14 @@ items:
     status: done
     test: >-
       web/src/apps/gitlab/GitlabScreen.test.tsx › the overview › refreshes the tickets, and says when
-      that failed
+      that failed; web/src/apps/gitlab/GitlabScreen.test.tsx › the overview › still shows what a
+      refresh read after leaving the page and coming back
     note: >-
       In the strip (and the Overview's tickets block) with a spinner; afterwards everything that shows
-      tickets re-reads and a toast says how many were read. A failure, including the uncaught 500 the
-      server can answer (quirk 12), toasts the reason instead of alert(). Waits up to 10 minutes (the
-      server reads every issue's notes synchronously).
+      tickets re-reads and a toast says how many were read, also after leaving the page and coming back
+      (answers kept from before the refresh aren't shown again). A failure, including the uncaught 500
+      the server can answer (quirk 12), toasts the reason instead of alert(). Waits up to 10 minutes
+      (the server reads every issue's notes synchronously).
     detail: |-
       - "Refreshing…", POST /api/gitlab/refresh?path=, reload dashboard and list, alert on error
         (gitlab.js:332-350; handlers.py:555-592; cache.py:84-140).
@@ -290,11 +302,23 @@ items:
     status: done
     test: >-
       web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › lists the entries with
-      their tickets and comments, and opens a file
+      their tickets and comments, and opens a file; web/src/apps/gitlab/GitlabScreen.test.tsx › files,
+      tickets and comments › says when the tickets could not be looked up, and tries again;
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › opens an entry from the
+      URL while the folder is still loading, without calling it missing;
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › opens an entry when the
+      listing failed, and looks up its tickets alone; web/src/apps/gitlab/GitlabScreen.test.tsx › files,
+      tickets and comments › looks up the tickets of an entry past the folder's first 500 alone;
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › says when an entry is no
+      longer in the folder
     note: >-
-      Linked tickets show the path each one mentions, since matching is by name (quirk 15). Comments
-      show author, relative time, "edited", the ticket they are about, and a link to their copy on
-      GitLab once posted. "Open in Files" goes to the file.
+      Linked tickets show the path each one mentions, since matching is by name (quirk 15); when they
+      can't be read it says why with "Try again" (never "no tickets"). Comments show author, relative
+      time, "edited", the ticket they are about, and a link to their copy on GitLab once posted. "Open
+      in Files" goes to the file. An entry opened from the URL counts as there until the folder's
+      listing has loaded without it; only then it says "This isn't in the folder any more" (its
+      comments still show). While the listing loads, when it failed, or past its first 500 names, the
+      entry's tickets are asked for alone.
     detail: |-
       - GET /api/gitlab/comments?path= and cached-issues for the entry; "Linked issues" (https links)
         or "No GitLab issue mentions…"; comments as "author · <raw ISO time>[ · promoted]"
@@ -310,12 +334,20 @@ items:
       the newest ticket, and shows ones that arrive live; web/src/apps/gitlab/GitlabScreen.test.tsx ›
       files, tickets and comments › checks a comment before posting it: not empty, 8000 characters at
       most; web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › says when a
-      comment could not be sent because it was too big
+      comment could not be sent because it was too big; web/src/apps/gitlab/GitlabScreen.test.tsx ›
+      files, tickets and comments › keeps unsent comments across tabs and entries, and holds reloads
+      back meanwhile; web/src/apps/gitlab/GitlabScreen.test.tsx › the token › keeps an unsent comment
+      open while the token changes, reading the status again in place;
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › says when the tickets
+      could not be looked up, and tries again
     note: >-
       A composer (Ctrl+Enter posts) with an "About" chooser of the linked tickets, newest first by
       default (the old page silently used the first), empty and 8000-character checks with a counter
       near the limit, and a read-only note when can_write is false. The comment appears in place. An
-      empty 200 (the swallowed 413, quirk 22) reads as "too big", not success.
+      empty 200 (the swallowed 413, quirk 22) reads as "too big", not success. Unsent text and the
+      chosen ticket stay while you switch tabs, folders or entries or change the token, and while any
+      is unsent the app holds its automatic reload (a new version) back. When the tickets can't be
+      read, the composer says the comment won't be tied to one.
     detail: |-
       - Textarea and "Post"; POST {body, gitlab_issue_iid: first linked issue}; reloads the panel;
         errors as alert(); server allows 1–8000 characters (gitlab.js:738-795; handlers.py:833-873).
@@ -345,11 +377,15 @@ items:
     test: >-
       web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › edits, posts to GitLab
       and deletes your own comment; web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and
-      comments › can't edit someone else's comment, only delete it on your files
+      comments › can't edit someone else's comment, only delete it on your files;
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › keeps an unsaved edit of
+      a comment across entries, and drops it when the comment is deleted
     note: >-
       New: authors edit their comments in place; authors and the folder's owner delete them after a
-      confirm (which says a copy posted to GitLab stays there). The server checks no ownership on these
-      (quirk 6), so the page only offers them where it should; the server fix is listed as an ask.
+      confirm (which says a copy posted to GitLab stays there). The server now also checks that the
+      comment is on the person's own files or a share of them (quirk 6, fixed in 490d552); the page
+      offers these only where they apply. An unsaved edit stays open across entries and tabs, and is
+      dropped when the comment is deleted.
     detail: |-
       - PATCH and DELETE /api/gitlab/comments/<id> existed with no UI (handlers.py:888-953).
   - id: gitlab.comments.live
@@ -362,13 +398,29 @@ items:
       web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › posts a comment about
       the newest ticket, and shows ones that arrive live; web/src/apps/gitlab/GitlabScreen.test.tsx ›
       files, tickets and comments › reads the comments again when you come back to the page;
-      web/src/apps/gitlab/data/data.test.ts › comment events › adds a comment once, replaces an edit,
-      drops a delete
+      web/src/apps/gitlab/GitlabScreen.test.tsx › files, tickets and comments › reads the comments
+      again once the socket has joined, not when it merely opens; web/src/apps/gitlab/data/data.test.ts
+      › comment events › adds a comment once, replaces an edit, drops a delete;
+      web/src/apps/gitlab/ui/live.test.tsx › useLiveComments › joins at comments_ready, not at open, and
+      reads the comments again then; web/src/apps/gitlab/ui/live.test.tsx › useLiveComments › waits a
+      minute or more after the server says it is full, and gives up when it never joins;
+      web/src/apps/gitlab/ui/live.test.tsx › useLiveComments › keeps reconnecting a socket that joined
+      before, backing off until it is steady again; web/src/apps/gitlab/ui/live.test.tsx ›
+      reconnectDelay › waits 1 s, 2 s … 30 s, and from a minute up to five after a 1013;
+      web/src/apps/gitlab/ui/resource.test.tsx › useResource › asks again for a read that a local
+      change overtook, and its caller gets that answer
     note: >-
-      Both: the engine's socket on /ws/file-comments applies created/updated/deleted frames in place
-      (no re-render, no reconnect per event) and re-reads after a reconnect; it gives up after 3 failed
-      opens, since the edge proxy may refuse it (quirk 1). Without it, comments re-read when the window
-      regains focus or becomes visible (at most every 15 s), and your own writes show at once.
+      Both: a socket on /ws/file-comments applies created/updated/deleted frames in place (no
+      re-render, no reconnect per event). It counts as joined only at the server's comments_ready, and
+      the comments are read again then, also the first time (what was posted before joining wasn't
+      pushed). It reconnects by itself over one-shot engine sockets: 1 s, 2 s … 30 s, and 1 to 5
+      minutes after a 1013 (the server is full: it accepts the socket, then closes it); the backoff
+      starts over only after a joined socket stayed up a minute; 3 tries that never joined give up,
+      since the edge may refuse it (quirk 1); 1008 stops it. A change shown while a read is on its way
+      (your own write, a pushed event) doesn't drop that read: it is asked again. Without the socket,
+      comments re-read when the window regains focus or becomes visible (at most every 15 s), and your
+      own writes show at once. The server closes every such socket after 10 minutes (nothing marks it
+      active), so an open file rejoins and re-reads its comments about every 10 minutes.
     detail: |-
       - Reopens ws(s)://…/ws/file-comments?path= after every render; any comment_* frame re-renders the
         whole panel; no onclose or reconnect (gitlab.js:824-840).
@@ -412,9 +464,12 @@ items:
     status: done
     test: >-
       web/src/apps/gitlab/GitlabScreen.test.tsx › merge requests › lists them, opens one with its
-      pipeline and comments, and comments on it
+      pipeline and comments, and comments on it; web/src/apps/gitlab/GitlabScreen.test.tsx › merge
+      requests › keeps an unsent comment on a merge request after closing it
     note: >-
-      The comment appears in place and a toast confirms; 8000-character check; errors inline.
+      The comment appears in place (once, also when a read brings it too) and a toast confirms;
+      8000-character check; errors inline. Unsent text stays when the merge request is closed, another
+      tab is opened or the token changes.
     detail: |-
       - "Comment" textarea and button; POST /api/gitlab/mrs/<iid>/notes {body}; reload; alert on error
         (gitlab.js:916-950; handlers.py:743-747).
@@ -515,13 +570,16 @@ items:
     test: >-
       web/src/apps/gitlab/GitlabScreen.test.tsx › the token › asks for a token when there is none, and
       saves it; web/src/apps/gitlab/GitlabScreen.test.tsx › the token › says when GitLab refuses the
-      token; e2e/gitlab/gitlab.spec.ts › a folder from unlinked to linked and back: deep link, link
-      form, inherited link, remove
+      token; web/src/apps/gitlab/GitlabScreen.test.tsx › the token › keeps an unsent comment open while
+      the token changes, reading the status again in place; e2e/gitlab/gitlab.spec.ts › a folder from
+      unlinked to linked and back: deep link, link form, inherited link, remove
     note: >-
       New: a dialog to add, change or remove your own token (PUT/DELETE /api/gitlab/token), with a link
       that opens GitLab's token page with the api scope filled in. The token is kept encrypted on the
       server; nothing goes in the browser. The dialog says a server-wide token, when the admin set one,
-      wins (token.py:141-143).
+      wins (token.py:141-143). Afterwards the folder's status is read again in place (what is open
+      stays, unsent text included), and answers read with the old token are read again, also after
+      leaving the page and coming back.
     detail: |-
       - PUT/DELETE /api/gitlab/token had no caller; the strip sent owners to Admin → Plugins.
   - id: gitlab.viewer-mode

@@ -9,8 +9,10 @@ import { fakeSockets, type FakeSockets } from '@engine/testing';
 import { DialogHost } from '@kit/dialog';
 import { toasts } from '@kit/toast';
 import type * as Shell from '@shell';
+import { isBusy } from '@shell';
 import GitlabScreen from './GitlabScreen';
 import { crash, FakeGitlab, refuse, Reply } from './test-server';
+import { forgetDrafts } from './ui/drafts';
 import { forgetAll } from './ui/resource';
 
 const engine = vi.hoisted(() => ({ http: null as FakeGitlab['http'] | null }));
@@ -80,6 +82,7 @@ beforeEach(() => {
   shell.urls = [];
   shell.picked = null;
   forgetAll();
+  forgetDrafts();
 });
 
 afterEach(() => {
@@ -122,6 +125,34 @@ describe('opening the page', () => {
     expect(screen.getByText('Something went wrong on the server, often an error from GitLab. Try again.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText("This folder isn't linked to GitLab.")).toBeTruthy();
+  });
+
+  it('keeps %, # and non-ASCII names intact in the deep link, the links and the requests', async () => {
+    const folder = 'Work/Q1 100% #2 Über';
+    const file = 'Plan #1 – Ä.md';
+    server.folders.set(folder, [{ name: file, size: 12 }]);
+    server.link('Work');
+    server.comment(`${folder}/${file}`, { body: 'Special' });
+    show(`/gitlab?path=${encodeURIComponent(folder)}`);
+    const crumbs = await screen.findByRole('navigation', { name: 'Folder' });
+    expect(within(crumbs).getByText('Q1 100% #2 Über').getAttribute('aria-current')).toBe('page');
+    // Already clean: the URL isn't rewritten.
+    expect(shell.urls).toEqual([]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
+    expect(shell.urls.at(-1)).toBe('replace /gitlab?path=Work%2FQ1+100%25+%232+%C3%9Cber&tab=files');
+    const row = await screen.findByRole('link', { name: /^Plan #1 – Ä\.md/ });
+    expect(row.getAttribute('href')).toBe('/gitlab?path=Work%2FQ1+100%25+%232+%C3%9Cber&tab=files&open=Plan+%231+%E2%80%93+%C3%84.md');
+    expect(server.requests.some((request) => request.path === `/api/files/${folder}`)).toBe(true);
+    fireEvent.click(row);
+    const detail = await screen.findByRole('article', { name: file });
+    expect(await within(detail).findByText('Special')).toBeTruthy();
+    expect(server.calls('GET', 'comments').at(-1)?.query.get('path')).toBe(`${folder}/${file}`);
+    expect(server.calls('GET', 'folder-meta').at(-1)?.query.getAll('name')).toEqual([file]);
+    expect(within(detail).getByRole('link', { name: 'Open in Files' }).getAttribute('href')).toBe(
+      '/files/Work/Q1%20100%25%20%232%20%C3%9Cber/Plan%20%231%20%E2%80%93%20%C3%84.md',
+    );
+    const query = new URLSearchParams({ path: [folder, file].join('/') }).toString();
+    expect(sockets.last('/ws/file-comments').path).toBe(`/ws/file-comments?${query}`);
   });
 
   it('opens the folder of a file path, with the file open', async () => {
@@ -191,6 +222,25 @@ describe('linking a folder', () => {
     expect(owner).toBeTruthy();
   });
 
+  it('asks before leaving edited settings for the folder that holds the link', async () => {
+    server.link('Work');
+    show('/gitlab?path=Work%2Fapp');
+    fireEvent.click(await screen.findByRole('button', { name: 'Link settings' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Link Work/app to GitLab' });
+    type(within(dialog).getByLabelText('Board number'), '9');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit the link on Work instead' }));
+    const keep = await screen.findByRole('dialog', { name: 'Discard your changes to the link?' });
+    fireEvent.click(within(keep).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard your changes to the link?' })).toBeNull());
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Board number').value).toBe('9');
+    expect(shell.urls).not.toContain('replace /gitlab?path=Work');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit the link on Work instead' }));
+    const discard = await screen.findByRole('dialog', { name: 'Discard your changes to the link?' });
+    fireEvent.click(within(discard).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(shell.urls.at(-1)).toBe('replace /gitlab?path=Work'));
+    expect(server.calls('PUT', 'bindings')).toHaveLength(0);
+  });
+
   it("removes a folder's own link after asking", async () => {
     server.link('Work');
     show();
@@ -224,7 +274,30 @@ describe('the token', () => {
     await waitFor(() => expect(server.calls('PUT', 'token')[0]?.body).toEqual({ token: 'glpat-secret' }));
     await waitFor(() => expect(lastToast()).toBe('Saved your GitLab token'));
     expect(await screen.findByText('passed')).toBeTruthy();
+    // Status and pipeline number link to the pipeline; the ref follows.
+    const pipeline = screen.getByRole('link', { name: /passed.*#77/ });
+    expect(pipeline.getAttribute('href')).toBe('https://gitlab.example.org/team/app/-/pipelines/501');
+    expect(screen.getByText('main')).toBeTruthy();
     expect(screen.queryByText('No GitLab token: tickets, CI, merge requests and the board need one.')).toBeNull();
+  });
+
+  it('keeps an unsent comment open while the token changes, reading the status again in place', async () => {
+    server.link('Work');
+    show('/gitlab?path=Work&tab=files&open=README.md');
+    const detail = await screen.findByRole('article', { name: 'README.md' });
+    const field = await within(detail).findByLabelText<HTMLTextAreaElement>('Add a comment');
+    type(field, 'Half-written');
+    const statusReads = server.calls('GET', 'status').length;
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Change GitLab token' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Your GitLab token' });
+    type(within(dialog).getByLabelText(/^Personal access token/), 'glpat-new');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save token' }));
+    await waitFor(() => expect(lastToast()).toBe('Saved your GitLab token'));
+    expect(server.calls('GET', 'status').length).toBeGreaterThan(statusReads);
+    expect(screen.queryByRole('status', { name: 'Loading GitLab…' })).toBeNull();
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe('Half-written');
   });
 
   it('says when GitLab refuses the token', async () => {
@@ -308,6 +381,122 @@ describe('files, tickets and comments', () => {
     }
   });
 
+  it('says when the tickets could not be looked up, and tries again', async () => {
+    server.failNext(crash(), 'GET', 'cached-issues');
+    show('/gitlab?path=Work&tab=files&open=README.md');
+    const detail = await screen.findByRole('article', { name: 'README.md' });
+    expect(
+      await within(detail).findByText("Couldn't look up tickets: Something went wrong on the server, often an error from GitLab. Try again."),
+    ).toBeTruthy();
+    expect(within(detail).queryByText('No open ticket mentions this file.')).toBeNull();
+    expect(within(detail).getByText("Tickets couldn't be looked up, so this comment won't be tied to one.")).toBeTruthy();
+    expect(within(detail).queryByLabelText('About')).toBeNull();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Try again' }));
+    expect(await within(detail).findByRole('link', { name: /#12 Login page is slow/ })).toBeTruthy();
+    expect(within(detail).queryByText("Tickets couldn't be looked up, so this comment won't be tied to one.")).toBeNull();
+    expect(within(detail).getByLabelText<HTMLSelectElement>('About').value).toBe('12');
+  });
+
+  it('opens an entry from the URL while the folder is still loading, without calling it missing', async () => {
+    const release = server.holdFolders();
+    show('/gitlab?path=Work&tab=files&open=app');
+    const detail = await screen.findByRole('article', { name: 'app' });
+    expect(within(detail).queryByText("This isn't in the folder any more. Its comments still show.")).toBeNull();
+    expect(within(detail).getByRole('link', { name: 'Open in Files' })).toBeTruthy();
+    expect(detail.querySelector('[data-icon="file"]')).toBeNull();
+    act(() => release());
+    await waitFor(() => expect(within(detail).getByRole('link', { name: 'Open in Files' }).getAttribute('href')).toBe('/files/Work/app/'));
+    expect(detail.querySelector('[data-icon="folder"]')).toBeTruthy();
+  });
+
+  it('opens an entry when the listing failed, and looks up its tickets alone', async () => {
+    server.failFolder('Work');
+    show('/gitlab?path=Work&tab=files&open=README.md');
+    const detail = await screen.findByRole('article', { name: 'README.md' });
+    expect(await within(detail).findByRole('link', { name: /#12 Login page is slow/ })).toBeTruthy();
+    expect(server.calls('GET', 'cached-issues').at(-1)?.query.getAll('name')).toEqual(['README.md']);
+    expect(within(detail).queryByText("This isn't in the folder any more. Its comments still show.")).toBeNull();
+    expect(within(detail).getByRole('link', { name: 'Open in Files' }).getAttribute('href')).toBe('/files/Work/README.md');
+  });
+
+  it("looks up the tickets of an entry past the folder's first 500 alone", async () => {
+    const names = Array.from({ length: 505 }, (_, index) => `f${String(index + 1).padStart(4, '0')}.txt`);
+    server.folders.set('Work/big', names.map((name) => ({ name, size: 1 })));
+    server.issues.set('f0503.txt', [ISSUE_12]);
+    show('/gitlab?path=Work%2Fbig&tab=files&open=f0503.txt');
+    const detail = await screen.findByRole('article', { name: 'f0503.txt' });
+    expect(await within(detail).findByRole('link', { name: /#12 Login page is slow/ })).toBeTruthy();
+    const asked = server.calls('GET', 'cached-issues').map((call) => call.query.getAll('name'));
+    expect(asked).toContainEqual(['f0503.txt']);
+    expect(asked.flat().filter((name) => name === 'f0503.txt')).toHaveLength(1);
+  });
+
+  it('says when an entry is no longer in the folder', async () => {
+    show('/gitlab?path=Work&tab=files&open=gone.txt');
+    const detail = await screen.findByRole('article', { name: 'gone.txt' });
+    expect(await within(detail).findByText("This isn't in the folder any more. Its comments still show.")).toBeTruthy();
+    expect(within(detail).queryByRole('link', { name: 'Open in Files' })).toBeNull();
+  });
+
+  it('keeps unsent comments across tabs and entries, and holds reloads back meanwhile', async () => {
+    show('/gitlab?path=Work&tab=files&open=README.md');
+    let detail = await screen.findByRole('article', { name: 'README.md' });
+    type(await within(detail).findByLabelText('Add a comment'), 'About the intro');
+    fireEvent.change(await within(detail).findByLabelText('About'), { target: { value: '' } });
+    expect(isBusy()).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: 'Merge requests' }));
+    await screen.findByRole('link', { name: /!7 Speed up login/ });
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
+    fireEvent.click(await screen.findByRole('link', { name: /^design\.pdf/ }));
+    const other = await screen.findByRole('article', { name: 'design.pdf' });
+    expect((await within(other).findByLabelText<HTMLTextAreaElement>('Add a comment')).value).toBe('');
+    fireEvent.click(screen.getByRole('link', { name: /^README\.md/ }));
+    detail = await screen.findByRole('article', { name: 'README.md' });
+    expect((await within(detail).findByLabelText<HTMLTextAreaElement>('Add a comment')).value).toBe('About the intro');
+    expect((await within(detail).findByLabelText<HTMLSelectElement>('About')).value).toBe('');
+    fireEvent.click(within(detail).getByRole('button', { name: 'Post' }));
+    expect(await within(detail).findByText('About the intro')).toBeTruthy();
+    // "No ticket", picked before the tabs changed, still holds.
+    expect(server.calls('POST', 'comments')[0]?.body).toEqual({ body: 'About the intro' });
+    expect(within(detail).getByLabelText<HTMLTextAreaElement>('Add a comment').value).toBe('');
+    expect(isBusy()).toBe(false);
+  });
+
+  it('keeps an unsaved edit of a comment across entries, and drops it when the comment is deleted', async () => {
+    const mine = server.comment('Work/README.md', { author_username: 'adam', body: 'Mine' });
+    show('/gitlab?path=Work&tab=files&open=README.md');
+    let detail = await screen.findByRole('article', { name: 'README.md' });
+    let item = (await within(detail).findByText('Mine')).closest('li')!;
+    fireEvent.click(within(item).getByRole('button', { name: 'Comment actions' }));
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Edit' }));
+    type(within(item).getByLabelText('Edit comment'), 'Mine, half edited');
+    fireEvent.click(screen.getByRole('link', { name: /^design\.pdf/ }));
+    await screen.findByRole('article', { name: 'design.pdf' });
+    fireEvent.click(screen.getByRole('link', { name: /^README\.md/ }));
+    detail = await screen.findByRole('article', { name: 'README.md' });
+    const field = await within(detail).findByLabelText<HTMLTextAreaElement>('Edit comment');
+    expect(field.value).toBe('Mine, half edited');
+    expect(isBusy()).toBe(true);
+    item = field.closest('li')!;
+    act(() => sockets.last('/ws/file-comments').push({ type: 'comment_deleted', id: mine['id'] }));
+    await waitFor(() => expect(item.isConnected).toBe(false));
+    expect(isBusy()).toBe(false);
+  });
+
+  it('reads the comments again once the socket has joined, not when it merely opens', async () => {
+    show('/gitlab?path=Work&tab=files&open=README.md');
+    const detail = await screen.findByRole('article', { name: 'README.md' });
+    await within(detail).findByText('Check the intro');
+    const reads = server.calls('GET', 'comments').length;
+    const socket = sockets.last('/ws/file-comments');
+    act(() => socket.accept());
+    server.comment('Work/README.md', { author_username: 'cleo', body: 'Before joining' });
+    expect(server.calls('GET', 'comments')).toHaveLength(reads);
+    act(() => socket.push({ type: 'comments_ready', path: 'Work/README.md' }));
+    expect(await within(detail).findByText('Before joining')).toBeTruthy();
+    expect(server.calls('GET', 'comments')).toHaveLength(reads + 1);
+  });
+
   it('says when a comment could not be sent because it was too big', async () => {
     server.failNext(new Reply(200, undefined, { text: '', type: 'text/html' }), 'POST', 'comments');
     show('/gitlab?path=Work&tab=files&open=README.md');
@@ -385,6 +574,17 @@ describe('merge requests', () => {
     expect(lastToast()).toBe('Commented on !7');
   });
 
+  it('keeps an unsent comment on a merge request after closing it', async () => {
+    show('/gitlab?path=Work&tab=mrs&mr=7');
+    let detail = await screen.findByRole('article', { name: '!7 Speed up login' });
+    type(within(detail).getByLabelText('Comment'), 'Merging after lunch');
+    fireEvent.click(within(detail).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('article', { name: '!7 Speed up login' })).toBeNull());
+    fireEvent.click(screen.getByRole('link', { name: /!7 Speed up login/ }));
+    detail = await screen.findByRole('article', { name: '!7 Speed up login' });
+    expect(within(detail).getByLabelText<HTMLTextAreaElement>('Comment').value).toBe('Merging after lunch');
+  });
+
   it("says why they can't load", async () => {
     server.route('GET', 'mrs', () => refuse(404, '{"message":"404 Project Not Found"}'));
     show('/gitlab?path=Work&tab=mrs');
@@ -434,6 +634,23 @@ describe('the overview', () => {
     expect(within(here).getByRole('link', { name: /#12 Login page is slow/ })).toBeTruthy();
     fireEvent.click(file);
     expect(shell.urls.at(-1)).toBe('push /gitlab?path=Work&tab=files&open=README.md');
+  });
+
+  it('still shows what a refresh read after leaving the page and coming back', async () => {
+    const first = show();
+    const overview = await screen.findByRole('tabpanel', { name: 'Overview' });
+    expect((await within(overview).findAllByRole('link', { name: /#12 Login page is slow/ })).length).toBeGreaterThan(0);
+    server.newerIssues.push({ iid: 13, title: 'Search is down', web_url: 'https://gitlab.example.org/team/app/-/issues/13', state: 'opened', paths: [], labels: [], assignees: [] });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Refresh tickets' })[0]!);
+    await waitFor(() => expect(lastToast()).toBe('Read 3 open tickets from GitLab'));
+    expect((await within(overview).findAllByRole('link', { name: /#13 Search is down/ })).length).toBeGreaterThan(0);
+    const reads = server.calls('GET', 'dashboard').length;
+    first.unmount();
+    show();
+    // The answer kept from before the refresh is not the one shown.
+    const again = await screen.findByRole('tabpanel', { name: 'Overview' });
+    expect((await within(again).findAllByRole('link', { name: /#13 Search is down/ })).length).toBeGreaterThan(0);
+    expect(server.calls('GET', 'dashboard')).toHaveLength(reads);
   });
 
   it('refreshes the tickets, and says when that failed', async () => {

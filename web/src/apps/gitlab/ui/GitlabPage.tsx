@@ -10,17 +10,18 @@ import { openDialog } from '@kit/dialog';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { TabPanel, Tabs } from '@kit/tabs';
 import { toast } from '@kit/toast';
-import { navigate, t } from '@shell';
+import { navigate, registerBusy, t } from '@shell';
 import { DEFAULT_HOST, refreshTickets as refreshTicketsNow } from '../data/api';
 import { readFolder } from '../data/folder';
 import { isGitlabError } from '../data/http';
 import { baseName, cleanPath, gitlabHref, mrOf, openOf, parentPath, tabOf, type Place, type Tab } from '../data/paths';
 import { BindingDialog, type BindingOutcome } from './BindingDialog';
 import { BoardTab } from './BoardTab';
+import { anyDraft } from './drafts';
 import { errorReason } from './errors';
 import { FilesTab } from './FilesTab';
 import { useNow } from './hooks';
-import { useFolder, type FolderModel, type Generations, type GoOptions, type PageActions } from './model';
+import { bumpGeneration, useFolder, type FolderModel, type GoOptions, type PageActions } from './model';
 import { MrsTab } from './MrsTab';
 import { OverviewTab } from './OverviewTab';
 import { forget } from './resource';
@@ -76,9 +77,8 @@ export function GitlabPage({ query, isAdmin }: GitlabPageProps) {
   const tab = tabOf(query['tab']);
   const open = openOf(query['open']);
   const mr = mrOf(query['mr']);
-  const [generations, setGenerations] = useState<Generations>({ token: 0, tickets: 0 });
   const [refreshing, setRefreshing] = useState(false);
-  const model = useFolder(path, generations);
+  const model = useFolder(path);
   const now = useNow();
   const idBase = useId();
 
@@ -92,6 +92,9 @@ export function GitlabPage({ query, isAdmin }: GitlabPageProps) {
   }, [query['path'], query['tab']]);
 
   useFileDeepLink(model, go);
+
+  // Unsent comments would be lost: the shell waits with reloading by itself.
+  useEffect(() => registerBusy(anyDraft), []);
 
   const folderName = (folder: string) => folder || t('gitlab.folder.home');
 
@@ -114,8 +117,20 @@ export function GitlabPage({ query, isAdmin }: GitlabPageProps) {
       <TokenDialog slot={slot} path={path} host={model.binding?.host ?? DEFAULT_HOST} configured={model.tokenReady} />
     ));
     if (!outcome) return;
+    // Every folder's status says whether there is a token.
     forget('status|');
-    setGenerations((now) => ({ ...now, token: now.token + 1 }));
+    // The status is read again in place, so nothing open below it (an unsent
+    // comment) goes away meanwhile. Answers made with the old token are read
+    // again under a new generation: after a new token at once (the server
+    // has it), after removing it once the status says there is none (so
+    // nothing asks GitLab without one).
+    if (outcome === 'saved') {
+      bumpGeneration('token');
+      await model.status.reload();
+    } else {
+      await model.status.reload();
+      bumpGeneration('token');
+    }
     toast({ message: outcome === 'saved' ? t('gitlab.token.saved') : t('gitlab.token.removed'), tone: 'success' });
   };
 
@@ -123,7 +138,7 @@ export function GitlabPage({ query, isAdmin }: GitlabPageProps) {
     setRefreshing(true);
     try {
       const done = await refreshTicketsNow(path);
-      setGenerations((now) => ({ ...now, tickets: now.tickets + 1 }));
+      bumpGeneration('tickets');
       toast({ message: t('gitlab.tickets.refreshed', { count: done.issueCount }), tone: 'success' });
     } catch (error) {
       toast({ message: t('gitlab.tickets.refreshFailed', { reason: errorReason(error) }), tone: 'error' });

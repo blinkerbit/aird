@@ -81,6 +81,8 @@ export function useResource<T>(key: string | null, load: (signal: AbortSignal) =
   latest.current = { key, load, state };
   const running = useRef<AbortController | null>(null);
   const turn = useRef(0);
+  /** A read dropped for a local change, and the read run in its place: whoever waited for the first gets the second's answer. */
+  const restarts = useRef(new WeakMap<AbortController, Promise<boolean>>());
 
   const run = useCallback(async (forKey: string): Promise<boolean> => {
     running.current?.abort();
@@ -89,23 +91,30 @@ export function useResource<T>(key: string | null, load: (signal: AbortSignal) =
     turn.current += 1;
     const mine = turn.current;
     const current = () => mine === turn.current && latest.current.key === forKey && !controller.signal.aborted;
+    const overtaken = async () => {
+      const again = restarts.current.get(controller);
+      return again ? await again : false;
+    };
     setState((now) => {
       if (now.key !== forKey) return now;
       return now.data === undefined ? { ...now, status: 'loading', error: null } : { ...now, refreshing: true };
     });
     try {
       const value = await latest.current.load(controller.signal);
-      if (!current()) return false;
+      if (!current()) return await overtaken();
       remember(forKey, value);
       setState({ key: forKey, status: 'ready', data: value, error: null, refreshing: false });
       return true;
     } catch (error) {
-      if (!current()) return false;
+      if (!current()) return await overtaken();
       setState((now) => {
         const keep = now.key === forKey ? now.data : undefined;
         return { key: forKey, status: keep === undefined ? 'error' : 'ready', data: keep, error, refreshing: false };
       });
       return false;
+    } finally {
+      // Nothing on its way any more (unless a newer read took its place).
+      if (running.current === controller) running.current = null;
     }
   }, []);
 
@@ -117,6 +126,9 @@ export function useResource<T>(key: string | null, load: (signal: AbortSignal) =
     }
     const found = kept.get(key);
     if (!found || Date.now() - found.at >= (options.freshMs ?? 0)) void run(key);
+    // A read for the key before would be dropped anyway (and mustn't be asked
+    // again for this key by a change shown meanwhile).
+    else running.current?.abort();
   }, [key]);
 
   useEffect(
@@ -132,20 +144,32 @@ export function useResource<T>(key: string | null, load: (signal: AbortSignal) =
     return forKey === null ? Promise.resolve(false) : run(forKey);
   }, [run]);
 
-  // What we were just told (our own change, or a pushed event) is newer than
-  // any read already on its way: that read's answer is dropped.
-  const settleLocally = useCallback(() => {
-    turn.current += 1;
-    running.current?.abort();
-  }, []);
+  // What we were just told (our own change, or a pushed event) may be newer
+  // than the answer of a read already on its way, which would undo it: that
+  // read is dropped and asked again after the change is shown, so what it
+  // would have brought (a resync after the socket was down) still arrives.
+  // Returns what to call once the change is shown.
+  const settleLocally = useCallback(
+    (forKey: string): (() => void) => {
+      const inFlight = running.current;
+      turn.current += 1;
+      if (!inFlight || inFlight.signal.aborted) return () => undefined;
+      inFlight.abort();
+      return () => {
+        restarts.current.set(inFlight, run(forKey));
+      };
+    },
+    [run],
+  );
 
   const set = useCallback(
     (data: T) => {
       const forKey = latest.current.key;
       if (forKey === null) return;
-      settleLocally();
+      const again = settleLocally(forKey);
       remember(forKey, data);
       setState({ key: forKey, status: 'ready', data, error: null, refreshing: false });
+      again();
     },
     [settleLocally],
   );
@@ -153,15 +177,20 @@ export function useResource<T>(key: string | null, load: (signal: AbortSignal) =
   const update = useCallback(
     (change: (data: T) => T) => {
       const forKey = latest.current.key;
-      // Nothing shown yet: the read on its way will bring the change too.
-      if (forKey === null || latest.current.state.key !== forKey || latest.current.state.data === undefined) return;
-      settleLocally();
+      if (forKey === null) return;
+      if (latest.current.state.key !== forKey || latest.current.state.data === undefined) {
+        // Nothing shown yet: the read on its way may have left before the change; ask again.
+        settleLocally(forKey)();
+        return;
+      }
+      const again = settleLocally(forKey);
       setState((now) => {
         if (now.key !== forKey || now.data === undefined) return now;
         const data = change(now.data);
         remember(forKey, data);
         return { key: forKey, status: 'ready', data, error: null, refreshing: false };
       });
+      again();
     },
     [settleLocally],
   );

@@ -12,10 +12,11 @@ import { MenuButton, type MenuEntry } from '@kit/menu';
 import { ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { t, useMe } from '@shell';
-import { addComment, deleteComment, editComment, NOTE_MAX, readComments, readIssuesFor, type Comment, type Comments, type IssueHit } from '../data/api';
+import { addComment, deleteComment, editComment, NAMES_LIMIT, NOTE_MAX, readComments, readIssuesFor, type Comment, type Comments, type IssueHit } from '../data/api';
 import { noteUrl } from '../data/format';
 import { baseName, filesHref, THIS_FOLDER } from '../data/paths';
 import { Block, IssueRow, OutLink, When } from './bits';
+import { dropDraft, hasDraft, useDraft } from './drafts';
 import { errorReason } from './errors';
 import { applyCommentEvent, useLiveComments, type CommentEvent } from './live';
 import type { FolderModel, PageActions } from './model';
@@ -29,20 +30,48 @@ export interface EntryDetailProps {
   readonly name: string;
   /** Its full path. */
   readonly path: string;
-  readonly isDir: boolean;
-  /** It is in the folder's listing (false for a name only the URL has). */
+  /** A folder; null while the listing can't say (still loading, or it failed). */
+  readonly isDir: boolean | null;
+  /** Not missing from the folder's listing (false only once the listing loaded without it). */
   readonly known: boolean;
   readonly now: number;
 }
 
-/** The issues that mention this entry: from the folder's own answer, or asked for alone (the folder itself). */
-function useIssues(model: FolderModel, name: string, path: string) {
+interface EntryIssues {
+  readonly issues: readonly IssueHit[];
+  readonly loading: boolean;
+  /** Reading them failed: `error` says why. */
+  readonly failed: boolean;
+  readonly error: unknown;
+  readonly retry: () => Promise<void>;
+}
+
+/**
+ * The issues that mention this entry: from the folder's answer when that
+ * covers the entry, else asked for alone (the folder itself, a name past the
+ * first NAMES_LIMIT, a name the listing lacks, or any name when the listing
+ * failed).
+ */
+function useIssues(model: FolderModel, name: string, path: string): EntryIssues {
   const own = name === THIS_FOLDER;
-  const alone = useResource(own && model.ready && path !== '' ? `issues1|${model.ticketsKey}|${path}` : null, (signal) => readIssuesFor(path, [baseName(path)], signal));
-  if (!own) {
-    return { issues: model.issues.data?.byName[name] ?? [], loading: model.ready && model.issues.data === undefined && model.issues.status !== 'error' };
-  }
-  return { issues: alone.data?.byName[baseName(path)] ?? [], loading: alone.status === 'loading' };
+  const listing = model.entries;
+  const index = own ? -1 : (listing.data?.findIndex((entry) => entry.name === name) ?? -1);
+  // The folder's answer covers the first NAMES_LIMIT names of its listing.
+  const listed = index >= 0 && index < NAMES_LIMIT;
+  const waiting = !own && listing.data === undefined && listing.status !== 'error';
+  const asksAlone = model.ready && !listed && !waiting && (!own || path !== '');
+  const alone = useResource(asksAlone ? `issues1|${model.ticketsKey}|${path}` : null, (signal) =>
+    own ? readIssuesFor(path, [baseName(path)], signal) : readIssuesFor(model.path, [name], signal),
+  );
+  const source = listed ? model.issues : alone;
+  const failed = source.data === undefined && source.status === 'error';
+  return {
+    issues: source.data?.byName[own ? baseName(path) : name] ?? [],
+    loading: waiting || (source.data === undefined && source.status === 'loading'),
+    failed,
+    error: failed ? source.error : null,
+    retry: retryOf(source),
+  };
 }
 
 /** Which issue a comment is about, and whether it went to GitLab. */
@@ -60,11 +89,14 @@ function CommentTags({ comment, issues }: Readonly<{ comment: Comment; issues: r
   );
 }
 
+/** Where an edit of a comment waits while it isn't saved. */
+const editKey = (id: string) => `edit|${id}`;
+
 function CommentEditor({ comment, onSaved, onCancel }: Readonly<{ comment: Comment; onSaved: (comment: Comment) => void; onCancel: () => void }>) {
-  const [draft, setDraft] = useState(comment.body);
+  const [draft, change] = useDraft(editKey(comment.id), { text: comment.body, issue: null });
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
-    const body = draft.trim();
+    const body = draft.text.trim();
     const problem = body ? null : t('gitlab.comments.empty');
     const tooLong = body.length > NOTE_MAX ? t('gitlab.comments.tooLong', { max: NOTE_MAX }) : null;
     if (problem ?? tooLong) {
@@ -72,7 +104,9 @@ function CommentEditor({ comment, onSaved, onCancel }: Readonly<{ comment: Comme
       throw new Error('not saved');
     }
     try {
-      onSaved(await editComment(comment.id, body));
+      const saved = await editComment(comment.id, body);
+      dropDraft(editKey(comment.id));
+      onSaved(saved);
     } catch (failure) {
       setError(t('gitlab.comments.editFailed', { reason: errorReason(failure) }));
       throw failure;
@@ -88,9 +122,9 @@ function CommentEditor({ comment, onSaved, onCancel }: Readonly<{ comment: Comme
       <TextArea
         label={t('gitlab.comments.editLabel')}
         hideLabel
-        value={draft}
+        value={draft.text}
         onValue={(value) => {
-          setDraft(value);
+          change({ text: value });
           setError(null);
         }}
         error={error}
@@ -98,7 +132,14 @@ function CommentEditor({ comment, onSaved, onCancel }: Readonly<{ comment: Comme
         maxRows={12}
       />
       <div class="gitlab-composer-row">
-        <Button size="sm" variant="ghost" onClick={onCancel}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            dropDraft(editKey(comment.id));
+            onCancel();
+          }}
+        >
           {t('core.action.cancel')}
         </Button>
         <Button size="sm" variant="primary" icon="check" onClick={save}>
@@ -123,7 +164,8 @@ interface CommentViewProps {
 }
 
 function CommentView({ comment, issues, mayEdit, mayDelete, canPromote, now, onChanged, onDeleted, onPromote }: CommentViewProps) {
-  const [editing, setEditing] = useState(false);
+  // An edit left unsaved (another tab, another file) is still open on return.
+  const [editing, setEditing] = useState(() => mayEdit && hasDraft(editKey(comment.id)));
 
   const remove = async () => {
     const ok = await confirmDialog({
@@ -197,15 +239,23 @@ function CommentView({ comment, issues, mayEdit, mayDelete, canPromote, now, onC
   );
 }
 
-function Composer({ path, issues, onPosted }: Readonly<{ path: string; issues: readonly IssueHit[]; onPosted: (comment: Comment) => void }>) {
-  const [body, setBody] = useState('');
-  const [issue, setIssue] = useState<string>('');
-  const [chosen, setChosen] = useState(false);
+interface ComposerProps {
+  readonly path: string;
+  readonly issues: readonly IssueHit[];
+  /** The tickets couldn't be read: the comment can't be tied to one. */
+  readonly issuesFailed: boolean;
+  readonly onPosted: (comment: Comment) => void;
+}
+
+function Composer({ path, issues, issuesFailed, onPosted }: ComposerProps) {
+  const [draft, change] = useDraft(`comment|${path}`);
   const [error, setError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const body = draft.text;
   // Like before, a new comment belongs to the newest issue that mentions the file, unless the person picks otherwise.
-  const tiedTo = chosen ? issue : String(issues[0]?.iid ?? '');
+  const picked = draft.issue !== null && (draft.issue === '' || issues.some((hit) => String(hit.iid) === draft.issue)) ? draft.issue : null;
+  const tiedTo = picked ?? String(issues[0]?.iid ?? '');
   const length = body.trim().length;
   const tooLong = length > NOTE_MAX;
 
@@ -221,7 +271,7 @@ function Composer({ path, issues, onPosted }: Readonly<{ path: string; issues: r
     setError(null);
     try {
       const comment = await addComment(path, text, tiedTo ? Number(tiedTo) : null);
-      setBody('');
+      change({ text: '' });
       onPosted(comment);
     } catch (failure) {
       setError(t('gitlab.comments.postFailed', { reason: errorReason(failure) }));
@@ -248,7 +298,7 @@ function Composer({ path, issues, onPosted }: Readonly<{ path: string; issues: r
         maxRows={10}
         error={tooLong ? t('gitlab.comments.tooLong', { max: NOTE_MAX }) : error}
         onValue={(value) => {
-          setBody(value);
+          change({ text: value });
           setError(null);
         }}
         onKeyDown={(event) => {
@@ -259,15 +309,13 @@ function Composer({ path, issues, onPosted }: Readonly<{ path: string; issues: r
         }}
       />
       <div class="gitlab-composer-row">
+        {issuesFailed ? <span class="gitlab-quiet gitlab-composer-hint">{t('gitlab.comments.ticketsUnknown')}</span> : null}
         {issues.length ? (
           <Select
             label={t('gitlab.comments.forIssue')}
             size="sm"
             value={tiedTo}
-            onChange={(value) => {
-              setChosen(true);
-              setIssue(value);
-            }}
+            onChange={(value) => change({ issue: value })}
             options={[{ value: '', label: t('gitlab.comments.noIssue') }, ...issues.map((hit) => ({ value: String(hit.iid), label: `#${hit.iid} ${hit.title}` }))]}
             class="gitlab-composer-issue"
           />
@@ -283,12 +331,28 @@ function Composer({ path, issues, onPosted }: Readonly<{ path: string; issues: r
   );
 }
 
-function IssuesBlock({ model, issues, loading, isDir }: Readonly<{ model: FolderModel; issues: readonly IssueHit[]; loading: boolean; isDir: boolean }>) {
+function noIssuesWords(isDir: boolean | null): string {
+  if (isDir === null) return t('gitlab.entry.noIssues');
+  return isDir ? t('gitlab.entry.noIssuesFolder') : t('gitlab.entry.noIssuesFile');
+}
+
+function IssuesBlock({ model, found, isDir }: Readonly<{ model: FolderModel; found: EntryIssues; isDir: boolean | null }>) {
+  const issues = found.issues;
   let body;
   if (!model.linked) body = <p class="gitlab-quiet">{t('gitlab.entry.issuesUnlinked')}</p>;
   else if (!model.tokenReady) body = <p class="gitlab-quiet">{t('gitlab.entry.issuesNoToken')}</p>;
-  else if (loading) body = <Skeleton lines={1} />;
-  else if (issues.length === 0) body = <p class="gitlab-quiet">{isDir ? t('gitlab.entry.noIssuesFolder') : t('gitlab.entry.noIssuesFile')}</p>;
+  else if (found.failed) {
+    body = (
+      <div class="gitlab-inline-error" role="alert">
+        <Icon name="circle-alert" size={16} />
+        <span>{t('gitlab.entry.issuesFailed', { reason: errorReason(found.error) })}</span>
+        <Button size="xs" variant="ghost" icon="refresh" onClick={found.retry}>
+          {t('core.action.retry')}
+        </Button>
+      </div>
+    );
+  } else if (found.loading) body = <Skeleton lines={1} />;
+  else if (issues.length === 0) body = <p class="gitlab-quiet">{noIssuesWords(isDir)}</p>;
   else {
     body = (
       <>
@@ -307,6 +371,7 @@ function IssuesBlock({ model, issues, loading, isDir }: Readonly<{ model: Folder
 interface CommentsBlockProps {
   readonly comments: Resource<Comments>;
   readonly issues: readonly IssueHit[];
+  readonly issuesFailed: boolean;
   readonly path: string;
   readonly me: string;
   /** The person owns the files (on /gitlab, always: it shows their own folders). */
@@ -317,9 +382,13 @@ interface CommentsBlockProps {
   readonly onPromote: (comment: Comment) => Promise<void>;
 }
 
-function CommentsBlock({ comments, issues, path, me, owner, canPromote, now, onCountChanged, onPromote }: CommentsBlockProps) {
+function CommentsBlock({ comments, issues, issuesFailed, path, me, owner, canPromote, now, onCountChanged, onPromote }: CommentsBlockProps) {
   const data = comments.data;
-  const apply = (event: CommentEvent) => comments.update((current) => ({ ...current, comments: applyCommentEvent(current.comments, event) }));
+  const apply = (event: CommentEvent) => {
+    // An edit of a deleted comment can't be saved: it mustn't hold reloads back.
+    if (event.type === 'deleted') dropDraft(editKey(event.id));
+    comments.update((current) => ({ ...current, comments: applyCommentEvent(current.comments, event) }));
+  };
   let list;
   if (data === undefined && comments.status !== 'error') list = <Skeleton lines={3} avatar />;
   else if (data === undefined) list = <ErrorState title={t('gitlab.comments.failed')} body={errorReason(comments.error)} onRetry={comments.reload} />;
@@ -353,6 +422,7 @@ function CommentsBlock({ comments, issues, path, me, owner, canPromote, now, onC
       <Composer
         path={path}
         issues={issues}
+        issuesFailed={issuesFailed}
         onPosted={(comment) => {
           apply({ type: 'created', comment });
           onCountChanged();
@@ -373,15 +443,23 @@ function CommentsBlock({ comments, issues, path, me, owner, canPromote, now, onC
   );
 }
 
+/** A folder's or a file's icon; while that isn't known, a neutral one. */
+function entryIcon(isDir: boolean | null): string {
+  if (isDir === null) return 'message-square';
+  return isDir ? 'folder' : 'file';
+}
+
 export function EntryDetail({ model, actions, name, path, isDir, known, now }: EntryDetailProps) {
   const me = useMe()?.user.username ?? '';
   const phone = useBreakpoint() === 'phone';
   const comments = useResource(`comments|${path}`, (signal) => readComments(path, signal));
-  const { issues, loading } = useIssues(model, name, path);
+  const found = useIssues(model, name, path);
+  const issues = found.issues;
   const shownName = name === THIS_FOLDER ? actions.folderName(model.path) : name;
 
   useLiveComments(path, {
     onEvent: (event) => {
+      if (event.type === 'deleted') dropDraft(editKey(event.id));
       comments.update((data) => ({ ...data, comments: applyCommentEvent(data.comments, event) }));
       actions.countsChanged();
     },
@@ -411,10 +489,10 @@ export function EntryDetail({ model, actions, name, path, isDir, known, now }: E
     <article class="gitlab-detail" aria-label={shownName}>
       <header class="gitlab-detail-header">
         <IconButton icon={phone ? 'arrow-left' : 'x'} label={t('gitlab.entry.close')} size="sm" onClick={() => actions.go({ open: null })} />
-        <Icon name={isDir ? 'folder' : 'file'} size={20} />
+        <Icon name={entryIcon(isDir)} size={20} />
         <h2 class="gitlab-detail-title">{shownName}</h2>
         {known ? (
-          <a class="btn btn-ghost btn-sm kit-btn" href={filesHref(path, isDir)}>
+          <a class="btn btn-ghost btn-sm kit-btn" href={filesHref(path, isDir === true)}>
             <Icon name="folder-open" size={16} />
             <span>{t('gitlab.entry.openInFiles')}</span>
           </a>
@@ -426,10 +504,11 @@ export function EntryDetail({ model, actions, name, path, isDir, known, now }: E
           <span>{t('gitlab.entry.notInFolder')}</span>
         </p>
       )}
-      <IssuesBlock model={model} issues={issues} loading={loading} isDir={isDir} />
+      <IssuesBlock model={model} found={found} isDir={isDir} />
       <CommentsBlock
         comments={comments}
         issues={issues}
+        issuesFailed={found.failed}
         path={path}
         me={me}
         owner={model.status.data?.isSelf ?? false}

@@ -112,7 +112,7 @@ function PipelineFact({ pipeline, now }: Readonly<{ pipeline: Pipeline; now: num
       <Icon name="git-branch" size={16} />
       <span class="gitlab-fact-label">{t('gitlab.ci.label')}</span>
       <OutLink href={pipeline.webUrl} class="gitlab-fact-link">
-        <CiStatus status={pipeline.status} />
+        <CiStatus status={pipeline.status} /> <span class="gitlab-ref">#{pipeline.iid ?? pipeline.id}</span>
       </OutLink>
       {pipeline.ref ? <span class="gitlab-fact-muted">{pipeline.ref}</span> : null}
       <span class="gitlab-fact-muted">

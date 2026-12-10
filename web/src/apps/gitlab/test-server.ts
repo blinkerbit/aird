@@ -48,10 +48,14 @@ export class FakeGitlab {
   readonly comments = new Map<string, Raw[]>();
   /** Cached issues by the entry name they mention. */
   readonly issues = new Map<string, Raw[]>();
+  /** Open issues the dashboard lists before #12 (newest first). */
+  readonly newerIssues: Raw[] = [];
   tokenConfigured = true;
   readonly #routes: { method: string; pattern: RegExp; handler: FakeHandler }[] = [];
   readonly #failures: { match: (request: FakeRequest) => boolean; reply: Reply }[] = [];
   #nextComment = 100;
+  #held: Promise<void> | null = null;
+  readonly #failingFolders = new Set<string>();
 
   constructor() {
     this.#defaults();
@@ -119,6 +123,23 @@ export class FakeGitlab {
     return comment;
   }
 
+  /** Folder listings wait until the returned function is called. */
+  holdFolders(): () => void {
+    let release: () => void = () => undefined;
+    this.#held = new Promise<void>((resolve) => {
+      release = () => {
+        this.#held = null;
+        resolve();
+      };
+    });
+    return release;
+  }
+
+  /** Listing `path` fails as a server error would (not as a missing folder). */
+  failFolder(path: string): void {
+    this.#failingFolders.add(path);
+  }
+
   /** getEngine().http for the folder listing (GET /api/files/<folder>). */
   readonly http = {
     xsrf: () => 'test-xsrf',
@@ -126,6 +147,8 @@ export class FakeGitlab {
       await Promise.resolve();
       const path = decodeURIComponent(new URL(url, 'http://aird.test').pathname.replace(/^\/api\/files\/?/, ''));
       this.requests.push({ method: 'GET', path: `/api/files/${path}`, query: new URLSearchParams(), body: undefined, headers: {} });
+      if (this.#held) await this.#held;
+      if (this.#failingFolders.has(path)) throw new EngineError({ code: 'internal', status: 500, message: 'Could not list folder' });
       const entries = this.folders.get(path);
       if (!entries) throw new EngineError({ code: 'not_found', status: 404, message: 'Directory not found' });
       return { path, files: entries.map((entry) => ({ name: entry.name, is_dir: entry.isDir === true, size_bytes: entry.size ?? 0 })) };
@@ -284,8 +307,11 @@ export class FakeGitlab {
         binding,
         boards: [],
         gitlab_user: { username: 'adam-gl', name: 'Adam' },
-        open_issues: [{ iid: 12, title: 'Login page is slow', web_url: 'https://gitlab.example.org/team/app/-/issues/12', state: 'opened', paths: ['README.md'], labels: [], assignees: [{ username: 'ben', name: 'Ben' }] }],
-        open_issue_count: 1,
+        open_issues: [
+          ...this.newerIssues,
+          { iid: 12, title: 'Login page is slow', web_url: 'https://gitlab.example.org/team/app/-/issues/12', state: 'opened', paths: ['README.md'], labels: [], assignees: [{ username: 'ben', name: 'Ben' }] },
+        ],
+        open_issue_count: 1 + this.newerIssues.length,
         merge_requests: [{ iid: 7, title: 'Speed up login', web_url: 'https://gitlab.example.org/team/app/-/merge_requests/7', detailed_merge_status: 'mergeable' }],
         open_mr_count: 1,
         active_users: [{ username: 'ben', name: 'Ben' }],

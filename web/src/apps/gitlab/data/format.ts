@@ -104,11 +104,15 @@ function projectError(project: string): string | null {
   return null;
 }
 
-/** The host with https:// added when no scheme was typed, as the server does. */
+/**
+ * The host with https:// added when no scheme was typed, as the server does.
+ * Only scheme:// counts as one: gitlab.example.org:8443 and localhost:8080 are
+ * a host and a port.
+ */
 export function normalHost(raw: string): string {
   const value = trimEndSlashes(raw.trim());
   if (!value) return DEFAULT_HOST;
-  return /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`;
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`;
 }
 
 function hostError(host: string): string | null {

@@ -13,6 +13,7 @@ import { toast } from '@kit/toast';
 import { t } from '@shell';
 import { addMergeRequestNote, NOTE_MAX, readMergeRequest, readMergeRequests, type MergeRequest } from '../data/api';
 import { NeedsSetup, OutLink, PlaceLink, When } from './bits';
+import { useDraft } from './drafts';
 import { errorReason } from './errors';
 import type { FolderModel, PageActions } from './model';
 import { retryOf, useResource } from './resource';
@@ -85,8 +86,10 @@ function MrRow({ mr, actions, current, push, now }: Readonly<{ mr: MergeRequest;
   );
 }
 
-function NoteComposer({ onPost }: Readonly<{ onPost: (body: string) => Promise<void> }>) {
-  const [body, setBody] = useState('');
+/** `draftKey`: where unsent text waits (by project and merge request, so a token change or another tab keeps it). */
+function NoteComposer({ draftKey, onPost }: Readonly<{ draftKey: string; onPost: (body: string) => Promise<void> }>) {
+  const [draft, change] = useDraft(draftKey);
+  const body = draft.text;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const tooLong = body.trim().length > NOTE_MAX;
@@ -101,7 +104,7 @@ function NoteComposer({ onPost }: Readonly<{ onPost: (body: string) => Promise<v
     setError(null);
     try {
       await onPost(text);
-      setBody('');
+      change({ text: '' });
     } catch (failure) {
       setError(t('gitlab.mrs.commentFailed', { reason: errorReason(failure) }));
     } finally {
@@ -125,7 +128,7 @@ function NoteComposer({ onPost }: Readonly<{ onPost: (body: string) => Promise<v
         maxRows={10}
         error={tooLong ? t('gitlab.comments.tooLong', { max: NOTE_MAX }) : error}
         onValue={(value) => {
-          setBody(value);
+          change({ text: value });
           setError(null);
         }}
         onKeyDown={(event) => {
@@ -174,7 +177,8 @@ function MrDetail({ model, actions, iid, now }: Readonly<{ model: FolderModel; a
   const { mr, notes } = detail.data;
   const post = async (body: string) => {
     const note = await addMergeRequestNote(model.path, iid, body);
-    if (note) detail.update((data) => ({ ...data, notes: [...data.notes, note] }));
+    // Once: a read on its way may bring it too.
+    if (note) detail.update((data) => (data.notes.some((item) => item.id === note.id) ? data : { ...data, notes: [...data.notes, note] }));
     else await detail.reload();
     toast({ message: t('gitlab.mrs.commented', { iid }), tone: 'success' });
   };
@@ -230,7 +234,7 @@ function MrDetail({ model, actions, iid, now }: Readonly<{ model: FolderModel; a
         ) : (
           <p class="gitlab-quiet">{t('gitlab.mrs.noComments')}</p>
         )}
-        <NoteComposer onPost={post} />
+        <NoteComposer draftKey={`mr|${model.binding?.host ?? ''}|${model.binding?.codeProject ?? ''}|${iid}`} onPost={post} />
       </section>
     </article>
   );

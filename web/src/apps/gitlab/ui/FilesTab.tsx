@@ -129,17 +129,25 @@ function EntryList({ model, actions, open }: Readonly<{ model: FolderModel; acti
   );
 }
 
-export function FilesTab({ model, actions, open, now }: FilesTabProps) {
-  const entry = open && open !== THIS_FOLDER ? (model.entries.data?.find((item) => item.name === open) ?? null) : null;
+/** What is open beside the list: its path, whether it is a folder (null: the listing can't say yet), and whether the listing lacks it. */
+function targetOf(model: FolderModel, open: string) {
+  if (open === THIS_FOLDER) return { name: open, path: model.path, isDir: true, known: true };
+  const listing = model.entries.data;
+  const entry = listing?.find((item) => item.name === open) ?? null;
   // A name that isn't in the folder (renamed, or a typed URL) still opens: comments can outlive files.
-  const target = open === null ? null : { name: open, path: open === THIS_FOLDER ? model.path : joinPath(model.path, open), isDir: open === THIS_FOLDER || entry?.isDir === true };
+  // Until the listing has loaded (or when it failed), nothing says it is missing.
+  return { name: open, path: joinPath(model.path, open), isDir: entry ? entry.isDir : null, known: listing === undefined || entry !== null };
+}
+
+export function FilesTab({ model, actions, open, now }: FilesTabProps) {
+  const target = open === null ? null : targetOf(model, open);
   return (
     <Panes
       class="gitlab-panes"
       list={<EntryList model={model} actions={actions} open={open} />}
       detail={
         target ? (
-          <EntryDetail key={target.path} model={model} actions={actions} name={target.name} path={target.path} isDir={target.isDir} known={open === THIS_FOLDER || entry !== null} now={now} />
+          <EntryDetail key={target.path} model={model} actions={actions} name={target.name} path={target.path} isDir={target.isDir} known={target.known} now={now} />
         ) : null
       }
       empty={<EmptyState icon="message-square" title={t('gitlab.files.pick')} body={t('gitlab.files.pickBody')} />}

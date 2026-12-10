@@ -131,8 +131,9 @@ test('a folder from unlinked to linked and back: deep link, link form, inherited
     });
   });
 
-  await test.step('without a token, the page asks for one', async () => {
-    test.skip(hasToken, 'adam has a GitLab token on this kit');
+  await test.step('without a token, the page asks for one', async (step) => {
+    // Only this step: test.skip here would end the whole test.
+    step.skip(hasToken, 'adam has a GitLab token on this kit');
     await expect(page.getByText(NO_TOKEN)).toBeVisible();
     await page.getByRole('button', { name: 'Add GitLab token' }).first().click();
     const dialog = dialogTitled(page, 'Your GitLab token');
@@ -170,7 +171,7 @@ test('a folder from unlinked to linked and back: deep link, link form, inherited
   await test.step('on a phone: no sideways scrolling', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${gitlabUrl(folder)}&tab=files`);
-    await expect(page.getByRole('link', { name: /^app/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open folder app', exact: true })).toBeVisible();
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(sideways, 'page wider than the phone').toBeLessThanOrEqual(0);
   });
