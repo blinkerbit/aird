@@ -1,7 +1,7 @@
 // Enhanced Secure Chat between two browsers in the new UI: invite, accept,
 // a message each way, end.
 import { test } from '@playwright/test';
-import { expect, chooseChatUi, composer, seat, send, unique, type Seat } from './helpers';
+import { expect, chooseChatUi, composer, seat, send, unique, message, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -39,10 +39,10 @@ test.describe('Enhanced Secure Chat', () => {
 
     const secret = unique('only for ben');
     await send(ana.page, secret);
-    await expect(ben.page.getByText(secret)).toBeVisible({ timeout: 20_000 });
+    await expect(message(ben.page, secret)).toBeVisible({ timeout: 20_000 });
     const answer = unique('only for ana');
     await send(ben.page, answer);
-    await expect(ana.page.getByText(answer)).toBeVisible({ timeout: 20_000 });
+    await expect(message(ana.page, answer)).toBeVisible({ timeout: 20_000 });
 
     await ana.page.getByRole('button', { name: 'End', exact: true }).click();
     await ana.page.getByRole('dialog', { name: 'End this Secure Chat?' }).getByRole('button', { name: 'End' }).click();

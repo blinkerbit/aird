@@ -1,7 +1,7 @@
 // The old chat page and the new one, open side by side for the same person:
 // each shows what the other sent (same wire, same keys in this browser).
 import { test } from '@playwright/test';
-import { expect, chooseChatUi, composer, directChatId, seat, send, unique, type Seat } from './helpers';
+import { expect, chooseChatUi, composer, directChatId, seat, send, unique, classicMessage, message, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -33,13 +33,13 @@ test.describe('old and new chat tabs', () => {
 
     const fromNew = unique('from the new tab');
     await send(fresh, fromNew);
-    await expect(old.getByText(fromNew)).toBeVisible({ timeout: 20_000 });
+    await expect(classicMessage(old, fromNew)).toBeVisible({ timeout: 20_000 });
 
     const fromOld = unique('from the old tab');
     await editor.click();
     await editor.pressSequentially(fromOld);
     await old.locator('button.chat-send-btn').click();
-    await expect(fresh.getByText(fromOld)).toBeVisible({ timeout: 20_000 });
+    await expect(message(fresh, fromOld)).toBeVisible({ timeout: 20_000 });
     await old.close();
   });
 });
