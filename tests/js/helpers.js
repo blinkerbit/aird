@@ -2,16 +2,34 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vi } from 'vitest';
-import * as AirdCoreBarrel from '/static/js/core/index.js';
+import { apiFetch } from '/static/js/core/http.js';
+import { escapeCssAttrValue, escapeHtml } from '/static/js/core/dom-safe.js';
+import { saveBlob } from '/static/js/core/download.js';
+import { formatBytes } from '/static/js/core/format.js';
+import { chunkRangeCovered, isPauseError, isRetryableError } from '/static/js/core/net-utils.js';
+import { getXSRFToken } from '/static/js/core/xsrf.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /**
- * Mirror production: classic scripts always run with the `AirdCore` facade
- * present (built here from the real core barrel, as the bundle does).
+ * Mirror production: the transfer scripts run with the `AirdCore` helpers the
+ * new app puts on the page first (preparePage in
+ * web/src/lib/legacy/transfers/engine.ts), from the same core modules.
  */
 export function ensureAirdCore() {
-  if (!globalThis.AirdCore) globalThis.AirdCore = { ...AirdCoreBarrel };
+  if (!globalThis.AirdCore) {
+    globalThis.AirdCore = {
+      apiFetch,
+      getXSRFToken,
+      saveBlob,
+      isRetryableError,
+      isPauseError,
+      chunkRangeCovered,
+      formatBytes,
+      escapeHtml,
+      escapeCssAttrValue,
+    };
+  }
   return globalThis.AirdCore;
 }
 

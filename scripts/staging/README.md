@@ -27,13 +27,10 @@ Sign in as a seeded person by opening
    admin API key exists, routes outbound mail nowhere, and creates this checkout's
    mail domain `s<slot>.staging.test`. All of this runs under a lock, because
    checkouts share the server.
-2. **Frontend bundles.** Builds the checkout's generated bundles
-   (`aird-core.js`, `core/shim.js`, `share/app.js`) with `scripts/build_frontend.py`.
-   These are git-ignored, so a fresh worktree has none.
+2. **Web app build.** Builds the checkout's web app (`aird/static/app/`) with
+   `scripts/build_frontend.py`. It is git-ignored, so a fresh worktree has none.
    - It needs `node_modules`. When they are missing, `up` stops and prints
      `nice -n 10 npm ci --ignore-scripts --prefer-offline`.
-   - `share/app.js` cannot be built on `main` today: `create-users.js:71` redeclares
-     `label`. That only breaks `/share`, so `up` just warns about it.
 3. **Aird from the checkout.**
    - It runs `~/aird/.venv/bin/python -m aird` with that venv read-only.
      The working directory and `PYTHONPATH` are the checkout, so the checkout's code wins.
@@ -352,16 +349,13 @@ Notes for the foundation session. None of these files belong to the staging kit.
      keep refusing guests on `/api/book/my/*` itself, as it does today.
 2. **The bulk TCP port ignores `AIRD_BIND_ADDRESS`.** With `AIRD_BULK_PORT` set,
    `aird/core/bulk/tcp_server.py` listens on every interface. The kit never sets it.
-3. **Frontend build on `main`.** `share/app.js` cannot be built
-   (`create-users.js:71` redeclares `label`, since `837f8d5`), so production still
-   serves one built on 2026-10-14. `npm ci` fails because `package.json` and the
-   lockfile are out of sync. Both are fixed on `fix-share-bundle` (`0dd4074`),
-   which waits for the user.
-4. **Generated bundles in worktrees.** `aird-core.js`, `core/shim.js` and
-   `share/app.js` are git-ignored build outputs, so a fresh worktree has none.
-   Without `aird-core.js`, today's pages half-load: chat's
-   `createReconnectingSocket` is undefined. `up.sh` builds them. Anything else
-   that serves a worktree needs to do the same.
+3. **`npm ci` on `main`.** It fails because `package.json` and the lockfile are
+   out of sync. That is fixed on `fix-share-bundle` (`0dd4074`), which waits for
+   the user.
+4. **The web app in worktrees.** `aird/static/app/` is a git-ignored build
+   output, so a fresh worktree has none, and without it the app's pages do not
+   load. `up.sh` builds it. Anything else that serves a worktree needs to do the
+   same.
 5. **`.gitignore` drops every `*.pdf`, `*.bin` and `*.md`,** except `README.md` and a
    few folders. So the JMAP download fixture keeps its body inline as base64, and
    these notes live in this README.

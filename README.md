@@ -118,7 +118,7 @@ Page-by-page notes (browse, transfers, chat, shares, admin) are in [docs/README.
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[chat]" && pip install -r requirements-test.txt
 npm ci
-npm run css:build
+npm run web:build
 python -m pytest tests/
 ```
 
@@ -126,7 +126,7 @@ python -m pytest tests/
 aird/handlers/     HTTP and WebSocket handlers
 aird/plugins/      Chat, calls, mail hooks, lists, polls, meetings, GitLab
 aird/mail/         Mailboxes on Stalwart
-aird/static/js/    Browser UI and the transfer engine
+aird/static/js/    Engines the web app bundles (chat, calls, transfers, OneDrive), the service worker
 aird/templates/    Pages
 docs/              Per-page notes
 ```

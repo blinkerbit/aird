@@ -1,5 +1,4 @@
 recursive-include aird/templates *.html
-recursive-include aird/static/css *.css
 recursive-include aird/static/js *.js
 recursive-include aird/static/vendor/swagger *
 recursive-include aird/static/fonts *.woff2
@@ -14,13 +13,10 @@ recursive-include aird/next *.json
 # The new web app, built from web/ by scripts/build-web.mjs.
 recursive-include aird/static/app *
 
-# Frontend build scripts: setup.py regenerates the git-ignored JS bundles at
-# build time, so sdists must ship the scripts (and the freshly built bundles,
-# picked up by recursive-include above, let node-less installs skip rebuild).
+# Frontend build scripts: setup.py rebuilds the git-ignored web app at build
+# time, so sdists must ship the scripts (and the freshly built app, picked up
+# by recursive-include above, lets node-less installs skip the rebuild).
 include scripts/build_frontend.py
-include scripts/gen-core-shim.mjs
-include scripts/build-core.mjs
-include scripts/build-share.mjs
 include scripts/build-web.mjs
 include scripts/gen-web.mjs
 include scripts/web-sections.mjs

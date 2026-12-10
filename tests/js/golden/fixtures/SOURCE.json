@@ -1,4 +1,5 @@
 {
   "ref": "main",
-  "commit": "714a43c93712848e6f47a81269c01d00266f8e27"
+  "commit": "714a43c93712848e6f47a81269c01d00266f8e27",
+  "note": "wire-inventory.json was trimmed by hand when the old UI was deleted (branch del/static): the deleted engine files and sw.js's aird-warm handler are gone, while main still had them. Record from main again once that is merged."
 }

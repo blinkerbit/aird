@@ -1,9 +1,8 @@
 // Chat on every page of the new UI (for people allowed chat, whatever the
-// section switches say). It does what chat-notify.js does on the old pages:
-// the unread badge (nav and app icon), toasts, telling the service worker
-// what's on screen, the call ring (GET /api/chat/call-ring, service-worker
-// call messages) and the Android native call hook. chat-notify.js itself is
-// not loaded here, so a tab has one call engine.
+// section switches say). It does what the old pages did: the unread badge
+// (nav and app icon), toasts, telling the service worker what's on screen,
+// the call ring (GET /api/chat/call-ring, service-worker call messages) and
+// the Android native call hook.
 import { signal } from '@preact/signals';
 import { getEngine } from '@engine';
 import { toast } from '@kit/toast';
@@ -252,7 +251,7 @@ function onRefocus(): void {
 
 /**
  * A ringing call while the call engine isn't loaded (it failed to load): the
- * popup still shows it, as chat-notify.js did. Accept reloads into /chat with
+ * popup still shows it, as the old pages did. Accept reloads into /chat with
  * call_action=accept, which the engine acts on at start-up.
  */
 export const fallbackRing = signal<Payload | null>(null);

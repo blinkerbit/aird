@@ -17,7 +17,7 @@ export interface SharedPath {
 /** Paths waiting for a conversation to be picked (or for the composer to take them). */
 export const pendingShares = signal<readonly SharedPath[]>([]);
 
-/** "a/./b/../c/" → "a/c", as chat-attach.js normalizeRel does. */
+/** "a/./b/../c/" → "a/c", as the old chat page's normalizeRel did. */
 export function normalizeRel(path: string): string {
   const parts: string[] = [];
   for (const seg of String(path || '').replaceAll('\\', '/').split('/')) {

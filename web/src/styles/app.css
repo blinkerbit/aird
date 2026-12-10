@@ -1,6 +1,6 @@
 /* The new web app's stylesheet. Built by scripts/build-web.mjs with Tailwind v4.
-   Only web/src is scanned for class names, so the old UI's templates never grow
-   this file (and src/input.css excludes web/ the other way round). */
+   Only web/src (and the OneDrive engine below) is scanned for class names, so
+   the server templates never grow this file. */
 @import "tailwindcss" source(none);
 @import "../../../src/themes.css";
 @import "./tokens.css";

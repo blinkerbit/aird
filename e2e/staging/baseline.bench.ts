@@ -482,7 +482,7 @@ function switchTo(page: Page, base: string, section: Section): () => Promise<'go
 async function workerFetchMs(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const started = performance.now();
-    await (await fetch(`/static/js/aird-core.js?v=bench-${Math.random()}`)).arrayBuffer();
+    await (await fetch(`/static/js/chat-ws.js?v=bench-${Math.random()}`)).arrayBuffer();
     return Math.round(performance.now() - started);
   });
 }
@@ -663,8 +663,7 @@ test("speed baseline of today's UI on a phone", async () => {
       SECTIONS.map((s) => [s.key, { firstLoad: firstLoads[s.key].map((x) => x.ready), switch: switches[s.key].map((x) => x.ready) }]),
     ),
     notes: [
-      "The target's generated bundles (aird-core.js, core/shim.js) were built from its own sources by scripts/build_frontend.py. " +
-        "share/app.js cannot be built on main (aird/static/js/share/src/create-users.js:71 redeclares `label`); none of these pages load it.",
+      "The target's generated frontend was built from its own sources by scripts/build_frontend.py.",
       "npm ci fails on main (package.json and package-lock.json are out of sync), so the target got only esbuild from the bench's checkout, " +
         'the same version (0.28.2) its package.json asks for.',
       'In staging, /api/chat/call-ring answers 503 (LiveKit is off); the chat page polls it a few times.',

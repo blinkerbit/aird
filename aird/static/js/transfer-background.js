@@ -1,6 +1,6 @@
 /**
  * Mobile-friendly transfer lifecycle: wake lock, pause while hidden/offline,
- * resume on foreground/online. Shared by HTTP and worker upload paths.
+ * resume on foreground/online.
  */
 (function (global) {
   'use strict';
@@ -56,8 +56,9 @@
     };
   }
 
-  // Canonical predicates live in core/net-utils.js (AirdCore loads first via
-  // _app_nav_header.html); this facade keeps the AirdTransferBackground shape.
+  // Canonical predicates live in core/net-utils.js (the web app puts them on
+  // AirdCore before this script runs); this facade keeps the
+  // AirdTransferBackground shape.
   function isRetryableError(err) {
     return global.AirdCore.isRetryableError(err);
   }
