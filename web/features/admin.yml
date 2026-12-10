@@ -1,0 +1,503 @@
+# Features owned by "admin", from the old Aird admin pages.
+# status: todo | doing | done | redesigned | dropped (redesigned and dropped say how or why in note).
+# test: the test file or e2e title that proves the item works.
+# Sources: A Aird, New.
+section: admin
+items:
+  - id: admin.aird.only-admins
+    title: Only admins
+    from: old Aird admin pages (/admin/*)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › who sees it › tells someone who is not an admin, without
+      showing any page; tests/next/admin/test_access.py › AccessTest; e2e/admin/admin.spec.ts ›
+      /admin keeps working and is only for admins
+    note: Every /api/admin call refuses people who are not admins (403), signed-out requests (401),
+      writes without the XSRF token, and everything while the new app is off; the access policy
+      engine can refuse an admin as well. Someone who is not an admin sees "Only for admins" and no
+      data. Admin sign-in (/admin/login) stays the server's page.
+  - id: admin.aird.old-addresses
+    title: Old admin addresses
+    from: old Aird admin pages (/admin/*)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › admin manifest › has no nav item and keeps the old
+      addresses as routes; web/src/apps/admin/admin.test.tsx › users page › adds a person from the
+      old /admin/users/create address; web/src/apps/admin/admin.test.tsx › users page › edits a
+      person from the old /admin/users/edit/<id> address and sends only what changed;
+      e2e/admin/admin.spec.ts › /admin keeps working and is only for admins
+    note: "One section with a side menu. /admin and every old page address open the matching page,
+      including /admin/users/create, /admin/users/edit/<id>, /admin/plugins?p=<id>,
+      /admin/ldap/create and /admin/ldap/edit/<id>. No nav item: Profile shows admins a way in.
+      /admin/audit?format=csv, /admin/websocket-stats and /admin/login stay the server's."
+  - id: admin.aird.feature-switches
+    title: Feature switches
+    from: old Aird admin pages (/admin)
+    sources:
+      - A
+    status: redesigned
+    test: web/src/apps/admin/admin.test.tsx › overview page › turns a switch off at once, and asks
+      before turning off the new pages; tests/next/admin/test_settings.py › SettingsTest ›
+      test_turning_a_flag_off_and_on; tests/next/admin/test_settings.py › SettingsTest ›
+      test_a_flag_whose_library_is_missing_stays_off_with_a_notice;
+      tests/next/admin/test_settings.py › SettingsTest ›
+      test_a_failed_save_puts_this_workers_flag_back
+    note: The instance, plugin and new web app switches in three groups. Each switch saves when flipped;
+      the old page saved everything with one Save configuration button. Turning off New web app
+      pages and turning on the policy engine ask first. A switch whose library is missing (WebDAV,
+      SMB, chat, LiveKit, GitLab) stays off and says what it needs. Every switch has an anchor
+      (/admin/overview#flag-<name>) that the plugins page links to, and the group links to /next,
+      where sections are turned on.
+  - id: admin.aird.hosting-profile
+    title: Hosting profile
+    from: old Aird admin pages (/admin)
+    sources:
+      - A
+    status: done
+    test: tests/next/admin/test_settings.py › SettingsTest › test_hosting_profile_resets_upload_tuning;
+      tests/next/admin/test_settings.py › SettingsTest › test_hosting_profile_checks
+    note: Cloudflare, WireGuard or open. Choosing one resets the upload tuning to that profile's
+      defaults, as before. When the server's config fixes the profile, the choice is locked and says
+      so.
+  - id: admin.aird.upload-limits
+    title: Upload limits and file types
+    from: old Aird admin pages (/admin)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › overview page › shows a range error next to the upload
+      limits; tests/next/admin/test_settings.py › SettingsTest › test_upload_limits_and_file_types;
+      tests/next/admin/test_settings.py › SettingsTest › test_upload_checks
+    note: Largest file, single-request limit, range chunk size, parallel range uploads and socket chunk
+      size, each with its allowed range. Allow every file type, or tick extensions and add your own.
+      The field a refused number belongs to is named.
+  - id: admin.aird.socket-limits
+    title: WebSocket limits
+    from: old Aird admin pages (/admin)
+    sources:
+      - A
+    status: done
+    test: tests/next/admin/test_settings.py › SettingsTest › test_socket_limits
+    note: Most connections and idle timeout for the feature-flag, file-streaming and search sockets.
+  - id: admin.aird.authentik-auto-login
+    title: Authentik auto-login
+    from: old Aird admin pages (/admin)
+    sources:
+      - A
+    status: done
+    test: tests/next/admin/test_settings.py › SettingsTest › test_authentik_sign_in
+    note: On or off; Authentik only (no Aird passwords, access token or Aird passkeys from the network),
+      which asks first; the username and display name headers; the shared secret, set or cleared and
+      never shown.
+  - id: admin.aird.health
+    title: Server health
+    from: old Aird admin pages (/admin)
+    sources:
+      - A
+    status: done
+    test: tests/next/admin/test_settings.py › SettingsTest › test_health
+    note: The new app's health report that the old overview embedded, folded under a heading, with
+      Refresh.
+  - id: admin.aird.overview-shortcuts
+    title: User management and plugin shortcuts
+    from: old Aird admin pages (/admin)
+    sources:
+      - A
+    status: redesigned
+    test: e2e/admin/admin.spec.ts › /admin keeps working and is only for admins
+    note: "The old overview's cards that only linked to Users and Plugins are gone: the side menu lists
+      every admin page."
+  - id: admin.aird.users-list
+    title: People with their mailbox and email
+    from: old Aird admin pages (/admin/users)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › users page › lists each person with their mailbox and
+      email address; tests/next/admin/test_users.py › UsersTest › test_list;
+      tests/next/admin/test_users.py › UsersTest › test_detail_shows_the_email;
+      e2e/admin/admin.spec.ts › adam adds a person, sees their mailbox, edits them and deletes them
+    note: "Each person with name, Admin, Turned off and You chips, @username and last sign-in, their
+      mailbox, and their email (marked when it differs from the Aird account's). The page says only
+      Aird creates mailboxes: a person's own comes with their account, and nothing else makes one. A
+      search field appears past 8 people, and a stale or unreachable Aird account directory is
+      said."
+  - id: admin.aird.users-create
+    title: Add a person
+    from: old Aird admin pages (/admin/users/create)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › users page › adds a person from the old
+      /admin/users/create address; web/src/apps/admin/admin.test.tsx › users page › says why a new
+      person was refused, in the form; web/src/apps/admin/admin.test.tsx › users page › adds a
+      person to the Aird account as well, with its type, roles and attributes;
+      tests/next/admin/test_users.py › UsersTest › test_create; tests/next/admin/test_users.py ›
+      UsersTest › test_create_checks; tests/next/admin/test_users.py › UsersTest ›
+      test_create_options_without_authentik; tests/next/admin/test_users.py › UsersTest ›
+      test_create_in_authentik; tests/next/admin/test_users.py › UsersTest ›
+      test_create_in_authentik_reports_its_refusal; e2e/admin/admin.spec.ts › adam adds a person,
+      sees their mailbox, edits them and deletes them
+    note: "A dialog at the old address: username, password (rules shown under the field), role. With the
+      Aird account (Authentik) on, as in the old form: full name, email, Authentik type, groups (a
+      superuser group needs a tick), and under More Authentik options active, path, roles and
+      attributes (checked JSON). A service account's token is shown once. Refusals (name taken, weak
+      password, Authentik's own) are said in the form."
+  - id: admin.aird.users-edit
+    title: Edit a person
+    from: old Aird admin pages (/admin/users/edit/<id>)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › users page › edits a person from the old
+      /admin/users/edit/<id> address and sends only what changed; tests/next/admin/test_users.py ›
+      UsersTest › test_edit; tests/next/admin/test_users.py › UsersTest ›
+      test_edit_password_signs_the_person_out; tests/next/admin/test_users.py › UsersTest ›
+      test_edit_checks; tests/next/admin/test_users.py › UsersTest › test_the_last_admin_stays;
+      tests/next/admin/test_users.py › UsersTest ›
+      test_password_is_refused_when_authentik_owns_passwords; e2e/admin/admin.spec.ts › adam adds a
+      person, sees their mailbox, edits them and deletes them
+    note: "A dialog at the old address: username, display name, email, role, can sign in (not for
+      yourself), Aird account username, and a new password unless Authentik or LDAP owns passwords.
+      It shows the person's mailbox and sends only what changed. A new password signs them out
+      everywhere, and the last admin can't lose the role or be turned off."
+  - id: admin.aird.users-delete
+    title: Delete a person
+    from: old Aird admin pages (/admin/users)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › users page › deletes a person after asking, naming their
+      mailbox; tests/next/admin/test_users.py › UsersTest › test_delete; e2e/admin/admin.spec.ts ›
+      adam adds a person, sees their mailbox, edits them and deletes them
+    note: Asks first and names the mailbox that goes with the person. You can't delete yourself.
+  - id: admin.aird.users-reset-password
+    title: Reset password
+    from: old Aird admin pages (/admin/users)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › users page › resets a password after asking and shows the
+      new one once; tests/next/admin/test_users.py › UsersTest › test_reset_password;
+      e2e/admin/admin.spec.ts › adam adds a person, sees their mailbox, edits them and deletes them
+    note: Asks, then shows a one-time password once with a copy button; the person sets a new one at
+      their next sign-in. Not offered while Authentik or LDAP owns passwords (as on myaird.com and
+      staging), where the old page sent admins to Authentik too.
+  - id: admin.aird.users-invite
+    title: Invite by email
+    from: old Aird admin pages (/admin/users)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › users page › invites someone by email, and says when the
+      address is taken; tests/next/admin/test_invites.py › InvitesTest › test_invite_by_email;
+      tests/next/admin/test_invites.py › InvitesTest › test_invite_checks; e2e/admin/admin.spec.ts ›
+      adam turns down a suggestion, and an email invite says why it cannot go out here
+    note: "On Users and on Invites: an address and Full account (on by default, the old Estate box). The
+      same letter, budget and Authentik invitation as before. Refusals are said under the form:
+      address taken, or inviting by email off."
+  - id: admin.aird.users-invite-progress
+    title: Invite progress on the Users page
+    from: old Aird admin pages (/admin/users)
+    sources:
+      - A
+    status: redesigned
+    test: web/src/apps/admin/admin.test.tsx › invites page › approves a suggestion as a sharing-only
+      account and withdraws a sent invite
+    note: The Users page's progress table and the Invites queue worked on the same invites; they are one
+      list on Invites now, with Send again there.
+  - id: admin.aird.invites-queue
+    title: Suggestions waiting for approval
+    from: old Aird admin pages (/admin/invites)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › invites page › approves a suggestion as a sharing-only
+      account and withdraws a sent invite; tests/next/admin/test_invites.py › InvitesTest ›
+      test_list; tests/next/admin/test_invites.py › InvitesTest ›
+      test_approve_and_reject_nominations; tests/next/admin/test_invites.py › InvitesTest ›
+      test_approve_without_authentik_puts_it_back; e2e/admin/admin.spec.ts › adam turns down a
+      suggestion, and an email invite says why it cannot go out here
+    note: Waiting for you, Sent and Earlier, each invite with its state and who suggested it. Approve
+      (with Full account, on by default) or Turn down. When the Aird account can't be reached, the
+      invite goes back to waiting, as before.
+  - id: admin.aird.invites-resend
+    title: Send an invite again
+    from: old Aird admin pages (/admin/invites)
+    sources:
+      - A
+    status: done
+    test: tests/next/admin/test_invites.py › InvitesTest › test_resend
+    note: For invites that were sent, opened, confirmed or expired, as before.
+  - id: admin.aird.invites-withdraw
+    title: Withdraw an invite
+    from: New
+    sources:
+      - New
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › invites page › approves a suggestion as a sharing-only
+      account and withdraws a sent invite; tests/next/admin/test_invites.py › InvitesTest ›
+      test_withdraw_frees_the_address; tests/next/admin/test_invites.py › InvitesTest ›
+      test_unknown_invites
+    note: "New: a sent invite can be withdrawn after asking. Its Authentik invitation is deleted, the
+      address can be invited again, and it is written to the audit log."
+  - id: admin.aird.invites-link
+    title: Link a finished enrollment
+    from: old Aird admin pages (/admin/invites)
+    sources:
+      - A
+    status: done
+    test: tests/next/admin/test_invites.py › InvitesTest › test_link_after_enrollment
+    note: "For when the webhook did not run: the Authentik username of someone who finished signing up.
+      Aird checks Authentik again before making the account."
+  - id: admin.aird.invites-settings
+    title: Authentik and the mail relay
+    from: old Aird admin pages (/admin/invites)
+    sources:
+      - A
+    status: redesigned
+    test: tests/next/admin/test_invites.py › InvitesTest › test_settings_and_secrets
+    note: "The same settings: on or off, Authentik address, API token (kept unless a new one is typed),
+      enrollment flow, From address, public sign-up address and relay port. The old page printed the
+      relay password and the webhook token on every load; now Show relay password and webhook token
+      fetches them, and that is written to the audit log."
+  - id: admin.aird.mailboxes-list
+    title: Shared mailboxes and their members
+    from: old Aird admin pages (/admin/mailboxes)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › mailboxes page › says when this server has no mail;
+      tests/next/admin/test_mailboxes.py › MailboxesTest › test_list;
+      tests/next/admin/test_mailboxes.py › MailboxesTest › test_list_without_a_mail_server
+    note: Each shared mailbox with who made it, its members and their state (fine, not on the mail
+      server, no mailbox of their own). Says when Aird doesn't run mail here or the mail server
+      doesn't answer, and marks a mailbox the mail server no longer has.
+  - id: admin.aird.mailboxes-create
+    title: Make a shared mailbox
+    from: old Aird admin pages (/admin/mailboxes)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › mailboxes page › makes a shared mailbox and says when a
+      member could not be added; tests/next/admin/test_mailboxes.py › MailboxesTest › test_create;
+      tests/next/admin/test_mailboxes.py › MailboxesTest › test_create_checks;
+      tests/next/admin/test_mailboxes.py › MailboxesTest › test_create_needs_a_mail_server
+    note: Address (the domain is fixed), name and members. Members who could not be added are listed
+      with the reason.
+  - id: admin.aird.mailboxes-members
+    title: Add, remove and fix members
+    from: old Aird admin pages (/admin/mailboxes)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › mailboxes page › gives a member access on the mail server
+      again; tests/next/admin/test_mailboxes.py › MailboxesTest › test_members
+    note: Add someone who has a mailbox, take someone off, and Fix access for a member the mail server
+      lost, as before.
+  - id: admin.aird.mailboxes-delete
+    title: Delete a shared mailbox and its mail
+    from: old Aird admin pages (/admin/mailboxes)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › mailboxes page › deletes a shared mailbox only when its
+      address is typed; tests/next/admin/test_mailboxes.py › MailboxesTest › test_delete
+    note: Only after the address is typed; the server checks the typed address too.
+  - id: admin.aird.plugins-access
+    title: Who can use each plugin
+    from: old Aird admin pages (/admin/plugins)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › plugins page › lists plugins with links in the old ?p=
+      form; web/src/apps/admin/admin.test.tsx › plugins page › opens one plugin from
+      /admin/plugins?p=<id> and saves who may use it; tests/next/admin/test_plugins.py › PluginsTest
+      › test_list; tests/next/admin/test_plugins.py › PluginsTest › test_access;
+      tests/next/admin/test_plugins.py › PluginsTest › test_access_checks; e2e/admin/admin.spec.ts ›
+      the plugins page opens a plugin from the old ?p= link and saves who may use it
+    note: "Each plugin links to /admin/plugins?p=<id>, the old deep link, which opens it: no one,
+      everyone, or the people picked. A plugin whose switch is off or whose library is missing says
+      so and links to its switch."
+  - id: admin.aird.plugins-onedrive
+    title: OneDrive host backup settings
+    from: old Aird admin pages (/admin/plugins?p=onedrive)
+    sources:
+      - A
+    status: done
+    test: tests/next/admin/test_plugins.py › PluginsTest › test_onedrive;
+      tests/next/admin/test_plugins.py › PluginsTest › test_onedrive_checks;
+      tests/next/admin/test_plugins.py › PluginsTest › test_onedrive_device_sign_in;
+      tests/next/admin/test_plugins.py › PluginsTest › test_onedrive_device_poll_without_a_sign_in
+    note: Graph sign-in source, client id, tenant, token from an environment variable or stored here
+      (and cleared), root path and interval; device sign-in shows its code and link, with a Check
+      button.
+  - id: admin.aird.plugins-host-sync
+    title: "Host sync: back up now, pause, retry, folder pairs and rules"
+    from: old Aird admin pages (/admin/plugins?p=onedrive)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › plugins page › backs the server up now, saves every backup
+      rule, and adds a folder pair
+    note: "While the backup switch is on: what it is doing, Back up now, Retry failed files, pause,
+      which folders, untracked files and Aird's settings, and folder pairs to add or remove. It uses
+      the plugin's own /api/onedrive-host calls, like the old page."
+  - id: admin.aird.plugins-onedrive-browser
+    title: OneDrive browser (Azure SSO)
+    from: old Aird admin pages (/admin/plugins?p=onedrive_browser)
+    sources:
+      - A
+    status: done
+    test: tests/next/admin/test_plugins.py › PluginsTest › test_onedrive_browser
+    note: Client id and tenant of the app registration.
+  - id: admin.aird.plugins-gitlab
+    title: GitLab defaults, boards and token
+    from: old Aird admin pages (/admin/plugins?p=gitlab)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › plugins page › says which board is incomplete;
+      tests/next/admin/test_plugins.py › PluginsTest › test_gitlab; tests/next/admin/test_plugins.py
+      › PluginsTest › test_gitlab_refuses_a_bad_board_instead_of_dropping_it
+    note: GitLab address, token from an environment variable or stored here (and cleared), and boards.
+      An incomplete board is refused by number; the old form dropped it without a word.
+  - id: admin.aird.audit-log
+    title: Audit log
+    from: old Aird admin pages (/admin/audit)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › audit log page › pages through the log, filters by action,
+      downloads the CSV from the old address, and shows policy decisions;
+      web/src/apps/admin/admin.test.tsx › reading the server › reads the times the server sends,
+      including the old "+00:00Z" ones; tests/next/admin/test_audit.py › AuditTest › test_pages;
+      tests/next/admin/test_audit.py › AuditTest › test_filters; tests/next/admin/test_audit.py ›
+      AuditTest › test_bad_numbers
+    note: Newest first, 100 a page with Newer and Older, filtered by person and action. Times read right
+      (the server's "+00:00Z" stamps broke JavaScript dates).
+  - id: admin.aird.audit-csv
+    title: Export the audit log as CSV
+    from: old Aird admin pages (/admin/audit?format=csv)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › audit log page › pages through the log, filters by action,
+      downloads the CSV from the old address, and shows policy decisions
+    note: Download CSV is a download link to the old address, which the server still answers with the
+      file.
+  - id: admin.aird.audit-decisions
+    title: Policy decisions
+    from: old Aird admin pages (/admin/audit)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › audit log page › pages through the log, filters by action,
+      downloads the CSV from the old address, and shows policy decisions;
+      web/src/apps/admin/admin.test.tsx › audit log page › adds decisions as they happen, newest first and
+      filtered like the rest, and closes the feed with the tab;
+      web/src/apps/admin/admin.test.tsx › audit log page › says when the feed drops, reconnects, and stops
+      for good when the server refuses it;
+      tests/next/admin/test_audit.py › AuditTest › test_decisions
+    note: A tab with the recorded decisions, filtered by permit or refuse, with Refresh. While the tab is
+      open, new decisions come in live over the old page's /ws/policy-decisions (the newest 200, as
+      before), marked for a moment, with a Live, Reconnecting or stopped sign. It says when the engine is
+      off or decisions aren't being recorded.
+  - id: admin.aird.network-shares
+    title: Network shares (WebDAV and SMB)
+    from: old Aird admin pages (/admin/network-shares)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › network shares and user paths › makes a WebDAV share and
+      says when the port is taken; tests/next/admin/test_storage.py › NetworkSharesTest ›
+      test_create_list_toggle_delete; tests/next/admin/test_storage.py › NetworkSharesTest ›
+      test_create_checks; tests/next/admin/test_storage.py › NetworkSharesTest › test_unknown_share
+    note: Make a share (name, folder, protocol, port, username, password, read-only), turn it on or off,
+      delete it after asking. Each shows whether it runs and, while on, how to connect, with a copy
+      button. A protocol that is switched off or not installed can't be picked, and with neither the
+      page says so.
+  - id: admin.aird.user-paths
+    title: Server folders in people's Files
+    from: old Aird admin pages (/admin/paths)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › network shares and user paths › shows a server folder in
+      the Files of the people picked; tests/next/admin/test_storage.py › PathsTest ›
+      test_assign_to_everyone_and_remove; tests/next/admin/test_storage.py › PathsTest ›
+      test_assign_to_people_is_all_or_nothing; tests/next/admin/test_storage.py › PathsTest ›
+      test_checks
+    note: Give everyone or picked people a server folder under a name, writable or read-only; remove it
+      after asking.
+  - id: admin.aird.path-rules
+    title: Path rules (tags)
+    from: old Aird admin pages (/admin/tags)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › path rules page › adds a rule, renames a tag, and says the
+      engine is off
+    note: Add, edit and delete rules (tag, path pattern, priority), several at once too; rename a tag;
+      set or clear its colour; browse its files; export to JSON and import. Says when the policy
+      engine is off. The old /admin/tags page failed (500) whenever a rule existed; this one uses
+      the same JSON calls.
+  - id: admin.aird.tag-share
+    title: Share a tag's files
+    from: old Aird admin pages (/admin/tags)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › path rules page › shares a tag's files with picked people
+      and shows the link and token once
+    note: A share that always holds what the tag matches, for anyone with the link and token or for
+      named people, ending never or after 1 to 90 days. The link and token are shown once with copy
+      buttons.
+  - id: admin.aird.policies
+    title: Access policies
+    from: old Aird admin pages (/admin/policies)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › policies page › turns a policy off with its whole
+      definition; web/src/apps/admin/admin.test.tsx › policies page › checks the condition is JSON
+      before saving a new policy
+    note: List, add, edit, turn on or off, delete after asking. Actions are ticked from a list (* for
+      everything); the condition is checked JSON, with examples. The policies Aird ships are marked,
+      and the page says when the engine is off.
+  - id: admin.aird.user-attributes
+    title: User attributes
+    from: old Aird admin pages (/admin/user-attributes)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › user attributes page › sets an attribute for a person, and
+      shows the old pages' own words when refused
+    note: Grouped by person; set (person, key, value) and remove; the common attributes listed for
+      reference. The server's refusals (email lives on the user) are shown as it words them.
+  - id: admin.aird.ldap-servers
+    title: LDAP servers
+    from: old Aird admin pages (/admin/ldap)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/admin/admin.test.tsx › LDAP page › lists directories, turns one off, and offers
+      no sync; web/src/apps/admin/admin.test.tsx › who sees it › shows the LDAP page only while LDAP
+      sign-in is on; tests/next/admin/test_ldap.py › LdapTest › test_servers;
+      tests/next/admin/test_ldap.py › LdapTest › test_checks; tests/next/admin/test_ldap.py ›
+      LdapOffTest › test_off
+    note: Only while LDAP sign-in is on. Add, edit (also from /admin/ldap/create and
+      /admin/ldap/edit/<id>), turn on or off and delete after asking; recent sync history.
+  - id: admin.aird.ldap-sync
+    title: Sync users from LDAP
+    from: old Aird admin pages (/admin/ldap)
+    sources:
+      - A
+    status: dropped
+    test: web/src/apps/admin/admin.test.tsx › LDAP page › lists directories, turns one off, and offers
+      no sync
+    note: The old button only answered "sync started" and did nothing. The sync code behind it would
+      delete every account LDAP doesn't list except "admin", so it isn't wired up; the page says
+      syncing isn't offered (ledger).

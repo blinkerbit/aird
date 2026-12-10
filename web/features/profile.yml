@@ -1,5 +1,5 @@
-# Features owned by "profile", from the mail/calendar feature catalog.
-# status: todo | doing | done | dropped (dropped needs a reason in note).
+# Features owned by "profile", from the mail/calendar feature catalog and the old Aird profile.
+# status: todo | doing | done | redesigned | dropped (redesigned and dropped say how or why in note).
 # test: the test file or e2e title that proves the item works.
 # Sources: S Stalwart, B Bulwark (checklist only, never its code), A Aird, New.
 section: profile
@@ -10,137 +10,186 @@ items:
     sources:
       - S
       - B
-    status: todo
-    test: null
+    status: redesigned
+    test: web/src/apps/profile/profile.test.tsx › security page › changes the password and says how many
+      devices were signed out; web/src/apps/profile/profile.test.tsx › security page › sends people
+      with an Aird account (Authentik) there instead; tests/next/account/test_api.py ›
+      PasswordTests; e2e/profile/profile.spec.ts › the password changes in the Aird account, and
+      Aird refuses a change of its own
     detail: Sign-in is Authentik's job in Aird; decide what to show here. (S, B)
+    note: "Password and security changes a local password: current one, new one twice, rules shown
+      before typing, show/hide. It signs out every other device, is written to the audit log, and
+      allows 5 wrong current passwords per 15 minutes. People who sign in with their Aird account
+      (Authentik, as everyone on myaird.com) get a button to its password page; LDAP people a note.
+      TOTP is not Aird's: two-step sign-in belongs to the Aird account (Authentik). Passkeys are
+      Aird's own second way in."
   - id: profile.10.app-passwords
     title: App passwords
     from: catalog 10. Security and privacy
     sources:
       - S
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › app passwords page; tests/next/account/test_api.py ›
+      AppPasswordTests; e2e/profile/profile.spec.ts › ana makes a mail app password, sees it once,
+      and revokes it
     detail: "with a name, expiry and IP limits; Stalwart allows 5. (S, A: Aird already has app passwords.)"
+    note: "Mail app passwords: name it, see it once with copy buttons for it and the full address, list
+      with dates, revoke after asking. Aird's own service password (\"Aird\") is hidden and refused,
+      so nobody cuts Aird off their own mail by mistake. No expiry or IP limits: the Stalwart call
+      Aird uses takes a name only."
   - id: profile.10.passkeys
     title: Passkeys
     from: catalog 10. Security and privacy
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › passkeys › lists passkeys and removes one after asking
     detail: ", **API keys**, and **connected apps** with revoke (x:OAuthGrant). (S)"
+    note: "Add (named), list with when added and last used, remove after asking; shown while the
+      webauthn flag is on and Authentik is not the only sign-in. API keys and connected apps are
+      dropped: Aird gives no API keys or OAuth grants to outside apps. Mail apps use app passwords,
+      and every signed-in browser or Android app is under Where you're signed in, with sign-out."
   - id: profile.10.masked-addresses
     title: Masked addresses
     from: catalog 10. Security and privacy
     sources:
       - S
-    status: todo
+    status: dropped
     test: null
     detail: create, label, expire or turn off, 5 per person by default. (S; new for Aird)
+    note: Needs per-person aliases on the mail server and rules for who may make them; nothing in Aird
+      or its Stalwart setup makes them yet. A new feature, outside this rebuild.
   - id: profile.10.encryption-at-rest
     title: Encryption at rest
     from: catalog 10. Security and privacy
     sources:
       - S
-    status: todo
+    status: dropped
     test: null
     detail: with your public key (PGP or S/MIME). Drafts and Sent are not encrypted, and reading needs
       your private key in the browser. (S; later)
+    note: "Later in the catalog: needs a key store and decryption in the browser, and Mail's reader to
+      use them."
   - id: profile.10.app-lock
     title: App lock
     from: catalog 10. Security and privacy
     sources:
       - B
-    status: todo
+    status: dropped
     test: null
     detail: |-
       - PIN or passkey; locks when idle.
       - Forgetting the PIN wipes the local data. (B)
+    note: Aird has no local PIN store to lock with. Sessions end on the server after Aird's idle and
+      absolute limits, and any device can be signed out from Where you're signed in; the Android app
+      relies on the phone's lock. A new feature, outside this rebuild.
   - id: profile.10.no-third-party-mode
     title: No-third-party mode
     from: catalog 10. Security and privacy
     sources:
       - B
-    status: todo
+    status: redesigned
     test: null
     detail: (B)
+    note: "No switch: Aird's pages load scripts, fonts and icons only from Aird (CSP default-src
+      'self'). The only outside fetches are pictures inside mail, which Mail holds back
+      (mail.remote_images; mail.2.remote-images)."
   - id: profile.10.tracker-blocking
     title: Tracker blocking
     from: catalog 10. Security and privacy
     sources:
       - New
-    status: todo
+    status: redesigned
     test: null
     detail: |-
       - Remote images are off by default. (B)
       - A count of blocked trackers. (New)
+    note: "A reading setting, so Mail owns it: remote pictures are held back and counted
+      (mail.remote_images; mail.2.remote-images)."
   - id: profile.10.link-checks
     title: Link checks
     from: catalog 10. Security and privacy
     sources:
       - B
-    status: todo
+    status: redesigned
     test: null
     detail: and look-alike warnings. (B)
+    note: Mail's reader checks links and warns about ones that name one site and go to another (setting
+      mail.link_check; mail.2.spam-and-phishing).
   - id: profile.10.sender-checks
     title: Sender checks
     from: catalog 10. Security and privacy
     sources:
       - B
-    status: todo
+    status: redesigned
     test: null
     detail: use only our own Stalwart's results. (B)
+    note: Shown where mail is read, so Mail owns it (mail.2.spam-and-phishing,
+      mail.5.blocked-and-safe-senders).
   - id: profile.10.phishing-report
     title: Phishing report
     from: catalog 10. Security and privacy
     sources:
       - B
-    status: todo
+    status: redesigned
     test: null
     detail: (B)
+    note: Mail's Report phishing (mail.2.spam-and-phishing).
   - id: profile.10.sign-out
     title: Sign-out
     from: catalog 10. Security and privacy
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › sessions page › lists devices and signs another one
+      out; tests/next/account/test_api.py › SessionTests
     detail: clears local data. (B)
+    note: The account menu's Sign out wipes this browser's local data and cached pages, then signs out
+      (shell). Where you're signed in does the same for This device and signs other devices out by
+      an opaque handle.
   - id: profile.10.session-timeouts
     title: Session timeouts
     from: catalog 10. Security and privacy
     sources:
       - B
       - A
-    status: todo
-    test: null
+    status: redesigned
+    test: tests/next/account/test_api.py › SessionTests
     detail: by policy. (B, A)
+    note: "Sessions end on the server after Aird's idle and absolute limits
+      (SESSION_IDLE_TIMEOUT_SECONDS, SESSION_MAX_AGE_SECONDS). Where you're signed in shows each
+      device, when it was last active, and signs any of them out, or all but this one. No
+      per-organisation policy: there is no store for one."
   - id: profile.10.device-rules
     title: Device rules
     from: catalog 10. Security and privacy
     sources:
       - B
-    status: todo
+    status: dropped
     test: null
     detail: such as no download, no print, or a watermark. (B; admin, later)
+    note: "Admin, later in the catalog: Files and Mail have no download, print or watermark enforcement
+      to switch on."
   - id: profile.10.recover-deleted-items
     title: Recover deleted items
     from: catalog 10. Security and privacy
     sources:
       - S
       - A
-    status: todo
+    status: redesigned
     test: null
     detail: "is Enterprise-only in Stalwart. In Aird, Trash keeps mail for 30 days with Restore. (S:
       Enterprise; A)"
+    note: Mail's Trash restores to the original folder (mail.1.delete); Files keeps its own trash. Not a
+      Profile page.
   - id: profile.14.every-setting-bulwark-has
     title: Every setting Bulwark has
     from: catalog 14. Settings
     sources:
       - B
-    status: todo
-    test: null
+    status: redesigned
+    test: web/src/apps/profile/profile.test.tsx
     detail: >-
       , grouped the same way:
 
@@ -168,29 +217,188 @@ items:
       - Contacts: sort by last name, show directory.
 
       - Backup and import. (B)
+    note: "Each section has its own settings with its own groups: Mail's settings, Calendar's (week
+      start, time zone, working days, week numbers, birthdays), Contacts' sort. Profile has the
+      account-wide groups: Account, Password and security, Where you're signed in, Notifications
+      with quiet hours, Mail app passwords, Mail and calendar, Appearance. Language and date formats
+      follow the browser: Aird has one language, and dates use the browser's locale."
   - id: profile.14.how-settings-behave
     title: How settings behave
     from: catalog 14. Settings
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › notifications page › turns quiet hours on in this time
+      zone; web/src/apps/profile/profile.test.tsx › page addresses › opens Password and security for
+      the old recovery-email address
     detail: synced across devices, searchable, each with its own link; advanced ones behind a switch. (B)
+    note: Account settings are saved in Aird and follow the person to every device (the shell's
+      /api/settings; Profile's quiet hours use it). Every Profile page has its own address,
+      /profile/<page>, and the old /profile/recovery-email opens the right one. Each change shows
+      the Saved mark or a toast. These pages need no advanced switch.
   - id: profile.14.storage
     title: Storage
     from: catalog 14. Settings
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › notifications page › turns quiet hours on in this time
+      zone
     detail: Aird's database, so settings work for every app. A few could be mirrored to Stalwart
       metadata if a phone app needs them. (A)
+    note: Settings live in Aird's database through the shell's /api/settings, so every section and
+      device sees them; nothing is mirrored to Stalwart.
   - id: profile.14.organisation-defaults-and-locked-settings
     title: Organisation defaults and locked settings
     from: catalog 14. Settings
     sources:
       - B
       - A
-    status: todo
+    status: dropped
     test: null
     detail: ", set in Aird admin. (B, A)"
+    note: /api/settings is per person with defaults in code; there is no organisation default or lock
+      store, so the admin pages have nothing to set. Needs a server model first.
+  - id: profile.aird.kept-pages
+    title: Sign-in, admin sign-in, forced password change, password reset, share token and error pages
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: redesigned
+    test: tests/next/account/test_pages.py › KeptPagesTests; e2e/contracts
+    note: "Still rendered by the server, now with the new app's stylesheet and one small shared script
+      (show password, tabs, paste, matching passwords); the old theme corner, background canvas and
+      old CSS and JS are gone. Same fields, URLs and answers: GET /login sets _xsrf, POST /login
+      answers 302/303, /login?next= and ?logged_out=1 work (aird-cli, Android)."
+  - id: profile.aird.photo
+    title: Photo and initials colour
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › account page › saves the colour behind your initials
+    note: Upload JPEG/PNG/WebP up to 10 MB, choose the square in a crop dialog (mouse, touch or keys),
+      remove, or pick the colour behind the initials. Same server endpoints as before.
+  - id: profile.aird.details
+    title: About you and storage
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › account page › shows who you are and your storage, and
+      suggests someone for an invite; tests/next/account/test_api.py › OverviewTests
+    note: User name, name, role, member since, last sign-in, a storage meter, and a way to the admin
+      pages for admins. The old always-"Active" status badge is gone.
+  - id: profile.aird.invite
+    title: Suggest someone for an account
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › account page; tests/next/account/test_api.py ›
+      NominationTests
+    note: Nominations as JSON, with clear answers when the address is taken or too many are waiting.
+  - id: profile.aird.recovery-email
+    title: Recovery email
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › security page › changes the recovery email with a
+      code; tests/next/account/test_api.py › RecoveryEmailTests
+    note: Send a code, confirm it (tries left shown), or cancel the change; now inside Password and
+      security.
+  - id: profile.aird.sessions
+    title: Where you're signed in
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › sessions page; tests/next/account/test_api.py ›
+      SessionTests; e2e/profile/profile.spec.ts › ana signs out her other devices
+    note: Each browser and Android app with device name, address and times; sign one out, or all but
+      this one. Sessions are named by an opaque handle, never the session id.
+  - id: profile.aird.notifications
+    title: Notifications on this device and quiet hours
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › notifications page › turns quiet hours on in this time
+      zone
+    note: This device's pop-up notifications (web push) on or off with the reason when they can't be,
+      quiet hours for all of Aird (notify.quiet_hours), and a link to Mail's own alert settings.
+  - id: profile.aird.mail-and-calendar
+    title: Mail and calendar links
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › mail page › shows the calendar feed and adds a
+      calendar copy; tests/next/account/test_api.py › MailSettingsTests
+    note: Your address, shared mailboxes, the private calendar feed (webcal and https, copy or open),
+      and calendars that get a copy of your events (CalDAV), added and removed here.
+  - id: profile.aird.theme
+    title: Theme
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx
+    note: Appearance shows each theme as a small preview in its own colours. It sets the shared
+      aird_theme cookie, so the server's sign-in pages follow.
+  - id: profile.aird.chat-key
+    title: Chat key backup
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: redesigned
+    test: null
+    note: Password and security opens Chat's own key backup (action chat.key-backup) instead of the old
+      OneDrive path box.
+  - id: profile.aird.token-session
+    title: Access-token sign-ins
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: done
+    test: web/src/apps/profile/profile.test.tsx › account page › shows only a note for an access-token
+      sign-in, and no security pages; tests/next/account/test_api.py › OverviewTests ›
+      test_access_token_session
+    note: A note that there is no account behind an access token, and only the pages that make sense;
+      the old sub-pages answered 500.
+  - id: profile.aird.onedrive-browser
+    title: OneDrive browser panel
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: A Files feature (client id, tenant, device-code sign-in, copy a folder); handed to the Files
+      owner. Recorded in docs/cutover-ledger/account.md.
+  - id: profile.aird.tag-auto-colour
+    title: Automatic tag colours
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: A switch for the old pages only (stored in that browser); the new tags have no automatic
+      colours.
+  - id: profile.aird.plugins-list
+    title: List of your apps
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: The nav and the command bar already show which sections a person has.
+  - id: profile.aird.shared-with-me
+    title: Shared with me
+    from: old Aird profile and pages
+    sources:
+      - A
+    status: redesigned
+    test: null
+    note: Share lists what others shared with you; Profile's list also showed everyone's unrestricted
+      shares.
