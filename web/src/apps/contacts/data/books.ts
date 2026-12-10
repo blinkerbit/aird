@@ -1,9 +1,7 @@
-// Address books. The gateway has no AddressBook/query, so the engine can't
-// keep a live list of them: this hook lists them with AddressBook/get, keeps
-// the ones it found current with engine.watch, and lists again after our own
-// changes and whenever the window comes back into focus.
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { getEngine, isEngineError, type ChangeHandle, type DataRecord, type EngineErrorInfo, type Where } from '@engine';
+// Address books, from the engine's whole-type list (AddressBook/get ids:null:
+// the gateway has no AddressBook/query), kept current by the engine.
+import { useLayoutEffect, useMemo } from 'preact/hooks';
+import { getEngine, type ChangeHandle, type DataRecord, type EngineErrorInfo, type Where } from '@engine';
 import { BOOK_TYPE } from '../model/card';
 
 export interface Rights {
@@ -61,50 +59,26 @@ export async function fetchDefaultBook(account: string): Promise<string | null> 
 }
 
 export function useAddressBooks(account: string | null): BooksState {
-  const [listed, setListed] = useState<readonly AddressBook[]>([]);
-  const [status, setStatus] = useState<BooksState['status']>('loading');
-  const [error, setError] = useState<EngineErrorInfo | null>(null);
-
-  const refresh = useCallback(async () => {
-    if (!account) return;
-    try {
-      setListed(await listBooks(account));
-      setStatus('ready');
-      setError(null);
-    } catch (failure) {
-      setStatus((before) => (before === 'ready' ? before : 'error'));
-      setError(isEngineError(failure) ? { code: failure.code, message: failure.message } : { code: 'unavailable', message: String(failure) });
-    }
-  }, [account]);
-
-  useEffect(() => {
-    setStatus('loading');
-    setListed([]);
-    void refresh();
-    const onFocus = () => void refresh();
-    globalThis.addEventListener('focus', onFocus);
-    return () => globalThis.removeEventListener('focus', onFocus);
-  }, [refresh]);
-
-  const ids = listed.map((book) => book.id);
-  const key = ids.join(' ');
-  useEffect(() => {
-    if (!account || !ids.length) return undefined;
-    const watch = getEngine().watch(bookWhere(account), ids);
-    return () => watch.close();
-  }, [account, key]);
-
-  // The watched copies follow live changes (a rename on another device); the list is the fallback.
   const engine = getEngine();
-  const live = listed
-    .map((book) => {
-      const current = account ? engine.record<DataRecord & AddressBook>(bookWhere(account), book.id).value : undefined;
-      if (current === null) return null;
-      return current ?? book;
-    })
-    .filter((book): book is AddressBook => book !== null);
-  const books = useMemo(() => sortBooks(live), [JSON.stringify(live)]);
-  return { books, status, error, refresh };
+  const live = useMemo(() => (account ? engine.query({ ...bookWhere(account), pageSize: 200 }) : null), [engine, account]);
+  useLayoutEffect(() => () => live?.close(), [live]);
+  const view = live?.view.value ?? null;
+  const listed: AddressBook[] = [];
+  for (const id of view?.ids ?? []) {
+    const book = id && account ? engine.record<DataRecord & AddressBook>(bookWhere(account), id).value : null;
+    if (book) listed.push(book);
+  }
+  const key = JSON.stringify(listed);
+  const books = useMemo(() => sortBooks(listed), [key]);
+  return {
+    books,
+    status: view?.status ?? 'loading',
+    error: view?.error ?? null,
+    refresh: () => {
+      live?.refresh();
+      return Promise.resolve();
+    },
+  };
 }
 
 // ── Changes ────────────────────────────────────────────────────────────────
