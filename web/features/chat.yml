@@ -1342,13 +1342,18 @@ items:
     status: done
     test: >-
       web/src/apps/chat/data/send.test.ts › sending › says "typing" at most every 2.5 s and reads
-      once per message; web/src/apps/chat/data/send.test.ts › sending › says "typing" again right
-      after a send, since the others drop it when the message arrives; e2e/chat/chat.spec.ts › chat
-      between two people › reply, react, edit and typing reach the other side
+      once per message; web/src/apps/chat/data/send.test.ts › sending › says "typing" again after a
+      send, since the others drop it when the message arrives; web/src/apps/chat/data/send.test.ts ›
+      sending › waits out the server's 0.8 s gap instead of losing a "typing" typed straight after a
+      send; e2e/chat/chat.spec.ts › chat between two people › reply, react, edit and typing reach
+      the other side
     detail: |-
       - Each key press that does not send sends chat_typing, or enhanced_typing in a secure room
         (pages/chat.js:4247-4253).
       - There is no client throttle; the server drops extras within 0.8 s.
+      - The new client says it at most every 2.5 s and again after a send; one due within 1 s of
+        the last waits out the server's gap instead of being dropped there, and a message sent
+        meanwhile cancels it.
   - id: chat.composer.emoji-picker
     title: Emoji picker
     from: old chat page
