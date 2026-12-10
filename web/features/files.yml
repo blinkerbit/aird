@@ -1,0 +1,2186 @@
+# Features owned by "files".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: files
+items:
+  - id: files.browse.page
+    title: Browse page shell
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › files section › lists a folder, folders first, hiding dot files behind a count; web/src/apps/files/files.test.tsx › files section › says so when a folder is not there; e2e/files/files.spec.ts › browses into a folder and opens a text file
+    note: "Redesigned: the shell frame instead of the Browse page shell. Title \"Files\", crumbs, the folder tools and the list; \"Search this folder\" (super_search) and \"GitLab for this folder\" are in the folder menu. The server answers for /files/<path> are unchanged; a missing folder says \"This folder isn't here\" with the way up, a forbidden one \"You can't open this folder\"."
+    detail: |-
+      - Does:
+        - Tab title is "Browse · Aird". The page shows the heading "Browse" and the lead "Upload, organize, and open files in your workspace."
+        - The shared nav header includes:
+          - switches for Files, Search and Chat;
+          - the transfer tracker;
+          - a Search link to `/search?path=<current folder>`, gated by `super_search`.
+      - Server responses for `GET /files/<path>`:
+        - 403 with the policy reason when the ABAC action `file.list` is denied.
+        - 403 "Access denied: You don't have permission to perform this action" when the path is outside the user's root.
+        - 404 "File not found: The requested file may have been moved or deleted".
+        - HEAD on a folder returns 405 "HEAD not supported for directories".
+      - Route: GET /files/<path>
+      - Refs: T/browse.html:12,17-27; T/_app_nav_header.html:15-24,77; H/view_handlers.py:340-345,424-451
+  - id: files.browse.listing.entries
+    title: What the listing contains
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › files section › lists a folder, folders first, hiding dot files behind a count; web/src/apps/files/data/data.test.ts › server rows › reads a listing, keeping mounts and refusing odd names; web/src/apps/files/data/data.test.ts › sorting › puts folders first, then names in number order whatever the case; web/src/apps/files/data/data.test.ts › reading folders › reads again when asked to while a read that may predate the change is on its way
+    note: 'Read from GET /api/files/<path> (the JSON route the Android app uses too). Sorted in the browser: folders first, names in number order. Dot files are hidden behind "Show N hidden items" (the old page showed them: in the ledger). Mounts are listed and keep their read-only rules. After a change, a folder is read again even when a read was already on its way.'
+    detail: |-
+      - Does:
+        - One row per `os.scandir` entry, in scandir order. The server does not sort.
+        - Hidden entries: upload staging files (`.aird_up_*`), `.aird-shares`, `.aird-chats` and `.aird`. All other dotfiles are shown.
+        - At the root, the user's assigned mount entries are added to the listing.
+      - Column formats:
+        - A folder's size cell shows "1 item" or "N items", counting immediate children including hidden entries. It is blank when the parent folder has more than 80 entries.
+        - A file's size is always "X.XX KB", never MB or GB.
+        - Modified is in server-local time, "YYYY-MM-DD HH:MM:SS".
+      - Route: (rendered by GET /files/<path>)
+      - Refs: U:298-366; H/view_handlers.py:347-355; aird/core/browse_paths.py:186-221
+  - id: files.browse.row.name
+    title: Name cell and link
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › files section › lists a folder, folders first, hiding dot files behind a count; web/src/apps/files/files.test.tsx › browsing › shows tiles in the grid, with thumbnails for pictures but never for SVG; web/src/apps/files/viewer/text.test.ts › lineRange › reads the old viewer links, clamped to the file
+    note: "Icon by kind (a thumbnail in the grid), the name, and Starred and Shared marks. Links: folders /files/<path>/, files /files/<path>. Old links with ?start_line=&end_line= still open at that range."
+    detail: |-
+      - Does:
+        - Shows a checkbox, an emoji icon, the name, and a link marker 🔗 when the entry is shared.
+        - Folder links go to `/files/<path>`.
+        - File links go to `/files/<path>?start_line=1&end_line=1000`, except media files, which link to plain `/files/<path>`. Media extensions are jpg, jpeg, jpe, jif, jfif, png, gif, webp, svg, bmp, ico, tif, tiff, pdf, avif, heic, heif, dng, cr2, nef, arw, orf, rw2, raf and raw.
+        - Paths in these links are HTML-escaped but not URL-encoded.
+      - Icon rules:
+        - Folders get 📁.
+        - A file is matched in this order: special filename, `.env*` gets 🔐, video gets 🎬, audio gets 🎵, then the extension table. The default is 📦.
+      - Route: GET /files/<path>[?start_line=1&end_line=1000]
+      - Refs: T/browse.html:155-178; U:104-129
+  - id: files.browse.row.open
+    title: Open by clicking the name
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › browses into a folder and opens a text file
+    note: A click or Enter opens. On a phone a tap opens too, or ticks once something is ticked. Files open on their own page instead of a bottom sheet (see files.browse.phone.file-sheet).
+    detail: |-
+      - Does:
+        - On desktop, clicking navigates.
+        - On phone, tapping a folder navigates and stores `aird-switch=deeper` for the page transition.
+        - On phone, tapping a file opens the bottom sheet instead (see `browse.phone.file-sheet`).
+      - Route: GET /files/<path>
+      - Refs: T/browse.html:159,169; B/file-sheet.js:109-125
+  - id: files.browse.pathbar
+    title: Breadcrumb bar
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › copies the folder's path from the crumbs; e2e/files/files.spec.ts › browses into a folder and opens a text file
+    note: 'Crumbs: Files, then each folder, with encoded links. On a phone the middle folders fold into a "Folders above" menu. Up one folder is Backspace or Alt+↑.'
+    detail: |-
+      - Does:
+        - "Home" links to `/files/`. Its tooltip explains that this is the Aird workspace root, not the OS home folder.
+        - Then one link per path segment, `/files/a/b`. Segments are not URL-encoded.
+        - Segments are rendered only when someone is logged in and the path is not the root.
+      - Route: GET /files/<prefix>
+      - Refs: T/browse.html:85-91
+  - id: files.browse.pathbar.copy-path
+    title: Copy the current path
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › copies the folder's path from the crumbs
+    note: An icon button after the crumbs, away from the top folder. It copies "/" + the path, and a toast says "Copied /path" or that it couldn't (no stuck ✓, no error dialog).
+    detail: |-
+      - Does:
+        - The button appears only away from the root.
+        - It copies "/" + the current path.
+        - On success the icon turns into ✓ for 1.2 s. The original icon does not come back (bug).
+        - On failure a dialog says "Failed to copy path to clipboard" (title "Error").
+      - Route: none
+      - Refs: T/browse.html:92-94; B/app.js:37-58
+  - id: files.browse.toolbar.new-folder
+    title: Create a folder
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › renames and makes folders through their dialogs; e2e/files/files.spec.ts › makes, renames and deletes a folder, with Undo
+    note: '"New folder…" (folder_create) or Shift+N: a dialog that checks the name as you type (empty, slashes, dots, a name already here). A toast says "Made X" with a way to open it. The old "n" key is Shift+N now (ledger).'
+    detail: |-
+      - Does:
+        - Shown by the "New folder" button (needs `folder_create`) or the `n` key.
+        - Opens a prompt "Enter folder name:" titled "New folder", with OK and Cancel. An empty or whitespace name counts as Cancel; the name is trimmed.
+        - On success the page reloads.
+        - On failure a dialog shows "Create folder failed: <server text>". Possible server texts:
+          - "Conflict: A file or folder with that name already exists"
+          - "Invalid request: Folder name is required and must not contain / or \\"
+          - "Folder name too long"
+      - Route: POST /mkdir {parent, name}. Server requires the `folder_create` flag.
+      - Refs: T/browse.html:44-49; B/bulk-actions.js:67-81; H/file_op_handlers.py:886-943; C/file_ops.py:46-53
+  - id: files.browse.view.compact
+    title: '"Details" toggle (compact list)'
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: "No compact toggle: the layout follows the screen. Phones get two-line rows; wider screens get the size and date columns (ledger)."
+    detail: |-
+      - Does:
+        - Hides the Tags, Size and Modified columns and their headers, the folder "Details" button, and the phone sort control.
+        - Updates `aria-pressed`. The title switches between "Hide size, date, and tags" and "Show size, date, and tags", and the icon swaps.
+        - On phone the label is hidden and only the icon shows.
+        - Saved in localStorage `aird-browse-file-view` as `compact` or `detailed`.
+      - Route: none
+      - Refs: T/browse.html:50-60; B/table-ui.js:18-32,64-73; B/persisted-toggle.js:31-42; CSS:365-383
+  - id: files.browse.view.grid
+    title: '"Grid" toggle'
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › shows tiles in the grid, with thumbnails for pictures but never for SVG; tests/next/files/test_thumbs.py
+    note: A List/Grid button (setting files.view, kept per device). Tiles show a thumbnail for pictures (new /api/file-thumbs), the name on two lines, the tick box and ⋯, as rows do.
+    detail: |-
+      - Does:
+        - Rows become cards: a large icon, the name clamped to 2 lines, the checkbox at top-left and the ⋯/More buttons at top-right. A selected card gets a primary-colour border.
+        - The per-row Download, Edit, Rename and Delete icons are hidden in grid.
+        - There are no thumbnails.
+        - The title switches between "Switch to grid view" and "Switch to list view".
+        - Grid can be combined with compact.
+        - Saved in localStorage `aird-browse-layout` as `grid` or `list`.
+      - Route: none
+      - Refs: T/browse.html:61-68; B/table-ui.js:34-62; CSS:128-322
+  - id: files.browse.type-filter
+    title: Filter the folder by file type
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › filters by name as you type, and by type from the old page links; web/src/apps/files/data/data.test.ts › type filters › reads and writes the URL the old page used (?type=images&ext=.md); web/src/apps/files/data/data.test.ts › type filters › lets folders through and matches files by kind or extension; web/src/apps/files/data/data.test.ts › type filters › knows each kind of file
+    note: 'A "Type" menu: Documents, Pictures, Videos, Audio, Archives, Code (combined with OR), and "Other types…" for extensions, checked as letters and digits. The old URL is kept (?type=images&ext=.md). A bar says how many are shown, with "Clear filters".'
+    detail: |-
+      - Does:
+        - Category chips: Documents, Images, Videos, Audio, Archives and Code. Several chips combine with OR.
+        - A free extension box (placeholder ".heic, .psd", max length 80):
+          - entries can be split by commas or spaces;
+          - each is lower-cased and gets a "." added;
+          - each must match `^\.[a-z0-9]{1,16}$`;
+          - the filter applies on change (blur or Enter) and the box is rewritten in normalised form.
+        - "Clear" resets everything.
+        - Folders are always shown.
+        - While a filter is active a count shows "N of M files shown". Only files are counted.
+        - The filter is client-only and covers the current folder only. It is re-applied when an uploaded row is inserted.
+      - Categories:
+        - documents: .pdf .doc .docx .txt .rtf .odt .md
+        - images: .jpg .jpeg .png .gif .bmp .svg .webp
+        - videos: .mp4 .avi .mkv .mov .wmv .flv .webm
+        - audio: .mp3 .wav .flac .aac .ogg
+        - archives: .zip .rar .7z .tar .gz .bz2
+        - code: .js .py .html .css .java .cpp .c
+      - Persistence:
+        - The URL carries `?type=a,b&ext=.x,.y`, written with `replaceState` on every change. On load the URL wins.
+        - Otherwise the filter comes from sessionStorage `aird-browse-type-filter`, so it follows you into other folders in the same tab.
+      - Route: none
+      - Refs: T/browse.html:70-83; B/type-filter.js:13-128; B/type-filter-model.js:5-67
+  - id: files.browse.sort.header
+    title: Sort by clicking a column header (desktop)
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › sorts by a column heading, biggest first, folders still first, and the other way round on a second click; web/src/apps/files/data/data.test.ts › sorting › sorts by date, size and kind, folders still first; web/src/apps/files/data/data.test.ts › sorting › keeps the choice as a setting, and turns it around on a second click
+    note: Name, Size and Modified headings in the desktop list. The first click sorts Name A to Z and Size or Modified biggest or newest first; a second click turns it around. Folders always come first, names compare numbers as numbers, and the choice is kept per device (files.sort). The headings are buttons that say the direction to screen readers.
+    detail: |-
+      - Does:
+        - Name, Size and Modified are sortable. Tags and Actions are not.
+        - The first click sorts Name ascending, and Size or Modified descending. Clicking the same header again flips the direction.
+        - Name sort puts folders first, then uses `localeCompare` on the whole cell text. That text includes the icon emoji and 🔗 (bug).
+        - Size sort uses `data-bytes`. Folders and 0-byte files count as -1.
+        - Modified sort uses `data-timestamp`.
+        - The direction shows as ▲/▼ through `aria-sort`, and a faint arrow appears on hover.
+        - Sorting is not saved. The first load is in unsorted scandir order.
+        - Clicking the select-all checkbox inside the Name header does not sort.
+      - Route: none
+      - Refs: T/browse.html:124-148; B/table-ui.js:328-404; B/selection-ui.js:166-168; CSS:1100-1116
+  - id: files.browse.sort.phone
+    title: '"Sort by:" select on phone'
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/data/data.test.ts › sorting › sorts by date, size and kind, folders still first; web/src/apps/files/data/data.test.ts › sorting › keeps the choice as a setting, and turns it around on a second click
+    note: "A Sort menu on phones and in the grid: Name, Modified, Size, Kind, plus Ascending and Descending (the old select could not reverse)."
+    detail: |-
+      - Does:
+        - Options are Name (0), Size (2) and Modified (3). Changing it sorts with that column's default direction.
+        - There is no way to reverse the direction. Choosing the option already shown does nothing.
+        - On first load it shows "Name" even though the list is unsorted.
+        - Hidden in compact view. Header sorts on desktop keep it in sync.
+      - Route: none
+      - Refs: T/browse.html:104-111; B/table-ui.js:393-394,446-454; CSS:1164-1166
+  - id: files.browse.columns.resize
+    title: Drag column edges to resize
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: Columns have fixed widths that fit the screen. Resizing was mouse-only and kept per tab; it is not worth the clutter (ledger).
+    detail: |-
+      - Does:
+        - Resize handles sit on Name, Tags, Size and Modified.
+        - Mouse only: no touch and no keyboard. Minimum width is 40px.
+        - Widths are saved per header in sessionStorage `aird_browse_col_widths_v2` and restored only when the column count matches.
+        - Hidden on phone.
+      - Route: none
+      - Refs: T/browse.html:131,133,139,146; B/table-ui.js:257-326; CSS:1182
+  - id: files.browse.folder-size
+    title: Folder total size ("Details" button)
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page
+    note: "Redesigned: Details on a folder counts its size and files (GET /api/folder-size) when it opens, instead of a button in the size cell."
+    detail: |-
+      - Does:
+        - The button appears in the folder Size cell. It is hidden in compact view and missing on rows inserted after an upload.
+        - While running, the button shows "…" and is disabled, and the cell says "calculating…".
+        - On success the cell shows `size_str` and the cell's `data-bytes` is updated, so later Size sorts use it.
+        - Errors show in red as one of: the server's error text, "unavailable", "failed", "timed out" (after 180 s) or "cancelled".
+        - The button returns to "Details" afterwards, so the scan can be repeated. Only one scan per folder runs at a time.
+      - Route: GET /api/folder-size?path= → {path, bytes, files, size_str}
+      - Refs: T/browse.html:208-215; J/folder-size-scan.js:8-9,67-183; H/api_handlers.py:409-466
+  - id: files.browse.empty
+    title: Empty-folder state
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › uploads with the picker, and the file shows in the list; e2e/files/files.spec.ts › makes, renames and deletes a folder, with Undo
+    note: '"This folder is empty" with "Upload files…" and "New folder…" buttons, shown only when the person may use them. A folder with only dot files says so and offers to show them. Filters that hide everything say so, with "Clear filters".'
+    detail: |-
+      - Does:
+        - Shows one row: "This directory is empty" with the hint "Drop files above to upload, or create a new folder."
+        - The hint appears even when uploads are off.
+        - The row is removed when an uploaded row is inserted.
+      - Route: none
+      - Refs: T/browse.html:277-287; B/listing.js:204-207
+  - id: files.browse.shortcuts
+    title: Keyboard shortcuts on Browse
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Every shortcut is a Files action, so the shell runs it and the command bar (Ctrl+K) lists it with its key: e edit, F2 rename, m move, t tags, s star, i details, Delete or # delete, Shift+N new folder, u upload, Backspace or Alt+↑ up, Shift+R refresh, Esc clear the selection. \"?\" opens the shell's help; \"/\" (which did nothing) is gone."
+    detail: |-
+      | Key | Effect |
+      |---|---|
+      | `?` | Toggles the "Keyboard Shortcuts" overlay. It closes on backdrop click, Escape or `?`. |
+      | `/` | Listed as "Focus search (if available)". No matching input exists, so the key is swallowed and nothing happens. |
+      | `n` | New folder, only when that button exists. |
+      | `u` | Opens the upload file picker, only when the dropzone exists. |
+      | Ctrl/Cmd+A | Selects all visible rows. |
+      | `t` (or `T`) | Opens the tag popover. Needs exactly one selected item whose row is on this page, and a logged-in user. |
+      | Delete | If any checkbox on this page is checked, runs bulk delete on the whole selection, including other folders. Needs the bulk Delete button. |
+      | Escape | Clears the whole selection. If an overlay is open, it closes that overlay first. |
+
+      - Edge cases:
+        - Shortcuts are ignored while focus is in an input, textarea, select or contenteditable element. Checkboxes count as inputs, so right after ticking a row nothing fires.
+        - Only lowercase `n` and `u` work. Backspace is not mapped.
+      - Route: none (each shortcut calls the action it names)
+      - Refs: B/table-ui.js:118-147,170-255; B/util.js:99-103
+  - id: files.browse.context-menu
+    title: Right-click or long-press menu on a row
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › opens a menu on a right click, leaving out what a mount may not do
+    note: Right click, or a long press on touch (the browser's contextmenu), on a row or tile opens its actions. On a ticked entry it acts on the whole selection, under a "N selected" heading. It is the same list as ⋯, the selection bar and the command bar.
+    detail: |-
+      - How it opens:
+        - Right-click with a mouse.
+        - A 520 ms long-press with touch or pen. Moving more than 28px cancels it.
+        - Shift+right-click, and right-click on inputs or selected text, give the browser's own menu.
+      - Items:
+        - Normally the row's More actions (see `row.more`).
+        - When more than one item is selected and the row is one of them: the label "N selected", then Move and Copy. These two are not gated by `file_rename`.
+        - Over the name link it adds "Open <name>", "Open in new tab" and "Copy link".
+        - Then a "Go to" section with the nav places, and "Command palette".
+      - Keys: Arrow keys move the highlight; Escape closes.
+      - Route: as the chosen action
+      - Refs: B/app.js:123-153; J/common/context-menu.js:150-250
+  - id: files.browse.phone.cards
+    title: Phone card layout (768px or less)
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › browses into a folder and opens a text file
+    note: "Redesigned phone rows: icon, name, and a second line with size, date and tags, plus ⋯ on each. Sort is in the Sort menu and Select all in the selection bar. The e2e specs run on a phone too."
+    detail: |-
+      - Does:
+        - The table header is hidden, so there is no select-all, no header sorting and no resizing.
+        - Each row becomes a 2-line card: [checkbox + name | tags | ⋯] on top, [size | modified] below.
+        - An empty tags cell is hidden.
+        - The "Sort by" select is shown.
+        - The dropzone hint is hidden in compact mode.
+      - Route: none
+      - Refs: CSS:1164-1430,2499-2500
+  - id: files.browse.phone.file-sheet
+    title: Tapping a file on phone opens a bottom sheet
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: "Redesigned: a tap opens the file's own page (view, play, download, open as text); its tags, share, move and delete are in the ⋯ menu there and on the row."
+    detail: |-
+      - When: compact mode (Android app, or a viewport of 767px or less at load).
+      - Sheet content:
+        - The file name as title, and the note "Opens with another app. Tags, share, and delete stay here."
+        - The row's tag chips, or "No tags".
+      - Buttons:
+
+        | Button | Shown when | Effect |
+        |---|---|---|
+        | Open | Downloads are allowed | Fetches `/files/<p>?download=1`, through `AndroidHost.openExternal` in the app or an `<a>` click in a browser |
+        | Share | `file_share` is on | Opens the Share page prefilled (see `bulk.share.create`) |
+        | Tags | The user can tag | Opens the row tag popover |
+        | Delete | `file_delete` is on | Always confirms as for a file |
+
+      - Edge cases:
+        - Tapping the backdrop closes the sheet.
+        - Taps on 🔗 or on tag chips are not intercepted.
+        - The in-app viewer is reachable on phone only through ⋯ → ⋮ More → Open, or long-press → Open.
+      - Route: GET /files/<p>?download=1 (Open)
+      - Refs: B/file-sheet.js:12-125; CSS:2502-2530
+  - id: files.browse.phone.row-menu
+    title: Phone ⋯ actions button
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › opens a menu on a right click, leaving out what a mount may not do
+    note: The ⋯ on each row opens the same menu as a right click, on phones and desktops alike.
+    detail: |-
+      - Does:
+        - On phone, each row's ⋯ button opens a small menu with the row's Download, Edit, Rename and Delete icons plus ⋮ More.
+        - In compact mode the menu is moved to the page body at 220px wide.
+        - It closes on an outside click or Escape (overlay priority 40).
+        - On desktop the ⋯ button is hidden and the icons sit inline.
+      - Route: as the chosen action
+      - Refs: T/browse.html:221-272; B/table-ui.js:75-116; CSS:1306-1404
+  - id: files.browse.transitions
+    title: Page-change animation
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Redesigned: a folder or file page rises in briefly (files-rise); nothing moves with reduced motion. The view-transition type in sessionStorage is gone. Visual only, so no test."
+    detail: |-
+      - Does: Nav switch links and phone folder taps write `aird-switch` to sessionStorage. On `pagereveal`, that value is added as the view-transition type.
+      - Route: none
+      - Refs: T/_app_nav_header.html:420-433; B/file-sheet.js:18-20,118
+  - id: files.browse.search
+    title: "Search by name inside the folder (new: absent in the old UI)"
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › filters by name as you type, and by type from the old page links
+    note: '"Filter by name" in the toolbar filters the folder as you type. "Search this folder" (super_search) opens /search?path=<folder>.'
+    detail: ""
+  - id: files.browse.favorites
+    title: "Favorites (new: absent in the old UI)"
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › stars from the menu, and lists starred items from every folder; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: 'New: Star and Remove star (s) on any file or folder (POST /api/favorites/toggle). "Starred" in the folder menu lists them all, from every folder, with where each is.'
+    detail: ""
+  - id: files.browse.trash
+    title: "Trash and undo (new: absent in the old UI)"
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › deletes at once on screen with Undo, and sends nothing when undone; web/src/apps/files/files.test.tsx › deleting › sends one guarded /delete per item, folders with their contents, never the top folder; e2e/files/files.spec.ts › makes, renames and deletes a folder, with Undo
+    note: "Undo instead of a trash: a delete leaves the list at once and waits 8 s with Undo before /delete is sent (at once if the page is hidden, as beacons if it closes). The server has no trash to restore from (ledger)."
+    detail: ""
+  - id: files.browse.pagination
+    title: "Paging or virtual scrolling (new: absent in the old UI)"
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › files section › lists a folder, folders first, hiding dot files behind a count
+    note: "New: the list and the grid are virtual (only what is on screen is drawn), so a folder of thousands scrolls smoothly; no paging."
+    detail: ""
+  - id: files.browse.hidden-toggle
+    title: "Show/hide dotfiles (new: absent in the old UI)"
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › shows hidden files when asked
+    note: 'New: dot files are hidden until "Show N hidden items" at the foot of the list or "Show hidden files" in the folder menu (setting files.hidden, per device).'
+    detail: ""
+  - id: files.browse.drag-move
+    title: "Drag rows to move them (new: absent in the old UI)"
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: null
+    note: "New: drag rows or tiles onto a folder row, tile or crumb to move them (Ctrl or Alt copies). Targets say whether a drop is allowed; files dragged in from the computer upload there instead. Not covered by a test yet."
+    detail: ""
+  - id: files.browse.thumbnails
+    title: "Thumbnails (new: absent in the old UI)"
+    from: old UI 1. Browse
+    sources:
+      - A
+    status: done
+    test: tests/next/files/test_thumbs.py; web/src/apps/files/files.test.tsx › browsing › shows tiles in the grid, with thumbnails for pictures but never for SVG
+    note: "New: GET /api/file-thumbs?path=&size= (64 to 512 px) draws a WebP on the server: EXIF rotation, camera RAW from its embedded JPEG, never SVG, HEIC refused (no decoder). The browser keeps it for a year by ETag. Rows use 64 px and tiles 256 px."
+    detail: ""
+  - id: files.select.row
+    title: Row checkbox
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › ticks entries and offers what can be done to them; selects all and clears; web/src/apps/files/files.test.tsx › browsing › deletes at once on screen with Undo, and sends nothing when undone
+    note: "A tick box on each row and tile (Space from the keyboard). The selection belongs to the folder shown: it is not kept across folders or reloads, and what leaves the list (deleted, moved, filtered out) leaves the selection (ledger)."
+    detail: |-
+      - Does:
+        - Ticking a box adds the row's path to the selection; unticking removes it.
+        - The selection is a JSON array of relative paths in sessionStorage `aird_browse_selections`.
+        - It survives folder changes and reloads in the same tab. On load, rows whose paths are in the selection come back ticked.
+      - Route: none
+      - Refs: T/browse.html:157; B/selection-store.js:6-90; B/selection-ui.js:13-23,155-185
+  - id: files.select.all-visible
+    title: Header "Select all visible" checkbox
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › ticks entries and offers what can be done to them; selects all and clears
+    note: The heading's tick box (desktop list) and "Select all N" in the selection bar tick what is shown, so filters are respected. The box is half-ticked when only some are. Ctrl/Cmd+A comes from the kit list.
+    detail: |-
+      - Does:
+        - Ticks or unticks only rows that are not hidden, so it respects the type and tag filters.
+        - Shows an indeterminate state when only some visible rows are ticked.
+        - Desktop only, because the header is hidden on phone. Ctrl/Cmd+A does the same thing.
+      - Route: none
+      - Refs: T/browse.html:127; B/selection-ui.js:142-178; B/table-ui.js:207-216
+  - id: files.select.range
+    title: "Range and click selection (new: absent in the old UI)"
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: null
+    note: "New: Shift+click ticks a range and Ctrl/Cmd+click adds one (the kit list's selection)."
+    detail: ""
+  - id: files.select.bar
+    title: Selection bar
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › ticks entries and offers what can be done to them; selects all and clears
+    note: '"N selected", "Select all N" and Clear (Esc). Then Download, Share…, Move to… and Delete as buttons (3 as icons on a phone), and the rest under More: Copy to…, Rename… (one item), Tags…, Star, Send in chat, Copy to OneDrive, Details. Only actions that apply show.'
+    detail: |-
+      - Does:
+        - Appears while at least one item is selected.
+        - Its pill reads "N selected", or "N (K from other folders) selected". Clicking it toggles the drawer.
+        - "Download" (`file_download`) and "Delete" (`file_delete`) act on the whole selection.
+        - "More" (title "Share, move, copy, and tags") opens the drawer.
+        - On phone the bar is laid out as a stack.
+      - Route: as the chosen action
+      - Refs: T/browse.html:295-307; B/selection-ui.js:70-74,109-149; CSS:1627-1640,1753-1810
+  - id: files.select.drawer
+    title: '"Selected files" side drawer'
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: The bar's count and the ticks show what is selected. The selection is one folder's now, so there is nothing elsewhere for a drawer to list (ledger).
+    detail: |-
+      - Does:
+        - Lists every selected path, sorted, each as its name plus parent folder.
+        - Folders get 📁 only when their row is on this page. Everything else gets 📄.
+        - The meta line reads "Paths are relative to your home folder", or "K item(s) from other folders · paths from your home root".
+        - Closes with ✕, a backdrop click or Escape (overlay priority 50).
+        - Does not open when nothing is selected. Width is min(22rem, 94vw).
+      - Buttons:
+
+        | Button | Gate |
+        |---|---|
+        | ⬇ Download selected | `file_download` |
+        | Create share | `file_share` |
+        | Add to existing share | `file_share` |
+        | Copy to OneDrive | `onedrive_browser` |
+        | Copy to folder in OneDrive | `onedrive_browser` |
+        | 🏷 Tag selected files | admin role |
+        | 📤 Share files by tag… | admin role |
+        | 💬 Send selected to chat | `direct_messages` |
+        | Delete | `file_delete` |
+        | Copy | `file_rename` |
+        | Move | `file_rename` |
+        | Clear | always |
+
+      - Route: as the chosen action
+      - Refs: T/browse.html:309-376; B/selection-ui.js:31-107,187-208; CSS:1643-1680
+  - id: files.select.clear
+    title: Clear the selection
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › ticks entries and offers what can be done to them; selects all and clears
+    note: The × in the selection bar or Esc.
+    detail: |-
+      - Does: The drawer's "Clear" or the Escape key empties the selection, unticks all boxes and hides the bar.
+      - Route: none
+      - Refs: T/browse.html:372; B/selection-ui.js:187-193; B/table-ui.js:170-176
+  - id: files.bulk.download
+    title: Download the selection
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › downloads through the engine and says how it ended; e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: One file downloads as itself through the kept engine (parallel Range GETs for big files). Several items, or a folder, download as one zip made on the server, named after the folder or file, with progress in the transfers panel.
+    detail: |-
+      - Shown as: the drawer's "⬇ Download selected" or the bar's "Download" (both need `file_download`). The drawer closes first, and the button is disabled while downloads are prepared.
+      - When it zips: more than one item is selected, or exactly one item that is a folder on this page.
+        - The browser POSTs the paths and holds the whole zip in memory. There is no progress and no tracker row.
+        - It saves through `showSaveFilePicker` when available, otherwise through `<a download>`.
+        - The file is named `<name>.zip` for one item, otherwise `aird-download.zip`.
+        - On error a dialog says "Could not download zip: <msg>".
+      - Otherwise: one file, or one item that is not on this page.
+        - It downloads through the transfer manager (see `row.download`).
+        - An off-page folder is walked with `GET /api/files/<p>` and every file inside downloads separately, 450 ms apart. It is not zipped.
+      - Other messages:
+        - "Download manager failed to load. Hard-refresh the page."
+        - "No files to download in the current selection."
+        - "Could not prepare downloads: <msg>"
+      - Route: POST /api/download/zip {paths} (server needs `file_download` and ABAC `file.read`; the temp archive is deleted after sending); GET /api/files/<p>
+      - Refs: T/browse.html:300-302,330-334; B/bulk-actions.js:108-228; H/file_op_handlers.py:1169-1248; J/aird-core.js:438-466
+  - id: files.bulk.delete
+    title: Delete the selection
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › deletes at once on screen with Undo, and sends nothing when undone; web/src/apps/files/files.test.tsx › deleting › sends one guarded /delete per item, folders with their contents, never the top folder
+    note: "Delete (Delete or #): gone from the list at once, with Undo for 8 s, then one /delete per item (folders with recursive=1). Failures come back to the list with a toast saying how many and why. Never the top folder or a mount."
+    detail: |-
+      - Shown as: the drawer's or the bar's Delete, or the Delete key (all need `file_delete`).
+      - Does:
+        - Confirms "Delete N item(s)? This cannot be undone." (title "Confirm bulk delete", OK and Cancel).
+        - When everything succeeds, it clears the selection and reloads.
+        - When anything fails, it shows the per-item errors joined with "; " (for example "folder delete disabled" or "access denied"), or "Bulk delete failed". It does not reload, even when some items were deleted.
+      - Route: POST /api/bulk {action:'delete', paths}. Server needs ABAC `file.write` and accepts at most 2000 paths. Folders are deleted recursively and need `folder_delete`.
+      - Refs: T/browse.html:303-305,365-367; B/bulk-actions.js:230-242; H/file_op_handlers.py:422-470,1249-1318; C/input_limits.py:45
+
+      - Shown as: the drawer's "Copy" and "Move" (need `file_rename`), or the multi-select context menu (not gated).
+      - Does:
+        - Opens the folder picker in the current folder. Its title is "Copy to..." or "Move to..." and its confirm button is "Paste here" or "Move here".
+        - Then sends one request per item, one at a time, where dest = <picked folder>/<basename>.
+        - When everything succeeds, it clears the selection and reloads.
+        - Otherwise it shows "X of N copy operation(s) failed." (title Copy or Move), keeps the selection and does not reload.
+      - Edge cases:
+        - If the destination exists, the server answers 409 "Destination already exists". There is no rename or overwrite option, so pasting into the same folder always fails.
+        - "Folder picker unavailable. Hard-refresh the page." appears if the picker script did not load.
+      - Route: POST /copy {path, dest} or POST /move {path, dest}. Both need `file_rename`. Copy skips symlinks and `.aird` folders.
+      - Refs: T/browse.html:368-371; B/bulk-actions.js:244-281; B/app.js:136-143; H/file_op_handlers.py:1061-1168
+  - id: files.bulk.share.create
+    title: '"Create share" (`file_share`)'
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: "\"Share…\" runs the Share section's share.create on the selected paths (refs of kind files.path; a folder's url ends in \"/\"), which opens its dialog. Files offers it only once Share's actions are loaded, and reads the folder again when the dialog closes so the Shared marks follow. The old hand-off (airdShareCreatePrefill, then /share) is gone with the old Share page."
+    detail: |-
+      - Does:
+        - Writes sessionStorage `airdShareCreatePrefill` = {paths, created_at} and goes to `/share`.
+        - The Share page reads that key and deletes it.
+      - Route: GET /share
+      - Refs: T/browse.html:335-338; B/bulk-actions.js:283-295; J/share/src/init.js:70-77
+  - id: files.bulk.share.add
+    title: '"Add to existing share" (`file_share`)'
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: "\"Add to a share…\" runs Share's share.add (its picker of shares) on the selected paths, offered only once Share's actions are loaded; the folder is read again when it closes. The add itself is Share's and tested there."
+    detail: |-
+      - Does:
+        - Opens a modal titled "Add to share": "Select a share to add the selected items to:".
+        - The select shows "Loading...", then options "<id> (N path(s))", or "No shares", or "Error loading shares".
+        - Buttons are Add and Cancel; Escape also cancels.
+        - If the share list returns an error, a dialog shows it and the modal closes.
+        - When the add succeeds, it clears the selection and reloads. On error it shows the joined per-item errors or "Add to share failed".
+      - Route: GET /share/list; POST /api/bulk {action:'add_to_share', share_id, paths}
+      - Refs: T/browse.html:339-341,402-417; B/bulk-actions.js:297-330
+  - id: files.bulk.onedrive
+    title: '"Copy to OneDrive" and "Copy to folder in OneDrive" (`onedrive_browser`)'
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: null
+    note: '"Copy to OneDrive" and "Copy to a OneDrive folder…" on any selection, only when the onedrive_browser plugin is on. The kept OneDrive engine copies, and its progress is a row in the transfers panel. Not covered by an automated test: it needs a Microsoft account and a registered app.'
+    detail: "- Refs: T/browse.html:343-350; B/bulk-actions.js:332-352,376-379"
+  - id: files.bulk.tags
+    title: '"🏷 Tag selected files" (admin role only)'
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: "Redesigned: \"Tags…\" works on any number of items, for everyone, since these are each person's own tags. The admin-only button and its \"Admin → Tags\" link are gone (ledger)."
+    detail: "- Refs: T/browse.html:351-354"
+  - id: files.bulk.share-by-tag
+    title: '"📤 Share files by tag…" (admin role only)'
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: "Not a Files action any more: a share by ABAC tag is an admin share, and belongs with Share and the admin tag rules (ledger)."
+    detail: "- Refs: T/browse.html:355-357"
+  - id: files.bulk.chat
+    title: '"💬 Send selected to chat" (`direct_messages`)'
+    from: old UI 2. Selection & bulk
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › sends items to a chat the way Chat picks them up
+    note: '"Send in chat" (direct_messages) writes aird.chat.pendingAttachBatch = [{path, isDir}] and opens /chat?attachBatch=1, as before. isDir is known for every item now.'
+    detail: |-
+      - Does:
+        - Writes sessionStorage `aird.chat.pendingAttachBatch` = [{path, isDir}] and goes to `/chat?attachBatch=1`.
+        - `isDir` is known only for rows on this page; other items are sent as files.
+        - The selection is not cleared.
+        - With nothing selected it shows "Select files or folders to send to chat."
+      - Route: GET /chat?attachBatch=1
+      - Refs: T/browse.html:359-363; B/bulk-actions.js:354-364; J/chat-attach.js:385-406
+  - id: files.row.actions.inline
+    title: Icon actions on each row (inline on desktop, in the ⋯ menu on phone)
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › opens a menu on a right click, leaving out what a mount may not do
+    note: "Redesigned: a row keeps only its tick box and ⋯. Download, Edit, Rename and Delete are in the menu, the selection bar and on keys: one set of actions, the same on phones and desktops."
+    detail: |-
+      - Does:
+        - Files get Download (`file_download`) and Edit (`file_edit`). Edit is a plain link to `/edit/<path>`.
+        - Every row gets Rename (`file_rename`), Delete (`file_delete`) and ⋮ More.
+        - Each icon has a title tooltip.
+        - Grid view hides these icons.
+      - Route: per action below
+      - Refs: T/browse.html:220-272; B/table-ui.js:410-444
+  - id: files.row.download
+    title: Download one file
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › downloads through the engine and says how it ended; e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: "Download (menu, selection bar, file page): the kept engine (one GET, or parallel Range GETs for big files, pausing while hidden or offline), with progress in the transfers panel."
+    detail: |-
+      - Does:
+        - Adds a tracker row reading "Starting…".
+        - When the runtime download transport is `stream`, it starts a native browser download. The row reads "In browser downloads" and marks itself done after 4 s.
+        - Otherwise it sends HEAD for the size, then a single GET or parallel ranged GETs into memory, and saves through `showSaveFilePicker` or `<a download>`.
+        - Failures show in the tracker row.
+        - If the transfer scripts failed to load, it simply navigates to `?download=1`.
+      - Server for `GET /files/<p>?download=1`:
+        - Needs the `file_download` flag. When it is off: "Feature disabled: File download is currently disabled by administrator".
+        - Needs ABAC `file.download`.
+        - Limits concurrent transfers per user: 429 {"error":"Too many concurrent transfers"} with Retry-After 5.
+        - Range requests return 206. Optional compression (`compression` flag) and sendfile (`transfer_sendfile` flag).
+      - Route: HEAD and GET /files/<p>?download=1 (with Range when ranged)
+      - Refs: B/bulk-actions.js:83-106; J/download-manager.js:26-83; J/transfer-manager.js:193-245; J/file-transfer-http.js:968-998; H/view_handlers.py:61-224,474-484
+  - id: files.row.edit
+    title: Edit a file
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › editing › saves with Ctrl+S, in the file’s own line endings; e2e/files/files.spec.ts › edits a text file and keeps its Windows line endings
+    note: Edit (e) only for files the editor can open (text by type or name), where the folder is writable and file_edit is on. It goes to /edit/<path>.
+    detail: |-
+      - Does:
+        - Goes to `/edit/<path>`. The inline link uses an HTML-escaped path; the More menu entry uses a segment-encoded path.
+        - Offered for every file, including binaries and images.
+      - Route: GET /edit/<path>
+      - Refs: T/browse.html:239-245; B/app.js:106-113
+  - id: files.row.rename
+    title: Rename a file or folder
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › renames and makes folders through their dialogs; web/src/apps/files/data/data.test.ts › server rows › never lets a mount folder itself be renamed, moved or deleted; e2e/files/files.spec.ts › makes, renames and deletes a folder, with Undo
+    note: "Rename… (F2): a dialog filled with the name, with the name part selected. It checks the name as you type and refuses one already here (the old route would replace it). A mount itself can't be renamed, and the file page follows the new name."
+    detail: |-
+      - Does:
+        - Prompts "Enter new name:" titled "Rename File", even for folders. The field starts empty; it is not prefilled with the current name.
+        - Empty or Cancel does nothing.
+        - On success it removes the old path from the selection and reloads.
+        - On error a dialog shows "Rename failed: <text>". Server texts include:
+          - "Invalid filename…"
+          - "Filename too long: Please use a shorter filename"
+          - "Operation failed: Unable to rename the file"
+      - Server rules:
+        - Needs `file_rename` and ABAC `file.rename`.
+        - The new name cannot be `.` or `..`, cannot contain `/` or `\`, and is at most 255 characters.
+        - It does not check whether the target exists. Renaming onto an existing file name silently replaces that file (`os.rename`).
+      - Route: POST /rename {path, new_name}
+      - Refs: T/browse.html:247-255; B/bulk-actions.js:24-42; H/file_op_handlers.py:997-1060
+  - id: files.row.delete
+    title: Delete one item
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › deletes at once on screen with Undo, and sends nothing when undone; e2e/files/files.spec.ts › makes, renames and deletes a folder, with Undo
+    note: "Delete on one item works as on many: gone at once with Undo, no confirm dialog."
+    detail: |-
+      - Does:
+        - For a folder it confirms "Delete this folder and all files inside it? This cannot be undone." and sends `recursive=1`.
+        - For a file it confirms "Are you sure you want to delete this item?".
+        - The confirm title is "Confirm Delete".
+        - On success it removes the path from the selection and reloads. On error it shows "Delete failed: <text>".
+      - Server rules:
+        - Folders need `folder_delete`; files need `file_delete`. Both need ABAC `file.delete`.
+        - A non-empty folder without `recursive=1` returns 400 "Folder is not empty: use recursive=1 to delete anyway".
+      - Route: POST /delete {path, recursive}
+      - Refs: T/browse.html:256-264; B/bulk-actions.js:44-65; H/file_op_handlers.py:944-995
+  - id: files.row.more
+    title: The ⋮ "More options" menu
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › opens a menu on a right click, leaving out what a mount may not do
+    note: "The ⋯ menu is built from Files' actions when it opens and shows only what applies. It is keyboard-friendly (the kit menu: arrows, Escape), and the same list as a right click."
+    detail: |-
+      - Does:
+        - Built when opened, from a registry of actions.
+        - Hidden when no action applies.
+        - The menu is moved to the page body at 200px wide.
+        - It closes on an outside click, any scroll, or a resize. Escape and arrow keys do nothing.
+        - The same list feeds the right-click menu.
+      - Entries, in order:
+
+        | Entry | Shown when |
+        |---|---|
+        | Open | always |
+        | Download | file, and `file_download` on |
+        | Share | only when the row has the 🔗 marker; opens share details |
+        | Tags | logged in |
+        | Rename | `file_rename` on |
+        | Edit | file, and `file_edit` on; uses an encoded URL |
+        | Delete | `file_delete` on; styled as danger |
+        | Copy to OneDrive | always, even with the OneDrive flag off |
+        | Copy to folder in OneDrive | always, even with the OneDrive flag off |
+        | Send to chat | `direct_messages` on |
+
+      - Route: per entry
+      - Refs: T/browse.html:265-270; B/row-more-menu.js:1-155; B/app.js:72-121,155-163; B/onedrive-fe-actions.js:39-53
+  - id: files.row.open
+    title: More → Open
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › opens a menu on a right click, leaving out what a mount may not do; e2e/files/files.spec.ts › browses into a folder and opens a text file
+    note: Open, and Open in a new tab.
+    detail: |-
+      - Does: Goes to the row's name link: a folder, the text view with its line range, or the media viewer.
+      - Route: GET /files/<path>…
+      - Refs: B/app.js:72-81
+  - id: files.row.send-chat
+    title: More → Send to chat (`direct_messages`)
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › sends items to a chat the way Chat picks them up
+    note: As files.bulk.chat, for one item.
+    detail: |-
+      - Does: Writes `aird.chat.pendingAttachBatch` = [{path, isDir}] and goes to `/chat?attachBatch=1`.
+      - Route: GET /chat?attachBatch=1
+      - Refs: B/app.js:155-163; J/chat-attach.js:388-406
+  - id: files.row.share+row.tags
+    title: See detail
+    from: old UI 3. Row actions
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: Share…, Add to a share… and Tags… are in every entry's menu (see the share and tags items).
+    detail: See `share.details` and `tags.row-popover`.
+  - id: files.dialog.core
+    title: The shared message, confirm and prompt dialog
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › renames and makes folders through their dialogs; web/src/apps/files/files.test.tsx › editing › asks before saving over a copy someone changed after it was opened
+    note: "Redesigned: the kit's dialogs (openDialog, confirmDialog, promptDialog) on <dialog>, with labelled titles, focus kept inside, Enter and Escape."
+    detail: |-
+      - Does:
+        - One `<dialog id=customDialogModal>` with a title, a message (line breaks kept) and an optional text input.
+        - The confirm button reads "OK" unless the caller sets other text. Cancel is optional.
+        - Prompt mode: the input is focused and its text selected. Enter means OK and Escape means Cancel. An empty answer comes back as "", which callers treat as cancel.
+        - Confirm and message mode: OK is focused. Escape cancels (overlay priority 90).
+        - Focus returns to whatever opened the dialog.
+        - Clicking the backdrop closes the box but never resolves the dialog (bug).
+        - In the Android app it shows as a non-modal bottom sheet.
+      - Route: none
+      - Refs: T/browse.html:419-436; J/core/dialog.js:13-132; T/_app_nav_header.html:434-440
+  - id: files.dialog.escape-stack
+    title: One Escape press closes only the topmost overlay
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: null
+    note: The kit closes the topmost dialog or menu first (the native top layer). With nothing open, Escape clears the selection.
+    detail: |-
+      - Priorities, highest first: shortcuts help 110, row tag popover 100, dialog (not prompt) 90, folder picker 80, add-to-share picker 70, share details 60, selection drawer 50, phone ⋯ menu 40.
+      - When none of these is open, Escape clears the selection.
+      - Route: none
+      - Refs: J/core/overlay.js:1-57; B/table-ui.js:112-168; B/selection-ui.js:204-208; B/tags.js:955-959; J/core/dialog.js:103-111
+  - id: files.dialog.folder-picker
+    title: Destination picker for Copy and Move
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › moves a file into another folder with the folder picker
+    note: "Redesigned: the shell's pickFolder for Move to… and Copy to…: crumbs, folders only, starting where you are, with New folder, and \"Move here\" or \"Copy here\". Names already there ask what to do."
+    detail: |-
+      - Does:
+        - An overlay with a title, ×, a breadcrumb ("🏠 Root" then the segments), "📁 New folder", a folder list, "Destination: /<path>", Cancel and a confirm button.
+        - Starts in the current folder and lists folders only. List states: "Loading...", "Failed to load directory", "No subfolders here".
+        - Clicking a folder enters it. Confirm returns the folder being shown.
+        - New folder prompts "Enter folder name:", creates it, then re-lists. On error it shows "Create folder failed: …".
+        - ×, Cancel and Escape cancel.
+        - Full screen on phone.
+      - Route: GET /api/files/<encodeURI(path)>; POST /mkdir {parent, name}
+      - Refs: T/browse.html:378-400; J/components/folder-picker.js:24-160; CSS:2279-2300
+  - id: files.dialog.share-picker
+    title: See detail
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: null
+    note: Share's own picker, through share.add (see files.bulk.share.add).
+    detail: "See `bulk.share.add`. Refs: T/browse.html:402-417"
+  - id: files.dialog.share-details
+    title: See detail
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again; web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page
+    note: "Redesigned: \"Show links…\" on a shared item opens the Share section's dialog of the links it is in (share.details). Details says \"Shared: Yes, in a share link\" with \"See its shares\" (/share?path=<path>)."
+    detail: "See `share.details`. Refs: T/browse.html:559-571"
+  - id: files.dialog.tag-picker
+    title: See detail
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: The Tags… dialog (see files.tags.row-popover).
+    detail: "See `tags.bulk`. Refs: T/browse.html:512-537"
+  - id: files.dialog.share-by-tag
+    title: See detail
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: See files.bulk.share-by-tag.
+    detail: "See `share.by-tag`. Refs: T/browse.html:539-557"
+  - id: files.dialog.shortcuts
+    title: See detail
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Redesigned: the shell's help and command bar list every action with its keys; Files has no overlay of its own."
+    detail: "See `browse.shortcuts`. Refs: B/table-ui.js:118-147"
+  - id: files.dialog.upload-failed
+    title: One "Upload failed" dialog per failed file
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › settles each upload when it is done, failed or cancelled, and can try a failed one again; web/src/lib/legacy/transfers/tracker.test.ts › the transfer tracker › cancels through the engine, and offers Try again only for a failed one that can
+    note: 'Redesigned: no dialog per file. Each failed upload is a row in the transfers panel with its reason and Try again, and a toast says how many failed, with "Show transfers".'
+    detail: ""
+  - id: files.dialog.size-limit
+    title: '"File Size Limit"'
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/uploads.test.tsx › starting uploads › refuses files over the size limit and sends the rest
+    note: "Redesigned: a toast names the file (or how many) over the server's limit; the rest upload."
+    detail: ""
+  - id: files.dialog.file-sheet
+    title: Phone bottom sheet
+    from: old UI 4. Dialogs
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: Redesigned as the file page (see files.browse.phone.file-sheet).
+    detail: ""
+  - id: files.tags.model
+    title: Two separate tag systems
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: Files uses only each person's own tags (/api/user-tags), through the shell's tag field, the same as Lists, Notes and Meetings. Admin ABAC tag rules are not edited from Files (ledger).
+    detail: |-
+      - The Browse chips, the row popover and the bulk dialog all read and write each user's own tags (`/api/user-tags…`).
+      - Share-by-tag and the bulk dialog's "Admin → Tags" link use the admin's ABAC tag rules (`/admin/api/abac/tags`, `/admin/tags`).
+      - The server fills the cells from `user_tags_db` for the current user.
+      - Refs: H/view_handlers.py:381-395; B/tag-api.js:16-17; B/shares.js:157
+  - id: files.tags.cell
+    title: Tags column
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › shows each entry's own tags and those from folders above, from the person's tag list, and filters by one; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: Up to 2 chips in their colours, then "+N", whose tooltip lists the rest; screen readers hear every tag. On phones the chips are on the second line. Tags are added with Tags… (t), not a "+" in the cell. They come from the person's tag list (/api/user-tags), so a change shows at once.
+    detail: |-
+      - Does:
+        - Shows up to 2 chips, sorted, then a "+N" button.
+        - Chip colour is the user's tag colour, with readable text worked out from the colour's brightness.
+        - Logged-in users get a "+" button to add tags. When nobody is logged in and there are no tags, the cell shows "—".
+        - The cell's `data-tags` holds the tags as a comma-separated list.
+      - Route: none
+      - Refs: T/browse.html:179-207; B/tags.js:24-118,568-600
+  - id: files.tags.chip.click
+    title: Clicking a tag chip
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: A click filters this folder by the tag (?tag=). Ctrl+click to /tagged/<tag> is gone (ledger).
+    detail: |-
+      - Does:
+        - A plain click filters this folder by that tag (see `tags.filter`).
+        - Ctrl, Cmd or middle click lets the browser open `/tagged/<tag>`.
+        - The chip's tooltip reads "Click to filter · Ctrl+click for tag page".
+      - Route: GET /tagged/<tag> (on modified clicks)
+      - Refs: T/browse.html:189-192; B/tags.js:561-566,933-953
+  - id: files.tags.hover-all
+    title: '"+N" overflow popover'
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: null
+    note: 'Redesigned: "+N" has a tooltip with the other tags; no hover popover.'
+    detail: |-
+      - Does:
+        - Hovering the chip list, or focusing "+N" with the keyboard, shows an "All tags" popover with every chip. Chips in it filter when clicked.
+        - It hides 130 ms after the pointer leaves, and follows scrolling and resizing.
+        - Clicking or tapping "+N" does nothing more.
+      - Route: none
+      - Refs: T/browse.html:479-483; B/tags.js:602-722
+  - id: files.tags.filter
+    title: Filter by tag
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › shows each entry's own tags and those from folders above, from the person's tag list, and filters by one; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: ?tag=<name> shows the files and folders here that carry it. A bar says "Tagged X" with "Clear filters", and the URL keeps it.
+    detail: |-
+      - Does:
+        - Shows only rows in this folder, files and folders alike, that carry the tag.
+        - A bar reads "Showing items tagged [chip]" with a "Clear filter" button and the hint "Ctrl+click a tag to open its tag page".
+        - The URL gets `?tag=<name>` through `replaceState`. A `?tag=` in the URL is applied on load.
+        - Client-only, current folder only.
+      - Route: none
+      - Refs: T/browse.html:96-101; B/tags.js:517-559
+  - id: files.tags.row-popover
+    title: '"Manage tags" popover for one item'
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: "Redesigned: the Tags… dialog (menu, selection bar, t) shows the item's own tags, typed or picked (new ones are made on save), and the tags it gets from folders above it, apart."
+    detail: |-
+      - Opened by: the "+" in the Tags cell, More → Tags, the `t` key, or Tags in the phone sheet.
+      - Contents:
+        - The file name.
+        - "Current tags": chips, or "None yet". Each chip has:
+          - × to remove the tag at once. On error: 'Could not remove tag "x".'
+          - a colour swatch that saves at once. On error: 'Could not save color for "x".'
+        - "Add tags": an input ("Type or pick a tag…") with suggestions, and pending chips that each have a swatch and ×.
+        - Hint: "Click × on a current tag to remove it. Use the color swatch to change a tag color. Pick or type a new tag, then press Enter."
+      - Add button:
+        - Commits any typed text, then links every pending tag.
+        - If all fail: "Could not add tag(s). They may already exist."
+        - If some fail: a dialog "N tag rule(s) added. M already existed or failed."
+        - The row's Tags cell updates without a reload.
+      - Closing: Cancel, a backdrop click or Escape (priority 100).
+      - Placement: below the button that opened it, flipped above when needed, kept on screen, and following scroll and resize. The same popover is used on phone.
+      - Routes:
+        - Catalog: GET /api/user-tags/browse-catalog
+        - Add: POST /api/user-tags {name, access:'none', color?} when the tag is new, then POST /api/user-tags/<id>/links {kind:'file', resource_key}
+        - Remove: GET /api/user-tags, then DELETE /api/user-tags/<id>/links {kind, resource_key}
+        - Colour: GET /api/user-tags/browse-catalog, then PATCH /api/user-tags/<id> {color}
+      - Refs: T/browse.html:485-510; B/tags.js:724-931; B/tag-api.js:34-63,91-93; J/user-tag-api.js:24-113; H/user_tag_handlers.py:34-230
+  - id: files.tags.input
+    title: Typing rules in every tag input
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › tags a file, and keeps the Tags dialog open on Escape while it saves; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: "The shell's tag field, the same in every section: it suggests your tags as you type, Enter picks one or makes a new one, Backspace removes the last. Escape cancels the dialog, except while it saves."
+    detail: |-
+      - Normalisation: trim, lowercase, whitespace becomes `-`.
+      - Committing:
+        - Enter or `,` commits the typed text.
+        - Typing or pasting a comma commits at once, so several comma-separated tags work.
+      - Suggestions:
+        - Substring match against known names: tags on this page, the user's coloured tags and the catalog.
+        - Recent tags come first (localStorage `aird.tags.recent`, last 12), then alphabetical.
+        - When the text is a new name, the first row reads 'Add “x”'.
+      - Keys and mouse:
+        - ArrowDown in an empty input lists all tags. Arrow keys move the highlight and Enter picks it.
+        - Escape hides the suggestions (bulk dialog only; in the popover Escape closes the popover).
+        - Blur hides them. Clicking (mousedown) picks one.
+      - Route: GET /api/user-tags/browse-catalog
+      - Refs: B/tags.js:143-314,404-416; B/util.js:39-59
+  - id: files.tags.color
+    title: Tag colours
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: Chips show each tag's colour, but Files no longer edits colours (the swatch in the old popover). In the ledger as a gap for wherever tags are managed.
+    detail: |-
+      - Does:
+        - Each chip has a palette swatch.
+        - Changing a colour repaints every chip with that tag on the page at once, and in other tabs through the BroadcastChannel `aird.tag-color.v1`.
+        - A colour chosen for a brand-new tag is sent when the tag is created.
+        - A colour chosen while adding a tag that already exists is only painted locally and not saved.
+      - Route: PATCH /api/user-tags/<id> {color}; POST /api/user-tags {…color}
+      - Refs: B/tags.js:54-80,99-141; B/util.js:25-37,61-71; J/user-tag-api.js:67-91
+  - id: files.tags.bulk
+    title: '"Tag selected files" modal (the button is admin only)'
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    note: Tags… on many items adds the tags you pick to all of them and removes the ones you take off that they all had, for everyone, without "Admin → Tags".
+    detail: |-
+      - Does:
+        - Header text: "Will tag N selected item(s)."
+        - Input, chips and suggestions follow `tags.input`. A footer link "Admin → Tags" opens `/admin/tags` in a new tab.
+        - "Apply to selected" links every tag to every path, one at a time. A dialog titled "Tags applied" says "X tag rule(s) created for [a, b]. Y already existed or failed." and the cells update.
+        - "Remove from selected" unlinks each tag and reports "Removed [a, b] from N item(s)." Failures are not reported.
+        - Cancel, Escape and backdrop close it.
+      - Errors: "Enter at least one tag." when no tag is given; "No files selected." when the selection is empty.
+      - Route: as `tags.row-popover`, for each path and tag
+      - Refs: T/browse.html:351-354,512-537; B/tags.js:363-483
+  - id: files.tags.keyboard
+    title: The `t` key
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: done
+    test: null
+    note: t opens Tags… for the selection or the open file.
+    detail: ""
+  - id: files.tags.page
+    title: "`/tagged/<tag>` is a separate cross-feature page (`tagged_files.html`, with files, polls, lists and meetings)"
+    from: old UI 5. Tags (each user's own tags)
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: Files no longer links to /tagged/<tag>; a chip filters the folder instead. The cross-feature page itself is not Files'.
+    detail: ""
+  - id: files.share.marker
+    title: The 🔗 marker next to a name
+    from: old UI 6. Shares markers
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page; web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: A "Shared" mark after the name, from the server's is_shared (same rules as before), read again whenever one of Share's dialogs closes.
+    detail: |-
+      - Shown when: at least one share covers the entry and that share is relevant to the viewer. Relevant means visible to the viewer and either on the same file root, or the viewer is an admin, the creator, a modify user or an allowed user.
+      - What counts as covering:
+        - static path lists and folder shares;
+        - dynamic shares;
+        - tag shares, where the path must exist and match the tag's globs and the share's allow and avoid lists.
+      - Edge cases:
+        - Shown even when `file_share` is off.
+        - Not shown on rows inserted after an upload.
+        - Tooltip: "Click to view share details".
+      - Route: (computed when the folder is rendered)
+      - Refs: T/browse.html:161-164,172-175; U:535-640; aird/db/shares.py:471-511; H/view_handlers.py:357-367
+  - id: files.share.details
+    title: '"Share Details" popup'
+    from: old UI 6. Shares markers
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again; web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page
+    note: "\"Show links…\" (Share's share.details) lists the links a shared item is in, with their people and Revoke; Details links to /share?path=<path>. The folder is read again when the dialog closes."
+    detail: |-
+      - Opened by: clicking 🔗 or More → Share.
+      - States: "Loading share details…", "Error: <msg>", "This file is not currently shared.", "Failed to load share details".
+      - For each share it shows:
+        - the share ID;
+        - the full URL as a link;
+        - "Public Access" or "Restricted (N user[s])", plus an "Allowed Users:" chip list;
+        - a "Modify Users:" chip list, each marked ✏️;
+        - "🔐 Secret Token:" with a Copy button;
+        - buttons "Copy Link", "Open Share" (opens `/shared/<id>` in the same tab) and "Revoke".
+      - Edge cases:
+        - The title becomes "Share Details - <name>".
+        - Closes with ×, a backdrop click or Escape (priority 60).
+        - Copy buttons show "Copied!" or "Copy failed" for 1.5 s.
+      - Route: GET /api/share/details?path= (server needs `file_share`)
+      - Refs: T/browse.html:559-571; B/shares.js:14-120,207-229; H/api_handlers.py:1088-1163; J/core/clipboard.js:8-50
+  - id: files.share.revoke
+    title: Revoke a share
+    from: old UI 6. Shares markers
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: "Through \"Show links…\" (Share's share.details): a link can be stopped there, and the Shared mark is read again when the dialog closes. Revoking itself is Share's and tested there."
+    detail: |-
+      - Does:
+        - Confirms "Are you sure you want to revoke this share?" (title "Confirm Revoke").
+        - On success it closes the popup and reloads. On error it shows "Failed to revoke share: <detail>".
+      - Route: POST /share/revoke {id}
+      - Refs: B/shares.js:122-144; H/share_handlers.py:820
+  - id: files.share.by-tag
+    title: '"Share files by tag" (admin only)'
+    from: old UI 6. Shares markers
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: See files.bulk.share-by-tag.
+    detail: |-
+      - Does:
+        - A modal explains that this makes a dynamic share.
+        - A select lists the ABAC tag names. It can read "Loading tags…", "Failed to load tags" or "No tags defined — create one in Admin → Tags".
+        - A preview line shows "Patterns: <globs>".
+        - With no tag picked: "Please select a tag." With a tag that has no patterns: 'No glob patterns defined for tag "x".'
+        - On success, a dialog titled "Share created" says 'Tag share created for "x".' and lists the Token, the Share ID and "Access it at /shared/<id>".
+        - On failure: "Failed to create share: <msg>".
+        - The current selection is ignored.
+      - Route: GET /admin/api/abac/tags; POST /share/create {share_type:'tag', tag_name, paths, allow_list, avoid_list}
+      - Refs: T/browse.html:355-357,539-557; B/shares.js:146-205; H/share_handlers.py:742
+  - id: files.share.create
+    title: Creating a share
+    from: old UI 6. Shares markers
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: Through Share's share.create (see files.bulk.share.create).
+    detail: ""
+  - id: files.upload.dropzone
+    title: '"Drop files or folders to upload" (`file_upload`)'
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › uploads with the picker, and the file shows in the list
+    note: 'Redesigned: drop files or folders anywhere on the folder, and a hint says where they go. The Upload menu has "Upload files…" (u) and "Upload a folder…" (new). Dropped and chosen folders keep their structure.'
+    detail: |-
+      - Does:
+        - Clicking the zone opens the OS file picker. Several files can be chosen; folders cannot be picked.
+        - Dragging over the zone highlights it (`.dragover`).
+        - Dropping files uploads them into the current folder.
+        - Dropping a folder walks its tree and recreates the folder structure. Empty folders are not created. Unreadable entries are skipped with a console warning.
+        - The hint reads "Drop either one here, or click to choose files. You can also drop onto a folder row." and is hidden in compact mode.
+        - The `u` key opens the picker.
+      - Route: see `upload.transport`
+      - Refs: T/browse.html:29-41; B/upload.js:23-148,193-239,294-306
+  - id: files.upload.row-drop
+    title: Drop onto a folder row
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: null
+    note: Dropping files from the computer on a folder row, tile or crumb uploads into that folder; targets where uploads aren't allowed refuse the drop. Not covered by a test yet.
+    detail: |-
+      - Does:
+        - Uploads into that folder, keeping structure for dropped folders. Works in list and grid view.
+        - The target row is highlighted with `file-row--drop-target`.
+        - It is wired even when `file_upload` is off; the server then refuses.
+        - Drops anywhere else on the page are not handled, so the browser's default applies.
+      - Route: see `upload.transport`
+      - Refs: B/upload.js:241-292; CSS:2057
+  - id: files.upload.size-check
+    title: Client-side size limit
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/uploads.test.tsx › starting uploads › refuses files over the size limit and sends the rest
+    note: The server's maxFileSize (from /api/runtime-config). Files over it are named in a toast and skipped; the rest upload.
+    detail: |-
+      - Does:
+        - The limit is `maxFileSize`, which is the server's MAX_FILE_SIZE, or 10 GiB when that is missing.
+        - Oversized files are skipped. One dialog titled "File Size Limit" lists them: "Files exceed the X.XX GB limit: a, b". The rest upload.
+        - File extensions are not checked in the browser.
+      - Route: none
+      - Refs: B/upload.js:150-171; B/util.js:13-15; T/browse.html:441
+  - id: files.upload.queue
+    title: Upload queue
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: "web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › settles each upload when it is done, failed or cancelled, and can try a failed one again; web/src/lib/legacy/transfers/tracker.test.ts › the transfer tracker › lists what the engine adds, with progress, and asks for the list to open; web/src/apps/files/uploads.test.tsx › starting uploads › asks about a name already there, and Keep both sends it under the next free name; web/src/apps/files/data/data.test.ts › upload names already taken › keeps both: a new name for a file, and one new name for a whole dropped folder; web/src/apps/files/data/data.test.ts › upload names already taken › skips them; web/src/apps/files/data/data.test.ts › upload names already taken › replaces files and merges a dropped folder into the one there"
+    note: "The kept engine's queue, with concurrency from /api/runtime-config. Each file is a row in the transfers panel, and names already in the folder ask first: Skip, Keep both (next free name) or Replace."
+    detail: |-
+      - Does:
+        - Each file gets a tracker row reading "Waiting for slot".
+        - `uploadConcurrency` uploads run at once (default 1, max 8).
+        - The tracker sidebar opens.
+        - If the transfer scripts are missing: "Transfers are not ready. Refresh the page and try again."
+      - Route: none
+      - Refs: J/transfer-manager.js:16-19,145-191; B/upload.js:173-205
+  - id: files.upload.transport
+    title: How the bytes are sent
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › takes the server settings, keeping newer ones; web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › settles each upload when it is done, failed or cancelled, and can try a failed one again; e2e/files/files.spec.ts › uploads with the picker, and the file shows in the list
+    note: "Kept: the same engine and wire formats (one POST /upload under the threshold, ranged sessions on /api/upload/range/* above it), so Android and aird-cli are unaffected."
+    detail: |-
+      - A file uses a single request when it is under 32 MiB, or when the transport is not `stream` and the file is under the direct-upload threshold.
+        - Sent as `POST /upload?_xsrf=…` with the raw body, headers `X-Upload-Dir` and `X-Upload-Filename` (URI-encoded), and `Content-Type: application/octet-stream`.
+        - Progress comes from the XHR.
+      - Every other file uses a ranged upload:
+        1. Create a session: POST /api/upload/range/session {upload_dir, filename, total_size}, which returns {upload_id, chunk_bytes}.
+        2. Send chunks in parallel with PUT /api/upload/range/<id> and a Content-Range header.
+           - Failed chunks are retried with backoff, and a 429 backs off.
+           - 507 and 404 answers are passed on as errors.
+           - A 201 means the upload is finished.
+        3. After a pause, resync with GET /api/upload/range/<id>/status.
+        4. On cancel, DELETE /api/upload/range/<id>.
+      - The admin transfer profile sets the transports, thresholds, chunk size and concurrency. Changes reach new jobs live (WS /runtime-config and GET /api/runtime-config).
+      - Route: as above
+      - Refs: J/file-transfer-http.js:7-40,276-279,405-470,484-575,797-810; J/runtime-config.js:49-100; C/__init__.py:215-245; main.py:378-383
+  - id: files.upload.background
+    title: Background and offline behaviour
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › settles each upload when it is done, failed or cancelled, and can try a failed one again; web/src/lib/legacy/transfers/tracker.test.ts › the transfer tracker › cancels through the engine, and offers Try again only for a failed one that can
+    note: "Kept: ranged transfers pause while the tab is hidden or offline. New: leaving the page while transfers run asks first, automatic reloads and service worker updates wait for them, and offline, the service worker's aird-transfer-retry (Background Sync where the browser has it) tries the failed ones again. Still no resume after a reload."
+    detail: |-
+      - Does:
+        - Ranged transfers pause while the tab is hidden or offline, then resume. Statuses: "Paused — return to this tab to continue" and "Paused — waiting for network".
+        - A screen wake lock is held while transferring.
+        - Single-request uploads do not pause.
+        - Uploads do not resume after a page reload, because the resume store (`transfer-engine/resume-store.js`) is not loaded on Browse.
+      - Route: GET /api/upload/range/<id>/status
+      - Refs: J/transfer-background.js:14-83; J/file-transfer-http.js:607-660,740-755; T/browse.html:468-477
+  - id: files.upload.tracker
+    title: Transfer tracker in the nav
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: web/src/lib/legacy/transfers/tracker.test.ts › the transfer tracker › lists what the engine adds, with progress, and asks for the list to open; web/src/lib/legacy/transfers/tracker.test.ts › the transfer tracker › keeps finished transfers until cleared, and tells listeners once; web/src/lib/legacy/transfers/tracker.test.ts › the transfer tracker › cancels through the engine, and offers Try again only for a failed one that can
+    note: "Redesigned: a transfers panel with each transfer's progress, Stop, Try again and dismiss. It folds to a pill with the overall progress, and finished rows stay until cleared."
+    detail: |-
+      - Does:
+        - A nav button with a progress ring opens a sidebar.
+        - Each row shows the name, percent and status.
+        - "Stop" cancels a transfer, aborting the XHR and deleting the ranged session. × dismisses a row.
+        - A summary line can read "Tap Stop to cancel".
+        - Empty-state hint: "Upload or download files to see progress here. Use Stop to cancel anytime."
+        - Finished rows go away after 5 s; failed rows after 8 s.
+        - Downloads appear here too.
+      - Route: none (Stop issues DELETE /api/upload/range/<id> for ranged uploads)
+      - Refs: T/_app_nav_header.html:126-150,462-475; J/transfer-tracker.js:290-440,484-564
+  - id: files.upload.success
+    title: The finished file appears in the listing without a reload
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/uploads.test.tsx › starting uploads › refuses files over the size limit and sends the rest; e2e/files/files.spec.ts › uploads with the picker, and the file shows in the list
+    note: The folder reloads after the uploads, so new files take their sorted place, and a toast says "Uploaded N files to X".
+    detail: |-
+      - Does:
+        - A new row is added at the top, not in sort order, and briefly highlighted (`file-row--just-uploaded`). Its size is in KB and its modified time is "now" in browser-local time.
+        - If the name already existed, that row is updated and highlighted instead.
+        - An upload into a subfolder only surfaces the top-level folder's row.
+      - What new rows have:
+        - links that are properly URL-encoded;
+        - a "+" tag button;
+        - the inline actions allowed by the flags, and the More menu.
+      - What new rows lack: 🔗 and the folder "Details" button.
+      - Afterwards the type filter is re-applied.
+      - Route: none
+      - Refs: B/upload.js:11-17; B/listing.js:9-285; CSS:630
+  - id: files.upload.errors
+    title: Error messages
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › settles each upload when it is done, failed or cancelled, and can try a failed one again; web/src/lib/legacy/transfers/tracker.test.ts › the transfer tracker › cancels through the engine, and offers Try again only for a failed one that can
+    note: Each failed upload's row says why in words (denied by policy, too large, file type not allowed, offline, …) from the server's answer, with Try again where it can.
+    detail: |-
+      - Each failed file gets its own dialog titled "Upload failed". The server's error text is mapped as follows:
+
+        | Server error | Message shown |
+        |---|---|
+        | JSON `{reason}` | "Upload denied: <reason>" |
+        | JSON `{error}` | the error text |
+        | access denied, 403, "no matching permit" or "default deny" | "Upload denied by access policy. Ask an admin to permit file.write for your account (Admin → Policies)." |
+        | network or websocket | "Upload interrupted. Check your connection and try again." |
+        | "chunk too large" | the raw server text |
+        | starts with "<N> MB" | "This file exceeds the server limit (N MB). Admin → Upload settings → raise Max file size, then refresh this page." |
+        | "entity too large" | advice about the reverse proxy limit (Single-request max 100 MB, nginx `client_max_body_size`) |
+        | any other 413 or "too large" | the same message with the limit in GB |
+        | other short text | the text as is |
+        | anything else | "Upload could not be completed. Please try again." |
+
+      - A cancelled upload shows no dialog.
+      - Route: none
+      - Refs: B/upload-errors.js:5-64; B/upload.js:19-21
+  - id: files.upload.server-rules
+    title: Server rules the UI depends on
+    from: old UI 7. Upload UI
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › uploads with the picker, and the file shows in the list
+    note: Unchanged on the server.
+    detail: |-
+      - Needs the `file_upload` flag and ABAC `file.write`. Read-only mounts return 403.
+      - Extension allow-list, unless the admin allows all file types:
+        - Default list: .txt .log .md .json .xml .yaml .yml .csv .jpg .jpeg .png .gif .ico .mp4 .webm .ogg .mp3 .wav .pdf .zip .gz .tar .bz2.
+        - Anything else, including files with no extension, gets 415 "Unsupported file type: This file type is not allowed for upload".
+      - File names are at most 255 characters. Storage quota and disk-full errors apply.
+      - An existing file with the same name is overwritten silently. There is no conflict prompt.
+      - Route: POST /upload; POST /api/upload/range/session
+      - Refs: H/file_op_handlers.py:176-214,216-285,595-680,808-820; H/ranged_upload_handlers.py:483-500; C/__init__.py:97,333-358; C/file_ops.py:24-41
+  - id: files.od.flag
+    title: Setup and flag
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "The OneDrive actions show only when the onedrive_browser plugin is on (the old page added the row actions even when off). Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Does:
+        - When `onedrive_browser` is on (`is_onedrive_browser_enabled()`), the drawer gets its two OneDrive buttons and the page gets `__ONEDRIVE_BROWSER_CONFIG` {enabled, clientId, tenant, configured}.
+        - The two row More actions are added even when the flag is off.
+      - Route: none
+      - Refs: T/browse.html:343-350,460-465; B/app.js:188,192; B/bulk-actions.js:376-379
+  - id: files.od.copy-default
+    title: '"Copy to OneDrive", to the default folder'
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: '"Copy to OneDrive" to the saved folder, through the kept engine. Not covered by an automated test: it needs a Microsoft account and a registered app.'
+    detail: |-
+      - Does:
+        - Signs in first if needed.
+        - Copies each item into the default folder saved in localStorage `aird.onedriveFe.defaultSave`. The default path is "aird/datacopy", created if missing.
+        - Files are read whole into memory, then uploaded with one PUT to Graph `/me/drive/items/<id>:/<name>:/content`. No upload session is used.
+        - Folders are created in OneDrive, or reused, and walked with GET /api/files/<p>.
+        - The conflict policy comes from `aird.onedriveFe.conflict`: replace, rename (appends -<timestamp>) or fail (skips the file).
+      - Messages:
+        - Success: "Copied N file(s) to OneDrive." or "Copied to OneDrive."
+        - Error: the Graph message, or "OneDrive copy failed".
+        - Nothing selected: "Nothing selected to copy."
+      - Edge cases:
+        - There is no progress UI.
+        - After a bulk copy the selection store is cleared, but the ticked boxes and the bar stay.
+      - Route: GET /files/<p>?download=1; GET /api/files/<p>; Graph PUT …/content and POST …/children
+      - Refs: B/onedrive-fe-actions.js:8-61; J/onedrive-fe/index.js:57-81,120-132; J/onedrive-fe/graph.js:84-160; J/onedrive-fe/settings.js:1-44
+  - id: files.od.copy-folder
+    title: '"Copy to folder in OneDrive"'
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "\"Copy to a OneDrive folder…\" opens the kept engine's OneDrive folder picker. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Does:
+        - Signs in, then opens a OneDrive folder picker titled "Copy to OneDrive folder".
+        - The picker shows the crumbs "OneDrive / …", an "up" row, and the folders. With none: "No subfolders.".
+        - "New folder" asks for a name with `window.prompt`.
+        - "Use this folder" shows "Working…" and starts the copy. Errors show in red.
+        - The chosen folder becomes the new default.
+        - ✕ or a click outside closes the picker and silently abandons the copy.
+      - Route: Graph GET children; POST children (new folder)
+      - Refs: J/onedrive-fe/index.js:83-95; J/onedrive-fe/graph.js:225-296
+  - id: files.od.sign-in
+    title: OneDrive sign-in
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "The kept engine's sign-in dialog, styled in the new app (the foundation's lib/legacy/onedrive.css). Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Dialog:
+        - Titled "Sign in to OneDrive", or "Set up OneDrive sign-in" when no app is configured.
+        - Setup asks for the Azure client ID and shows the redirect URI `/onedrive-browser/callback` and the scopes `Files.ReadWrite offline_access User.Read`.
+        - Two modes: "Browser sign-in" (recommended) or "Device code", which shows a code and a verification URL and polls.
+        - Buttons: Cancel and Continue.
+      - Resuming:
+        - Before sign-in, the pending action is saved in sessionStorage `aird.onedriveFe.pending`.
+        - After the redirect, Browse picks it up on load and continues.
+        - The callback page sends the user back to the original URL.
+      - Tokens are kept in IndexedDB `aird-onedrive-fe`, store `tokens`, key `session`.
+      - Route: login.microsoftonline.com authorize, token and devicecode endpoints; GET /onedrive-browser/callback
+      - Refs: J/onedrive-fe/sign-in.js:40-204; J/onedrive-fe/auth.js:1-255; J/onedrive-fe/tokens.js:1-64; J/onedrive-fe/index.js:27-43,97-159
+  - id: files.view.route
+    title: Text file page
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › files section › opens a text file on its own page, with its lines; e2e/files/files.spec.ts › browses into a folder and opens a text file
+    note: "/files/<file> opens the file page: Back to the folder, the name with size and date, Previous and Next, Download, Edit and ⋯."
+    detail: |-
+      - Does:
+        - `GET /files/<file>` renders file.html for every file that is not an image or PDF. That includes video, audio and binaries.
+        - A denied ABAC `file.read` returns 403 with the reason.
+        - Tab title "<name> · Aird". The only crumb is "Home"; there is no folder path and no link back to the folder.
+        - The heading shows the name and its human-readable size.
+      - Route: GET /files/<file>[?start_line&end_line]
+      - Refs: H/view_handlers.py:288-301,462-498; T/file.html:9,50-56
+  - id: files.view.text.load
+    title: Loading the content
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › files section › opens a text file on its own page, with its lines; web/src/apps/files/viewer/text.test.ts › splitLines › ends lines at \\n, \\r\\n and a lone \\r, without an empty last line; web/src/apps/files/viewer/text.test.ts › looksBinary › takes a NUL byte as binary, except in UTF-16 text
+    note: "Redesigned: reads the bytes with progress, decodes in the browser and splits on \\n, \\r\\n and \\r. A virtual list draws only the lines on screen, so big files open; files over 5 MB ask first and very big ones offer Download. Binary files say so and offer Download."
+    detail: |-
+      - Does:
+        - Fetches the whole file as raw bytes, decodes it in the browser with `TextDecoder`, and splits lines on `\r?\n`.
+        - Shows "Loading file content..." first. On error the table shows "Error loading file: HTTP error! status: N".
+        - Empty lines are kept visible. Rows are zebra-striped and long lines wrap.
+      - Server for raw mode:
+        - Serves the bytes inline with a guessed Content-Type.
+        - Images and PDF get `X-Frame-Options: SAMEORIGIN`.
+        - A camera RAW file returns its embedded JPEG.
+        - Not gated by `file_download`.
+      - Route: GET /files/<path>?mode=raw
+      - Refs: T/file.html:211-238,247-329; H/view_handlers.py:226-280
+  - id: files.view.text.line-range
+    title: Line range
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/text.test.ts › lineRange › reads the old viewer links, clamped to the file; web/src/apps/files/viewer/viewer.test.tsx › text › copies all the text, and checks the line asked for
+    note: "Redesigned: the whole file is shown. Old links with ?start_line=&end_line= open at that range, marked, and Go to line (Ctrl+G) jumps anywhere."
+    detail: |-
+      - Does:
+        - By default shows 1000 lines starting at `start_line`.
+        - `start_line` and `end_line` in the URL are honoured and clamped to 1..total.
+        - When `end_line` is missing it is computed and written into the URL with `replaceState`.
+        - Inputs: Start (default 1) and End (placeholder "End line"). Submit, or Enter in either input, applies the range.
+        - Validation messages are warning toasts that last 4.5 s:
+          - "Please enter valid numeric start and end values (start ≥ 1)."
+          - "Start line cannot be greater than end line."
+        - A valid range is pushed to history with `pushState` and re-rendered.
+        - Status line: "Showing lines A–B of N; reached EOF: true|false".
+        - A note says that only the first 1000 lines show by default and that large ranges can slow the browser.
+      - Route: none (client-side over the fetched bytes)
+      - Refs: T/file.html:104-119,247-301,345-367; C/__init__.py:331
+  - id: files.view.text.fetch-all
+    title: '"Fetch All Lines"'
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › files section › opens a text file on its own page, with its lines
+    note: "Redesigned away: the whole file is always shown."
+    detail: |-
+      - Does: Sets the range to 1..total with `pushState` and renders everything. Ignored while streaming.
+      - Route: none
+      - Refs: T/file.html:369-378
+  - id: files.view.text.encoding
+    title: Encoding select
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/text.test.ts › decode › uses the chosen encoding, unless a byte order mark says otherwise
+    note: "An encoding menu: UTF-8, Windows-1252, ISO-8859-1, UTF-16LE, UTF-16BE, Shift_JIS, EUC-JP, GB18030, Big5. A byte order mark wins."
+    detail: |-
+      - Does:
+        - Choices: UTF-8, Windows-1252, ISO-8859-1, UTF-16LE, UTF-16BE, Shift_JIS, EUC-JP, GB18030, Big5.
+        - Changing it decodes and renders again. In open_editor mode this also overwrites whatever is in the editor.
+        - A decode failure shows "Error decoding text with <enc>".
+        - The choice is not remembered.
+      - Route: none
+      - Refs: T/file.html:60-72,230-238,331
+  - id: files.view.text.line-numbers
+    title: '"Hide Line Numbers" / "Show Line Numbers"'
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: null
+    note: Toggles for line numbers (files.lineNumbers) and wrapping long lines (files.wrap), kept per device.
+    detail: |-
+      - Does: Collapses the line-number gutter. Not remembered.
+      - Route: none
+      - Refs: T/file.html:13-29,74,471-476
+  - id: files.view.text.copy
+    title: '"Copy Content"'
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › text › copies all the text, and checks the line asked for
+    note: '"Copy all" copies the text, and a toast says how many lines.'
+    detail: |-
+      - Does: Copies only the rows on screen (the current range, or the streamed lines), joined with `\n`. The button flashes "Copied!" or "Copy failed".
+      - Route: none
+      - Refs: T/file.html:73,478-481
+  - id: files.view.text.download
+    title: '"Download"'
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: Download in the page header.
+    detail: |-
+      - Does: A plain link to `?download=1`. Its `data-feature="file_download"` attribute does nothing, so the button shows even when downloads are off; the server then refuses.
+      - Route: GET /files/<path>?download=1
+      - Refs: T/file.html:59
+  - id: files.view.text.edit
+    title: '"Edit"'
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › edits a text file and keeps its Windows line endings
+    note: Edit in the header for files the editor opens, where writable (in ⋯ on phones).
+    detail: |-
+      - Does: Goes to `/edit/<path>`. It shows even when `file_edit` is off, because `data-feature` is ignored.
+      - Route: GET /edit/<path>
+      - Refs: T/file.html:75,380-382
+  - id: files.view.text.inline-editor
+    title: Inline editor (`?open_editor=True`)
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: The editor is its own page (/edit/<path>); ?open_editor=True is ignored. Its Save button was never shown anyway.
+    detail: |-
+      - Does:
+        - Hides the table and shows a textarea editor filled with the decoded text. It has a line-number gutter that scrolls with the text.
+        - Its Save button is never shown (dead).
+        - If Save were shown, it would post a form to `/edit` and reload when the reply contains "successfully".
+      - Route: (dead) POST /edit {path, content} as a form
+      - Refs: T/file.html:12,121-126,155,253-257,335-343,384-408,486-490
+  - id: files.view.text.history
+    title: Back and forward
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › pictures › steps to the folder's other pictures and videos, with the buttons and the arrow keys
+    note: Each folder and file has its own URL, so Back and Forward move between them. Previous and Next replace the entry, so Back returns to the folder.
+    detail: ""
+  - id: files.view.text.keyboard
+    title: No keyboard shortcuts on the file view
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › pictures › steps to the folder's other pictures and videos, with the buttons and the arrow keys; web/src/apps/files/viewer/viewer.test.tsx › pictures › zooms, fits and turns a picture; web/src/apps/files/viewer/viewer.test.tsx › text › finds in a text file, marks the matches and steps through them
+    note: "New: ← and → step through pictures and videos; + − 0 R zoom and turn pictures; Ctrl+G goes to a line; Enter and Shift+Enter in Find step through matches; Backspace goes back to the folder."
+    detail: ""
+  - id: files.view.text.find
+    title: "Find in file and highlighting (new: absent in the old UI)"
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › text › finds in a text file, marks the matches and steps through them; web/src/apps/files/viewer/text.test.ts › find › finds every match, ignoring case, up to a limit
+    note: 'New: Find in the toolbar marks every match (ignoring case), says "N of M", and Enter or Shift+Enter (or the arrows) step through them.'
+    detail: ""
+  - id: files.view.text.syntax
+    title: "Syntax highlighting and Markdown rendering (new: absent in the old UI)"
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: "Not built: text shows plain. A highlighter or Markdown renderer adds weight to every text file for little use (absent before too)."
+    detail: ""
+  - id: files.view.next-prev
+    title: "Next or previous file in the folder (new: absent in the old UI)"
+    from: old UI 9. File view (text)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › pictures › steps to the folder's other pictures and videos, with the buttons and the arrow keys
+    note: "New: Previous and Next among the folder's files in its sort order; pictures and videos step among themselves."
+    detail: ""
+  - id: files.stream.start
+    title: '"Stream" button'
+    from: old UI 10. Streaming (live tail)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › text › follows new lines live, and picks up after a dropped connection without repeating any; web/src/apps/files/viewer/text.test.ts › streamPath › encodes each part twice, since the route decodes twice; web/src/apps/files/viewer/text.test.ts › mergeBacklog › adds only the lines after what is already shown; web/src/apps/files/viewer/text.test.ts › mergeBacklog › marks a gap when nothing overlaps (more lines came than the backlog holds); e2e/files/files.spec.ts › follows a log live, through a name the stream route needs encoded twice
+    note: '"Follow new lines" on text files (and ?stream in the URL) opens /stream/<path>, each part encoded twice since the route decodes twice. After a dropped connection it asks again for as many lines as it shows and adds only the new ones.'
+    detail: |-
+      - Started by: clicking Stream, or opening the page with `?stream` in the URL (it is clicked automatically after the file loads).
+      - Does:
+        - Sends `n` only when the Last N box holds digits. The placeholder says "Last N (100)", but the server default is 1000. Values of 0 or less, or invalid ones, also mean 1000. The maximum is 10,000,000.
+        - Clears the table and shows Stop plus a pulsing "..." footer.
+        - Each line gets its own counter starting at 1. These are not the file's line numbers.
+        - The page scrolls to the bottom on every line.
+      - Route: WS /stream/<path>?n=&filter=
+      - Refs: T/file.html:79-85,144-150,410-467,483-506; H/api_handlers.py:189-250
+  - id: files.stream.filter
+    title: 'Filter box (placeholder "Filter: error OR warning AND user123")'
+    from: old UI 10. Streaming (live tail)
+    sources:
+      - A
+    status: done
+    test: null
+    note: The filter box sends filter= (the server's OR and AND syntax) and reconnects when it changes. Not covered by a test yet.
+    detail: |-
+      - Does:
+        - A help panel with examples appears while the box has focus or text.
+        - Matching is a case-insensitive substring match. AND and OR are words matched in any case; OR binds more loosely than AND. Parentheses group. "Quoted text" is literal. A leading backslash makes the term literal.
+        - The server applies the filter both to the first N lines and to new lines.
+        - An invalid expression is silently ignored, so nothing is filtered.
+      - Route: (query param `filter` on the WebSocket)
+      - Refs: T/file.html:79-81,88-102,491-500; aird/core/filter_expression.py:6-239; H/api_handlers.py:218-229
+  - id: files.stream.server
+    title: Server behaviour
+    from: old UI 10. Streaming (live tail)
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › follows a log live, through a name the stream route needs encoded twice
+    note: Unchanged on the server. Its limits (no ABAC file.read check, leading spaces stripped) are reported to the foundation.
+    detail: |-
+      - Does:
+        - Reads the whole file to keep the last N matching lines, sends them, then tails from the end every 100 ms.
+        - Each line is trimmed with `strip()`, so leading indentation is lost. Text is decoded as UTF-8 with replacement characters.
+        - Not enforced: ABAC `file.read`. Only the user-root check is applied.
+        - Closes with 1008 when not authenticated, and with 1003 "File not found" when the path is missing or not a file.
+        - Truncated or rotated logs are not handled.
+        - Up to 200 connections; idle timeout 300 s.
+      - Route: WS /stream/<path>
+      - Refs: H/api_handlers.py:170-406
+  - id: files.stream.stop
+    title: '"Stop"'
+    from: old UI 10. Streaming (live tail)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › text › follows new lines live, and picks up after a dropped connection without repeating any
+    note: '"Stop following" goes back to the text view and closes the socket. Pause and Resume stop and restart scrolling without dropping the connection.'
+    detail: |-
+      - Does:
+        - Closes the socket. The static range view is then rendered again, so the streamed lines disappear.
+        - Server errors (`{type:'error'}`) go only to the browser console. A close from the server looks the same as Stop.
+      - Route: (closes the WebSocket)
+      - Refs: T/file.html:428-431,460-469
+  - id: files.stream.controls
+    title: While streaming, Submit, Fetch All and encoding re-renders are ignored
+    from: old UI 10. Streaming (live tail)
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › text › follows new lines live, and picks up after a dropped connection without repeating any
+    note: "Redesigned: while following, the tail has its own tools (filter, pause, stop), so the text tools can't conflict with it."
+    detail: "- Refs: T/file.html:259,370; H/api_handlers.py:252-366"
+  - id: files.media.route
+    title: Image and PDF viewer page
+    from: old UI 11. Media viewer
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › pictures › zooms, fits and turns a picture; web/src/apps/files/viewer/viewer.test.tsx › other files › plays a video from the download link, which serves byte ranges; e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: Pictures (camera RAW too), PDF, video and audio open on the file page.
+    detail: |-
+      - Which files:
+        - Images: jpg, jpeg, jpe, jif, jfif, png, gif, bmp, webp, tiff, tif, svg, ico, avif, heic, heif.
+        - Camera RAW: dng, cr2, nef, arw, orf, rw2, raf, raw.
+        - PDF.
+      - Page: tab title "<name> · Aird", a "Home" crumb only, and the name with its size.
+      - Route: GET /files/<file>
+      - Refs: H/view_handlers.py:304-319,491-497; U:378-395; aird/constants/media.py:29-60; T/media_view.html:63-77
+  - id: files.media.image
+    title: Image view
+    from: old UI 11. Media viewer
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › pictures › zooms, fits and turns a picture; e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: "Redesigned: Fit, 100%, zoom in steps from 10% to 800%, and rotate, also on keys (+ − 0 R). Pictures the browser can't draw (HEIC, some TIFF) say so and offer Download."
+    detail: |-
+      - Does:
+        - Shows the image from `?mode=raw`.
+        - Buttons:
+
+          | Button | Effect |
+          |---|---|
+          | Fit | fit to 100% width and 80vh height |
+          | Zoom in | ×1.25, up to 8×; removes the size limits |
+          | Zoom out | ÷1.25, down to 0.25× |
+          | Reset | exactly the same as Fit |
+
+        - Zoom is a CSS scale. There is no drag to pan, no wheel or pinch handling, and no keyboard.
+        - On error: "Could not load image. Try downloading the file instead."
+      - Route: GET /files/<p>?mode=raw
+      - Refs: T/media_view.html:82-93; J/media-view.js:15-54
+  - id: files.media.pdf
+    title: PDF view
+    from: old UI 11. Media viewer
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: "Redesigned: drawn by pdf.js, page by page as they scroll into view, up to 200 MB. A failure offers Download."
+    detail: |-
+      - Does:
+        - Fetches `?mode=raw` as a Blob. The Content-Type must be pdf or octet-stream.
+        - Shows it in an `<embed type=application/pdf>` at full width, 80vh high (minimum 480px).
+        - Shows "Loading PDF…" first. On error: "Could not load PDF. Try downloading the file instead."
+        - Paging and zoom come from the browser's own PDF viewer.
+      - Route: GET /files/<p>?mode=raw
+      - Refs: T/media_view.html:94-95; J/media-view.js:56-93
+  - id: files.media.download
+    title: '"Download"'
+    from: old UI 11. Media viewer
+    sources:
+      - A
+    status: done
+    test: e2e/files/files.spec.ts › shows a picture and a PDF, and downloads a file
+    note: Download in the page header.
+    detail: |-
+      - Does: Links to the same URL with `?download=1`. It shows even when downloads are off, because `data-feature` is ignored.
+      - Route: GET /files/<p>?download=1
+      - Refs: T/media_view.html:81
+  - id: files.media.next-prev
+    title: "media.next-prev (new: absent in the old UI)"
+    from: old UI 11. Media viewer
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › pictures › steps to the folder's other pictures and videos, with the buttons and the arrow keys
+    note: "New: Previous and Next and ← → step through the folder's pictures and videos."
+    detail: "**ABSENT.** No next or previous, no keyboard, no slideshow, no rotate, no info or EXIF panel."
+  - id: files.media.video+media.audio
+    title: "media.video / media.audio (new: absent in the old UI)"
+    from: old UI 11. Media viewer
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/viewer/viewer.test.tsx › other files › plays a video from the download link, which serves byte ranges
+    note: "New: video and audio play from the download URL, which serves byte ranges (needs file_download)."
+    detail: "**ABSENT.** There are no players. Video and audio files open in the text view, which downloads the whole file and tries to decode it as text."
+  - id: files.edit.route
+    title: Editor page
+    from: old UI 12. Editor
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › editing › opens read-only inside a read-only mount; e2e/files/files.spec.ts › edits a text file and keeps its Windows line endings
+    note: /edit/<path> checks the size limit, loads the file, and opens read-only in a read-only mount or without file_edit. The server rules are unchanged.
+    detail: |-
+      - Server rules:
+        - Needs ABAC `file.write` and the `file_edit` flag. When the flag is off: "Feature disabled: File editing is currently disabled by administrator".
+        - A read-only mount returns 403. A path that is not a file returns 404.
+        - A file over 50 MB returns 413 "File too large to edit in browser. Size: N bytes (limit M bytes)".
+        - The file is read as UTF-8, with replacement characters for invalid bytes.
+      - Page:
+        - Has its own header instead of the app nav.
+        - The header shows the crumb "Home Editing", the file name, "/<path>", a Profile chip linking to `/profile`, Back, Save, Logout, and a status area.
+        - Tab title: "Edit <name> · Aird".
+      - Route: GET /edit/<path>; Logout POST /logout
+      - Refs: H/view_handlers.py:501-582; T/edit.html:10,108-125
+  - id: files.edit.textarea
+    title: Editing area
+    from: old UI 12. Editor
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › editing › keeps line endings and the byte order mark, and refuses what is not UTF-8; web/src/apps/files/files.test.tsx › editing › saves with Ctrl+S, in the file’s own line endings; e2e/files/files.spec.ts › edits a text file and keeps its Windows line endings
+    note: "Redesigned: line numbers that follow the text, Tab indents (Esc then Tab leaves), no spellcheck. Windows line endings and a byte order mark are kept on save; a file that is not UTF-8 opens read-only (ledger)."
+    detail: |-
+      - Does:
+        - A plain textarea with no wrapping and no spellcheck.
+        - A line-number gutter is recomputed as you type and scrolls with the text. Scrolling the mouse wheel over the gutter scrolls the text.
+        - Tab moves focus; it does not indent.
+        - No highlighting, no find or replace. Undo is only the browser's own.
+      - Route: none
+      - Refs: T/edit.html:126-161
+  - id: files.edit.dirty
+    title: Unsaved changes
+    from: old UI 12. Editor
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › editing › saves with Ctrl+S, in the file’s own line endings; web/src/apps/files/files.test.tsx › editing › asks before closing with unsaved changes
+    note: '"Unsaved changes" after typing; leaving the page asks first.'
+    detail: |-
+      - Does: After any typing the status reads "● Unsaved changes", and leaving the page while unsaved triggers the browser's leave-page warning.
+      - Route: none
+      - Refs: T/edit.html:151-155,163-165
+  - id: files.edit.save.ctrl-s
+    title: Save, by button or Ctrl/Cmd+S
+    from: old UI 12. Editor
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › editing › saves with Ctrl+S, in the file’s own line endings; web/src/apps/files/files.test.tsx › editing › asks before saving over a copy someone changed after it was opened; e2e/files/files.spec.ts › edits a text file and keeps its Windows line endings
+    note: Save or Ctrl/Cmd+S (POST /edit as JSON). If the file changed after it was opened, it asks before replacing it. A toast says it saved.
+    detail: |-
+      - Does:
+        - Sends the JSON body with `Accept: application/json`; the server replies `{"ok":true}`.
+        - The status reads "Saving", then "✓ Saved" in green or "✗ <server text>" in red.
+        - The button is disabled while saving. The page stays open.
+      - Server rules:
+        - Needs `file_edit`, ABAC `file.write` and modify access.
+        - Body at most 52 MB (413). Path at most 32,000 characters.
+        - Checks read-only mounts. The file must exist, else 404 "File not found…".
+        - Writes UTF-8 through a temp file that then replaces the original, and records an audit entry "file_edit".
+      - Route: POST /edit {path, content} (JSON)
+      - Refs: T/edit.html:167-201; H/file_op_handlers.py:1321-1400; C/input_limits.py:18,40
+  - id: files.edit.back
+    title: Back
+    from: old UI 12. Editor
+    sources:
+      - A
+    status: done
+    test: web/src/apps/files/files.test.tsx › editing › asks before closing with unsaved changes
+    note: "Redesigned: \"Close the editor\" goes to the file's page, so it works in a tab opened on the editor, and asks first when there are unsaved changes."
+    detail: |-
+      - Does: Runs `history.back()`. In a tab opened directly on the editor it does nothing.
+      - Route: none
+      - Refs: T/edit.html:204
+  - id: files.edit.preview
+    title: "Markdown preview (new: absent in the old UI)"
+    from: old UI 12. Editor
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: Markdown preview is not built (absent before too).
+    detail: "- Refs: T/edit.html:58-73"
+  - id: files.onedrive.row.copy-default
+    title: '"Copy to OneDrive"'
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "As files.od.copy-default, from any entry's menu. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Appears in each row's ⋮ "More options" menu and in the single-row right-click menu. A multi-select right-click shows
+        only "N selected", Move, Copy.
+      - Action id `od-copy-default`, `when: () => true` (`onedrive-fe-actions.js:39-45`).
+      - Refs: `row-more-menu.js:17-30,52-61,81-100,131-145`; `app.js:132-152`.
+      - The row is turned into an item `{path, isDir}`, then `runCopy('copyDefault', …)` runs.
+  - id: files.onedrive.row.copy-folder
+    title: '"Copy to folder in OneDrive"'
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "As files.od.copy-folder, from any entry's menu. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Action id `od-copy-folder` (`onedrive-fe-actions.js:47-52`). Runs `runCopy('copyFolder', …)`.
+
+      **onedrive.bulk.copy-default / onedrive.bulk.copy-folder — drawer buttons**
+      - With no selection: dialog "Select files or folders to copy to OneDrive." (title "OneDrive").
+      - Otherwise copies every selected path. The selection persists across folders in sessionStorage
+        `aird_browse_selections`, but `isDir` is read from the current folder's rows only.
+      - After the await settles it clears the selection and closes the drawer.
+      - Refs: `bulk-actions.js:332-352`; `onedrive-fe-actions.js:13-15,55-61`; `selection-store.js:5-90`.
+  - id: files.onedrive.copy.run
+    title: outcome dialogs
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: 'Redesigned: the outcome is a toast ("Copied N files to OneDrive …") and the transfers row; a cancelled sign-in or picker shows nothing. Not covered by an automated test: it needs a Microsoft account and a registered app.'
+    detail: |-
+      - Nothing to copy: "Nothing selected to copy."
+      - Then `runWithAuth(action, items, {onProgress})`. A null result (sign-in cancelled or redirect started) shows nothing.
+      - Success: "Copied N file(s) to OneDrive.", or "Copied to OneDrive." when N is 0 or missing.
+      - Error: the message, or "OneDrive copy failed".
+      - Every dialog is titled "OneDrive" (`browse/util.js showDialog`).
+  - id: files.onedrive.copy.auth-gate
+    title: runWithAuth
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept: the engine's runWithAuth. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - First saves the pending `{action, items, opts}` to sessionStorage.
+      - Then `ensureSignedIn({returnTo: location.href})`:
+        - No token: returns null and **keeps** the pending entry.
+        - Token: clears the pending entry, then runs `copyToFolder` or `copyToDefault`.
+        - Exception: clears the pending entry and rethrows.
+  - id: files.onedrive.signin.silent
+    title: ensureAccessToken
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept: the engine's ensureAccessToken. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Needs a client id. It is looked up in this order:
+        1. The page config.
+        2. The localStorage app config.
+        3. GET `/api/onedrive-browser/config`.
+        - The result is cached on `globalThis.__ONEDRIVE_BROWSER_CONFIG`.
+      - The stored token is used while `expires_at > now + 30 s`. Otherwise a refresh_token grant runs and the new set is
+        saved. Otherwise null.
+  - id: files.onedrive.signin.dialog
+    title: sign-in overlay
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept, and styled in the new app (see files.od.sign-in). Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - **Title:** "Sign in to OneDrive", or "Set up OneDrive sign-in" when no client id exists anywhere
+        (`sign-in.js:35-40`).
+      - **Lead:**
+        - Setup mode: "Enter your Azure app details below, then choose how to sign in."
+        - Otherwise: "Choose how to authenticate with Microsoft. Tokens stay in this browser only."
+      - **Setup block** (`sign-in.js:42-57`):
+        - Text: "Enter your Azure application (client) ID. Create a public app in Azure Portal with redirect URI
+          `<origin>/onedrive-browser/callback` and scopes `Files.ReadWrite offline_access User.Read`."
+        - Inputs "Application (client) ID" (prefilled from local config) and "Tenant" (default `common`).
+      - **Two radio modes** (`sign-in.js:59-76`; `settings.js:46-52`), preselected from the saved auth mode:
+        - "Browser sign-in — Opens Microsoft login in this browser (recommended)".
+        - "Device code — Sign in on another device using a one-time code".
+      - **"Cancel"** or a backdrop click resolves null.
+      - **"Continue":**
+        - In setup mode it first runs `setLocalAppConfig`. The id must match `^[0-9a-fA-F-]{8,80}$`, else "Enter a valid
+          Azure application (client) ID.". Without setup and without a client id: "Azure application ID is required.".
+        - Saves the chosen mode.
+        - Redirect mode: "Redirecting to Microsoft…", then `startRedirectLogin(returnTo)`, then resolves null.
+        - Device mode: "Starting device login…", then shows "Go to <verification_uri>", "Enter code: <user_code>" and
+          "Waiting for you to complete sign-in…".
+          - Polls every max(3 s, interval). On success the overlay closes and resolves the token.
+          - On error: "Device login failed" or "Could not start device login", and the buttons re-enable.
+      - Every status/error message is invisible (4.26).
+  - id: files.onedrive.signin.redirect
+    title: PKCE redirect
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept: the engine starts the PKCE redirect. Coming back is files.onedrive.signin.return. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Generates a verifier (32 random bytes), its S256 challenge, and a state (16 bytes).
+      - Stores sessionStorage `aird.onedriveFe.pkce` = `{verifier, state, returnTo}`.
+      - Calls `location.assign` to
+        `https://login.microsoftonline.com/<common|organizations|consumers>/oauth2/v2.0/authorize`.
+        - Query: `client_id`, `response_type=code`, `redirect_uri=<origin>/onedrive-browser/callback`, `response_mode=query`,
+          `scope=Files.ReadWrite offline_access User.Read`, `code_challenge`, `code_challenge_method=S256`, `state`.
+  - id: files.onedrive.signin.device
+    title: device code
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept: device code sign-in, which works today. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - POST `…/devicecode` with `{client_id, scope}`, then save `{device_code, interval}` to sessionStorage
+        `aird.onedriveFe.device`.
+      - Poll POST `…/token` with the device_code grant. `authorization_pending` and `slow_down` mean keep polling.
+      - On success: save the tokens and remove the device key.
+      - Not verified here whether Microsoft's device endpoints answer browser CORS for every app type.
+  - id: files.onedrive.signin.return
+    title: back to browse after redirect
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept: /onedrive-browser/callback finishes the sign-in and returns. That page never ran its finish step in the old UI either; the foundation fixed it on request. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: "- See 2.4; this flow is broken today."
+  - id: files.onedrive.copy.default-folder
+    title: copyToDefault
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept: the engine's copyToDefault. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - The default save is `{path:'aird/datacopy', folderId:''}` unless one was saved.
+      - A cached `folderId` is reused as is.
+      - Otherwise it walks the path from root: list children, take the last folder with exactly that name, or create one
+        (conflictBehavior fail). It then saves `{path, folderId, savedAt}`.
+  - id: files.onedrive.copy.folder-picker
+    title: copyToFolder
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept: the engine's folder picker, styled in the new app. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Overlay titled "Copy to OneDrive folder". Crumbs show "OneDrive / a / b".
+      - "← Up" appears below root. Each subfolder shows as "📁 name"; with none, "No subfolders."
+      - "New folder" opens a native prompt "New folder name", creates the folder in the current folder (conflict fail) and
+        enters it.
+      - "Use this folder":
+        - Shows "Working…", copies into the current folder, closes the picker and resolves the result.
+        - On error: the message in the picker plus a reject; the picker stays open.
+      - Picking a non-root folder **also makes it the new default** (its path is the names below root).
+      - "✕" or a backdrop click closes without settling (4.29).
+  - id: files.onedrive.copy.upload
+    title: copyItems / uploadTree
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Kept: the engine's copyItems and uploadTree. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - Items are handled sequentially.
+      - **File:**
+        1. GET `/files/<path>?download=1` as a Blob. Failure: "Could not read file from Aird".
+        2. PUT `https://graph.microsoft.com/v1.0/me/drive/items/<parent>:/<name>:/content` (or `root:/<name>:/content`)
+           with the blob's Content-Type.
+      - **Folder:**
+        1. Create a child folder of the same name, or reuse an existing one if creation fails.
+        2. List GET `/api/files/<path>` and recurse.
+      - Returns the number of files.
+      - Other errors: the Graph message, or "Upload failed", "Could not create OneDrive folder", "Could not list folder".
+      - The conflict policy (replace, rename or fail; default replace) is read from localStorage but never sent to Graph
+        (4.28).
+      - Depends on the `file_download` feature (`view_handlers.py:67-70`).
+  - id: files.onedrive.copy.progress
+    title: progress reporting
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: 'Redesigned: progress goes to a row in the transfers panel ("Copying X, N done"). Not covered by an automated test: it needs a Microsoft account and a registered app.'
+    detail: |-
+      - `onProgress({file, phase:'uploading'|'done', item})` writes "Uploading <file>…" into `#odFeProgress`, which doesn't
+        exist.
+      - It also calls `AirdTransferTracker.updateOneDriveCopy`, which isn't implemented anywhere.
+      - Net: no visible progress.
+  - id: files.onedrive.resume
+    title: resume after the redirect
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Files finishes a pending copy when it opens (finishOneDriveCopy), also after a redirect sign-in. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    detail: |-
+      - On browse load, when enabled, a pending action exists and an IndexedDB token exists:
+        1. Clear the pending entry.
+        2. Require a usable token.
+        3. Re-run `copyToFolder` (the picker opens again) or `copyToDefault`. `onProgress` is lost in the JSON round trip.
+        4. Show "Copied N file(s) to OneDrive." when there is a result.
+      - Failures only reach `console.warn`.
+  - id: files.onedrive.settings
+    title: settings (on Profile, outside Files, but Files depends on them)
+    from: old UI 8. OneDrive
+    sources:
+      - A
+    status: done
+    test: null
+    note: "Not a Files screen: the OneDrive settings stay with Profile (web/features/profile.yml). Files reads what they save through the kept engine."
+    detail: |-
+      script `profile.html:585-700`)
+      - Client id and tenant.
+      - "Sign in to OneDrive" and "Sign out".
+      - Sign-in method.
+      - "Default copy folder" (pick, or reset to `aird/datacopy`).
+      - "If file exists" (conflict policy).
