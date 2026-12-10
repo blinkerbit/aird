@@ -57,11 +57,10 @@ export interface SettingsDialogProps {
   readonly account: string | null;
   /** Stalwart's calendar settings record: undefined while it loads, null when there's none. */
   readonly settings: unknown;
-  readonly regions: readonly { code: string; name: string }[];
   readonly onClose: () => void;
 }
 
-export function SettingsDialog({ account, settings, regions, onClose }: Readonly<SettingsDialogProps>) {
+export function SettingsDialog({ account, settings, onClose }: Readonly<SettingsDialogProps>) {
   const locale = formatLocale();
   const [zone, setZone] = useState<string>(getSetting<string>('calendar.zone') ?? '');
   const [second, setSecond] = useState<string>(getSetting<string>('calendar.secondZone') ?? '');
@@ -71,7 +70,6 @@ export function SettingsDialog({ account, settings, regions, onClose }: Readonly
   const [declined, setDeclined] = useState(Boolean(getSetting('calendar.showDeclined')));
   const [length, setLength] = useState(String(getSetting<number>('calendar.defaultDuration') ?? 60));
   const [birthdays, setBirthdays] = useState(Boolean(getSetting('calendar.birthdays')));
-  const [holidays, setHolidays] = useState<string>(getSetting<string>('calendar.holidays') ?? '');
   // Working hours follow Stalwart's record (which may arrive after the dialog
   // opens) until they're edited, and only edited hours are written back: saving
   // other settings never overwrites them with what the dialog started with.
@@ -93,11 +91,6 @@ export function SettingsDialog({ account, settings, regions, onClose }: Readonly
     ...[6, 0, 1].map((day) => ({ value: String(day), label: dayLabel(day, 'long') })),
   ];
   const lengthOptions: ChoiceOption<string>[] = [15, 30, 45, 60, 90, 120].map((minutes) => ({ value: String(minutes), label: t('calendar.settings.minutes', { n: minutes }) }));
-  const holidayOptions: ChoiceOption<string>[] = [
-    { value: '', label: t('calendar.settings.holidaysNone') },
-    { value: 'IN', label: t('calendar.settings.holidaysIndia') },
-    ...regions.map((region) => ({ value: region.code, label: t('calendar.settings.holidaysRegion', { region: region.name }) })),
-  ];
 
   async function save() {
     await Promise.all([
@@ -109,7 +102,6 @@ export function SettingsDialog({ account, settings, regions, onClose }: Readonly
       setSetting('calendar.showDeclined', declined),
       setSetting('calendar.defaultDuration', Number(length)),
       setSetting('calendar.birthdays', birthdays),
-      setSetting('calendar.holidays', holidays),
     ]);
     if (account && edited && JSON.stringify(edited) !== JSON.stringify(loaded)) {
       try {
@@ -226,7 +218,6 @@ export function SettingsDialog({ account, settings, regions, onClose }: Readonly
             {t('calendar.aside.other')}
           </h3>
           <Check label={t('calendar.extras.birthdays')} description={t('calendar.settings.birthdaysHint')} checked={birthdays} onChange={setBirthdays} />
-          <Select<string> label={t('calendar.settings.holidays')} options={holidayOptions} value={holidays} onChange={setHolidays} />
         </section>
       </div>
     </Dialog>

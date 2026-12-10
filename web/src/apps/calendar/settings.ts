@@ -15,5 +15,4 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'calendar.hidden', default: [], scope: 'account' },
   { key: 'calendar.colors', default: {}, scope: 'account' },
   { key: 'calendar.birthdays', default: false, scope: 'account' },
-  { key: 'calendar.holidays', default: '', scope: 'account' },
 ];

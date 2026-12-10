@@ -15,7 +15,7 @@ import { t } from '@shell';
 import { useCal } from './context';
 import type { CalendarInfo } from './context';
 import { changeCalendar } from './data';
-import { extraKey, BIRTHDAYS, HOLIDAYS } from './extras';
+import { extraKey, BIRTHDAYS } from './extras';
 import { spanText } from './format';
 import type { Occurrence } from './model/occurrences';
 import { cssColor } from './model/colors';
@@ -40,8 +40,7 @@ export interface AsideProps {
   readonly onSubscribe: () => void;
   readonly onSettings: () => void;
   readonly birthdays: boolean;
-  readonly holidays: string;
-  readonly onExtras: (birthdays: boolean, holidays: string) => void;
+  readonly onBirthdays: (on: boolean) => void;
   readonly allEvents: (info: CalendarInfo) => readonly CalendarEvent[];
 }
 
@@ -130,17 +129,8 @@ export function Aside(props: Readonly<AsideProps>) {
             tone="pink"
             on={props.birthdays}
             visible={!props.hidden.has(extraKey(BIRTHDAYS))}
-            onToggle={(on) => props.onExtras(on, props.holidays)}
+            onToggle={props.onBirthdays}
             onVisible={(visible) => toggleHidden(extraKey(BIRTHDAYS), !visible)}
-          />
-          <ExtraRow
-            label={t('calendar.extras.holidaysIndia')}
-            icon="flag"
-            tone="amber"
-            on={props.holidays !== ''}
-            visible={!props.hidden.has(extraKey(HOLIDAYS))}
-            onToggle={(on) => props.onExtras(props.birthdays, on ? props.holidays || 'IN' : '')}
-            onVisible={(visible) => toggleHidden(extraKey(HOLIDAYS), !visible)}
           />
         </ul>
       </section>

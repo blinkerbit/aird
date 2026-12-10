@@ -1,7 +1,7 @@
 // Managing calendars and what sits around them, against the engine and a fake
 // JMAP server: adding, changing, hiding, reordering and deleting calendars;
-// sharing; working hours; others' changes; reminders; birthdays, holidays and
-// out of office; free/busy; subscriptions; import and export; time zones.
+// sharing; working hours; others' changes; reminders; birthdays and out of
+// office; free/busy; subscriptions; import and export; time zones.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ import { alertDrafts, alertsRecord, OUT_OF_OFFICE } from './draft';
 import type { AlertDraft } from './draft';
 import { callsOf, nav, person, renderScreen, RIGHTS, seedCalendar, warmUp } from './fixtures';
 import { cssColor } from './model/colors';
-import { forgetHolidays, missing, PRINCIPAL_IDS, principalsByIds, subscriptions } from './server';
+import { missing, PRINCIPAL_IDS, principalsByIds, subscriptions } from './server';
 import { SETTINGS } from './settings';
 
 vi.mock('@shell', async (importOriginal) => (await import('./fixtures')).mockShell(await importOriginal()));
@@ -89,7 +89,6 @@ describe('calendars', () => {
     toasts.value = [];
     missing.value = new Set();
     subscriptions.value = null;
-    forgetHolidays();
   });
   afterEach(async () => {
     vi.useRealTimers();
@@ -429,56 +428,6 @@ describe('calendars', () => {
       // Its x turns it off again.
       fireEvent.click(within(aside()).getByRole('button', { name: 'Turn off Birthdays' }));
       await waitFor(() => expect(screen.queryByRole('button', { name: /^Priya Nair's birthday/ })).toBeNull());
-    });
-
-    it("shows India's national holidays when the server has no holiday list", async () => {
-      await show({ view: 'week', date: '2027-01-26' });
-      fireEvent.click(await within(aside()).findByRole('checkbox', { name: 'Holidays in India' }));
-      expect(await screen.findByRole('button', { name: /^Republic Day/ })).toBeTruthy();
-      expect(await getSetting('calendar.holidays')).toBe('IN');
-    });
-
-    it("shows the server's holiday list, optional ones marked", async () => {
-      await show({ view: 'week', date: '2026-12-23' }, (s) =>
-        s.route('GET', '/api/calendar/holidays', ({ url }) => ({
-          holidays: url.searchParams.get('year') === '2026' ? [{ date: '2026-12-25', name: 'Christmas', kind: 'national' }, { date: '2026-12-24', name: 'Christmas Eve', kind: 'optional' }] : [],
-          regions: [{ code: 'KA', name: 'Karnataka' }],
-        })),
-      );
-      fireEvent.click(await within(aside()).findByRole('checkbox', { name: 'Holidays in India' }));
-      expect(await screen.findByRole('button', { name: /^Christmas,/ })).toBeTruthy();
-      expect(screen.getByRole('button', { name: /^Christmas Eve \(optional holiday\)/ })).toBeTruthy();
-    });
-
-    it('shows two holidays on one day, and the fixed national days of a year with no list yet', async () => {
-      // January 2027's month starts on 27 December, so it asks for 2026 and 2027.
-      await show({ view: 'month', date: '2027-01-15' }, (s) =>
-        s.route('GET', '/api/calendar/holidays', ({ url }) => ({
-          holidays:
-            url.searchParams.get('year') === '2026'
-              ? [
-                  { date: '2026-12-31', name: "New Year's Eve", kind: 'optional' },
-                  { date: '2026-12-31', name: 'Year end; books closed', kind: 'state' },
-                ]
-              : [],
-          regions: [],
-        })),
-      );
-      fireEvent.click(await within(aside()).findByRole('checkbox', { name: 'Holidays in India' }));
-      // Two years' lists, then the month's 42 days: allow longer than one second.
-      expect(await screen.findByRole('button', { name: /^New Year's Eve \(optional holiday\)/ }, { timeout: 4000 })).toBeTruthy();
-      expect(screen.getByRole('button', { name: /^Year end; books closed,/ })).toBeTruthy();
-      expect(screen.getByRole('button', { name: /^Republic Day,/ })).toBeTruthy();
-      const { holidayListEvents } = await import('./extras');
-      const uids = holidayListEvents(
-        [
-          { date: '2027-08-15', name: 'Independence Day', kind: 'national' },
-          { date: '2027-08-15', name: 'Parsi New Year, Navroz', kind: 'optional' },
-        ],
-        'MH',
-      ).map((event) => event.uid ?? '');
-      expect(new Set(uids).size).toBe(2);
-      expect(uids.join(' ')).not.toMatch(/[,;]/);
     });
 
     it("marks a day out of office from the month view's day menu", async () => {

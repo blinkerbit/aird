@@ -4,8 +4,6 @@
 see :mod:`aird.next.calendar.freebusy`)
 ``GET /api/calendar/principals?q=…`` or ``?ids=a,b`` → ``{"principals": [CalendarPrincipal…]}`` (flag
 ``calendar``; see :mod:`aird.next.calendar.principals`)
-``GET /api/calendar/holidays?country=IN&region=&year=`` → CalendarHolidayList (flag ``calendar``; see
-:mod:`aird.next.calendar.holidays`)
 
 ICS feeds (flag ``calendar_feeds``):
 
@@ -24,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from aird.next import flags
-from aird.next.calendar import feeds, freebusy, holidays, principals
+from aird.next.calendar import feeds, freebusy, principals
 from aird.next.core.http import ApiError, NextJsonHandler
 
 ID = r"([A-Za-z0-9_-]{1,64})"
@@ -46,15 +44,6 @@ class PrincipalsHandler(NextJsonHandler):
     async def get(self) -> None:
         query = self.get_query_argument
         self.send_json(await feeds.in_thread(lambda: principals.find(q=query("q", None), ids=query("ids", None))))
-
-
-class HolidaysHandler(NextJsonHandler):
-    flag = flags.CALENDAR
-    plugin = holidays.PLUGIN
-
-    async def get(self) -> None:
-        query = self.get_query_argument
-        self.send_json(await feeds.in_thread(holidays.answer, query("country", None), query("region", None), query("year", None)))
 
 
 class _FeedsHandler(NextJsonHandler):
@@ -105,7 +94,6 @@ def routes() -> list[tuple[str, type]]:
     return [
         (r"/api/calendar/freebusy", FreeBusyHandler),
         (r"/api/calendar/principals", PrincipalsHandler),
-        (r"/api/calendar/holidays", HolidaysHandler),
         (r"/api/calendar/subscriptions", SubscriptionsHandler),
         (rf"/api/calendar/subscriptions/{ID}", SubscriptionHandler),
         (rf"/api/calendar/subscriptions/{ID}/refresh", SubscriptionRefreshHandler),
