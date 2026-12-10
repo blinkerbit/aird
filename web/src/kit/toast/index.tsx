@@ -2,7 +2,7 @@
 // and Undo. One Toaster is mounted by the shell; anything may call toast().
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import type { ToastOptions } from '@contracts/ui';
+import type { ToastAction, ToastOptions } from '@contracts/ui';
 import { t } from '@lib/i18n';
 import { cx } from '../cx';
 import { Icon } from '../icons';
@@ -37,6 +37,11 @@ function lifetime(item: ToastItem): number {
 }
 
 const TONE_ICON = { neutral: null, info: 'info', success: 'circle-check', warning: 'warning', error: 'circle-alert' } as const;
+const MAX_BUTTONS = 2;
+
+function buttonsOf(item: ToastItem): readonly ToastAction[] {
+  return [...(item.action ? [item.action] : []), ...(item.actions ?? [])].slice(0, MAX_BUTTONS);
+}
 
 function ToastView({ item }: Readonly<{ item: ToastItem }>) {
   const ref = useRef<HTMLDivElement>(null);
@@ -77,9 +82,9 @@ function ToastView({ item }: Readonly<{ item: ToastItem }>) {
       toast({ message: t('core.toast.undoFailed'), tone: 'error' });
     }
   };
-  const runAction = async () => {
+  const runAction = async (action: ToastAction) => {
     await close();
-    await item.action?.run();
+    await action.run();
   };
 
   const tone = item.tone ?? 'neutral';
@@ -110,11 +115,11 @@ function ToastView({ item }: Readonly<{ item: ToastItem }>) {
             {t('core.action.undo')}
           </button>
         ) : null}
-        {item.action ? (
-          <button type="button" class="btn btn-ghost btn-sm" onClick={() => void runAction()}>
-            {item.action.label}
+        {buttonsOf(item).map((action) => (
+          <button key={action.label} type="button" class="btn btn-ghost btn-sm" onClick={() => void runAction(action)}>
+            {action.label}
           </button>
-        ) : null}
+        ))}
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-square"

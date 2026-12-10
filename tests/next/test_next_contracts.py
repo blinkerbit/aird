@@ -99,3 +99,26 @@ def test_samples_of_client_messages_match_the_schema():
     )
     with pytest.raises(fastjsonschema.JsonSchemaException):
         validate("LiveSubscribe", {"type": "live_subscribe", "topics": ["Not A Topic"]})
+
+
+def test_free_busy_carries_busy_blocks_only():
+    validate(
+        "FreeBusy",
+        {
+            "from": "2026-12-14T00:00:00Z",
+            "to": "2026-12-21T00:00:00Z",
+            "people": {
+                "ben": {"status": "ok", "busy": [{"start": "2026-12-14T09:00:00Z", "end": "2026-12-14T10:30:00Z"}]},
+                "cleo@myaird.test": {"status": "unavailable", "busy": []},
+            },
+        },
+    )
+    # Nothing about the events themselves may ride along.
+    for extra in ({"title": "1:1 with HR"}, {"location": "Room 4"}, {"eventId": "e1"}):
+        block = {"start": "2026-12-14T09:00:00Z", "end": "2026-12-14T10:30:00Z", **extra}
+        with pytest.raises(fastjsonschema.JsonSchemaException):
+            validate("FreeBusyBlock", block)
+    with pytest.raises(fastjsonschema.JsonSchemaException):
+        validate("FreeBusyPerson", {"status": "ok", "busy": [], "calendars": ["Work"]})
+    with pytest.raises(fastjsonschema.JsonSchemaException):
+        validate("FreeBusyBlock", {"start": "2026-12-14 09:00", "end": "2026-12-14T10:30:00Z"})

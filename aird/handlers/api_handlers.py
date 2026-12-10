@@ -6,6 +6,7 @@ import mimetypes
 import os
 import pathlib
 import re
+import sqlite3
 import tornado.escape
 import tornado.web
 import tornado.websocket
@@ -992,11 +993,30 @@ class SuperSearchWebSocketHandler(
         return is_valid_websocket_origin(self, origin)
 
 
+def _mailbox_addresses(conn, usernames: list[str]) -> dict[str, str]:
+    """The mail address of each of these users who has a mailbox in Aird.
+
+    It is username@<mail domain> (aird/mail/address.py), so it tells no more than
+    the username the search already shows.
+    """
+    if not usernames:
+        return {}
+    marks = ",".join("?" * len(usernames))
+    try:
+        rows = conn.execute(
+            "SELECT username, address FROM mailboxes WHERE username IN (" + marks + ")",
+            usernames,
+        ).fetchall()
+    except sqlite3.Error:  # no mail tables on this server
+        return {}
+    return {str(row[0]): str(row[1]) for row in rows if row[1]}
+
+
 class UserSearchAPIHandler(BaseHandler):
     @tornado.web.authenticated
     @require_db
     def get(self):
-        """Search users by username (for share access control)"""
+        """Search users by username or name (sharing, chat, and the new UI's people picker)."""
 
         query = self.get_argument("q", "").strip()
         if len(query) < 2:
@@ -1010,11 +1030,13 @@ class UserSearchAPIHandler(BaseHandler):
             from aird.db.users import effective_display_name
 
             users = self.get_service("user_service").search_users(self.db_conn, query)
+            addresses = _mailbox_addresses(self.db_conn, [str(u["username"]) for u in users])
             return {
                 "users": [
                     {
                         "username": u["username"],
                         "display_name": effective_display_name(u),
+                        **({"email": addresses[u["username"]]} if u["username"] in addresses else {}),
                     }
                     for u in users
                 ]

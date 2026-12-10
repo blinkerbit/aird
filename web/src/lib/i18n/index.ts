@@ -11,27 +11,44 @@ import { type Catalog, catalogs } from './catalogs.generated';
 
 type Loaded = Readonly<Record<string, Catalog>>;
 
+export interface LanguageOptions {
+  /**
+   * Load only these namespaces. Guest pages name theirs, e.g.
+   * ['core', 'public-booking'], instead of fetching every section's catalog.
+   * Default: all.
+   */
+  readonly spaces?: readonly string[];
+}
+
 const FALLBACK = 'en';
 const active = signal<Loaded>({});
 const fallback = signal<Loaded>({});
 let language = FALLBACK;
+/** Catalogs fetched so far: language -> namespace -> messages. */
+const fetched = new Map<string, Map<string, Catalog>>();
 
-async function loadAll(lang: string): Promise<Loaded> {
-  const loaders = catalogs[lang] ?? {};
-  const entries = await Promise.all(
-    Object.entries(loaders).map(async ([space, load]) => [space, (await load()).default] as const),
+async function load(lang: string, spaces: readonly string[] | undefined): Promise<Loaded> {
+  const loaders = Object.hasOwn(catalogs, lang) ? (catalogs[lang] ?? {}) : {};
+  const have = fetched.get(lang) ?? new Map<string, Catalog>();
+  fetched.set(lang, have);
+  const names = Object.keys(loaders).filter((space) => !spaces || spaces.includes(space));
+  await Promise.all(
+    names.map(async (space) => {
+      const loader = loaders[space];
+      if (!have.has(space) && loader) have.set(space, (await loader()).default);
+    }),
   );
-  return Object.fromEntries(entries);
+  return Object.fromEntries(names.flatMap((space) => {
+    const catalog = have.get(space);
+    return catalog ? [[space, catalog] as const] : [];
+  }));
 }
 
 /** Load a language (and English underneath it). Components re-render when done. */
-export async function setLanguage(lang: string): Promise<void> {
-  const known = lang in catalogs ? lang : FALLBACK;
+export async function setLanguage(lang: string, options: LanguageOptions = {}): Promise<void> {
+  const known = Object.hasOwn(catalogs, lang) ? lang : FALLBACK;
   language = known;
-  const [base, chosen] = await Promise.all([
-    Object.keys(fallback.value).length ? fallback.value : loadAll(FALLBACK),
-    known === FALLBACK ? null : loadAll(known),
-  ]);
+  const [base, chosen] = await Promise.all([load(FALLBACK, options.spaces), known === FALLBACK ? null : load(known, options.spaces)]);
   if (language !== known) return; // a later call won
   fallback.value = base;
   active.value = chosen ?? base;
