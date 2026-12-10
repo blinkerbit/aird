@@ -41,23 +41,16 @@ export const PROFILE_PAGES: readonly PageDef[] = [
   { id: 'security', icon: 'shield', Page: SecurityPage, when: full },
   { id: 'sessions', icon: 'monitor-smartphone', Page: SessionsPage, when: full },
   { id: 'notifications', icon: 'bell', Page: NotificationsPage },
-  { id: 'mail-apps', icon: 'key-round', Page: AppPasswordsPage, when: withMail },
-  { id: 'mail-calendar', icon: 'mail', Page: MailPage, when: withMail },
+  { id: 'app-passwords', icon: 'key-round', Page: AppPasswordsPage, when: withMail },
+  { id: 'mail', icon: 'mail', Page: MailPage, when: withMail },
   { id: 'appearance', icon: 'palette', Page: AppearancePage },
 ];
 
 /** Old addresses of pages that now live elsewhere in Profile. */
-// Older or shorter names. /profile/app-passwords, /profile/mail and
-// /profile/recovery-email are also old POST-only form handlers: the server
-// answers them with this app only when a session exists (a first visit gets
-// 405), so the pages themselves live at addresses no old handler owns.
-const MOVED: Readonly<Record<string, string>> = {
-  'recovery-email': 'security',
-  password: 'security',
-  passkeys: 'security',
-  'app-passwords': 'mail-apps',
-  mail: 'mail-calendar',
-};
+// Older or shorter names for a page. /profile/app-passwords, /profile/mail and
+// /profile/recovery-email are also the old pages' form handlers; the server
+// still answers their page loads with this app (signing in first when needed).
+const MOVED: Readonly<Record<string, string>> = { 'recovery-email': 'security', password: 'security', passkeys: 'security' };
 
 export default function ProfileScreen({ params }: Readonly<RouteProps>) {
   const account = overview.value;

@@ -10,12 +10,13 @@ import { toast } from '@kit/toast';
 import { navigate, t } from '@shell';
 import { markSaved, SettingsGroup } from '@shell/parts/settings';
 import { loadAppPasswords, makeAppPassword, revokeAppPassword, type AppPasswordList, type AppPasswordMade } from '../api';
-import { CopyRow, dateText, Outcome, problem, useSubmitButton } from './common';
+import { CopyRow, dateText, Outcome, problem, useHoldReloads, useSubmitButton } from './common';
 
 export function AppPasswordsPage() {
   const [data, setData] = useState<AppPasswordList | null>(null);
   const [failed, setFailed] = useState(false);
   const [made, setMade] = useState<AppPasswordMade | null>(null);
+  useHoldReloads(made !== null);
 
   const load = () => {
     setFailed(false);
@@ -98,6 +99,7 @@ export function AppPasswordsPage() {
 
 function NewPassword({ onMade }: Readonly<{ onMade: (made: AppPasswordMade) => void }>) {
   const [label, setLabel] = useState('');
+  useHoldReloads(label.trim() !== '');
   const [error, setError] = useState<string | null>(null);
   const submit = useSubmitButton();
   const make = async () => {

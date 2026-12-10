@@ -1,0 +1,432 @@
+/* Admin: the settings frame (shell settings.css) plus a few things of its own.
+   Theme tokens only, never raw colours. */
+.admin-screen {
+  min-height: 100%;
+
+  /* Lists render even when empty; the hint under them says so. */
+  .settings-list:empty {
+    display: none;
+  }
+
+  &.admin-only {
+    display: grid;
+    place-items: center;
+  }
+
+  /* A value to copy: label, the value in mono, a copy button. */
+  .admin-copy-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 40rem;
+    margin-top: 0.375rem;
+    padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-field);
+    transition: border-color var(--motion-instant) var(--ease-standard);
+
+    &:hover {
+      border-color: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+    }
+  }
+  .admin-copy-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 0;
+  }
+  .admin-copy-label {
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .admin-copy-value {
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
+  .admin-outcome {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.375rem;
+    margin: 0.25rem 0 0;
+    font-size: 0.8125rem;
+
+    & > .kit-icon {
+      flex-shrink: 0;
+      margin-top: 0.0625rem;
+    }
+  }
+  .admin-outcome-done {
+    color: var(--fg-success);
+  }
+  .admin-warning {
+    margin: 0 0 0.5rem;
+    flex-wrap: wrap;
+
+    & > span {
+      flex: 1 1 14rem;
+    }
+  }
+
+  /* Forms: a column of fields with the buttons under them. */
+  .admin-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-width: 30rem;
+  }
+  .admin-form-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+  }
+  .admin-form-note {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin: 0;
+  }
+  .admin-inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+
+    & > .kit-field {
+      flex: 1 1 14rem;
+      max-width: 26rem;
+    }
+  }
+  .admin-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    max-width: none;
+  }
+  .admin-checks {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    & > legend {
+      margin-bottom: 0.375rem;
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+  }
+  .admin-checks-scroll {
+    max-height: 16rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .admin-extensions,
+  .admin-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    gap: 0.25rem 0.75rem;
+
+    & > legend,
+    & > .kit-field {
+      grid-column: 1 / -1;
+    }
+  }
+  .admin-suffix {
+    padding-inline-end: 0.5rem;
+    color: var(--fg-muted);
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+  .admin-subtitle {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin: 0.5rem 0 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .admin-back {
+    margin-bottom: 0.5rem;
+  }
+  .admin-code textarea,
+  .admin-health pre,
+  .admin-reference pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8125rem;
+  }
+  .admin-health pre,
+  .admin-reference pre {
+    max-height: 18rem;
+    margin: 0.5rem 0 0;
+    padding: 0.5rem 0.75rem;
+    overflow: auto;
+    border-radius: var(--radius-field);
+    background: var(--color-base-200);
+  }
+  .admin-health summary,
+  .admin-reference summary,
+  .admin-more summary {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0;
+    border-radius: var(--radius-field);
+    cursor: pointer;
+    font-size: 0.875rem;
+    font-weight: 500;
+
+    &:hover {
+      color: var(--fg-accent);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+  }
+
+  .admin-more > .admin-form {
+    margin-top: 0.5rem;
+  }
+
+  /* People and other rows. */
+  .admin-person-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .admin-person-mail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+  .admin-person-differs {
+    color: var(--fg-warning);
+  }
+  .settings-item.is-inactive .settings-item-main {
+    opacity: 0.7;
+  }
+  .admin-pick {
+    flex: 0 0 auto;
+
+    & .kit-check-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  .admin-plugin {
+    padding: 0;
+  }
+  .admin-plugin-link {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-box);
+    color: inherit;
+    text-decoration: none;
+    transition: background-color var(--motion-instant) var(--ease-standard);
+
+    &:hover {
+      background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+    }
+    &:active {
+      background: color-mix(in oklab, var(--color-base-content) 9%, transparent);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: -2px;
+    }
+  }
+  .admin-token-state {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin: 0;
+
+    &.is-ok > .kit-icon {
+      color: var(--fg-success);
+    }
+  }
+  .admin-state-ok {
+    color: var(--fg-success);
+  }
+  .admin-state-not-on-server,
+  .admin-state-no-mailbox {
+    color: var(--fg-warning);
+  }
+  .admin-flag {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+    border-radius: var(--radius-field);
+    scroll-margin-top: 5rem;
+
+    & > .kit-check {
+      flex: 1 1 18rem;
+    }
+    &:target {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 4px;
+    }
+  }
+  .admin-flag-needs {
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .admin-device p {
+    margin: 0 0 0.5rem;
+    font-size: 0.875rem;
+  }
+  .admin-boards {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    & > legend {
+      margin-bottom: 0.375rem;
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+  }
+  .admin-board {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    align-items: end;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-box);
+  }
+  .admin-secret {
+    margin-bottom: 1rem;
+    border-color: color-mix(in oklab, var(--color-primary) 40%, transparent);
+  }
+  .admin-secrets {
+    margin-top: 0.75rem;
+  }
+  .admin-bulk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-field);
+    background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+    font-size: 0.875rem;
+  }
+  .admin-edit-row {
+    padding: 0.75rem;
+  }
+  .admin-attr-owner + .admin-attr-owner {
+    margin-top: 0.75rem;
+  }
+
+  /* A tag's colour: a swatch over the native picker. */
+  .admin-color {
+    position: relative;
+    display: inline-grid;
+    width: 2rem;
+    height: 2rem;
+    place-items: center;
+    border-radius: 999px;
+    cursor: pointer;
+
+    & > input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
+    &:hover .admin-color-swatch {
+      transform: scale(1.1);
+    }
+    &:focus-within {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+  }
+  .admin-color-swatch {
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 25%, transparent);
+    border-radius: 999px;
+    background: var(--color-base-200);
+    transition: transform var(--motion-instant) var(--ease-standard);
+  }
+
+  /* The audit log. */
+  .admin-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-box);
+  }
+  .admin-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+
+    & th {
+      position: sticky;
+      top: 0;
+      padding: 0.5rem 0.75rem;
+      background: var(--color-base-200);
+      font-weight: 600;
+      text-align: start;
+    }
+    & td {
+      padding: 0.375rem 0.75rem;
+      border-top: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+      vertical-align: top;
+    }
+    & tbody tr:hover {
+      background: color-mix(in oklab, var(--color-base-content) 4%, transparent);
+    }
+  }
+  .admin-nowrap {
+    white-space: nowrap;
+  }
+  .admin-details {
+    min-width: 14rem;
+    overflow-wrap: anywhere;
+  }
+  .admin-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+
+    & > .settings-hint {
+      flex: 1;
+      margin: 0;
+    }
+  }
+}

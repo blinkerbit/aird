@@ -1,10 +1,10 @@
 // Small pieces the Profile pages share: dates, error messages, copy rows.
 import type { ComponentChildren } from 'preact';
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { IconButton } from '@kit/button';
 import { Icon } from '@kit/icons';
 import { toast } from '@kit/toast';
-import { currentLanguage, t } from '@shell';
+import { currentLanguage, registerBusy, t } from '@shell';
 import { errorCode, errorNumber, errorStatus } from '../api';
 
 /** A server timestamp ("2026-12-10 09:30:00", "…T09:30:00+00:00Z") as a Date, or null. */
@@ -123,4 +123,11 @@ export function useSubmitButton() {
   };
   const onSubmit = (event: Event) => event.preventDefault();
   return { ref, onKeyDown, onSubmit };
+}
+
+/** Holds the shell's automatic reloads while `active`: typed input or a secret on screen would be lost. */
+export function useHoldReloads(active: boolean): void {
+  const held = useRef(active);
+  held.current = active;
+  useEffect(() => registerBusy(() => held.current), []);
 }

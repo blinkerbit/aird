@@ -241,7 +241,7 @@ describe('app passwords page', () => {
   const LIST: AppPasswordList = { hasMailbox: true, reachable: true, login: 'ana@example.test', items: [{ id: 'p1', label: 'Phone', createdAt: '2026-02-03' }] };
 
   it('makes one and shows it once', async () => {
-    const server = show('mail-apps');
+    const server = show('app-passwords');
     server.route('GET', '/api/account/app-passwords', () => LIST);
     server.route('POST', '/api/account/app-passwords', () => ({ label: 'Laptop', secret: 'abcd-efgh-ijkl', login: 'ana@example.test' }));
     fireEvent.input(await screen.findByLabelText('Which app or device?'), { target: { value: 'Laptop' } });
@@ -253,7 +253,7 @@ describe('app passwords page', () => {
   });
 
   it('revokes one after asking', async () => {
-    const server = show('mail-apps');
+    const server = show('app-passwords');
     server.route('GET', '/api/account/app-passwords', () => LIST);
     const revoke = vi.fn(() => ({}));
     server.route('DELETE', '/api/account/app-passwords/p1', revoke);
@@ -265,7 +265,7 @@ describe('app passwords page', () => {
   });
 
   it('says when there is no mailbox yet', async () => {
-    const server = show('mail-apps');
+    const server = show('app-passwords');
     server.route('GET', '/api/account/app-passwords', () => ({ ...LIST, hasMailbox: false, items: [] }));
     expect(await screen.findByText('No mailbox yet')).toBeTruthy();
   });
@@ -273,7 +273,7 @@ describe('app passwords page', () => {
 
 describe('mail page', () => {
   it('shows the calendar feed and adds a calendar copy', async () => {
-    const server = show('mail-calendar');
+    const server = show('mail');
     server.route('GET', '/api/account/mail', () => ({
       address: 'ana@example.test',
       hasMailbox: true,
@@ -311,12 +311,6 @@ describe('page addresses', () => {
   it('opens Password and security for the old recovery-email address', async () => {
     show('recovery-email');
     expect(await screen.findByRole('heading', { name: 'Password and security' })).toBeTruthy();
-  });
-
-  it('opens Mail app passwords for the old app-passwords address', async () => {
-    const server = show('app-passwords');
-    server.route('GET', '/api/account/app-passwords', () => ({ hasMailbox: true, reachable: true, login: 'ana@example.test', items: [] }));
-    expect(await screen.findByRole('heading', { name: 'Mail app passwords' })).toBeTruthy();
   });
 });
 

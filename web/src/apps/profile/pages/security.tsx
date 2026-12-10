@@ -25,7 +25,7 @@ import {
 import { addPasskey, passkeysSupported } from '../passkeys';
 import type { ProfilePageProps } from '../ProfileScreen';
 import { refreshOverview } from '../state';
-import { agoText, dateText, Outcome, problem, useSubmitButton } from './common';
+import { agoText, dateText, Outcome, problem, useHoldReloads, useSubmitButton } from './common';
 
 export function SecurityPage({ account }: Readonly<ProfilePageProps>) {
   const who = useMe();
@@ -70,6 +70,7 @@ function PasswordForm() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
+  useHoldReloads(Boolean(current || next || again));
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -131,6 +132,7 @@ function PasswordForm() {
 function RecoveryGroup({ state }: Readonly<{ state: RecoveryEmailState }>) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  useHoldReloads(Boolean(email.trim() || code.trim()));
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const sendForm = useSubmitButton();

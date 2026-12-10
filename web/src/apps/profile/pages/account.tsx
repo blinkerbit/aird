@@ -13,7 +13,7 @@ import { nominate, removePhoto, setPhotoColour, uploadPhoto, type AccountOvervie
 import { cropPhoto } from '../avatar-crop';
 import type { ProfilePageProps } from '../ProfileScreen';
 import { refreshOverview } from '../state';
-import { dateText, Outcome, problem, useSubmitButton, whenText } from './common';
+import { dateText, Outcome, problem, useHoldReloads, useSubmitButton, whenText } from './common';
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const PHOTO_MAX = 10 * 1024 * 1024;
@@ -52,6 +52,7 @@ function PhotoGroup({ account, avatar }: Readonly<{ account: AccountOverview; av
   const [version, setVersion] = useState(0);
   const [busyColour, setBusyColour] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
+  useHoldReloads(uploading);
   const [error, setError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const name = account.displayName || account.username;
@@ -239,6 +240,7 @@ function InviteGroup() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  useHoldReloads(email.trim() !== '');
   const submit = useSubmitButton();
   const send = async () => {
     setError(null);

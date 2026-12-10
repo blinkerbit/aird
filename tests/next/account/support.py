@@ -44,14 +44,14 @@ def with_test_auth(cls: type) -> type:
 
 
 def checker(name: str):
-    """Validate *name* from the account/admin wire definitions (no-op without fastjsonschema)."""
+    """Validate *name* from the shared wire definitions (no-op without fastjsonschema)."""
     try:
         import fastjsonschema
     except ImportError:  # schema checks run where fastjsonschema is installed (scripts/pytest-next.sh)
         return lambda data: data
-    from aird.next.account import wire
+    from aird.next.contracts import definition
 
-    return fastjsonschema.compile(wire.definition(name))
+    return fastjsonschema.compile(definition(name))
 
 
 class AccountApiTest(tornado.testing.AsyncHTTPTestCase):

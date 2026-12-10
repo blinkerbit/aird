@@ -91,10 +91,7 @@ function InternalLink({ href, children }: Readonly<{ href: string; children: Com
   );
 }
 
-/** Where a Profile page is: in the new app, or the old Profile page while Profile is off for this person. */
-type ProfileLink = (page: string) => string;
-
-function MailboxTopic({ mail, profilePage }: Readonly<{ mail: HelpMail; profilePage: ProfileLink }>) {
+function MailboxTopic({ mail }: Readonly<{ mail: HelpMail }>) {
   return (
     <Topic id="mailbox" icon="at-sign" title={t('help.mailbox.title')}>
       {mail.address ? (
@@ -110,7 +107,7 @@ function MailboxTopic({ mail, profilePage }: Readonly<{ mail: HelpMail; profileP
         <li>{t('help.mailbox.recovery')}</li>
       </ul>
       <p class="help-links">
-        <InternalLink href={profilePage('security')}>{t('help.mailbox.setRecovery')}</InternalLink>
+        <InternalLink href="/profile/security">{t('help.mailbox.setRecovery')}</InternalLink>
         <a class="link link-primary" href="/reset-password">
           {t('help.mailbox.forgot')}
         </a>
@@ -119,7 +116,7 @@ function MailboxTopic({ mail, profilePage }: Readonly<{ mail: HelpMail; profileP
   );
 }
 
-function AppsTopic({ mail, profilePage }: Readonly<{ mail: HelpMail; profilePage: ProfileLink }>) {
+function AppsTopic({ mail }: Readonly<{ mail: HelpMail }>) {
   return (
     <Topic id="mail-apps" icon="mail" title={t('help.apps.title')}>
       <p>{t('help.apps.inAird')}</p>
@@ -133,18 +130,18 @@ function AppsTopic({ mail, profilePage }: Readonly<{ mail: HelpMail; profilePage
       <p class="help-note">{t('help.apps.outlook')}</p>
       <p class="help-links">
         <InternalLink href="/mail">{t('help.apps.openMail')}</InternalLink>
-        <InternalLink href={profilePage('mail-apps')}>{t('help.apps.makePassword')}</InternalLink>
+        <InternalLink href="/profile/app-passwords">{t('help.apps.makePassword')}</InternalLink>
       </p>
     </Topic>
   );
 }
 
-function CalendarTopic({ profilePage }: Readonly<{ profilePage: ProfileLink }>) {
+function CalendarTopic() {
   return (
     <Topic id="calendar" icon="calendar" title={t('help.calendar.title')}>
       <p>{t('help.calendar.body')}</p>
       <p class="help-links">
-        <InternalLink href={profilePage('mail-calendar')}>{t('help.calendar.link')}</InternalLink>
+        <InternalLink href="/profile/mail">{t('help.calendar.link')}</InternalLink>
       </p>
     </Topic>
   );
@@ -159,7 +156,6 @@ export default function HelpScreen(_props: Readonly<RouteProps>) {
   const facts = load.state === 'ready' ? load.facts : null;
   const mail = facts?.mail ?? null;
   const mayMail = who?.plugins['mail'] !== false;
-  const profilePage: ProfileLink = (page) => (who?.uiNext['profile'] === 1 ? `/profile/${page}` : '/profile');
 
   return (
     <article class="help-screen" aria-labelledby="help-title">
@@ -187,9 +183,9 @@ export default function HelpScreen(_props: Readonly<RouteProps>) {
       {load.state === 'loading' ? <Skeleton lines={6} /> : null}
       {load.state === 'error' ? <ErrorState title={t('help.loadFailed')} onRetry={retry} /> : null}
 
-      {mail ? <MailboxTopic mail={mail} profilePage={profilePage} /> : null}
-      {mail ? <AppsTopic mail={mail} profilePage={profilePage} /> : null}
-      {mail && mayMail ? <CalendarTopic profilePage={profilePage} /> : null}
+      {mail ? <MailboxTopic mail={mail} /> : null}
+      {mail ? <AppsTopic mail={mail} /> : null}
+      {mail && mayMail ? <CalendarTopic /> : null}
 
       <Topic id="files" icon="share" title={t('help.files.title')}>
         <p>{t('help.files.body')}</p>

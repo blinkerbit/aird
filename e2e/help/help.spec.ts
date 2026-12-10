@@ -23,6 +23,6 @@ test("help shows this server's mail settings", async ({ page }) => {
   await expect(page.locator('.help-screen').getByText('Webmail')).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Make an app password' }).click();
-  await expect(page).toHaveURL(/\/profile\/mail-apps$/);
+  await expect(page).toHaveURL(/\/profile\/app-passwords$/);
   await expect(page.getByRole('heading', { name: 'Mail app passwords' }).first()).toBeVisible();
 });

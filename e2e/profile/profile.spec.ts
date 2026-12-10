@@ -75,7 +75,7 @@ test('ana makes a mail app password, sees it once, and revokes it', async ({ pag
   test.setTimeout(90_000);
   const label = `E2E ${test.info().project.name} ${Date.now()}`;
   const address = kitInfo().users.ana.address;
-  await signIn(page, 'ana', '/profile/mail-apps');
+  await signIn(page, 'ana', '/profile/app-passwords');
   try {
     await page.getByRole('textbox', { name: 'Which app or device?' }).fill(label);
     await page.getByRole('button', { name: 'Make it' }).click();
