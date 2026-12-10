@@ -2,12 +2,11 @@
 // folders may notify. Stored as one setting (mail.notifications) that the
 // server reads too. Quiet hours are shared by every section, in Profile.
 import { Check } from '@kit/field';
-import { t, useSetting } from '@shell';
+import { saveSetting, SettingsGroup, t, toggleIn, useSetting } from '@shell';
 import type { MailNotifySettings } from '@contracts/wire.generated';
 import type { MailAccount } from '../../data/accounts';
 import { mailboxName } from '../../data/mailboxes';
 import { mailboxSets } from '../../state/context';
-import { saveSetting, SettingsGroup, toggleIn } from '../rows';
 
 const QUIET_ROLES = new Set(['junk', 'trash', 'sent', 'drafts', 'archive']);
 
@@ -27,23 +26,23 @@ export function NotificationsPage({ accounts }: Readonly<{ accounts: readonly Ma
   return (
     <>
       <SettingsGroup title={t('mail.settings.group.notices')} hint={t('mail.settings.noticesHint')}>
-        <div class="mail-settings-row">
+        <div class="settings-row">
           <Check variant="switch" label={t('mail.settings.noticesOn')} checked={value.enabled} onChange={(on) => save({ enabled: on })} />
         </div>
-        <div class="mail-settings-row">
+        <div class="settings-row">
           <Check variant="switch" label={t('mail.settings.noticesPush')} description={t('mail.settings.noticesPushHint')} checked={value.push} disabled={off} onChange={(on) => save({ push: on })} />
         </div>
-        <div class="mail-settings-row">
+        <div class="settings-row">
           <Check variant="switch" label={t('mail.settings.noticesInboxOnly')} description={t('mail.settings.noticesInboxOnlyHint')} checked={value.inboxOnly} disabled={off} onChange={(on) => save({ inboxOnly: on })} />
         </div>
-        <div class="mail-settings-row">
+        <div class="settings-row">
           <Check variant="switch" label={t('mail.settings.calendarAlerts')} checked={value.calendarAlerts} onChange={(on) => save({ calendarAlerts: on })} />
         </div>
       </SettingsGroup>
       {accounts.length > 1 ? (
         <SettingsGroup title={t('mail.settings.group.noticeAccounts')}>
-          <fieldset class="mail-settings-row mail-settings-checks" disabled={off}>
-            <legend class="mail-settings-label">{t('mail.settings.noticeAccountsLabel')}</legend>
+          <fieldset class="settings-row settings-checks" disabled={off}>
+            <legend class="settings-label">{t('mail.settings.noticeAccountsLabel')}</legend>
             {accounts.map((account) => (
               <Check
                 key={account.id}
@@ -62,8 +61,8 @@ export function NotificationsPage({ accounts }: Readonly<{ accounts: readonly Ma
             const folders = (sets.get(account.id)?.list ?? []).filter((box) => !QUIET_ROLES.has(box.role ?? '') && box.role !== 'inbox');
             if (!folders.length) return null;
             return (
-              <fieldset key={account.id} class="mail-settings-row mail-settings-checks" disabled={off || value.mutedAccounts.includes(account.id)}>
-                <legend class="mail-settings-label">{account.name}</legend>
+              <fieldset key={account.id} class="settings-row settings-checks" disabled={off || value.mutedAccounts.includes(account.id)}>
+                <legend class="settings-label">{account.name}</legend>
                 {folders.map((box) => (
                   <Check
                     key={box.id}
@@ -78,7 +77,7 @@ export function NotificationsPage({ accounts }: Readonly<{ accounts: readonly Ma
           })}
         </SettingsGroup>
       )}
-      <p class="mail-settings-hint mail-settings-footnote">{t('mail.settings.quietHoursHint')}</p>
+      <p class="settings-hint settings-footnote">{t('mail.settings.quietHoursHint')}</p>
     </>
   );
 }

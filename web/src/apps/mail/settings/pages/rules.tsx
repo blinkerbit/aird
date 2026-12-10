@@ -13,7 +13,7 @@ import { Icon } from '@kit/icons';
 import { MenuButton, type MenuEntry } from '@kit/menu';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
-import { getSetting, navigate, t } from '@shell';
+import { getSetting, navigate, SettingsGroup, t } from '@shell';
 import type { MailAccount } from '../../data/accounts';
 import { createFolder } from '../../data/folders';
 import { mailboxName, mailboxPath, type MailboxSet } from '../../data/mailboxes';
@@ -28,7 +28,6 @@ import { plural } from '../../i18n';
 import type { MailTagDef } from '../defs';
 import { keywordFor } from '../../pickers/TagPicker';
 import { blankRule, folderChoices, NOT_JUNK, RuleEditor, ruleContext, type EditorResult, type RuleInput, type Suggestion } from '../RuleEditor';
-import { SettingsGroup } from '../rows';
 import { parseEntries } from './senders';
 
 /** "Mark as read", "Star", "Keep out of Junk" or "Tag Bills". */
@@ -320,21 +319,21 @@ function ImportPreview({ rules, skipped, set, onDone }: Readonly<{ rules: readon
       }
     >
       {rules.length ? (
-        <ol class="mail-settings-list">
+        <ol class="settings-list">
           {rules.map((rule, index) => (
-            <li key={index} class="mail-settings-item mail-rule-preview">
-              <span class="mail-settings-item-main">
+            <li key={index} class="settings-item mail-rule-preview">
+              <span class="settings-item-main">
                 <code>{ruleText(rule.conditions, ctx) || t('mail.rules.allMail')}</code>
-                <span class="mail-settings-item-sub">{describeActions(rule.actions, set).join(' · ')}</span>
+                <span class="settings-item-sub">{describeActions(rule.actions, set).join(' · ')}</span>
               </span>
             </li>
           ))}
         </ol>
       ) : (
-        <p class="mail-settings-hint">{t('mail.rules.importNothing')}</p>
+        <p class="settings-hint">{t('mail.rules.importNothing')}</p>
       )}
       {skipped.length ? (
-        <div class="mail-settings-warning" role="note">
+        <div class="settings-warning" role="note">
           <Icon name="warning" size={16} />
           <span>{t('mail.rules.importSkipped', { list: skipped.slice(0, 12).join(', ') })}</span>
         </div>
@@ -683,7 +682,7 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
   return (
     <>
       {ruleAccounts.length > 1 ? (
-        <div class="mail-settings-row">
+        <div class="settings-row">
           <Select label={t('mail.settings.account')} options={ruleAccounts.map((item) => ({ value: item.id, label: item.name }))} value={account} onChange={setAccount} />
         </div>
       ) : null}

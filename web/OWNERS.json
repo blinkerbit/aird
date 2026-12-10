@@ -134,7 +134,22 @@
         "e2e/files/**",
         "e2e/share/**",
         "web/features/files.yml",
-        "web/features/share.yml"
+        "web/features/share.yml",
+        "web/src/apps/gitlab/**",
+        "web/src/apps/p2p/**",
+        "web/src/public/share/**",
+        "aird/next/share/**",
+        "aird/next/p2p/**",
+        "aird/next/gitlab/**",
+        "tests/next/share/**",
+        "tests/next/p2p/**",
+        "tests/next/gitlab/**",
+        "e2e/p2p/**",
+        "e2e/gitlab/**",
+        "web/features/gitlab.yml",
+        "web/features/p2p.yml",
+        "docs/cutover-ledger/files.md",
+        "docs/cutover-ledger/share.md"
       ]
     },
     "lists": {
@@ -156,7 +171,14 @@
         "web/features/lists.yml",
         "web/features/polls.yml",
         "web/features/tags.yml",
-        "web/features/search.yml"
+        "web/features/search.yml",
+        "aird/next/polls/**",
+        "aird/next/tags/**",
+        "aird/next/search/**",
+        "tests/next/polls/**",
+        "tests/next/tags/**",
+        "tests/next/search/**",
+        "docs/cutover-ledger/lists.md"
       ]
     },
     "account": {
@@ -179,7 +201,9 @@
         "e2e/admin/**",
         "web/features/profile.yml",
         "web/features/admin.yml",
-        "web/features/help.yml"
+        "web/features/help.yml",
+        "e2e/help/**",
+        "docs/cutover-ledger/account.md"
       ]
     }
   }
