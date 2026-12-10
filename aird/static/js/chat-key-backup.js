@@ -94,6 +94,14 @@
     el.hidden = !text;
   }
 
+  // ensureAccessToken() never prompts: no token means nobody is signed in to
+  // OneDrive in this browser. Say so (instead of leaving "Connecting…" up) and
+  // report that nothing was restored or saved.
+  function notSignedIn(statusEl) {
+    setMsg(statusEl, 'Not signed in to OneDrive in this browser. Sign in on your Profile page (OneDrive), then try again.', true);
+    return false;
+  }
+
   async function importBundle(bundle) {
     const E2E = e2e();
     if (!E2E?.importBackup) throw new Error('Encryption module not loaded');
@@ -120,7 +128,7 @@
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
     const filename = E2E.backupFilename(bundle.username);
     const token = await OD.ensureAccessToken();
-    if (!token) return;
+    if (!token) return notSignedIn(statusEl);
     setMsg(statusEl, 'Choose a folder in OneDrive…');
     await OD.showFolderPicker({
       token,
@@ -151,7 +159,7 @@
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
     const filename = E2E.backupFilename(bundle.username);
     const token = await OD.ensureAccessToken();
-    if (!token) return;
+    if (!token) return notSignedIn(statusEl);
     setMsg(statusEl, `Saving to OneDrive/${parts.join('/')}…`);
     const folderId = await OD.ensureFolderPath(token, parts);
     await OD.uploadBlob(token, folderId, filename, blob);
@@ -173,6 +181,7 @@
     if (statusEl) setMsg(statusEl, 'Downloading key…');
     const text = await OD.downloadItemText(token, hit.id);
     await importBundle(JSON.parse(text));
+    return true;
   }
 
   async function restoreFromMappedOneDrive(statusEl) {
@@ -185,8 +194,8 @@
     if (!OD?.ensureAccessToken) throw new Error('OneDrive browser is not available');
     setMsg(statusEl, 'Connecting to OneDrive…');
     const token = await OD.ensureAccessToken();
-    if (!token) return;
-    await restoreKeyFromFolder(token, mapped.folderId, user, statusEl);
+    if (!token) return notSignedIn(statusEl);
+    return restoreKeyFromFolder(token, mapped.folderId, user, statusEl);
   }
 
   async function restoreFromConfiguredPath(statusEl, username) {
@@ -197,11 +206,11 @@
     }
     setMsg(statusEl, 'Connecting to OneDrive…');
     const token = await OD.ensureAccessToken();
-    if (!token) return;
+    if (!token) return notSignedIn(statusEl);
     setMsg(statusEl, `Looking in OneDrive/${parts.join('/')}…`);
     const folderId = await OD.ensureFolderPath(token, parts);
     saveOdMap(folderId, username || me());
-    await restoreKeyFromFolder(token, folderId, username || me(), statusEl);
+    return restoreKeyFromFolder(token, folderId, username || me(), statusEl);
   }
 
   async function tryRestoreFromConfiguredPath(username) {
@@ -211,8 +220,9 @@
     if (await E2E.hasStoredIdentity(user)) return false;
     if (!odEnabled()) return false;
     try {
-      await restoreFromConfiguredPath(null, user);
-      return true;
+      // true only when a key was imported (the page then reloads); otherwise the
+      // caller (chat-e2e.js loadOrCreateIdentity) makes a new key as before.
+      return (await restoreFromConfiguredPath(null, user)) === true;
     } catch (_) {
       return false;
     }
@@ -225,7 +235,7 @@
     }
     setMsg(statusEl, 'Connecting to OneDrive…');
     const token = await OD.ensureAccessToken();
-    if (!token) return;
+    if (!token) return notSignedIn(statusEl);
     setMsg(statusEl, 'Pick your key backup file…');
     await new Promise((resolve, reject) => {
       OD.showFilePicker({
@@ -346,7 +356,7 @@
         try {
           setMsg(msgEl, 'Connecting to OneDrive…');
           const token = await OD.ensureAccessToken();
-          if (!token) return;
+          if (!token) return notSignedIn(msgEl);
           setMsg(msgEl, 'Choose the folder that contains your chat key backup…');
           await OD.showFolderPicker({
             token,
