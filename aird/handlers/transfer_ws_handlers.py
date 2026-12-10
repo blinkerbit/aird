@@ -31,6 +31,7 @@ from aird.handlers.base_handler import (
     _display_username_from_dict,
     authenticate_handler,
     get_user_root,
+    get_username_string_for_db,
     resolve_handler_rel,
 )
 from aird.handlers.constants import AUTH_REQUIRED
@@ -315,12 +316,13 @@ class FileTransferWebSocketHandler(
             filename=upload["filename"],
             temp_path=upload["temp_path"],
             user_root=user_root,
-            username=_ws_display_username(self),
+            username=get_username_string_for_db(self) or _ws_display_username(self),
             db_conn=_ws_db_conn(self),
             quota_service=_ws_get_service(self, "quota_service"),
             audit_service=_ws_get_service(self, "audit_service"),
             remote_ip=getattr(self.request, "remote_ip", None),
             upload_bytes=upload_bytes,
+            actor=_ws_display_username(self),
         )
         if success:
             await self._send_json({"type": "upload_complete", "message": message})

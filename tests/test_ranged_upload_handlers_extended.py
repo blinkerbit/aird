@@ -218,6 +218,73 @@ async def test_chunk_finalize_failure(db_conn, temp_dir):
     handler.set_status.assert_called_with(500)
 
 
+@pytest.mark.asyncio
+async def test_chunk_finish_reserves_under_the_login_and_audits_the_label(db_conn, temp_dir):
+    # Sessions belong to the display label; the quota belongs to the login.
+    temp_path = os.path.join(temp_dir, "part-login.bin")
+    with open(temp_path, "wb") as fh:
+        fh.write(b"\x00" * 5)
+    create_session(
+        db_conn,
+        session_id="up-login",
+        username="Alice A (User)",
+        upload_dir="",
+        filename="mine.bin",
+        temp_path=temp_path,
+        total_size=5,
+    )
+    handler = _make_handler(
+        RangedUploadChunkHandler,
+        body=b"x" * 5,
+        headers={"Content-Range": "bytes 0-4/5", "X-XSRFToken": "xsrf"},
+    )
+    handler.get_display_username = MagicMock(return_value="Alice A (User)")
+    with patch_db_conn(db_conn), patch.object(
+        handler, "require_feature", return_value=True
+    ), patch(
+        "aird.handlers.ranged_upload_handlers.get_user_root", return_value=temp_dir
+    ), patch(
+        "aird.handlers.ranged_upload_handlers.finalize_upload_to_disk",
+        return_value=(True, 201, "ok"),
+    ) as finalize:
+        await handler.put("up-login")
+    assert finalize.call_args.kwargs["username"] == "alice"
+    assert finalize.call_args.kwargs["actor"] == "Alice A (User)"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_finish_removes_its_temp_file(db_conn, temp_dir):
+    # The session is deleted either way, so nothing could clean the file up later.
+    temp_path = os.path.join(temp_dir, "part-full.bin")
+    with open(temp_path, "wb") as fh:
+        fh.write(b"\x00" * 5)
+    create_session(
+        db_conn,
+        session_id="up-full",
+        username="alice",
+        upload_dir="",
+        filename="full.bin",
+        temp_path=temp_path,
+        total_size=5,
+    )
+    handler = _make_handler(
+        RangedUploadChunkHandler,
+        body=b"x" * 5,
+        headers={"Content-Range": "bytes 0-4/5", "X-XSRFToken": "xsrf"},
+    )
+    with patch_db_conn(db_conn), patch.object(
+        handler, "require_feature", return_value=True
+    ), patch(
+        "aird.handlers.ranged_upload_handlers.get_user_root", return_value=temp_dir
+    ), patch(
+        "aird.handlers.ranged_upload_handlers.finalize_upload_to_disk",
+        return_value=(False, 413, "Storage quota exceeded"),
+    ):
+        await handler.put("up-full")
+    handler.set_status.assert_called_with(413)
+    assert not os.path.exists(temp_path)
+
+
 def test_chunk_xsrf_required():
     handler = _make_handler(RangedUploadChunkHandler)
     handler.get_cookie = MagicMock(return_value=None)
@@ -306,7 +373,7 @@ def test_session_reuses_matching_incomplete(db_conn, tmp_path, monkeypatch):
     import aird.constants as constants
     from aird.handlers.ranged_upload_handlers import RangedUploadSessionHandler
 
-    constants.UPLOAD_CONFIG["allow_all_file_types"] = 1
+    monkeypatch.setitem(constants.UPLOAD_CONFIG, "allow_all_file_types", 1)
     total = constants.LARGE_FILE_THRESHOLD_BYTES + 1000
     temp = tmp_path / "old.tmp"
     temp.write_bytes(b"")
@@ -344,7 +411,7 @@ def test_session_reclaims_empty_when_at_cap(db_conn, tmp_path, monkeypatch):
     from aird.handlers.ranged_upload_handlers import RangedUploadSessionHandler
 
     monkeypatch.setattr(ruh, "_MAX_ACTIVE_SESSIONS_PER_USER", 2)
-    constants.UPLOAD_CONFIG["allow_all_file_types"] = 1
+    monkeypatch.setitem(constants.UPLOAD_CONFIG, "allow_all_file_types", 1)
     total = constants.LARGE_FILE_THRESHOLD_BYTES + 1000
     for i in range(2):
         p = tmp_path / f"empty-{i}.tmp"
