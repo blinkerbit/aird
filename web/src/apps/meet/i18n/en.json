@@ -4,7 +4,6 @@
   "untitled": "Untitled meeting",
   "pick": "Pick a meeting",
   "pickBody": "Or start a new one. Its link stays live for 48 hours.",
-
   "list.label": "Your meetings",
   "list.loading": "Loading meetings…",
   "list.empty": "No meetings yet",
@@ -12,7 +11,6 @@
   "list.failed": "Couldn't load your meetings",
   "list.stale": "Couldn't refresh the list. It may be out of date.",
   "list.by": "by {name}",
-
   "status.live": "Live",
   "status.ended": "Ended",
   "status.expired": "Expired",
@@ -20,7 +18,6 @@
   "visibility.publicHint": "Anyone signed in to Aird can open the link.",
   "visibility.private": "Invite only",
   "visibility.privateHint": "Only the people invited can open the link.",
-
   "byYou": "You organised this",
   "byName": "Organised by {name}",
   "until": "Until {when} · {left}",
@@ -28,7 +25,6 @@
   "leftSoon": "less than an hour left",
   "endedAt": "Ended {when}",
   "expiredAt": "Expired {when}",
-
   "actions": "Meeting actions",
   "ownerActions": "Organiser actions",
   "join": "Join",
@@ -50,7 +46,6 @@
   "deleteFailed": "Couldn't delete the meeting: {reason}",
   "createdToast": "“{title}” is ready. Share its link to invite people.",
   "savedToast": "Meeting saved",
-
   "allMeetings": "All meetings",
   "backToMeet": "Back to Meet",
   "details": "Meeting details",
@@ -69,7 +64,6 @@
   "missingLinkBody": "The link may be wrong, the meeting may have been deleted, or you aren't invited. Ask the organiser for the link.",
   "joinIntro": "You join with your camera and microphone on. You can turn them off in the call.",
   "joinOver": "This meeting has ended or expired.",
-
   "join.notSetUp": "Calls aren't set up on this server",
   "join.notSetUpBody": "Ask your administrator to connect a LiveKit server. You can still share the link.",
   "join.unavailable": "Meet isn't available right now",
@@ -88,10 +82,8 @@
   "join.offlineBody": "Check your connection and try again.",
   "join.failed": "Couldn't join the meeting",
   "join.failedBody": "Something went wrong while connecting. Try again.",
-
   "error.offline": "You're offline.",
   "error.forbidden": "You don't have access.",
-
   "dialog.newTitle": "New meeting",
   "dialog.editTitle": "Edit meeting",
   "dialog.create": "Create meeting",
@@ -114,7 +106,6 @@
   "dialog.tagsHint": "Members of a shared tag can open the meeting too.",
   "dialog.tagsPlaceholder": "Add tags",
   "dialog.tagsFailed": "Couldn't load your tags. You can still type a new one.",
-  "dialog.newTag": "New tag",
   "dialog.tagFailed": "Couldn't create the tag “{name}”",
   "dialog.ttl": "The join link stays live for 48 hours.",
   "dialog.createFailed": "Couldn't create the meeting: {reason}",

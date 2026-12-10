@@ -132,5 +132,9 @@
   "newLook.loadFailed": "Couldn't load your sections",
   "newLook.none": "No sections have a new look yet.",
   "notify.open": "Open",
-  "people.search": "People"
+  "people.search": "People",
+  "tags.label": "Tags",
+  "tags.placeholder": "Add tags",
+  "tags.new": "New tag",
+  "tags.failed": "Couldn't load your tags. You can still type a new one."
 }
