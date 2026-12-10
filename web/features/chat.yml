@@ -2815,7 +2815,7 @@ items:
     status: done
     test: >-
       web/src/apps/chat/always/Dock.test.tsx › Dock › stays away on the chat page, on narrow screens
-      and while chat is switched off
+      and until it knows who is signed in
     detail: |-
       - On /chat, opening a dock window opens the chat in the page instead (__AIRD_CHAT_GOTO__)
         (chat-dock.js:590-597).

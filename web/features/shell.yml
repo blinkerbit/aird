@@ -301,7 +301,7 @@ items:
       - A
     status: doing
     test: "web/tests/shell/shell.test.tsx, tests/next/test_next_shell.py"
-    note: "One app with a manifest per section, served on old URLs per switch. The shared side panel remains."
+    note: "One app with a manifest per section, served on the sections' URLs. The shared side panel remains."
     detail: ", with a shared side panel. (New, A)"
   # Handed over by the Chat session (chat.yml / meet.yml point here).
   - id: shell.links.android-viewport
@@ -310,7 +310,7 @@ items:
     sources:
       - A
     status: doing
-    test: "tests/next/test_next_shell.py › test_old_page_until_switched_on"
+    test: "tests/next/test_next_shell.py › test_a_page_load_gets_the_page"
     note: "The old nav pins the chat page to the visual viewport on Android so the keyboard doesn't push it around; the shell's viewport has interactive-widget=resizes-content, so 100dvh follows the keyboard (e92bb98). Still to check on an Android phone (hardening)."
   - id: shell.fix.call-signal-assignment
     title: "Fix: socket call signals skip the voice_video check"
