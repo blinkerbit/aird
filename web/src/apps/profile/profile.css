@@ -1,0 +1,443 @@
+/* Profile: the settings frame (shell settings.css) plus a few things of its own.
+   Theme tokens only. The sign-in and error pages the server still renders take
+   their look from server-pages.css. */
+@import './server-pages.css';
+
+.profile-screen {
+  /* A value to copy: label, the value in mono, a copy button. */
+  .profile-copy-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 40rem;
+    padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-field);
+    transition: border-color var(--motion-instant) var(--ease-standard);
+
+    &:hover {
+      border-color: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+    }
+  }
+  .profile-copy-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 0;
+  }
+  .profile-copy-label {
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .profile-copy-value {
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
+  .profile-outcome {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.375rem;
+    margin: 0;
+    font-size: 0.8125rem;
+
+    & > .kit-icon {
+      flex-shrink: 0;
+      margin-top: 0.0625rem;
+    }
+  }
+  .profile-outcome-done {
+    color: var(--fg-success);
+  }
+
+  .profile-note {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+
+    & p {
+      margin: 0;
+    }
+  }
+
+  /* A form on one line (a field and a button), wrapping on phones. */
+  .profile-inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+
+    & > .kit-field {
+      flex: 1 1 16rem;
+      max-width: 26rem;
+    }
+  }
+  .profile-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-width: 26rem;
+
+    & > .settings-row-actions {
+      justify-content: flex-start;
+    }
+  }
+
+  .profile-link-row {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    font-size: 0.875rem;
+
+    & > span {
+      flex: 1;
+      min-width: 0;
+    }
+    & > .kit-icon {
+      color: var(--fg-muted);
+    }
+  }
+
+  /* Photo and colour. */
+  .profile-photo-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.25rem;
+  }
+  .profile-photo {
+    flex-shrink: 0;
+    width: 5.5rem;
+    height: 5.5rem;
+    border-radius: 999px;
+    background: var(--color-base-200);
+    box-shadow:
+      0 0 0 3px var(--color-base-100),
+      0 0 0 4px color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    object-fit: cover;
+  }
+  .profile-photo-actions {
+    display: flex;
+    flex: 1 1 14rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+
+    & > .settings-hint {
+      flex-basis: 100%;
+    }
+  }
+  .profile-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .profile-swatches-label {
+    flex-basis: 100%;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .profile-swatch {
+    display: inline-grid;
+    width: 2rem;
+    height: 2rem;
+    place-items: center;
+    border: 0;
+    border-radius: 999px;
+    background: var(--swatch);
+    box-shadow:
+      0 0 0 2px var(--color-base-100),
+      0 0 0 3px transparent;
+    color: #fff;
+    cursor: pointer;
+    transition:
+      transform var(--motion-instant) var(--ease-standard),
+      box-shadow var(--motion-instant) var(--ease-standard);
+
+    &:hover {
+      transform: scale(1.1);
+      box-shadow:
+        0 0 0 2px var(--color-base-100),
+        0 0 0 4px color-mix(in oklab, var(--swatch) 55%, transparent);
+    }
+    &:active {
+      transform: scale(0.95);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 3px;
+    }
+    &[aria-checked='true'] {
+      box-shadow:
+        0 0 0 2px var(--color-base-100),
+        0 0 0 4px var(--color-base-content);
+    }
+    &[aria-busy='true'] {
+      animation: profile-pulse 0.8s ease-in-out infinite alternate;
+    }
+  }
+
+  /* Facts about you. */
+  .profile-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.75rem 1.5rem;
+    margin: 0;
+
+    & dt {
+      color: var(--fg-muted);
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+    & dd {
+      margin: 0.125rem 0 0;
+      font-size: 0.9375rem;
+      overflow-wrap: anywhere;
+    }
+  }
+  .profile-badge {
+    display: inline-flex;
+    align-items: center;
+    margin-inline-start: 0.5rem;
+    padding: 0.0625rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    font-size: 0.75rem;
+    font-weight: 600;
+    vertical-align: middle;
+
+    dd > &:first-child {
+      margin-inline-start: 0;
+    }
+    &.is-admin,
+    &.is-current {
+      background: color-mix(in oklab, var(--color-primary) 16%, var(--color-base-100));
+      color: var(--fg-accent);
+    }
+  }
+  .profile-storage {
+    max-width: 30rem;
+  }
+  .profile-storage-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.375rem;
+    font-size: 0.8125rem;
+
+    & > span:last-child {
+      color: var(--fg-muted);
+    }
+  }
+  .profile-meter {
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+
+    & > span {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--color-success);
+      transition: width var(--motion-medium) var(--ease-standard);
+    }
+    &.is-high > span {
+      background: var(--color-warning);
+    }
+    &.is-full > span {
+      background: var(--color-error);
+    }
+  }
+
+  /* Sessions. */
+  .profile-sessions .settings-item {
+    & > .kit-icon {
+      flex-shrink: 0;
+      color: var(--fg-muted);
+    }
+    &.is-current > .kit-icon {
+      color: var(--fg-accent);
+    }
+  }
+  .profile-session-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    font-weight: 500;
+  }
+
+  /* An app password, shown once. */
+  .profile-secret {
+    border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 12%, transparent);
+    animation: profile-in var(--motion-medium) var(--ease-standard) both;
+
+    & .settings-card-head > .kit-icon {
+      color: var(--fg-accent);
+    }
+    & .profile-copy-value {
+      font-size: 1rem;
+      letter-spacing: 0.04em;
+    }
+  }
+
+  .profile-quiet-times {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem;
+
+    & > .kit-field {
+      flex: 0 1 10rem;
+    }
+    & > .settings-hint {
+      flex-basis: 100%;
+    }
+  }
+
+  /* Themes, as small previews in each theme's own colours. */
+  .profile-themes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.75rem;
+  }
+  .profile-theme {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    color: inherit;
+    font-size: 0.8125rem;
+    text-align: start;
+    cursor: pointer;
+    transition:
+      border-color var(--motion-instant) var(--ease-standard),
+      transform var(--motion-instant) var(--ease-standard),
+      box-shadow var(--motion-instant) var(--ease-standard);
+
+    &:hover {
+      border-color: color-mix(in oklab, var(--color-base-content) 28%, transparent);
+      transform: translateY(-1px);
+    }
+    &:active {
+      transform: translateY(0) scale(0.98);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+    &.is-current {
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-primary) 30%, transparent);
+    }
+  }
+  .profile-theme-preview {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    height: 3.5rem;
+    padding: 0.375rem;
+    overflow: hidden;
+    border-radius: var(--radius-field);
+    background: var(--color-base-200);
+  }
+  .profile-theme-bar {
+    height: 0.5rem;
+    border-radius: 999px;
+    background: var(--color-primary);
+  }
+  .profile-theme-line {
+    height: 0.375rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+
+    &.is-short {
+      width: 60%;
+    }
+  }
+  .profile-theme-dot {
+    position: absolute;
+    right: 0.375rem;
+    bottom: 0.375rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: 999px;
+    background: var(--color-secondary);
+  }
+  .profile-theme-name {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-weight: 500;
+  }
+}
+
+/* The crop dialog shows outside the screen (in the top layer). */
+.profile-crop {
+  position: relative;
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+  touch-action: none;
+  user-select: none;
+}
+.profile-crop-image {
+  display: block;
+  max-width: min(100%, 26rem);
+  max-height: 60vh;
+  border-radius: var(--radius-field);
+}
+.profile-crop-box {
+  position: absolute;
+  border: 2px solid #fff;
+  border-radius: 2px;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.5);
+  cursor: move;
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+.profile-crop-handle {
+  position: absolute;
+  right: -0.5rem;
+  bottom: -0.5rem;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--color-primary);
+  border-radius: 999px;
+  background: #fff;
+  cursor: nwse-resize;
+}
+
+@keyframes profile-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+@keyframes profile-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.25rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-screen .profile-swatch,
+  .profile-screen .profile-theme,
+  .profile-screen .profile-secret {
+    transition: none;
+    animation: none;
+  }
+}

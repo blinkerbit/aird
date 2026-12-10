@@ -1,139 +1,132 @@
+{#
+  /shared/<id>/verify (TokenVerificationHandler in aird/handlers/share_handlers.py):
+  a share protected by a secret token asks for it. Behaviour as before: POST
+  /shared/<id>/verify with JSON {token}; on success the token is kept for this
+  tab (sessionStorage share_token_<id>) and as a cookie for an hour, and the
+  share opens. The share id comes from the URL.
+#}
+{% from aird.next.account.pages import head_tags, logo, page_script %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   {% include '_theme_early.html' %}
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
-  <title>Secure share access · Aird</title>
+  <link rel="icon" href="{{ static_url('favicon.png') }}" type="image/png" />
+  {% raw head_tags(handler) %}
+  <title>Open a protected share · Aird</title>
 </head>
-<body class="min-h-screen flex items-center justify-center p-6 bg-base-200">
-  <div class="w-full max-w-md animate-fade-in-up">
-    <div class="card bg-base-100 shadow-2xl border border-base-300">
-      <div class="card-body">
-        <div class="text-center mb-4">
-          <div class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-primary/10 text-primary text-2xl mb-3">🔒</div>
-          <h1 class="aird-page-title aird-page-title--sm">Secure share access</h1>
-          <p class="aird-page-lead">Enter the secret token to access this shared content</p>
-        </div>
+<body class="auth-page">
+  <main class="auth-card" aria-labelledby="auth-title">
+    {% raw logo(handler) %}
+    <div class="auth-head">
+      <span class="auth-badge" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </span>
+      <h1 class="auth-title" id="auth-title">This share is protected</h1>
+      <p class="auth-lead">Enter the secret token the person who shared it gave you.</p>
+    </div>
 
-        <!-- Outer wrappers stay plain + hidden so DaisyUI .alert never fights Tailwind .hidden (empty colored bars). -->
-        <div id="errorMessage" class="mb-3 hidden" role="alert">
-          <div class="alert alert-error shadow-sm flex flex-row items-start gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" /></svg>
-            <span id="errorMessageText"></span>
-          </div>
-        </div>
-        <output id="infoMessage" class="mb-3 hidden block w-full" aria-live="polite">
-          <div class="alert alert-info shadow-sm flex flex-row items-start gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="h-5 w-5 shrink-0 stroke-current"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-            <span id="infoMessageText"></span>
-          </div>
-        </output>
+    <p id="token-error" class="auth-alert auth-alert-error" role="alert" hidden></p>
+    <p id="token-info" class="auth-alert" role="status" aria-live="polite" hidden></p>
 
-        <form id="tokenForm" class="space-y-4">
-          <div class="form-control">
-            <label class="label" for="token"><span class="label-text font-semibold">Secret token</span></label>
-            <input class="input input-bordered w-full" type="text" id="token" name="token"
-              placeholder="Paste the secret token" required autocomplete="off">
-          </div>
-          <button type="submit" class="btn btn-primary btn-block" id="submitBtn">Access share</button>
-        </form>
-
-        <div class="text-center mt-4">
-          <a href="/" class="text-xs text-base-content/40 hover:text-base-content/60">← Back to home</a>
+    <form id="token-form" class="auth-form" novalidate>
+      <div class="auth-field">
+        <label class="auth-label" for="token">Secret token</label>
+        <div class="auth-input">
+          <input type="text" id="token" name="token" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+          <button type="button" class="auth-inline-btn" data-paste="token">Paste</button>
         </div>
       </div>
-    </div>
-  </div>
+      <button type="submit" class="btn btn-primary auth-submit" id="token-submit">Open the share</button>
+    </form>
+    <p class="auth-foot"><a href="/">Back to Aird</a></p>
+  </main>
 
+  {% raw page_script(handler) %}
   <script nonce="{{ csp_nonce }}">
-    const form = document.getElementById('tokenForm');
-    const tokenInput = document.getElementById('token');
-    const submitBtn = document.getElementById('submitBtn');
-    const errorMessage = document.getElementById('errorMessage');
-    const errorMessageText = document.getElementById('errorMessageText');
-    const infoMessage = document.getElementById('infoMessage');
-    const infoMessageText = document.getElementById('infoMessageText');
+  (function () {
+    'use strict';
+    var form = document.getElementById('token-form');
+    var field = document.getElementById('token');
+    var submit = document.getElementById('token-submit');
+    var problem = document.getElementById('token-error');
+    var info = document.getElementById('token-info');
+    var parts = globalThis.location.pathname.split('/');
+    var shareId = parts[parts.length - 2];
+    var key = 'share_token_' + shareId;
 
-    const pathParts = globalThis.location.pathname.split('/');
-    const shareId = pathParts[pathParts.length - 2];
-
-    form.addEventListener('submit', async function (e) {
-      e.preventDefault();
-      const token = tokenInput.value.trim();
-      if (!token) { showError('Please enter a secret token'); return; }
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'Verifying…';
-      try {
-        const response = await fetch(`/shared/${shareId}/verify`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: token })
+    function showError(text) {
+      problem.textContent = text;
+      problem.hidden = false;
+      info.hidden = true;
+      field.setAttribute('aria-invalid', 'true');
+      field.focus();
+    }
+    function showInfo(text) {
+      info.textContent = text;
+      info.hidden = false;
+      problem.hidden = true;
+    }
+    function busy(on) {
+      submit.disabled = on;
+      if (on) submit.setAttribute('aria-busy', 'true'); else submit.removeAttribute('aria-busy');
+      submit.textContent = on ? 'Checking…' : 'Open the share';
+    }
+    function keep(token) {
+      try { sessionStorage.setItem(key, token); } catch (e) { /* private mode */ }
+      var secure = globalThis.location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = key + '=' + token + '; path=/; max-age=3600; SameSite=Lax' + secure;
+    }
+    function forget() {
+      try { sessionStorage.removeItem(key); } catch (e) { /* private mode */ }
+      document.cookie = key + '=; path=/; max-age=0';
+    }
+    function open(token) {
+      keep(token);
+      return fetch('/shared/' + shareId, { method: 'GET', headers: { Authorization: 'Bearer ' + token } })
+        .then(function (response) {
+          if (response.ok && !response.redirected) {
+            globalThis.location.href = '/shared/' + shareId;
+            return;
+          }
+          forget();
+          showError('That token is wrong or has expired. Ask for the current one.');
+        }, function () {
+          showError('Aird could not be reached. Check your connection and try again.');
         });
-        const data = await response.json();
-        if (response.ok) { setAuthToken(token); accessShareWithToken(shareId, token); }
-        else { showError(data.error || 'Invalid token'); }
-      } catch (netErr) {
-        console.debug('Token verify request failed', netErr);
-        showError('Network error. Please try again.');
-      }
-      finally { submitBtn.disabled = false; submitBtn.textContent = 'Access share'; }
+    }
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var token = field.value.trim();
+      if (!token) { showError('Enter the secret token.'); return; }
+      field.removeAttribute('aria-invalid');
+      busy(true);
+      fetch('/shared/' + shareId + '/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: token }),
+      })
+        .then(function (response) {
+          return response.json().catch(function () { return {}; }).then(function (data) {
+            if (response.ok) return open(token);
+            if (response.status === 429) showError('Too many tries. Wait a few minutes, then try again.');
+            else showError(data.error || 'That token is not right.');
+          });
+        }, function () {
+          showError('Aird could not be reached. Check your connection and try again.');
+        })
+        .then(function () { busy(false); });
     });
 
-    function showError(message) {
-      errorMessageText.textContent = message;
-      errorMessage.classList.remove('hidden');
-      infoMessage.classList.add('hidden');
+    var saved = null;
+    try { saved = sessionStorage.getItem(key); } catch (e) { /* private mode */ }
+    if (saved) {
+      showInfo('You already have the token for this share. Opening it…');
+      setTimeout(function () { open(saved); }, 600);
     }
-    function showInfo(message) {
-      infoMessageText.textContent = message;
-      infoMessage.classList.remove('hidden');
-      errorMessage.classList.add('hidden');
-    }
-
-    let currentAuthToken = null;
-    function getAuthToken() {
-      if (!currentAuthToken) {
-        currentAuthToken = sessionStorage.getItem(`share_token_${shareId}`);
-      }
-      return currentAuthToken;
-    }
-    function setAuthToken(token) {
-      currentAuthToken = token;
-      sessionStorage.setItem(`share_token_${shareId}`, token);
-      const secureAttr = globalThis.location.protocol === 'https:' ? '; Secure' : '';
-      document.cookie = `share_token_${shareId}=${token}; path=/; max-age=3600; SameSite=Lax${secureAttr}`;
-    }
-    async function fetchWithAuth(url, options = {}) {
-      const token = getAuthToken();
-      const merged = { ...options };
-      if (token) {
-        merged.headers = { ...merged.headers, Authorization: `Bearer ${token}` };
-      }
-      return fetch(url, merged);
-    }
-    async function accessShareWithToken(sid, token) {
-      try {
-        setAuthToken(token);
-        const response = await fetchWithAuth(`/shared/${sid}`, { method: 'GET' });
-        if (response.ok && !response.redirected) {
-          globalThis.location.href = `/shared/${sid}`;
-        } else {
-          sessionStorage.removeItem(`share_token_${sid}`);
-          currentAuthToken = null;
-          document.cookie = `share_token_${sid}=; path=/; max-age=0`;
-          showError('Token is invalid or expired. Please enter the current token.');
-        }
-      } catch (err) {
-        console.debug('accessShareWithToken failed', err);
-        showError('Network error accessing share');
-      }
-    }
-
-    const existingToken = sessionStorage.getItem(`share_token_${shareId}`);
-    if (existingToken) { showInfo('You already have access to this share. Redirecting…'); setTimeout(() => accessShareWithToken(shareId, existingToken), 800); }
+  })();
   </script>
-  <script src="{{ static_url('js/theme.js') }}"></script>
 </body>
 </html>
