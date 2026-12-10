@@ -5,7 +5,7 @@
  * Enhanced Secure Chat in `chat-secret.js`) share base64url-tolerant
  * encoding plus P-256 ECDH key handling. The HKDF domain-separation
  * strings stay in the callers on purpose: each flavor must derive
- * different keys. Classic scripts use these via `globalThis.AirdCore`.
+ * different keys.
  */
 
 /** Standard base64 encode of an ArrayBuffer or Uint8Array. */

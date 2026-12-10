@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { placeNearAnchor } from '/static/js/core/anchor.js';
-import { copyToClipboard } from '/static/js/core/clipboard.js';
 import { showDialog, cancelActiveDialog } from '/static/js/core/dialog.js';
 import { escapeCssAttrValue, escapeHtml, queryByDataFileId } from '/static/js/core/dom-safe.js';
 import { formatBytes } from '/static/js/core/format.js';
@@ -59,44 +57,6 @@ describe('xsrf and apiFetch', () => {
     await apiFetch('/api/y', { headers: { 'X-XSRFToken': 'own' } });
     expect(fetchMock.mock.calls[0][1].headers.get('X-XSRFToken')).toBe('tok');
     expect(fetchMock.mock.calls[1][1].headers.get('X-XSRFToken')).toBe('own');
-  });
-});
-
-describe('copyToClipboard', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('flashes the button only after a successful write', async () => {
-    vi.useFakeTimers();
-    const writeText = vi.fn(async () => {});
-    vi.stubGlobal('navigator', { clipboard: { writeText } });
-    const btn = document.createElement('button');
-    btn.textContent = 'Copy';
-    await expect(copyToClipboard('path', btn)).resolves.toBe(true);
-    expect(writeText).toHaveBeenCalledWith('path');
-    expect(btn.textContent).toBe('Copied!');
-    vi.advanceTimersByTime(1500);
-    expect(btn.textContent).toBe('Copy');
-    vi.useRealTimers();
-  });
-
-  it('flashes a label span and leaves the icon in place', async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async () => {}) } });
-    const btn = document.createElement('button');
-    btn.innerHTML = '<svg></svg><span data-btn-label>Copy</span>';
-    await expect(copyToClipboard('path', btn)).resolves.toBe(true);
-    expect(btn.querySelector('svg')).not.toBeNull();
-    expect(btn.querySelector('[data-btn-label]').textContent).toBe('Copied!');
-    vi.advanceTimersByTime(1500);
-    expect(btn.querySelector('[data-btn-label]').textContent).toBe('Copy');
-    vi.useRealTimers();
-  });
-
-  it('reports failure when the clipboard is missing', async () => {
-    vi.stubGlobal('navigator', {});
-    const onDone = vi.fn();
-    await expect(copyToClipboard('x', { onDone })).resolves.toBe(false);
-    expect(onDone).toHaveBeenCalledWith(false);
   });
 });
 

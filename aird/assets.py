@@ -1,8 +1,8 @@
 """Content hashes for static files.
 
 Tornado's static handler versions a file with SHA-512 of its bytes. Templates,
-the import map, and the service worker all use that same digest so a cached
-response is the current file.
+the import map, and the service worker (through ``/api/static-manifest``) all
+use that same digest so a cached response is the current file.
 """
 
 from __future__ import annotations
@@ -30,75 +30,16 @@ _HASHED_SUFFIXES = {
 }
 _SKIP = {"js/sw.js"}
 #: The new web app (web/, built into static/app) names files by content hash and
-#: has its own manifest, so the old UI's index and import map leave it out.
+#: has its own manifest, so this index and the import map leave it out.
 _SKIP_PREFIXES = ("app/",)
 _MODULE_SUFFIXES = {".js", ".mjs"}
-_WORKER_KEYS = (
-    "js/transfer-engine/worker.js",
-    "js/transfer-engine/compress-worker.js",
-)
-_WARM_EXACT = (
-    "css/app.css",
-    "css/chat.css",
-    "css/collab.css",
-    "css/gitlab.css",
-    "favicon.png",
-    "img/logo-icon.png",
-    "img/apple-touch-icon.png",
-    "img/pwa-icon-192.png",
-    "img/pwa-icon-512.png",
-    "js/aird-core.js",
-    "js/theme.js",
-    "js/transfer-tracker.js",
-    "js/pwa.js",
-    "js/common/command-palette.js",
-    "js/common/context-menu.js",
-    "js/feature-flags-live.js",
-    "js/chat-ws.js",
-    "js/chat-e2e.js",
-    "js/chat-notify.js",
-    "js/chat-attach.js",
-    "js/chat-secret.js",
-    "js/chat-key-backup.js",
-    "js/collab-ui.js",
-    "js/collab-api.js",
-    "js/chat-collab-quick.js",
-    "js/chat-collab-mentions.js",
-    "js/runtime-config.js",
-    "js/transfer-background.js",
-    "js/file-transfer-http.js",
-    "js/file-transfer-ws.js",
-    "js/transfer-manager.js",
-    "js/download-manager.js",
-    "js/folder-size-scan.js",
-    "js/components/folder-picker.js",
-    "js/webauthn.js",
-    "js/pages/chat.js",
-    "js/pages/super-search.js",
-    "js/pages/polls.js",
-    "js/pages/lists.js",
-    "js/pages/meet.js",
-    "js/pages/meet-join.js",
-    "js/pages/p2p-page.js",
-    "js/share/app.js",
-    "js/vendor/qrcode-browser.js",
-    "js/vendor/fflate.js",
-)
-_WARM_PREFIXES = (
-    "fonts/",
-    "js/browse/",
-    "js/onedrive-fe/",
-    "js/core/",
-    "js/transfer-engine/",
-)
+
 
 @dataclass(frozen=True)
 class _Index:
     files: dict[str, str]
     build_id: str
     import_map_json: str
-    worker_json: str
-    warm: list[str]
     fonts: dict[str, str]
 
 
@@ -181,26 +122,15 @@ def _build() -> _Index:
         if Path(rel).suffix.lower() in _MODULE_SUFFIXES
     }
     import_map_json = json.dumps({"imports": imports}, separators=(",", ":")).replace("<", "\\u003c")
-    workers = {
-        rel: f"/static/{rel}?v={files[rel]}"
-        for rel in _WORKER_KEYS
-        if rel in files
+    fonts = {
+        f"/static/{rel}": digest
+        for rel, digest in files.items()
+        if rel.startswith("fonts/") and Path(rel).suffix.lower() in {".woff", ".woff2"}
     }
-    worker_json = json.dumps(workers, separators=(",", ":")).replace("<", "\\u003c")
-    warm: list[str] = []
-    fonts: dict[str, str] = {}
-    for rel, digest in files.items():
-        if rel.startswith("fonts/") and Path(rel).suffix.lower() in {".woff", ".woff2"}:
-            fonts[f"/static/{rel}"] = digest
-        if rel in _WARM_EXACT or rel.startswith(_WARM_PREFIXES):
-            warm.append(f"/static/{rel}?v={digest}")
-    warm.sort()
     return _Index(
         files=files,
         build_id=build_id,
         import_map_json=import_map_json,
-        worker_json=worker_json,
-        warm=warm,
         fonts=fonts,
     )
 
@@ -240,12 +170,12 @@ def static_url(path: str) -> str:
 
 
 def manifest_payload() -> dict[str, object]:
+    """``/api/static-manifest``: what the service worker prunes its cache by."""
     index = get_index()
     return {
         "build": index.build_id,
         "files": index.files,
         "fonts": index.fonts,
-        "warm": index.warm,
     }
 
 
@@ -255,5 +185,8 @@ def template_assets() -> dict[str, object]:
         "static_url": static_url,
         "asset_build_id": index.build_id,
         "asset_import_map_json": index.import_map_json,
-        "asset_worker_json": index.worker_json,
+        # Nothing reads globalThis.__AIRD_ASSETS any more (the old UI's transfer
+        # workers did), but _theme_early.html still writes it; drop this with
+        # that line.
+        "asset_worker_json": "{}",
     }

@@ -9,8 +9,6 @@ import glob
 # --- Configuration ---
 PACKAGE_NAME = "aird"
 SETUP_FILE = "setup.py"
-SRC_CSS = "src/input.css"
-DIST_CSS = "aird/static/css/app.css"
 DEPLOY_HOST = os.environ.get("AIRD_DEPLOY_HOST", "ubuntu@u")
 DEPLOY_DIR = os.environ.get("AIRD_DEPLOY_DIR", "/opt/aird")
 DEPLOY_VENV = os.environ.get("AIRD_DEPLOY_VENV", "/opt/aird/.venv")
@@ -78,31 +76,19 @@ def clean():
                 shutil.rmtree(os.path.join(root, d))
 
 
-def build_css():
-    """Compile Tailwind CSS."""
+def install_node_tools():
+    """Install the Node tools the package build needs (scripts/build_frontend.py)."""
     if os.path.exists("package.json"):
-        print("Building Tailwind CSS...")
+        print("Installing Node build tools...")
         run_command(["npm", "install"])
-        run_command(["npm", "run", "css:build"])
     else:
-        print("Warning: package.json not found, skipping CSS build.")
-
-
-def build_js():
-    """Bundle share UI (esbuild output is not committed; see .gitignore)."""
-    if os.path.exists("package.json"):
-        print("Building share JS bundle...")
-        run_command(["npm", "install"])
-        run_command(["npm", "run", "js:share"])
-    else:
-        print("Warning: package.json not found, skipping JS bundle.")
+        print("Warning: package.json not found, skipping the Node install.")
 
 
 def build():
     """Build the Python package binaries."""
     clean()
-    build_css()
-    build_js()
+    install_node_tools()
     if run_shell_command_checked(["uv", "build"]):
         return
     if (
@@ -301,7 +287,7 @@ def main():
     subparsers = parser.add_subparsers(dest="command")
 
     subparsers.add_parser("clean", help="Clean build artifacts")
-    subparsers.add_parser("build", help="Compile CSS and build binaries")
+    subparsers.add_parser("build", help="Build the web app and the package")
     subparsers.add_parser("install", help="Build and install the package")
     subparsers.add_parser("lint", help="Run linting")
 

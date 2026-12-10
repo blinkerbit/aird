@@ -1,9 +1,9 @@
 /**
- * One transfer scheduler for the main thread and the upload worker.
+ * One transfer scheduler for the classic transfer scripts.
  *
- * Loaded with a plain script tag before `file-transfer-http.js`, and via
- * `importScripts` before `worker-lib.js`. No imports: a Worker cannot load
- * ES modules through importScripts.
+ * The web app loads it before `file-transfer-http.js`
+ * (web/src/lib/legacy/transfers/engine.ts). Like those scripts it has no
+ * imports and puts its API on a global.
  */
 (function (global) {
   'use strict';
@@ -142,7 +142,7 @@
   }
 
   /**
-   * Parallel chunk pump shared by ranged HTTP upload and the worker upload.
+   * Parallel chunk pump for ranged HTTP upload.
    * The caller owns the session and the PUT. This owns the in-flight cap,
    * the settle promise, and the retry-or-fail branch.
    */

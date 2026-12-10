@@ -1,4 +1,4 @@
-// Web push on this device, as the old Profile page set it up (static/js/pwa.js):
+// Web push on this device, as the old Profile page set it up:
 // the browser's permission, a PushSubscription for the server's VAPID key, and
 // /api/pwa/push-subscribe. Pushes then follow the person's quiet hours and each
 // section's own notification settings.

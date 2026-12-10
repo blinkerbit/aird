@@ -19,7 +19,7 @@ own, through a per-person switch (`ui_next`), and can be switched back on its ow
 | `src/actions/`, `src/query/` | One definition per action; the one query language. |
 | `src/shell/` | Router, layouts, side panel, toasts, settings, translations. Sections use `@shell` only. |
 | `src/lib/` | Small shared helpers. `lib/legacy/` wraps the kept engines in `aird/static/js/`. |
-| `src/styles/` | `app.css` (imports `src/themes.css`, shared with the old UI) and `tokens.css`. |
+| `src/styles/` | `app.css` (imports `src/themes.css`) and `tokens.css`. |
 | `src/apps/<id>/` | One section: `manifest.ts`, screens, `i18n/en.json`, `<id>.css`, tests. |
 | `src/public/<id>/` | Small entry points for pages guests open (booking, P2P, list previews). |
 | `features/<id>.yml` | Every feature a section owes, its status and the test that proves it. |

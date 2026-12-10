@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Build the generated frontend bundles served from ``aird/static``.
+"""Build the generated frontend served from ``aird/static``.
 
-Bundles (``aird-core.js``, ``share/app.js``, and the new web app under
-``aird/static/app/`` built from ``web/``) are build artifacts, not source:
-they are git-ignored and regenerated here so that ``pip install .``,
-``python -m build``, and the PyPI release all ship working assets without
-requiring committed bundles. Also runnable directly::
+The web app under ``aird/static/app/``, built from ``web/``, is a build
+artifact, not source: it is git-ignored and regenerated here so that
+``pip install .``, ``python -m build``, and the PyPI release all ship working
+assets without requiring a committed build. Also runnable directly::
 
     python scripts/build_frontend.py
 
 Fails closed when Node/npm or the esbuild install is missing: shipping a
-wheel without the bundles the templates reference would be worse than a
-loud build error.
+wheel without the web app the pages load would be worse than a loud build
+error.
 """
 
 from __future__ import annotations
@@ -26,9 +25,6 @@ ROOT = Path(__file__).resolve().parents[1]
 # (node build script, output it must produce). Deliberately npm-free: only
 # `node` plus the vendored node_modules tree are required.
 BUNDLES = (
-    ("scripts/gen-core-shim.mjs", ROOT / "aird/static/js/core/shim.js"),
-    ("scripts/build-core.mjs", ROOT / "aird/static/js/aird-core.js"),
-    ("scripts/build-share.mjs", ROOT / "aird/static/js/share/app.js"),
     ("scripts/build-web.mjs", ROOT / "aird/static/app/manifest.json"),
 )
 
@@ -71,7 +67,7 @@ def main() -> int:
     if node is None:
         print(
             "build_frontend: node not found on PATH; install Node.js to build "
-            "the aird frontend bundles (aird-core.js, share/app.js).",
+            "the aird web app (aird/static/app).",
             file=sys.stderr,
         )
         return 1

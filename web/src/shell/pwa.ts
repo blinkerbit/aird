@@ -1,6 +1,6 @@
-// The service worker (/sw.js, shared with the old pages; see
-// aird/static/js/sw.js). The new app registers it too, follows its
-// "open this page" messages, and clears its cached pages on sign-out.
+// The service worker (/sw.js; see aird/static/js/sw.js). The app registers
+// it, follows its "open this page" messages, and clears its cached pages on
+// sign-out.
 import { isBusy } from '@lib/busy';
 import { navigate } from './state';
 

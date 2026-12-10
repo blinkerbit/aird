@@ -1,5 +1,6 @@
 // The service worker's parts for the new web app: its hashed files, the one
-// cached copy of its page, and PushPayloadV2 notifications with buttons.
+// cached copy of its page, its caches across updates, and PushPayloadV2
+// notifications with buttons.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ORIGIN = globalThis.location.origin;
@@ -139,7 +140,7 @@ describe('new app files and page', () => {
     expect(await (await fetchEvent(navigation('/chat'))).text()).toBe('new app');
     expect(await (await fetchEvent(navigation('/next'))).text()).toBe('new app');
     expect(await (await fetchEvent(navigation('/files/'))).type).toBe('error');
-    const pages = await caches.open('aird-pages-v1');
+    const pages = await caches.open('aird-pages-v2');
     expect([...pages.store.keys()]).toEqual([`${ORIGIN}/__aird/next-shell`]);
   });
 
@@ -167,6 +168,45 @@ describe('new app files and page', () => {
     await waitFor({ origin: ORIGIN, data: { type: 'aird-clear-pages' } }, 'message');
     fetchMock.mockRejectedValue(new TypeError('offline'));
     expect(await (await fetchEvent(navigation('/next'))).type).toBe('error');
+  });
+});
+
+describe('caches across updates', () => {
+  it('forgets the old UI\'s cached pages when a new worker takes over', async () => {
+    await (await caches.open('aird-pages-v1')).put(`${ORIGIN}/files/`, page('old files page'));
+    await caches.open('aird-static-v6');
+    await caches.open('aird-app-v1');
+    await waitFor({}, 'activate');
+    expect(await caches.keys()).toEqual(['aird-static-v6', 'aird-app-v1']);
+    expect(globalThis.clients.claim).toHaveBeenCalled();
+  });
+
+  it('prunes static copies the manifest no longer names when it loads the manifest', async () => {
+    const statics = await caches.open('aird-static-v6');
+    await statics.put(`${ORIGIN}/static/js/chat-ws.js?v=old`, page('old socket code'));
+    await statics.put(`${ORIGIN}/static/js/chat-ws.js?v=new`, page('socket code'));
+    await statics.put(`${ORIGIN}/static/fonts/a.woff2`, page('font a', { 'X-Aird-Hash': 'a-old' }));
+    await statics.put(`${ORIGIN}/static/fonts/b.woff2`, page('font b', { 'X-Aird-Hash': 'b1' }));
+    await statics.put(`${ORIGIN}/static/pwa-shell.html`, page('offline page'));
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input?.url ?? input);
+      if (!url.endsWith('/api/static-manifest')) throw new TypeError(`unexpected fetch of ${url}`);
+      return new Response(JSON.stringify({
+        build: 'b2',
+        files: { 'js/chat-ws.js': 'new', 'fonts/a.woff2': 'a1', 'fonts/b.woff2': 'b1' },
+        fonts: { '/static/fonts/a.woff2': 'a1', '/static/fonts/b.woff2': 'b1' },
+      }));
+    });
+
+    // A font is what loads the manifest.
+    const font = { url: `${ORIGIN}/static/fonts/b.woff2`, method: 'GET', mode: 'cors', headers: new Headers() };
+    expect(await (await fetchEvent(font)).text()).toBe('font b');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect([...statics.store.keys()]).toEqual([
+      `${ORIGIN}/static/js/chat-ws.js?v=new`,
+      `${ORIGIN}/static/fonts/b.woff2`,
+      `${ORIGIN}/static/pwa-shell.html`,
+    ]);
   });
 });
 

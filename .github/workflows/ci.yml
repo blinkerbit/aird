@@ -223,10 +223,9 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
 
-      - name: Build frontend bundles
-        run: |
-          npm ci --ignore-scripts
-          npm run js:build
+      # The sdist/wheel build runs scripts/build_frontend.py, which needs these.
+      - name: Install frontend build tools
+        run: npm ci --ignore-scripts
 
       - name: Build sdist + wheel
         run: |

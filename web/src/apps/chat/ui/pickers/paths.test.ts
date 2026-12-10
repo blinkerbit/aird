@@ -11,7 +11,7 @@ import {
   trimBrowsePath,
 } from './paths';
 
-describe('path rules (as chat-attach.js)', () => {
+describe('path rules (as the old chat page)', () => {
   it('trims and normalises relative paths', () => {
     expect(trimBrowsePath('  \\docs\\a\\ ')).toBe('docs/a');
     expect(normalizeRel('/a/./b/../c/')).toBe('a/c');

@@ -1,6 +1,6 @@
 // Path rules for attaching files from the person's Aird, ported from the old
-// page (chat-attach.js) so typed and picked paths behave the same. Pure: no
-// DOM, no network.
+// chat page so typed and picked paths behave the same. Pure: no DOM, no
+// network.
 
 /** One entry of a folder listing (GET /api/files/<folder>). */
 export interface FolderEntry {

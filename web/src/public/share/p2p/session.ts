@@ -2,7 +2,7 @@
 // the two sides' connection details to each other over /p2p/signal
 // (aird/next/share/p2p.py); the files go over a WebRTC data channel.
 //
-// The messages are the old /p2p page's (pages/p2p-page.js), so an old page and
+// The messages are the old /p2p page's, so an old page and
 // a new one still meet: create_room / join_room / offer / answer /
 // ice_candidate over the socket; on the channel "fileTransfer", file_list,
 // request_file {id}, start {id,name,size,mime}, 16 KiB binary chunks, end.

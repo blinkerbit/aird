@@ -8,7 +8,7 @@ describe('files shared into chat', () => {
     writeRaw('aird.chat.pendingAttach', null, 'session');
   });
 
-  it('normalises paths as chat-attach.js does', () => {
+  it('normalises paths as the old chat page did', () => {
     expect(normalizeRel('/a/./b/../c/')).toBe('a/c');
     expect(normalizeRel('a\\b')).toBe('a/b');
     expect(normalizeRel('../..')).toBe('');
