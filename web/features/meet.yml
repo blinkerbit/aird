@@ -1,0 +1,516 @@
+# Features owned by "meet".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: meet
+items:
+  - id: meet.hub.page
+    title: Meet hub page
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/meet.test.tsx › meet section › declares the hub and the join link, under the
+      meet plugin; web/src/apps/meet/MeetScreen.test.tsx › the list › shows each meeting as a link
+      with its status, and asks to pick one
+    detail: |-
+      - /meet: page "Meet · Aird" with a "Meet" heading, a "Start meeting" button, the meeting list
+        and a detail pane (templates/meet/index.html:11-28).
+      - Needs sign-in and the 'meet' flag, which is off by default; when off, the routes answer 404
+        {"error":"Meet disabled"}, and 403 when Meet is not assigned to you
+        (plugins/meet/handlers.py:51).
+  - id: meet.hub.list
+    title: Your meetings
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the list › shows each meeting as a link with its
+      status, and asks to pick one
+    detail: |-
+      - Each row shows the title, //slug and Live or Ended; the open meeting is highlighted
+        (pages/meet.js:16-31).
+      - GET /api/meet: newest first, at most 200, only meetings you may view
+        (plugins/meet/handlers.py:83).
+  - id: meet.hub.empty-states
+    title: Empty and error states
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the list › offers to start one when there are none;
+      web/src/apps/meet/MeetScreen.test.tsx › the list › says when the list could not load, and
+      tries again
+    detail: |-
+      - No meetings: "No meetings yet. Start one — the link stays live for 48 hours."
+        (pages/meet.js:18).
+      - The detail pane starts with "Start a meeting — link stays live for 48 hours." and shows
+        "Create or select a meeting." after a delete (templates/meet/index.html:28;
+        pages/meet.js:44).
+      - If loading fails, the error text shows in the detail pane (pages/meet.js:64).
+  - id: meet.hub.select
+    title: Open a meeting
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › shows its status, link
+      and people, and the organiser’s actions
+    detail: |-
+      - Clicking a row loads GET /api/meet/<id>, sets the URL to /meet?id=<id>, redraws the list and
+        shows the detail (pages/meet.js:33-48).
+      - The server answers 403 when the meeting is missing or not visible to you
+        (plugins/meet/handlers.py:147).
+  - id: meet.hub.start
+    title: Start a meeting
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the new and edit dialog › creates a private meeting:
+      the short name follows the title, people come from search
+    note: A New meeting button opens the dialog.
+    detail: |-
+      - "Start meeting" opens the New meeting dialog. After POST /api/meet the new meeting is
+        selected (pages/meet.js:56-62).
+  - id: meet.create.dialog
+    title: New meeting dialog
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the new and edit dialog › needs a title;
+      web/src/apps/meet/MeetScreen.test.tsx › the new and edit dialog › creates a private meeting:
+      the short name follows the title, people come from search
+    detail: |-
+      - "New meeting" with a "Create meeting" button. The title is required ("Add a title."),
+        placeholder "Team sync" (collab-ui.js:297-324).
+      - POST /api/meet {title, visibility, participants, slug, tag_ids} returns the meeting with
+        tag_ids and conversation_id (plugins/meet/handlers.py:100).
+  - id: meet.create.short-name
+    title: Short name
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/data/format.test.ts › short names › suggests one from the title and the
+      date, like the old dialog; web/src/apps/meet/MeetScreen.test.tsx › the new and edit dialog ›
+      keeps a short name the person typed
+    detail: |-
+      - Filled from the title (for example team-sync-dec10) until you edit it. Hint: "In chat, type
+        //name to mention this meeting." (collab-ui.js:105, 159-171).
+      - The server keeps a-z, 0-9 and "-", at most 40 characters, and always adds a random 4-hex
+        suffix (plugins/collab/slugs.py:19-36).
+  - id: meet.create.expiry
+    title: 48-hour link
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/data/format.test.ts › live state › is live until the organiser ends it or
+      its 48 hours pass
+    detail: |-
+      - The dialog notes "The join link stays live for 48 hours." (collab-ui.js:306).
+      - A meeting expires 48 h after it is created (plugins/collab/meet_db.py:14).
+  - id: meet.create.visibility
+    title: Who can open the link
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the new and edit dialog › creates a private meeting:
+      the short name follows the title, people come from search
+    detail: |-
+      - "Anyone signed in" (public) or "Only people you invite" (private) (collab-ui.js:180-189).
+  - id: meet.create.people
+    title: People who can open this
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the new and edit dialog › creates a private meeting:
+      the short name follows the title, people come from search
+    note: People are picked from search instead of typed.
+    detail: |-
+      - Usernames, comma separated (collab-ui.js:173-178).
+      - Stored for private meetings only, with the organiser added
+        (plugins/collab/meet_db.py:16-35).
+  - id: meet.create.tags
+    title: Tags
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the new and edit dialog › tags: picks one of yours or
+      makes a new one
+    detail: |-
+      - A tag picker in the dialog. People with read access to a tag can view the meeting; write
+        access lets them join (collab-ui.js:297-324; plugins/meet/handlers.py:61, 258).
+  - id: meet.create.calendar
+    title: Calendar event
+    from: server API
+    sources:
+      - A
+    status: done
+    test: tests/test_collab_plugins.py › test_recurring_meeting_is_copied_to_every_calendar
+    note: Server-side and unchanged; the new dialog posts the same fields.
+    detail: |-
+      - Creating, editing and ending a meeting syncs a 1-hour calendar event "Join: <link>" for the
+        organiser and for participants who have a mailbox (plugins/collab/meet_db.py:215;
+        mail/bridge.py:33-75).
+      - The event is removed when the meeting ends.
+  - id: meet.detail.summary
+    title: Meeting summary
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › shows its status, link
+      and people, and the organiser’s actions; web/src/apps/meet/data/format.test.ts › live state ›
+      says how long is left, rounded to hours
+    detail: |-
+      - The title, a Public or Private chip, an "Expires in ~Nh" chip ("Expired" in the last half
+        hour, "Ended" once ended) and the full join link (collab-ui.js:477-500;
+        collab-api.js:21-31).
+  - id: meet.detail.join
+    title: Join from the hub
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › joining from the hub › hands the session to the call
+      engine
+    note: Join starts the call in place.
+    detail: |-
+      - Shown only while the meeting is live; it opens /meet/<slug> (collab-ui.js:481).
+  - id: meet.detail.copy-link
+    title: Copy link
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › copies the link and
+      says so
+    detail: |-
+      - Copies the full join link to the clipboard (collab-ui.js:504).
+  - id: meet.detail.add-to-chat
+    title: Add to chat
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › adds the meeting to a
+      chat through chat’s action, when chat offers it; web/src/apps/chat/ui/dialogs/share.test.tsx ›
+      send to chat › links a meeting into each chat picked and resolves how many got it
+    detail: |-
+      - "Add to a chat" with a conversation picker sends POST /api/chat/conversations/<cid>/refs
+        {kind:'meet', id} (collab-ui.js:326-352, 519).
+      - Errors: "Chat is not available.", "Start a conversation before sharing." POST
+        /api/meet/<id>/share exists, but nothing calls it.
+  - id: meet.detail.edit
+    title: Edit a meeting
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the new and edit dialog › edits a meeting, keeping its
+      link when the short name is unchanged
+    detail: |-
+      - Organiser only. "Edit meeting" with "Save meeting" and the same fields, sent as PATCH
+        /api/meet/<id> (collab-ui.js:505-509).
+      - Anyone else gets 400 "Could not update meeting" (plugins/meet/handlers.py:174).
+  - id: meet.detail.end
+    title: End a meeting
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › ends a live meeting
+      after asking
+    detail: |-
+      - Organiser only, while live. DELETE /api/meet/<id> sets ended_at, and the detail reloads
+        (collab-ui.js:511-514; plugins/meet/handlers.py:221).
+      - The calendar event is removed.
+  - id: meet.detail.delete
+    title: Delete a meeting
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › deletes after a
+      warning, then goes back to the list
+    detail: |-
+      - Organiser only. Confirm "Delete this meeting? This cannot be undone." (collab-ui.js:384-388,
+        516-518).
+      - DELETE /api/meet/<id>/remove deletes the meeting and its chat; the URL goes back to /meet
+        (plugins/meet/handlers.py:244; pages/meet.js:41-44).
+  - id: meet.detail.chat
+    title: Meeting chat
+    from: Meet hub
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › opens the meeting chat
+    note: Meeting chat opens /chat?c=<id> instead of an embedded pane.
+    detail: |-
+      - Each meeting has its own group chat with a stable id (uuid5 'aird-meet:<id>')
+        (plugins/meet/handlers.py:20; plugins/chat/db.py:374).
+      - The detail view embeds that chat next to the summary as a chat pane (AirdChatDock.mountPane)
+        (collab-ui.js:497-502).
+      - Joining the call adds you to the chat.
+  - id: meet.detail.access
+    title: Who can see and join
+    from: server API
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › explains a refused join: not invited
+      (403), and checks the list again; web/src/apps/meet/MeetScreen.test.tsx › an open meeting
+      (/meet?id=…) › shows someone else’s ended meeting without Join or the organiser’s actions
+    note: The server's rules, unchanged.
+    detail: |-
+      - View: the organiser, anyone signed in for public meetings, listed participants, or people
+        with tag read access (plugins/meet/handlers.py:61).
+      - Join: the same people, but tag access must be write (plugins/meet/handlers.py:258).
+  - id: meet.join.page
+    title: Join page
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › shows the meeting, who organised it,
+      and Join while it is live; web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › says when no
+      meeting has that name for this person (the server answers 403)
+    detail: |-
+      - /meet/<slug> shows the page "<title> · Aird" with the title as its heading
+        (templates/meet/join.html:11-17).
+      - 404 "Not found" when the meeting is missing or you may not view it
+        (plugins/meet/handlers.py:60).
+  - id: meet.join.status
+    title: Live until, or ended
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › shows the meeting, who organised it,
+      and Join while it is live; web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › says when
+      the meeting is over, without Join
+    detail: |-
+      - "Live until <date and time>" (the first 16 characters of expires_at), or "This meeting has
+        ended or expired." (templates/meet/join.html:18).
+  - id: meet.join.back
+    title: Back to Meet
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › shows the meeting, who organised it,
+      and Join while it is live
+    detail: |-
+      - A "Back to Meet" link to /meet (templates/meet/join.html:20).
+  - id: meet.join.join
+    title: Join the call
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/data/join.test.ts › joinMeet › asks for a session and hands it to the call
+      engine, with video; web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › explains a refused
+      join: calls not set up (503)
+    detail: |-
+      - Shown only while live. POST /api/meet/<id>/token {} returns {url, token, room,
+        conversation_id}; the token lasts 6 h (pages/meet-join.js:8-15;
+        plugins/meet/handlers.py:272).
+      - It joins at once in video mode: no lobby and no device check.
+      - Errors: 503 "LiveKit not configured", 403, or 410 ("Not found", "Write access required to
+        join", "Meeting expired or ended").
+      - The token call also reopens an ended meeting (clears ended_at and extends an expired
+        deadline by 48 h), but the page offers Join only while live
+        (plugins/collab/meet_db.py:224-255).
+  - id: meet.join.signed-in-only
+    title: Signed-in people only
+    from: server API
+    sources:
+      - A
+    status: done
+    test: >-
+      e2e/meet/meet.spec.ts › a meeting from start to delete: hub, link, join refusal, edit, end
+    note: >-
+      Server-side and unchanged: every Meet route needs sign-in, and the new pages sit behind the
+      shell's sign-in.
+    detail: |-
+      - There is no guest access. Every Meet route needs a login, and "public" means any signed-in
+        user (plugins/meet/handlers.py:61).
+  - id: meet.room.call-screen
+    title: Meeting call screen
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/data/join.test.ts › joinMeet › asks for a session and hands it to the call
+      engine, with video; tests/js/golden/wire.golden.test.js › wire formats, as main has them ›
+      notices a dropped frame, key, handler, constant or storage name
+    note: The kept call engine draws the meeting call.
+    detail: |-
+      - The meeting uses the same call screen as chat calls (joinStandaloneCall): it is live at
+        once, with no ringing or call signalling (chat-calls.js:3747).
+      - All in-call controls from chat.calls apply: mute, camera, screen share, hand, reactions,
+        devices, picture quality, noise filter, backgrounds, minimise and chat.
+      - LiveKit room aird-meet-<id>; each join gets the identity <user>:<8 hex>.
+  - id: meet.room.title
+    title: Meeting title in the call status
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/data/join.test.ts › joinMeet › asks for a session and hands it to the call
+      engine, with video
+    detail: |-
+      - The status shows the meeting title while joining (chat-calls.js:3754).
+      - Once connected it is replaced by "Video call" (chat-calls.js:2894).
+  - id: meet.room.started-notice
+    title: Meeting started notice
+    from: server API
+    sources:
+      - A
+    status: done
+    test: tests/test_collab_plugins.py › test_meet_first_join_starts_again_after_end
+    note: Server-side and unchanged.
+    detail: |-
+      - The first join of a session sends a "Meeting started" notification and refreshes meeting
+        cards (plugins/meet/handlers.py:290-304).
+  - id: meet.room.chat
+    title: Meeting chat in the call
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › gives the call engine the
+      in-call chat on every page, not only /chat; web/src/apps/chat/always/call-chat.test.tsx › chat
+      during a call › renders the conversation into the overlay, moves when the engine asks, and
+      leaves when released
+    note: Chat's always-on layer gives the engine the in-call chat on Meet pages too.
+    detail: |-
+      - The meeting's chat is the call's in-call chat (conversation_id from the token call)
+        (chat-calls.js:3750).
+      - Today it opens empty on the Meet page (see meet.fix.in-call-chat-empty).
+  - id: meet.links.slug
+    title: "/meet/<slug> join link"
+    from: links and Android
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/data/format.test.ts › links › builds the absolute join link from join_path,
+      or from the short name; e2e/meet/meet.spec.ts › a meeting from start to delete: hub, link,
+      join refusal, edit, end
+    detail: |-
+      - The join link used by Copy link, chat cards, calendar events and join_path
+        (plugins/meet/handlers.py:60).
+  - id: meet.links.id-param
+    title: "/meet?id=<id>"
+    from: links and Android
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › shows its status, link
+      and people, and the organiser’s actions; e2e/meet/meet.spec.ts › a meeting from start to
+      delete: hub, link, join refusal, edit, end
+    detail: |-
+      - Opens the hub with that meeting selected. It is kept up to date with replaceState and
+        cleared on delete (pages/meet.js:8, 36, 43).
+  - id: meet.links.chat
+    title: Meetings in chat
+    from: links and Android
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/chat/data/collab.test.ts › collab tokens › starts a meeting from the composer,
+      links it to the chat and gives back its token; web/src/apps/chat/ui/Thread.test.tsx › Thread ›
+      shows poll, list and meeting cards with a link to each, and the Forwarded label
+    detail: |-
+      - //name in chat mentions or creates a meeting; the quick Meet button creates and pins one;
+        cards show Live or Ended and open /meet/<slug> (chat-collab-mentions.js:7;
+        chat-collab-quick.js:25; pages/chat.js:2125-2140).
+      - The chat side is tracked in chat.yml (chat.composer.quick-meet, chat.message.collab-card).
+  - id: meet.fix.double-encoded-call
+    title: "Fix: Meet page double-encodes call requests"
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/data/join.test.ts › the context the call engine gets › sends the engine’s
+      JSON bodies once, not as a string inside JSON
+    detail: |-
+      - meet-join.js gives the calls engine apiJson, which stringifies bodies itself, but the engine
+        passes bodies that are already strings (chat-calls.js:3104, 3521).
+      - The server's json.loads then returns a string and .get raises a 500, so 1:1 calls fail on
+        the Meet page after Join. The engine's callApi handles this but is dead code
+        (chat-calls.js:2958).
+  - id: meet.fix.in-call-chat-empty
+    title: "Fix: in-call chat is empty on the Meet page"
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › gives the call engine the
+      in-call chat on every page, not only /chat; web/src/apps/chat/always/call-chat.test.tsx › chat
+      during a call › renders the conversation into the overlay, moves when the engine asks, and
+      leaves when released
+    detail: |-
+      - The Meet page passes no mountCallChat, so the call's Chat panel opens empty
+        (chat-calls.js:3061; pages/meet-join.js:10).
+  - id: meet.fix.remove-notifies-early
+    title: "Fix: hard delete notifies before the permission check"
+    from: server API
+    sources:
+      - A
+    status: dropped
+    test: null
+    note: Outside chat's files (server code); reported to the foundation, unchanged here.
+    detail: |-
+      - DELETE /api/meet/<id>/remove calls notify_changed before checking that you are the
+        organiser, so a refused delete still sends a change event (plugins/meet/handlers.py:244).
+  - id: meet.fix.join-errors-silent
+    title: "Fix: Join shows nothing when it fails"
+    from: Meet join page
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › explains a refused join: calls not set
+      up (503); web/src/apps/meet/MeetScreen.test.tsx › joining from the hub › tells people the
+      meeting ended when the server refuses (410)
+    detail: |-
+      - The Join click has no error handling; a 403, 410 or 503 from the token call leaves the page
+        unchanged with no message (pages/meet-join.js:8-15).

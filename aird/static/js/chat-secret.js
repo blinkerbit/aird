@@ -1363,6 +1363,8 @@ import { armGif } from './gif-run.js';
   function failUser(message) {
     const text = String(message || 'Enhanced Secure Chat failed');
     status(text);
+    // New UI hook: it shows the failure itself instead of alert().
+    if (typeof global.__AIRD_ENHANCED_FAIL__ === 'function' && global.__AIRD_ENHANCED_FAIL__(text)) return;
     // List view may hide the status strip; surface it for PWA / Accept failures.
     try { global.alert(text); } catch (_) { /* */ }
   }
@@ -1375,7 +1377,13 @@ import { armGif } from './gif-run.js';
     saveStore();
   }
 
+  /** New UI hook: say a room, the status line or typing changed. Needs no DOM. */
+  function emitView(detail) {
+    try { global.dispatchEvent(new CustomEvent('aird:enhanced', { detail })); } catch (_) { /* */ }
+  }
+
   function status(text) {
+    emitView({ kind: 'status', text: String(text || '') });
     const el = document.getElementById('chatE2eStatus');
     if (!el) return;
     if (!text) {
@@ -1388,6 +1396,7 @@ import { armGif } from './gif-run.js';
   }
 
   function paintEnded() {
+    emitView({ kind: 'ended' });
     const header = document.getElementById('chatThreadHeader');
     const messages = document.getElementById('chatMessages');
     document.getElementById('chatComposer')?.classList.add('hidden');
@@ -1402,6 +1411,7 @@ import { armGif } from './gif-run.js';
   }
 
   function paint(room) {
+    emitView({ kind: 'room', roomId: String(room?.roomId || '') });
     const header = document.getElementById('chatThreadHeader');
     const messages = document.getElementById('chatMessages');
     const composer = document.getElementById('chatComposer');
@@ -2520,6 +2530,7 @@ import { armGif } from './gif-run.js';
   let typingTimer = null;
 
   function clearTyping() {
+    emitView({ kind: 'typing', roomId: '', from: '' });
     const el = document.getElementById('chatTypingStatus');
     if (el) {
       el.textContent = '';
@@ -2536,6 +2547,7 @@ import { armGif } from './gif-run.js';
     if (!msg?.room_id || viewing !== msg.room_id) return;
     const room = rooms.get(msg.room_id);
     const who = room?.peer || msg.from || 'They';
+    emitView({ kind: 'typing', roomId: String(msg.room_id), from: String(who) });
     const el = document.getElementById('chatTypingStatus');
     if (!el) return;
     el.textContent = `${who} is typing…`;
@@ -2677,7 +2689,89 @@ import { armGif } from './gif-run.js';
     }, true);
   }
 
+  /** New UI hook: one room as plain data, without keys. */
+  function roomView(room) {
+    if (!room) return null;
+    const now = Date.now();
+    return {
+      roomId: String(room.roomId || ''),
+      peer: String(room.peer || ''),
+      open: !!room.open,
+      requested: !!room.requested,
+      unread: Number(room.unread) || 0,
+      rtcLink: !!room._rtcLink,
+      messages: (room.messages || []).map((m) => {
+        const since = Number(m.sendingSince) || Number(m.at) || 0;
+        return {
+          id: String(m.id || ''),
+          mine: !!m.mine,
+          text: String(m.text || ''),
+          gif: m.gif || null,
+          at: Number(m.at) || 0,
+          status: String(m.status || ''),
+          stuck: isStuckSending(m, now),
+          stuckAt: m.mine && isPendingSend(m.status) && since ? since + STUCK_SEND_MS : 0,
+          replyId: String(m.replyId || ''),
+          quote: m.replyId ? (m.quote || quoteOf(findMsg(room, m.replyId)) || 'Message') : '',
+          edited: !!m.edited,
+          reactions: (m.reactions || []).map((r) => ({ emoji: String(r.emoji || ''), user: String(r.user || '') })),
+          attachments: (m.attachments || []).map((a) => ({
+            name: String(a.n || ''),
+            mime: String(a.m || ''),
+            url: String(a.url || ''),
+            pending: !!a.pending,
+            parts: Number(a.parts) || 0,
+            got: Number(a.got) || 0,
+            bid: String(a.bid || ''),
+          })),
+        };
+      }),
+    };
+  }
+
+  /** New UI hook: every room in this tab and the one being viewed. */
+  function snapshot() {
+    return { viewing, rooms: [...rooms.values()].map(roomView) };
+  }
+
+  /** New UI hook: edit one of my messages in the viewed room without contentEditable. */
+  async function editText(id, html) {
+    const room = viewing ? rooms.get(viewing) : null;
+    const message = findMsg(room, id);
+    if (!room || !message?.mine) return false;
+    const raw = String(html || '');
+    const clean = global.AirdChatE2E?.sanitizeHtml?.(raw) || raw.trim();
+    const next = /<(strong|em|b|i|a|code|br)\b/i.test(clean) ? clean : plainChat(clean);
+    const original = message.text || '';
+    if (!plainChat(next) || (plainChat(next) === plainChat(original) && markSig(next) === markSig(original))) return false;
+    await sendControl(room, { op: 'edit', i: id, t: next });
+    message.text = next;
+    message.edited = true;
+    saveStore();
+    paint(room);
+    return true;
+  }
+
+  /** New UI hook: delete for everyone in the viewed room; the caller asks first. */
+  async function removeMessage(id) {
+    const room = viewing ? rooms.get(viewing) : null;
+    const message = findMsg(room, id);
+    if (!room || !message) return false;
+    await sendControl(room, { op: 'delete', i: id });
+    revokeMsgMedia(message);
+    forgetMessageMedia(room.roomId, message.id);
+    room.messages = room.messages.filter((item) => item.id !== id);
+    saveStore();
+    paint(room);
+    return true;
+  }
+
   global.AirdEnhancedSecure = {
+    snapshot,
+    room: (roomId) => roomView(rooms.get(roomId)),
+    receiptLabel,
+    edit: editText,
+    remove: removeMessage,
     start,
     end,
     accept,
