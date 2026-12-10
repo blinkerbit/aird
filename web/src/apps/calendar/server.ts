@@ -1,0 +1,173 @@
+// Aird's calendar server (/api/calendar/*): what Stalwart can't tell a person
+// directly — other people's free/busy, who to share with, ICS subscriptions,
+// imports from a URL and holiday lists. Each part answers "not available" until
+// the server has it, so the screens can say so instead of failing.
+import { signal } from '@preact/signals';
+import { getEngine, isEngineError } from '@engine';
+import { busyKind } from './model/freebusy';
+import type { BusyBlock } from './model/freebusy';
+
+type Part = 'busy' | 'principals' | 'subscriptions' | 'import' | 'holidays';
+
+/** Parts the server answered 404 (or 501) for: not there yet. */
+export const missing = signal<ReadonlySet<Part>>(new Set());
+
+export class NotAvailable extends Error {
+  constructor(readonly part: Part) {
+    super(`${part} is not available`);
+  }
+}
+
+async function call<T>(part: Part, run: () => Promise<T>): Promise<T> {
+  if (missing.peek().has(part)) throw new NotAvailable(part);
+  try {
+    return await run();
+  } catch (error) {
+    if (isEngineError(error) && (error.code === 'not_found' || error.status === 404 || error.status === 501)) {
+      missing.value = new Set([...missing.peek(), part]);
+      throw new NotAvailable(part);
+    }
+    throw error;
+  }
+}
+
+// ---- free/busy -----------------------------------------------------------------
+
+interface BusyReply {
+  readonly people?: readonly { readonly address: string; readonly busy: readonly { start: string; end: string; kind?: string }[] | null }[];
+}
+
+/** Busy time of each address (null: unknown); throws NotAvailable without the server part. */
+export async function fetchBusy(addresses: readonly string[], from: number, to: number, signal?: AbortSignal): Promise<Map<string, BusyBlock[] | null>> {
+  const out = new Map<string, BusyBlock[] | null>();
+  if (!addresses.length) return out;
+  const reply = await call('busy', () =>
+    getEngine().http.get<BusyReply>('/api/calendar/busy', {
+      query: { from: new Date(from).toISOString(), to: new Date(to).toISOString(), people: addresses.join(',') },
+      signal,
+    }),
+  );
+  for (const person of reply.people ?? []) {
+    out.set(
+      person.address.toLowerCase(),
+      person.busy === null
+        ? null
+        : person.busy.map((block) => ({
+            start: Date.parse(block.start),
+            end: Date.parse(block.end),
+            kind: busyKind(block.kind),
+          })),
+    );
+  }
+  return out;
+}
+
+// ---- people to share with ---------------------------------------------------
+
+export interface PrincipalRow {
+  readonly id: string;
+  readonly username?: string;
+  readonly name?: string;
+  readonly address?: string;
+}
+
+export async function findPrincipals(q: string, signal?: AbortSignal): Promise<PrincipalRow[]> {
+  const reply = await call('principals', () => getEngine().http.get<{ principals?: PrincipalRow[] }>('/api/calendar/principals', { query: { q }, signal }));
+  return reply.principals ?? [];
+}
+
+export async function principalsByIds(ids: readonly string[]): Promise<PrincipalRow[]> {
+  if (!ids.length) return [];
+  const reply = await call('principals', () => getEngine().http.get<{ principals?: PrincipalRow[] }>('/api/calendar/principals', { query: { ids: ids.join(',') } }));
+  return reply.principals ?? [];
+}
+
+// ---- subscriptions ----------------------------------------------------------
+
+export interface Subscription {
+  readonly id: string;
+  readonly url: string;
+  readonly name: string;
+  readonly account: string;
+  readonly calendarId: string;
+  readonly refreshMinutes: number;
+  readonly lastFetched?: string | null;
+  readonly lastError?: string | null;
+}
+
+export const subscriptions = signal<readonly Subscription[] | null>(null);
+
+export async function loadSubscriptions(): Promise<void> {
+  try {
+    const reply = await call('subscriptions', () => getEngine().http.get<{ subscriptions?: Subscription[] }>('/api/calendar/subscriptions'));
+    subscriptions.value = reply.subscriptions ?? [];
+  } catch {
+    subscriptions.value = null;
+  }
+}
+
+export async function subscribe(input: { url: string; name: string; refreshMinutes: number; color?: string | null }): Promise<Subscription> {
+  const made = await call('subscriptions', () => getEngine().http.post<Subscription>('/api/calendar/subscriptions', input));
+  void loadSubscriptions();
+  return made;
+}
+
+export async function changeSubscription(id: string, patch: { name?: string; refreshMinutes?: number }): Promise<void> {
+  await call('subscriptions', () => getEngine().http.patch(`/api/calendar/subscriptions/${encodeURIComponent(id)}`, patch));
+  void loadSubscriptions();
+}
+
+export async function unsubscribe(id: string, keepEvents: boolean): Promise<void> {
+  await call('subscriptions', () => getEngine().http.del(`/api/calendar/subscriptions/${encodeURIComponent(id)}`, { query: { keepEvents: keepEvents ? 1 : 0 } }));
+  void loadSubscriptions();
+}
+
+export async function refreshSubscription(id: string): Promise<void> {
+  await call('subscriptions', () => getEngine().http.post(`/api/calendar/subscriptions/${encodeURIComponent(id)}/refresh`));
+  void loadSubscriptions();
+}
+
+/** webcal:// links are https feeds. */
+export function feedUrl(text: string): string | null {
+  const trimmed = text.trim().replace(/^webcals?:\/\//i, 'https://');
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---- import from a URL ------------------------------------------------------
+
+/** Fetches a feed on the server into the account's blobs, for CalendarEvent/parse. */
+export async function importFromUrl(url: string, account: string): Promise<string> {
+  const reply = await call('import', () => getEngine().http.post<{ blobId: string }>('/api/calendar/import-url', { url, account }));
+  return reply.blobId;
+}
+
+// ---- holidays ---------------------------------------------------------------
+
+export interface Holiday {
+  readonly date: string;
+  readonly name: string;
+  readonly kind: 'national' | 'state' | 'optional';
+}
+
+export interface HolidayList {
+  readonly holidays: readonly Holiday[];
+  readonly regions: readonly { readonly code: string; readonly name: string }[];
+}
+
+const holidayCache = new Map<string, Promise<HolidayList>>();
+
+export function fetchHolidays(country: string, region: string, year: number): Promise<HolidayList> {
+  const key = `${country}|${region}|${year}`;
+  let found = holidayCache.get(key);
+  if (!found) {
+    found = call('holidays', () => getEngine().http.get<HolidayList>('/api/calendar/holidays', { query: { country, region, year } }));
+    found.catch(() => holidayCache.delete(key));
+    holidayCache.set(key, found);
+  }
+  return found;
+}
