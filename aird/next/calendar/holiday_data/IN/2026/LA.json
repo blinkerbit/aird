@@ -1,0 +1,210 @@
+{
+ "country": "IN",
+ "region": "LA",
+ "year": 2026,
+ "sources": [
+  {
+   "title": "Holiday calendar on the official portal of the UT of Ladakh (2026 entries)",
+   "issuer": "Administration of Union Territory of Ladakh (ladakh.gov.in)",
+   "reference": "Homepage holiday calendar data (action calendar_get_holidays_for_this_month), retrieved 10 December 2026; mirrors Order No. 530-LA(GAD) of 2025 dated 14.11.2025, which itself is not posted",
+   "url": "https://ladakh.gov.in/wp-admin/admin-ajax.php?action=calendar_get_holidays_for_this_month&year=2026&month=01&lang=en"
+  },
+  {
+   "title": "Postponement of holiday on account of 'Eid-Ul-Azha (Bakrid)'",
+   "issuer": "General Administration Department, Administration of Union Territory of Ladakh",
+   "reference": "Order No.: 259-LA(GAD) of 2026 dated 26.05.2026, in partial modification of Order No. 530-LA(GAD) of 2025 dated 14.11.2025",
+   "url": "https://cdnbbsr.s3waas.gov.in/s395192c98732387165bf8e396c0f2dad2/uploads/2026/05/202605261304269066.pdf"
+  },
+  {
+   "title": "Postponement of Local / Restricted Holiday on account of 'Eid-e-Ghadeer'",
+   "issuer": "General Administration Department, Administration of Union Territory of Ladakh",
+   "reference": "Order No.: 274-LA(GAD) of 2026 dated 04.06.2026, in partial modification of Order No. 530-LA(GAD) of 2025 dated 14.11.2025",
+   "url": "https://cdnbbsr.s3waas.gov.in/s395192c98732387165bf8e396c0f2dad2/uploads/2026/06/20260605607021046.pdf"
+  }
+ ],
+ "notes": [
+  "The 2026 list itself, Order No. 530-LA(GAD) of 2025 dated 14.11.2025 (cited by Orders 259 and 274), is not posted on ladakh.gov.in. Dates and names here come from the holiday calendar on the UT's own portal (gazetted -> 'state', restricted -> 'optional'). Cross-check: that calendar's 2025 entries match Order No. 541-LA(GAD) of 2024 (the 2025 list, https://cdnbbsr.s3waas.gov.in/s395192c98732387165bf8e396c0f2dad2/uploads/2024/11/202411181129536132.pdf) on all 38 dates. Lower confidence than a file taken from the order itself.",
+  "Names are as shown on the portal and may differ slightly from the order's spelling; leading '*' markers (moon-dependent holidays) are dropped. 'printed' is the portal's dd/mm/yyyy date, or the amending order's wording where an amendment applies.",
+  "Amendments applied: Order 259 - Eid-Ul-Azha (Bakrid) on 28 May 2026 (Thursday) instead of 27 May (the portal already shows 28/05); Order 274 - the UT-wide restricted holiday Eid-e-Ghadeer on 05 June (Friday) instead of 04 June 2026 (the portal still shows 04/06).",
+  "The portal entry for 14/04/2026 reads 'Baisakhi/Vaisakhi - Restricted Holiday Birthday of Dr. B.R. Ambedkar' (type gazetted); it is split into 'Birthday of Dr. B.R. Ambedkar' (state) and 'Baisakhi/Vaisakhi' (optional), matching the 2025 order and the portal's 2027 entries.",
+  "Excluded, district-only local holidays: Mela Dosmochey (Leh District and Zanskar Sub Division only) 16.02.2026; Eid-e-Ghadeer (Kargil District only) 04.06.2026 on the portal, moved to 05.06.2026 by Order 274; Hemis Tsechu (Leh District only) 24.06.2026; Chehlum (Youm-e-Arbaeen) (Kargil District only) 04.08.2026.",
+  "Excluded one-off: Order No. 568-LA(GAD) of 2026 declares public holidays on the polling days of forthcoming elections in the UT (https://cdnbbsr.s3waas.gov.in/s395192c98732387165bf8e396c0f2dad2/uploads/2026/11/202611191666244911.pdf)."
+ ],
+ "holidays": [
+  {
+   "date": "2026-01-03",
+   "name": "Hazrat Ali's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-05",
+   "name": "Guru Gobind Singh Ji's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-13",
+   "name": "Lohri",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-17",
+   "name": "Shab-i-Miraj",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-26",
+   "name": "Republic Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-02-15",
+   "name": "Maha Shivratri",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-03",
+   "name": "Tangpe Chongya",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-04",
+   "name": "Holi",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-13",
+   "name": "Shab-I-Qadr",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-19",
+   "name": "1st Navratra",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-20",
+   "name": "Jumat-ul-Vida",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Nauroz",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Eid-ul-Fitr",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-26",
+   "name": "Ram Navami",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-04-03",
+   "name": "Good Friday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Birthday of Dr. B.R. Ambedkar",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Baisakhi / Vaisakhi",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Buddha Purnima",
+   "kind": "state"
+  },
+  {
+   "date": "2026-05-28",
+   "name": "Eid-ul-Azha(Bakrid)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-06-05",
+   "name": "Eid-e-Ghadeer",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-06-18",
+   "name": "Martyr's Day of Guru Arjun Dev Ji",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-06-26",
+   "name": "Ashoora (Muharram)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-07-05",
+   "name": "Guru Hargobind Singh Ji's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Independence Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Eid-i-Milad-ul-Nabi(Birthday of Prophet Mohammad)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Raksha Bandhan",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Friday following Eid-i-Milad-ul-Nabi",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-09-04",
+   "name": "Janmashtami",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-02",
+   "name": "Mahatma Gandhi's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dusshera",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Mahanavami",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Diwali(Deepavali)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Nanak Dev Ji's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-12-09",
+   "name": "Losar",
+   "kind": "state"
+  },
+  {
+   "date": "2026-12-25",
+   "name": "Christmas Day",
+   "kind": "state"
+  }
+ ]
+}
