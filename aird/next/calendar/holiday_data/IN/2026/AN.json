@@ -1,0 +1,277 @@
+{
+ "country": "IN",
+ "region": "AN",
+ "year": 2026,
+ "sources": [
+  {
+   "title": "List of Public Holidays for 2026",
+   "issuer": "Andaman and Nicobar Administration, Secretariat (GA Section)",
+   "reference": "Notification No. 90/2025/F.No.M-13/18/2022-GA-Section-Sectt. dated 12 November 2025, Andaman and Nicobar Gazette Extraordinary No. 95, Sri Vijaya Puram, 12 November 2025",
+   "url": "https://andamannicobar.gov.in/admin-pannel/othersdoc/1-29-Holiday%20List%202026%20Gazette.pdf"
+  },
+  {
+   "title": "List of Restricted Holidays - 2026",
+   "issuer": "Andaman and Nicobar Administration, Secretariat (GA Section)",
+   "reference": "Notification No. 91/2025/F.No.M-13/18/2022-GA-Section-Sectt. dated 12 November 2025, Andaman and Nicobar Gazette Extraordinary No. 96, Sri Vijaya Puram, 12 November 2025",
+   "url": "https://andamannicobar.gov.in/admin-pannel/othersdoc/1-29-Holiday%20List%202026%20Gazette.pdf"
+  }
+ ],
+ "notes": [
+  "Both notifications are in one PDF on andamannicobar.gov.in ('Holiday List-2026'), in Hindi and English; the English text was used. Saka dates printed alongside are not recorded.",
+  "'state' = Notification No. 90, public holidays for the UT under Section 25 of the Negotiable Instruments Act, 1881; 'optional' = Notification No. 91, restricted holidays (each Government servant may avail any two).",
+  "Asterisks (footnote: 'Subject to change depending on the appearance of the Moon') are dropped from the names.",
+  "Not applied: third-party reports mention a change of the Id-ul-Zuha (Bakrid) holiday to 28 May 2026 and a holiday on 14 April 2026 (Dr. B.R. Ambedkar's birthday). No official order was found on andamannicobar.gov.in or the A&N gazette portal, so neither is included."
+ ],
+ "holidays": [
+  {
+   "date": "2026-01-01",
+   "name": "New Year's Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-03",
+   "name": "Hazarat Ali's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-14",
+   "name": "Makar Sankranti / Magha Bihu / Pongal",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-23",
+   "name": "Sri Panchami, Basant Panchami",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-01-26",
+   "name": "Republic Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-02-01",
+   "name": "Guru Ravi Das's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-02-12",
+   "name": "Birthday of Swami Dayananda Saraswati",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-02-15",
+   "name": "Maha Shivratri",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-02-19",
+   "name": "Shiva Ji Jayanti",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-03",
+   "name": "Holika Dahan / Dolyatra",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-04",
+   "name": "Holi",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-19",
+   "name": "Chaitra Sukladi / Gudi Padava / Ugadi / Cheti Chand",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-20",
+   "name": "Jamat-Ul-Vida",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Id-ul-Fitr",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-26",
+   "name": "Ram Navami",
+   "kind": "state"
+  },
+  {
+   "date": "2026-03-31",
+   "name": "Mahavir Jayanti",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-04-03",
+   "name": "Good Friday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-04-05",
+   "name": "Easter Sunday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Vaisakhi / Vishu / Meshadi (Tamil New Year's Day)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-04-15",
+   "name": "Vaisakhadi (Bengal) / Bahag Bihu (Assam)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Buddha Purnima",
+   "kind": "state"
+  },
+  {
+   "date": "2026-05-09",
+   "name": "Birthday of Guru Rabindranath Tagore",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-05-27",
+   "name": "Id-ul-Zuha (Bakrid)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-06-26",
+   "name": "Muharram",
+   "kind": "state"
+  },
+  {
+   "date": "2026-07-16",
+   "name": "Rath Yatra",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Independence Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Parsi New Year's Day / Nauraj",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Milad-un-Nabi or Id-e-Milad (Birthday of Prophet Mohammad)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Onam or Thiru Onam day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Raksha Bandhan",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-09-04",
+   "name": "Janmashtami (Vaishnva)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-09-14",
+   "name": "Ganesh Chaturthi / Vinayak Chaturthi",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-02",
+   "name": "Mahatma Gandhi's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-18",
+   "name": "Dussehra (Saptami)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-19",
+   "name": "Dussehra (Mahashtami)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dussehra",
+   "kind": "state"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dussehra (Mahanavmi)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "Maharishi Valmiki's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-10-29",
+   "name": "Karaka Chaturthi (Karwa Chouth)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Diwali (Deepavali)",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Naraka Chaturdasi",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "Govardhan Puja",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "Bhai Duj",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "Pratihar Shashthi or Surya Shashthi (Chhat Puja)",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Nanak's Birthday",
+   "kind": "state"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Teg Bahadur's Martyrdom Day",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-23",
+   "name": "Hazarat Ali's Birthday",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-24",
+   "name": "Christmas Eve",
+   "kind": "optional"
+  },
+  {
+   "date": "2026-12-25",
+   "name": "Christmas Day",
+   "kind": "state"
+  },
+  {
+   "date": "2026-12-30",
+   "name": "First Flag Hoisting of Independent India by Netaji Subhas Chandra Bose",
+   "kind": "optional"
+  }
+ ]
+}
