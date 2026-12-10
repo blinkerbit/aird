@@ -75,8 +75,8 @@ IMPORT_LIMIT = (30, 3600)
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
-_URL_PROBLEMS = frozenset(
-    {"bad_url", "bad_scheme", "bad_port", "userinfo", "blocked_address", "too_many_redirects", "not_icalendar"}
+_URL_PROBLEMS = frozenset(  # the person's URL is at fault (also after a redirect): 400, not 502
+    {"bad_url", "noncanonical_ip", "bad_scheme", "bad_port", "userinfo", "blocked_address", "too_many_redirects", "not_icalendar"}
 )
 
 

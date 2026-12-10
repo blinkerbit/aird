@@ -330,3 +330,17 @@ def test_the_digest_ignores_download_stamps():
     b = feeds.clean_event(ev("a", updated="2027-01-01T00:00:00Z"))
     assert feeds.digest(a) == feeds.digest(b)
     assert feeds.digest(a) != feeds.digest(feeds.clean_event(ev("a", title="Other")))
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "detail"),
+    [
+        *[(code, 400, code) for code in ("bad_url", "noncanonical_ip", "bad_scheme", "bad_port", "userinfo", "blocked_address",
+                                         "too_many_redirects", "not_icalendar", "http_404")],
+        ("too_large", 413, "feed_too_large"),
+        *[(code, 502, code) for code in ("dns", "network", "timeout", "http_503")],
+    ],
+)  # fmt: skip
+def test_fetch_problems_say_whose_fault_it_is(code, status, detail):
+    error = feeds._fetch_problem(feeds.FeedError(code))
+    assert (error.status_code, error.detail) == (status, detail)
