@@ -48,6 +48,7 @@
         "web/features/shell.yml",
         "web/features/today.yml",
         "e2e/*",
+        "e2e/contracts/**",
         "tests/next/*",
         "tests/next/core/**"
       ]

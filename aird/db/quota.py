@@ -23,7 +23,12 @@ def get_user_quota(conn: sqlite3.Connection, username: str) -> dict:
 
 
 def reserve_user_bytes(conn: sqlite3.Connection, username: str, delta: int) -> bool:
-    """Add delta only when it still fits the quota. Serialized by the write lock."""
+    """Add delta only when it still fits the quota. Serialized by the write lock.
+
+    *username* is the login (``users.username``). Someone without a row there
+    (an access token, say) has no quota to keep, as chat attachments already
+    treat them, so the reservation succeeds without counting anything.
+    """
     if conn is None or delta <= 0:
         return True
     try:
@@ -40,7 +45,10 @@ def reserve_user_bytes(conn: sqlite3.Connection, username: str, delta: int) -> b
                 """,
                 (delta, username, delta),
             )
-            return cursor.rowcount == 1
+            if cursor.rowcount == 1:
+                return True
+            known = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
+            return known is None
     except Exception:
         logger.debug("reserve_user_bytes failed for %s", username, exc_info=True)
         return False
