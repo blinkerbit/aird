@@ -178,6 +178,10 @@ room_manager = P2PRoomManager()
 class P2PTransferHandler(BaseHandler):
     """``/p2p``: the web app's page, or its guest page for people who are not signed in."""
 
+    def shell_eligible(self) -> bool:
+        """get() answers page loads too: the flag and access checks come before the page."""
+        return False
+
     def _find_room(self, room_id: str):
         """The room: in Share's cross-worker rooms once that package is merged (it signals
         /p2p/signal then), else in this worker's room manager."""

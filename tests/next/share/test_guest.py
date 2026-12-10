@@ -46,7 +46,10 @@ class VerifyPage(_TestAuth, BaseHandler):
 
 
 class P2PPage(_TestAuth, BaseHandler):
-    """As P2PTransferHandler.get: the web app's page for people signed in."""
+    """As P2PTransferHandler: get() answers page loads too, with the web app's page for people signed in."""
+
+    def shell_eligible(self):
+        return False
 
     def get(self):
         if self.current_user:
