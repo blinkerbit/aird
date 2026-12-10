@@ -173,7 +173,10 @@ class StalwartHostCalendar:
                 raise HostCalendarError("rejected", str(problem.get("description") or problem.get("type") or "event not created"))
             return EventRef(str(created["id"]), session.account_id)
 
-        return self._jmap.run(host, work)
+        try:
+            return self._jmap.run(host, work)
+        finally:
+            self._busy.changed(host)  # even after an error: a timed-out write may still have landed
 
     def update_event_sync(self, host: str, ref: EventRef, spec: EventSpec) -> None:
         def work(session: Session) -> None:
@@ -194,7 +197,10 @@ class StalwartHostCalendar:
                 problem = (result.get("notUpdated") or {}).get(ref.event_id) or {}
                 raise HostCalendarError("rejected", str(problem.get("description") or problem.get("type") or "event not updated"))
 
-        self._jmap.run(host, work)
+        try:
+            self._jmap.run(host, work)
+        finally:
+            self._busy.changed(host)
 
     def cancel_event_sync(self, host: str, ref: EventRef) -> None:
         def work(session: Session) -> None:
@@ -211,7 +217,10 @@ class StalwartHostCalendar:
             if problem and (problem or {}).get("type") != "notFound":
                 raise HostCalendarError("rejected", str(problem.get("description") or problem.get("type")))
 
-        self._jmap.run(host, work)
+        try:
+            self._jmap.run(host, work)
+        finally:
+            self._busy.changed(host)
 
     # -- async interface ------------------------------------------------------------
 
@@ -240,12 +249,15 @@ class CachedFreeBusy:
     Booking itself always asks the calendar again (``fresh=True``) before it
     holds a time; bookings Aird holds are read from SQLite on every request, so
     the cache can only ever show a time as free that the final check refuses.
+    :meth:`forget` (after booking changed the host's calendar) also makes the
+    next answer for that host fresh, past the calendar's own copy of the events.
     """
 
     def __init__(self, ttl: float = 20.0, size: int = 256) -> None:
         self.ttl = ttl
         self.size = size
         self._items: dict[tuple[str, str, str, str], tuple[float, list[BusyTime]]] = {}
+        self._stale: dict[str, float] = {}  # host -> when forgotten: the next answer must be fresh (oldest first)
         self._lock = threading.Lock()
 
     async def get(
@@ -253,6 +265,8 @@ class CachedFreeBusy:
     ) -> list[BusyTime]:
         key = (host, to_iso(start), to_iso(end), zone or "")
         now = time.monotonic()
+        with self._lock:
+            fresh = fresh or host in self._stale
         if not fresh:
             with self._lock:
                 hit = self._items.get(key)
@@ -260,6 +274,9 @@ class CachedFreeBusy:
                 return hit[1]
         busy = await calendar.free_busy(host, start, end, zone=zone, fresh=fresh)
         with self._lock:
+            forgotten = self._stale.get(host)
+            if forgotten is not None and forgotten <= now:  # asked after the host was forgotten
+                del self._stale[host]
             if len(self._items) >= self.size:
                 for old in sorted(self._items, key=lambda k: self._items[k][0])[: self.size // 4]:
                     self._items.pop(old, None)
@@ -270,6 +287,10 @@ class CachedFreeBusy:
         with self._lock:
             for key in [k for k in self._items if k[0] == host]:
                 self._items.pop(key, None)
+            self._stale.pop(host, None)
+            self._stale[host] = time.monotonic()
+            while len(self._stale) > self.size:
+                self._stale.pop(next(iter(self._stale)))
 
 
 def busy_pairs(busy: list[BusyTime], *, ignore_uid: str | None = None) -> list[tuple[datetime, datetime]]:

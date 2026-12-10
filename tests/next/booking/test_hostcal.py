@@ -233,6 +233,31 @@ async def test_async_calls_run_off_the_loop():
     assert [name for name, _ in fake.calls].count("CalendarEvent/set") == 3
 
 
+def test_aird_reads_its_own_writes():
+    fake = FakeJmap()
+    cal = calendar(fake)
+    end = START + timedelta(hours=1)
+
+    def changes():
+        return [name for name, _ in fake.calls].count("CalendarEvent/changes")
+
+    cal.free_busy_sync("ana", START, end)
+    cal.free_busy_sync("ana", START, end)
+    assert changes() == 0  # a copy under CHECK_EVERY old is used
+    ref = cal.create_event_sync("ana", spec())
+    cal.free_busy_sync("ana", START, end)
+    cal.free_busy_sync("ana", START, end)
+    assert changes() == 1  # after Aird's own write, once
+    fake.fail_next = [http_error(502), http_error(502)]
+    with pytest.raises(HostCalendarError):
+        cal.update_event_sync("ana", ref, spec(sequence=1))
+    cal.free_busy_sync("ana", START, end)
+    assert changes() == 2  # a failed write may still have landed
+    cal.cancel_event_sync("ana", ref)
+    cal.free_busy_sync("ana", START, end)
+    assert changes() == 3
+
+
 async def test_free_busy_cache():
     fake = FakeJmap()
     cal = calendar(fake)
@@ -251,8 +276,36 @@ async def test_free_busy_cache():
     assert asked == [("Asia/Kolkata", False)]
     await cache.get(cal, "ana", START, end, zone="Europe/London")  # another zone, another answer
     await cache.get(cal, "ana", START, end, zone="Asia/Kolkata", fresh=True)
-    cache.forget("ana")
+    cache.forget("ana")  # booking changed ana's calendar: the next answer asks Stalwart for changes
     await cache.get(cal, "ana", START, end, zone="Asia/Kolkata")
-    assert asked == [("Asia/Kolkata", False), ("Europe/London", False), ("Asia/Kolkata", True), ("Asia/Kolkata", False)]
+    await cache.get(cal, "ana", START, end, zone="Asia/Kolkata")
+    assert asked == [("Asia/Kolkata", False), ("Europe/London", False), ("Asia/Kolkata", True), ("Asia/Kolkata", True)]
     names = [name for name, _ in fake.calls]
-    assert names.count("CalendarEvent/query") == 1 and names.count("CalendarEvent/changes") == 1
+    assert names.count("CalendarEvent/query") == 1 and names.count("CalendarEvent/changes") == 2
+
+
+
+async def test_a_forget_stands_until_a_later_answer_arrives():
+    fake = FakeJmap()
+    cal = calendar(fake)
+    cache = CachedFreeBusy(ttl=60)
+    end = START + timedelta(hours=1)
+    asked, meanwhile = [], []
+    real = cal.free_busy
+
+    async def counted(host, start, stop, *, zone=None, fresh=False):
+        asked.append(fresh)
+        if meanwhile:
+            meanwhile.pop()()
+        return await real(host, start, stop, zone=zone, fresh=fresh)
+
+    cal.free_busy = counted
+    cache.forget("ana")
+    fake.fail_next = [http_error(502), http_error(502)]
+    with pytest.raises(HostCalendarError):
+        await cache.get(cal, "ana", START, end)
+    meanwhile.append(lambda: cache.forget("ana"))  # booking changes the calendar while the answer is on its way
+    await cache.get(cal, "ana", START, end)  # fresh: the failed read did not count
+    await cache.get(cal, "ana", START, end)  # fresh again: that answer may predate the change
+    await cache.get(cal, "ana", START, end)  # cached
+    assert asked == [True, True, True]

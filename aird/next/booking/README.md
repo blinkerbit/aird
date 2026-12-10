@@ -82,7 +82,8 @@ Hosts get live notifications `booking.new`, `booking.rescheduled` and
   placed in the page's time zone, declined meetings and cancelled or free
   instances leave the time open, and calendars marked `includeInAvailability:
   "none"` (ICS feeds) never block a slot. Slot listings may use a copy up to 15
-  seconds old; the check before holding a time asks Stalwart for changes first.
+  seconds old; the check before holding a time asks Stalwart for changes first,
+  and so does the first read after Aird writes to the host's calendar.
 * Meet rooms made for bookings carry `starts_at`/`ends_at` and stay valid until
   48 hours after the meeting (`aird/plugins/collab/meet_db.py`).
 * Emails go out like Aird's system mail (`smtp_settings()`), with an `.ics`
