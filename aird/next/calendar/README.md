@@ -1,0 +1,101 @@
+# Calendar server
+
+The server side of Aird's calendars, on each person's Stalwart account, always
+acting as that person (JMAP with their hidden "Aird" app password from
+`mailboxes`, never the admin token, behind `aird.next.core.staging.stalwart_allowed()`).
+Standard library only.
+
+## Repeating events — `recurrence.py`
+
+`instances(event, start, end, zone=)` gives the instances of a JSCalendar event
+that overlap `[start, end)`. It covers `recurrenceRule` (Stalwart 1.2 stores
+JSCalendar 2.0, one rule), RFC 8984 `recurrenceRules` / `excludedRecurrenceRules`,
+every `by*` part, `count`, `until` and `firstDayOfWeek`, and `recurrenceOverrides`
+(excluded, added and moved instances). It also handles time zones across
+daylight saving, durations, and floating or all-day events (placed in *zone*).
+The rules it follows are listed in the module docstring.
+
+`tests/next/calendar/recurrence_cases.json` holds the shared cases: an event, a
+zone and a range, and the instances expected. It is meant for the web app's
+expander too, so both sides expand alike. It includes all 33 RFC 5545 examples,
+checked against the RFC's published lists. Regenerate a case only after checking it by hand.
+
+## Busy times — `busy.py`
+
+`busy_times(person, start, end, zone=None, fresh=False)` (and `busy_times_async`)
+returns `BusyTime(start, end, uid, tentative)`, read as *person*:
+
+* Each worker keeps a trimmed copy of a person's events (no titles), loaded
+  once and then kept current with `CalendarEvent/changes`. A copy is reused for
+  15 seconds unless `fresh=True`. Events are read with `properties: null`,
+  because Stalwart drops `recurrenceRule` when it is named.
+* Not busy: status cancelled, `freeBusyStatus: "free"`, or declined/delegated
+  by the person (any of their `ParticipantIdentity` addresses). Tentative: status
+  tentative, or not answered yet.
+* Calendars count as `includeInAvailability` says (`all`, `attending`, `none`).
+* *zone* places floating and all-day events. The default is the default
+  calendar's `timeZone`, else UTC.
+
+Booking's host free/busy uses it. Compared with Stalwart's own
+`Principal/getAvailability` on staging, both agree on repeats (including series
+from 2000 on), exclusions, moved instances, free, tentative and `none`
+calendars. Stalwart, though, places all-day events from UTC midnight to
+midnight and lists declined meetings as `unavailable`
+(`tests/next/calendar/test_staging.py`).
+
+A free/busy endpoint for other people (`/api/calendar/freebusy` or `/busy`)
+would be a thin handler over `busy_times`. It waits on the user's decision.
+
+## ICS feeds — `feeds.py`, `handlers.py`
+
+Flag `calendar_feeds` (proposed; unknown flags are off) and plugin `calendar`.
+Refreshes run on the timer queue, so `next_timers` must be on too.
+
+| Method and path | Body | Reply |
+| --- | --- | --- |
+| `GET /api/calendar/subscriptions` | | `CalendarSubscriptionList` |
+| `POST /api/calendar/subscriptions` | `CalendarSubscriptionCreate` | 201 `CalendarSubscription` |
+| `GET /api/calendar/subscriptions/<id>` | | `CalendarSubscription` |
+| `PATCH /api/calendar/subscriptions/<id>` | `CalendarSubscriptionUpdate` | `CalendarSubscription` |
+| `DELETE /api/calendar/subscriptions/<id>?keepEvents=0\|1` | | 204 |
+| `POST /api/calendar/subscriptions/<id>/refresh` | | 202 `CalendarSubscription` (once a minute) |
+| `POST /api/calendar/import-url` | `CalendarImportUrlRequest` | `CalendarImportUrlResult` |
+
+Wire definitions proposed for `wire.schema.json` are in
+`tests/next/calendar/wire_calendar.json`. Errors are `ApiError` bodies; `detail`
+says which check failed (`bad_url`, `bad_scheme`, `bad_port`, `userinfo`,
+`blocked_address`, `name_required`, `name_too_long`, `bad_color`,
+`bad_refresh_minutes`, `bad_calendar`, `unknown_calendar`, `calendar_read_only`,
+`already_subscribed`, `too_many_subscriptions`, `no_mailbox`,
+`calendar_unavailable`, `not_icalendar`, `http_<status>`, `feed_too_large`,
+`unknown_account`, `bad_keep_events`).
+
+* A subscription makes its own calendar (`includeInAvailability: "none"`, so
+  feed events never block booking slots), or fills one the person names
+  (`calendarId`). Deleting with `keepEvents=0` removes the feed's events, and the
+  calendar if Aird made it. Aird never touches events it did not write.
+* A refresh fetches through `aird/net/safe_fetch.py` (public addresses only,
+  8 MB, 20 s; ETag and Last-Modified honoured). It uploads the bytes as the
+  person and lets Stalwart parse them, which also maps Windows zone names. Then
+  it destroys dropped and changed events and creates new ones
+  (`sendSchedulingMessages: false`, no alerts). Changes are found by UID and a
+  digest that ignores DTSTAMP, so a feed that restamps every download writes
+  nothing.
+* Stalwart keeps one event per UID in an account. Instances without their
+  event are merged into one. A UID the person already has elsewhere is skipped
+  (`skippedCount`), and a leftover from an interrupted run in the feed's own
+  calendar is replaced.
+* After a failure the feed retries in 15, 30, 60… minutes, never later than its
+  own interval, and keeps its events. A run stops writing after 75 s and
+  continues 5 s later. Limits: 25 feeds per person, 5000 events per feed, 20 new
+  feeds and 30 imports an hour.
+* Import from URL only fetches and uploads; the web app parses the blob
+  (`CalendarEvent/parse`) and imports what the person picks.
+
+## Tests
+
+`scripts/pytest-next.sh tests/next/calendar` (fakes for Stalwart and the
+fetcher; replies checked against the wire schema). On the staging Stalwart, with
+the booking staging kit:
+
+    AIRD_CALENDAR_STAGING=1 AIRD_TEST_WORKERS=1 scripts/pytest-next.sh tests/next/calendar/test_staging.py
