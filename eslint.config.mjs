@@ -10,6 +10,8 @@ import airdWeb from "./scripts/eslint-plugin-aird-web.mjs";
 // ---------------------------------------------------------------------------
 const webDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "web");
 const webFiles = ["web/src/**/*.{ts,tsx}", "web/tests/**/*.{ts,tsx}"];
+const e2eDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "e2e");
+const e2eFiles = ["e2e/**/*.ts"];
 
 /** Syntax banned in web/. Each group can be lifted for one folder below. */
 const webBans = {
@@ -133,6 +135,35 @@ const webConfigs = [
       // and test harness components don't need read-only props.
       "@typescript-eslint/no-floating-promises": "off",
       "sonarjs/prefer-read-only-props": "off",
+    },
+  },
+];
+
+/** Playwright specs and the staging helpers: Node code driving a browser. */
+const e2eConfigs = [
+  ...tseslint.configs.recommendedTypeChecked.map((config) => ({ ...config, files: e2eFiles })),
+  { ...sonarjs.configs.recommended, files: e2eFiles },
+  {
+    files: e2eFiles,
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: e2eDir },
+      // page.evaluate() callbacks run in the browser.
+      globals: { ...globals.node, ...globals.browser, ...globals.es2021 },
+    },
+    rules: {
+      "@typescript-eslint/consistent-type-imports": "error",
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+      // Playwright fixtures destructure ({ page }) => …; benchmarks print results.
+      "no-empty-pattern": "off",
+      "no-console": "off",
+      // Specs skip when the staging kit or a service isn't there; helpers run
+      // docker and sudo from PATH; benchmarks may jitter with Math.random.
+      "sonarjs/no-skipped-tests": "off",
+      "sonarjs/no-os-command-from-path": "off",
+      "sonarjs/pseudo-random": "off",
+      // Shown, not blocking: harness code may be long-winded.
+      "sonarjs/cognitive-complexity": "warn",
+      "sonarjs/no-nested-assignment": "warn",
     },
   },
 ];
@@ -303,4 +334,5 @@ export default [
     },
   },
   ...webConfigs,
+  ...e2eConfigs,
 ];
