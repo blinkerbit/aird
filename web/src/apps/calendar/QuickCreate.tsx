@@ -63,7 +63,8 @@ export function QuickCreate({ slot, anchor, onClose, onMore }: Readonly<QuickCre
           {t('calendar.editor.save')}
         </Button>
       </div>
-      <button type="submit" class="sr-only" tabIndex={-1}>
+      {/* Lets Enter in the title save; the Save above is the one people (and screen readers) use. */}
+      <button type="submit" class="sr-only" tabIndex={-1} aria-hidden="true">
         {t('calendar.editor.save')}
       </button>
     </form>

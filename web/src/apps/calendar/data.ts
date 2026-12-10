@@ -214,16 +214,26 @@ export async function loadCalendarSettings(account: string): Promise<void> {
     const [reply] = await getEngine().jmap([['x:CalendarSettings/get', { accountId: account, ids: null }]]);
     const record = Array.isArray(reply?.list) ? (reply.list as unknown[])[0] : undefined;
     calendarSettings.value = new Map(calendarSettings.peek()).set(account, record ?? null);
-  } catch {
-    // Keep what we had; working hours fall back to the week's work days.
+  } catch (error) {
+    // Keep what we had, or have none: working hours fall back to the week's work days.
+    if (!calendarSettings.peek().has(account)) calendarSettings.value = new Map(calendarSettings.peek()).set(account, null);
+    if (isEngineError(error) && error.jmapType === 'unknownMethod') settingsMissing.value = new Set([...settingsMissing.peek(), account]);
   }
 }
 
+/**
+ * Accounts whose Stalwart settings can't be reached, so working hours can't be
+ * set there (the engine refuses x: methods while the session lists Stalwart's
+ * capability only for the account).
+ */
+export const settingsMissing = signal<ReadonlySet<string>>(new Set());
+
+/** Stalwart's calendar settings record: undefined until it has loaded, null when there's none. */
 export function useCalendarSettings(account: string | null): unknown {
   useEffect(() => {
     if (account) void loadCalendarSettings(account);
   }, [account]);
-  return account ? (calendarSettings.value.get(account) ?? null) : null;
+  return account ? calendarSettings.value.get(account) : undefined;
 }
 
 // ---- events ------------------------------------------------------------------

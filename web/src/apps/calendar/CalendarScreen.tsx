@@ -887,8 +887,11 @@ interface DialogHostProps {
 function DialogHost(props: DialogHostProps) {
   const { dialog } = props;
   switch (dialog?.kind) {
-    case 'calendar':
-      return <CalendarDialog info={dialog.info} account={dialog.account} onClose={props.onClose} />;
+    case 'calendar': {
+      // The calendar as it is now, not as it was when the dialog opened (the dialog keeps what's edited).
+      const info = dialog.info ? (props.infos.find((item) => item.key === dialog.info?.key) ?? dialog.info) : null;
+      return <CalendarDialog info={info} account={dialog.account} onClose={props.onClose} />;
+    }
     case 'settings':
       return <SettingsDialog account={props.primary} settings={props.settings} regions={props.regions} onClose={props.onClose} />;
     case 'import':

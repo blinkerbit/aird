@@ -13,7 +13,7 @@ import { toast } from '@kit/toast';
 import { formatDate, formatLocale, localTimeZone, timeFromMinutes, toISOTime, minutesOf, weekStartFor } from '@lib/time';
 import type { PlainTime } from '@lib/time';
 import { getSetting, setSetting, t } from '@shell';
-import { failureText, loadCalendarSettings } from './data';
+import { failureText, loadCalendarSettings, settingsMissing } from './data';
 import { ZonePicker } from './pickers/ZonePicker';
 
 const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
@@ -55,7 +55,7 @@ function writeWorkingHours(hours: WorkingHours): Record<string, unknown> {
 
 export interface SettingsDialogProps {
   readonly account: string | null;
-  /** Stalwart's calendar settings record (or null while loading). */
+  /** Stalwart's calendar settings record: undefined while it loads, null when there's none. */
   readonly settings: unknown;
   readonly regions: readonly { code: string; name: string }[];
   readonly onClose: () => void;
@@ -72,8 +72,19 @@ export function SettingsDialog({ account, settings, regions, onClose }: Readonly
   const [length, setLength] = useState(String(getSetting<number>('calendar.defaultDuration') ?? 60));
   const [birthdays, setBirthdays] = useState(Boolean(getSetting('calendar.birthdays')));
   const [holidays, setHolidays] = useState<string>(getSetting<string>('calendar.holidays') ?? '');
-  const [hours, setHours] = useState<WorkingHours>(() => readWorkingHours(settings));
-  const original = JSON.stringify(readWorkingHours(settings));
+  // Working hours follow Stalwart's record (which may arrive after the dialog
+  // opens) until they're edited, and only edited hours are written back: saving
+  // other settings never overwrites them with what the dialog started with.
+  const loaded = readWorkingHours(settings);
+  const [edited, setHours] = useState<WorkingHours | null>(null);
+  const hours = edited ?? loaded;
+  // They can be changed once the account and Stalwart's record (or its absence) are known,
+  // and only where Stalwart's settings can be reached.
+  const hoursMissing = account !== null && settingsMissing.value.has(account);
+  const hoursReady = account !== null && settings !== undefined && !hoursMissing;
+  let hoursNote = t('calendar.settings.workingHoursHint');
+  if (hoursMissing) hoursNote = t('calendar.settings.workingHoursMissing');
+  else if (!hoursReady) hoursNote = t('calendar.settings.workingHoursLoading');
 
   const dayLabel = (day: number, width: 'short' | 'long') => formatDate({ year: 2001, month: 1, day: 7 + day }, { weekday: width, timeZone: 'UTC' }, locale);
   const localeStart = weekStartFor(locale);
@@ -100,9 +111,9 @@ export function SettingsDialog({ account, settings, regions, onClose }: Readonly
       setSetting('calendar.birthdays', birthdays),
       setSetting('calendar.holidays', holidays),
     ]);
-    if (account && JSON.stringify(hours) !== original) {
+    if (account && edited && JSON.stringify(edited) !== JSON.stringify(loaded)) {
       try {
-        const [reply] = await getEngine().jmap([['x:CalendarSettings/set', { accountId: account, update: { singleton: { workingHours: writeWorkingHours(hours) } } }]]);
+        const [reply] = await getEngine().jmap([['x:CalendarSettings/set', { accountId: account, update: { singleton: { workingHours: writeWorkingHours(edited) } } }]]);
         const failed = (reply?.notUpdated as Record<string, { description?: string }> | undefined)?.singleton;
         if (failed) throw new Error(failed.description ?? 'not saved');
         void loadCalendarSettings(account);
@@ -173,7 +184,14 @@ export function SettingsDialog({ account, settings, regions, onClose }: Readonly
           <h3 id="cal-set-hours" class="font-semibold">
             {t('calendar.settings.workingHours')}
           </h3>
-          <Check variant="switch" label={t('calendar.settings.workingHoursOn')} description={t('calendar.settings.workingHoursHint')} checked={hours.enable} onChange={(enable) => setHours({ ...hours, enable, timeZone: hours.timeZone ?? (zone || localTimeZone()) })} />
+          <Check
+            variant="switch"
+            label={t('calendar.settings.workingHoursOn')}
+            description={hoursNote}
+            checked={hours.enable}
+            disabled={!hoursReady}
+            onChange={(enable) => setHours({ ...hours, enable, timeZone: hours.timeZone ?? (zone || localTimeZone()) })}
+          />
           {hours.enable ? (
             <>
               <div class="flex flex-wrap items-end gap-2">

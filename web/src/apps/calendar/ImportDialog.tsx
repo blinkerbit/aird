@@ -21,7 +21,6 @@ import { describeRules } from './model/repeat';
 import type { CalendarEvent } from './model/types';
 import { feedUrl, importFromUrl, missing, NotAvailable } from './server';
 
-/** A parsed event as a new one for a calendar: server fields dropped, older names updated. */
 /** What went wrong with an import, in words. */
 function importError(failure: unknown): string {
   if (failure instanceof NotAvailable) return t('calendar.import.urlMissing');
@@ -29,6 +28,7 @@ function importError(failure: unknown): string {
   return failureText(failure);
 }
 
+/** A parsed event as a new one for a calendar: server fields dropped, older names updated. */
 export function importable(parsed: Readonly<Record<string, unknown>>, calendarId: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(parsed)) {

@@ -6,7 +6,7 @@ import { useContextMenu } from '@kit/menu';
 import { daysBetween, formatter, relativeDay, sameDate } from '@lib/time';
 import type { PlainDate } from '@lib/time';
 import { t } from '@shell';
-import { blockLabel, blockProps, BlockIcons } from './Block';
+import { blockLabel, blockProps, BlockIcons, blockTitle } from './Block';
 import { useCal } from './context';
 import { timeRange } from './format';
 import { placeName } from './model/links';
@@ -69,27 +69,31 @@ export function AgendaView({ days, occurrences, onMore, tasks = false }: Readonl
 
 function AgendaRow({ occurrence, onMenu }: Readonly<{ occurrence: Occurrence; onMenu: (event: MouseEvent) => void }>) {
   const cal = useCal();
-  const place = placeName(occurrence.event);
   const info = cal.calendars.get(`${occurrence.account}/${occurrence.calendarId}`);
+  const when = isLong(occurrence) ? t('calendar.allDay') : timeRange(occurrence.start, occurrence.end, cal.zone, cal.locale);
+  const title = blockTitle(occurrence);
+  const where = [placeName(occurrence.event), info?.shared ? info.name : null].filter(Boolean).join(' · ');
+  const badge = occurrence.myStatus === 'needs-action' ? t('calendar.answer.mineNone') : null;
   return (
     <button
       type="button"
       {...blockProps(occurrence)}
       data-row=""
-      aria-label={blockLabel(occurrence, cal.zone, cal.locale)}
+      aria-label={blockLabel(occurrence, cal.zone, cal.locale, [when, title, where, badge])}
       onClick={(event) => cal.open(occurrence, event.currentTarget)}
       onContextMenu={onMenu}
     >
-      <span class="cal-agenda-time">{isLong(occurrence) ? t('calendar.allDay') : timeRange(occurrence.start, occurrence.end, cal.zone, cal.locale)}</span>
+      {/* The spaces between the spans (flex drops them) keep the words apart for assistive tech. */}
+      <span class="cal-agenda-time">{when}</span>{' '}
       <span class="cal-dot" aria-hidden="true" />
       <span class="flex min-w-0 flex-1 flex-col items-start">
         <span class="cal-ev-title">
-          {occurrence.event.title || t('calendar.untitled')}
+          {title}
           <BlockIcons occurrence={occurrence} />
-        </span>
-        {place || info ? <span class="text-fg-muted truncate text-sm">{[place, info?.shared ? info.name : null].filter(Boolean).join(' · ')}</span> : null}
-      </span>
-      {occurrence.myStatus === 'needs-action' ? <span class="cal-badge">{t('calendar.answer.none')}</span> : null}
+        </span>{' '}
+        {where ? <span class="text-fg-muted truncate text-sm">{where}</span> : null}
+      </span>{' '}
+      {badge ? <span class="cal-badge">{badge}</span> : null}
     </button>
   );
 }

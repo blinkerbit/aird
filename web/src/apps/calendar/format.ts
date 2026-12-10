@@ -1,5 +1,5 @@
 // Times and dates as people read them, in the display zone.
-import { formatter } from '@lib/time';
+import { formatter, sameDate, zonedParts } from '@lib/time';
 import { DAY_MS } from './model/time';
 
 const TIME: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
@@ -24,9 +24,22 @@ export function spanText(span: { readonly start: number; readonly end: number; r
   return formatter(locale, { ...DAY, ...TIME, timeZone: zone }).formatRange(span.start, Math.max(span.start, span.end));
 }
 
-/** "9:30 – 10:00" within a day. */
+function sameDay(a: number, b: number, zone: string): boolean {
+  return sameDate(zonedParts(a, zone).date, zonedParts(b, zone).date);
+}
+
+/** "9:30 – 10:00 AM", or "10:00 PM – 2:00 AM" across midnight (where Intl would add both dates). */
 export function timeRange(start: number, end: number, zone: string, locale: string): string {
-  return formatter(locale, { ...TIME, timeZone: zone }).formatRange(start, Math.max(start, end));
+  const last = Math.max(start, end);
+  if (sameDay(start, last, zone)) return formatter(locale, { ...TIME, timeZone: zone }).formatRange(start, last);
+  return `${timeText(start, zone, locale)} – ${timeText(last, zone, locale)}`;
+}
+
+/** "Wed, Dec 16", or "Thu, Dec 10 – Fri, Dec 11" across midnight; ending at midnight stays on the first day. */
+export function dayText(start: number, end: number, zone: string, locale: string): string {
+  const last = Math.max(start, end - 1);
+  const format = formatter(locale, { ...DAY, timeZone: zone });
+  return sameDay(start, last, zone) ? format.format(start) : format.formatRange(start, last);
 }
 
 /** "Kolkata" from "Asia/Kolkata", "UTC" for UTC. */

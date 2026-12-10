@@ -8,7 +8,7 @@ import { Popover } from '@kit/popover';
 import { formatLocale, localTimeZone } from '@lib/time';
 import { t } from '@shell';
 import { zoneCity, zoneLongName } from '../format';
-import { allZones, offsetLabel, zoneOffset } from '../model/time';
+import { allZones, currentZoneName, formerZoneName, offsetLabel, zoneOffset } from '../model/time';
 
 const FLOATING = '';
 const SHOWN = 60;
@@ -25,13 +25,19 @@ function rowFor(zone: string, locale: string): ZoneRow {
 }
 
 function matches(row: ZoneRow, words: readonly string[]): boolean {
-  const text = `${row.zone} ${row.label} ${row.hint}`.toLowerCase().replaceAll('_', ' ');
+  const text = `${row.zone} ${formerZoneName(row.zone) ?? ''} ${row.label} ${row.hint}`.toLowerCase().replaceAll('_', ' ');
   return words.every((word) => text.includes(word));
 }
 
-/** "Kolkata (GMT+05:30)" or "Floating". */
+/** "Kolkata (GMT+05:30)" or "Floating" (by the zone's current name, whatever the browser calls it). */
 export function zoneLabel(zone: string | null): string {
-  return zone ? `${zoneCity(zone)} (${offsetLabel(zone)})` : t('calendar.zone.floating');
+  return zone ? `${zoneCity(currentZoneName(zone))} (${offsetLabel(zone)})` : t('calendar.zone.floating');
+}
+
+/** The zone to hand back: this device's zone by the device's own name, so it still equals the automatic display zone. */
+function picked(zone: string): string {
+  const device = localTimeZone();
+  return zone === currentZoneName(device) ? device : zone;
 }
 
 export interface ZonePickerProps {
@@ -107,7 +113,7 @@ function ZoneSearch({
     const extra: ZoneRow[] = [];
     if (automaticLabel) extra.push({ zone: AUTOMATIC, label: automaticLabel, hint: zoneLabel(localTimeZone()) });
     if (allowFloating) extra.push(rowFor(FLOATING, locale));
-    const here = rowFor(localTimeZone(), locale);
+    const here = rowFor(currentZoneName(localTimeZone()), locale);
     const found = all.filter((row) => matches(row, words)).slice(0, SHOWN);
     return [
       { key: 'extra', heading: null, items: words.length ? extra.filter((row) => matches(row, words)) : [...extra, here] },
@@ -118,7 +124,7 @@ function ZoneSearch({
   const pick = (row: ZoneRow | undefined) => {
     if (!row) return;
     if (row.zone === AUTOMATIC) onPick(null);
-    else onPick(row.zone === FLOATING ? null : row.zone);
+    else onPick(row.zone === FLOATING ? null : picked(row.zone));
   };
   return (
     <Popover anchor={anchor} open onClose={onClose} role="dialog" label={label} focus="input" placement="bottom-start" class="cal-zone-popover">

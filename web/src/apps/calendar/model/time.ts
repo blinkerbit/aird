@@ -181,8 +181,48 @@ export function validZone(zone: string | null | undefined): string | null {
 
 /** Every zone the browser knows, plus UTC. */
 export function allZones(): readonly string[] {
-  const list = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
-  return list.includes('UTC') ? list : ['UTC', ...list];
+  const list = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone').map(currentZoneName) : [];
+  const unique = [...new Set(list)];
+  return unique.includes('UTC') ? unique : ['UTC', ...unique];
+}
+
+/**
+ * Zones browsers still list by an old name, and their names now: Chrome lists
+ * Asia/Calcutta, so "Kolkata" would find nothing. (Booking keeps the same list;
+ * it belongs in @lib/time.)
+ */
+const RENAMED: Readonly<Record<string, string>> = {
+  'Africa/Asmera': 'Africa/Asmara',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Coral_Harbour': 'America/Atikokan',
+  'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza',
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
+};
+const FORMER: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(RENAMED).map(([old, now]) => [now, old]));
+
+/** A zone by its current name ('Asia/Calcutta' → 'Asia/Kolkata'), when this browser knows that name. */
+export function currentZoneName(zone: string): string {
+  const now = RENAMED[zone];
+  return now && validZone(now) ? now : zone;
+}
+
+/** The old name of a renamed zone ('Asia/Kolkata' → 'Asia/Calcutta'), so searches find either. */
+export function formerZoneName(zone: string): string | null {
+  return FORMER[zone] ?? null;
 }
 
 /** 'GMT+05:30' style offset label of a zone at an instant. */

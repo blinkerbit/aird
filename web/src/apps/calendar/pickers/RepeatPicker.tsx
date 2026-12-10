@@ -1,7 +1,7 @@
 // Repeat: presets ("Every weekday", "Monthly on the second Tuesday"), a custom
 // rule (every N days/weeks/months/years, on which days, until when), and the
 // rule in plain words.
-import { useId } from 'preact/hooks';
+import { useId, useState } from 'preact/hooks';
 import { Chip } from '@kit/chip';
 import { DateField } from '@kit/datetime';
 import { RadioGroup, Select, TextField } from '@kit/field';
@@ -51,14 +51,17 @@ export function RepeatPicker({ rules, start, startLocal, weekStart, onChange }: 
     { value: 'custom', label: t('calendar.repeat.customEllipsis') },
   ];
   const rule = rules[0] ?? null;
-  const custom = preset === 'custom' || (rule !== null && (Boolean(rule.count) || Boolean(rule.until) || (rule.interval ?? 1) > 1));
+  // "Custom…" opens the custom rule even while the rule still matches a preset.
+  const [customAsked, setCustomAsked] = useState(false);
+  const custom = rule !== null && (customAsked || shownPreset(preset, rule) === 'custom');
   return (
     <div class="flex flex-col gap-3">
       <Select<RepeatPreset>
         label={t('calendar.editor.repeat')}
         options={options}
-        value={shownPreset(preset, rule)}
+        value={custom ? 'custom' : preset}
         onChange={(value) => {
+          setCustomAsked(value === 'custom');
           if (value === 'none') onChange([]);
           else if (value === 'custom') onChange([rule ?? (presetRule('weekly', start) as RecurrenceRule)]);
           else onChange([presetRule(value, start) as RecurrenceRule]);

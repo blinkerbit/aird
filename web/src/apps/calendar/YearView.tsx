@@ -31,7 +31,7 @@ export function YearView({ days, occurrences }: Readonly<{ days: readonly PlainD
             <button type="button" class="cal-year-title" onClick={() => cal.goto(plainDate(year, month, 1), 'month')}>
               {monthName.format(Date.UTC(year, month - 1, 15))}
             </button>
-            <table class="cal-year-grid" role="grid">
+            <table class="cal-year-grid">
               <thead>
                 <tr>
                   {(weeks[0] ?? []).map((day) => (

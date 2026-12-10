@@ -8,7 +8,7 @@ import { Popover } from '@kit/popover';
 import { toneClass } from '@kit/tokens';
 import { t } from '@shell';
 import { useCal } from './context';
-import { spanText } from './format';
+import { dayText, spanText, timeRange } from './format';
 import type { Occurrence } from './model/occurrences';
 import { placeName } from './model/links';
 import { isRecurring } from './model/recur';
@@ -25,19 +25,36 @@ export function blockProps(occurrence: Occurrence): Record<string, string | unde
   };
 }
 
-/** What a screen reader hears for a block: title, time, and state. */
-export function blockLabel(occurrence: Occurrence, zone: string, locale: string): string {
-  const parts = [occurrence.event.title || t('calendar.untitled'), spanText(occurrence, zone, locale)];
-  const place = placeName(occurrence.event);
-  if (place) parts.push(place);
-  if (occurrence.status === 'cancelled') parts.push(t('calendar.status.cancelled'));
-  else if (occurrence.status === 'tentative') parts.push(t('calendar.status.tentative'));
-  if (occurrence.myStatus === 'needs-action') parts.push(t('calendar.answer.none'));
-  else if (occurrence.myStatus === 'declined') parts.push(t('calendar.answer.declined'));
-  else if (occurrence.myStatus === 'tentative') parts.push(t('calendar.answer.tentative'));
-  if (isRecurring(occurrence.base)) parts.push(t('calendar.repeats'));
-  if (occurrence.pending) parts.push(t('calendar.saving'));
-  return parts.join(', ');
+/** The title a block shows. */
+export function blockTitle(occurrence: Occurrence): string {
+  return occurrence.event.title || t('calendar.untitled');
+}
+
+/**
+ * What a block is called. It starts with the words the block shows, in the
+ * order it shows them, so voice control finds it by what people see (WCAG
+ * 2.5.3, label in name); then what it doesn't show: the day and time, the
+ * place, and its state. `shown` is the title alone unless the block says more.
+ */
+export function blockLabel(occurrence: Occurrence, zone: string, locale: string, shown?: readonly (string | null | undefined)[]): string {
+  const lead = (shown ?? [blockTitle(occurrence)]).filter((part): part is string => typeof part === 'string' && part !== '');
+  const timeShown = !occurrence.allDay && lead.includes(timeRange(occurrence.start, occurrence.end, zone, locale));
+  const when = timeShown ? dayText(occurrence.start, occurrence.end, zone, locale) : spanText(occurrence, zone, locale);
+  const rest = [when, placeName(occurrence.event), ...stateWords(occurrence)].filter((part) => part !== '' && !lead.some((item) => item.includes(part)));
+  return [...lead, ...rest].join(', ');
+}
+
+/** A block's state in words: cancelled or tentative, my answer, repeating, saving. */
+function stateWords(occurrence: Occurrence): string[] {
+  const words: string[] = [];
+  if (occurrence.status === 'cancelled') words.push(t('calendar.status.cancelled'));
+  else if (occurrence.status === 'tentative') words.push(t('calendar.status.tentative'));
+  if (occurrence.myStatus === 'needs-action') words.push(t('calendar.answer.mineNone'));
+  else if (occurrence.myStatus === 'declined') words.push(t('calendar.answer.declined'));
+  else if (occurrence.myStatus === 'tentative') words.push(t('calendar.answer.tentative'));
+  if (isRecurring(occurrence.base)) words.push(t('calendar.repeats'));
+  if (occurrence.pending) words.push(t('calendar.saving'));
+  return words;
 }
 
 /** Small icons after the title: repeat, people, Aird item. */
@@ -113,7 +130,7 @@ function Preview({ occurrence, anchor, onClose }: Readonly<{ occurrence: Occurre
             <span class="truncate">{info.name}</span>
           </p>
         ) : null}
-        {occurrence.myStatus === 'needs-action' ? <p class="text-fg-warning text-sm">{t('calendar.answer.none')}</p> : null}
+        {occurrence.myStatus === 'needs-action' ? <p class="text-fg-warning text-sm">{t('calendar.answer.mineNone')}</p> : null}
       </div>
     </Popover>
   );

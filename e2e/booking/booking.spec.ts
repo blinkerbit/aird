@@ -5,6 +5,7 @@
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { signIn, xsrfToken } from '../staging/auth';
 import { stagingBaseURL } from '../staging/kit';
+import { expectAccessible } from '../calendar/a11y';
 import { switchOn } from '../calendar/switch-on';
 
 const baseURL = stagingBaseURL();
@@ -41,14 +42,17 @@ async function bookAsGuest(browser: Browser, link: string, guest: { name: string
     // Late in a month the first free day can be in the next one.
     await expect(times.or(nextMonth)).toBeVisible({ timeout: 20_000 });
     if (await nextMonth.isVisible()) await nextMonth.click();
+    await expectAccessible(page, 'guest page: free times');
     await times.getByRole('button').first().click();
 
     await expect(page.getByRole('heading', { name: 'Your details' })).toBeVisible();
+    await expectAccessible(page, 'guest page: your details');
     await page.getByRole('textbox', { name: 'Your name', exact: true }).fill(guest.name);
     await page.getByRole('textbox', { name: 'Email', exact: true }).fill(guest.email);
     await page.getByRole('button', { name: 'Book it', exact: true }).click();
 
     await expect(page.getByRole('heading', { name: "You're booked" })).toBeVisible({ timeout: 20_000 });
+    await expectAccessible(page, "guest page: you're booked");
     await expect(page.getByText(`We've sent the details to ${guest.email}.`, { exact: false })).toBeVisible();
     await expect(page.getByRole('link', { name: /Google/ })).toHaveAttribute('href', /^https:\/\/calendar\.google\.com\//);
     await expect(page.getByRole('link', { name: /Apple/ })).toHaveAttribute('href', /^\/api\/book\/manage\/[\w-]+\.[\w-]+\/event\.ics$/);
@@ -60,6 +64,8 @@ async function bookAsGuest(browser: Browser, link: string, guest: { name: string
 test.beforeAll(async ({ playwright }) => switchOn(playwright, ['booking']));
 
 test('a signed-out guest books a time on a page ana made, and ana cancels it', async ({ page, context, browser }) => {
+  // Axe checks each guest step; the shared kit server can be slow.
+  test.setTimeout(120_000);
   const stamp = Date.now();
   const slug = `e2e-${stamp}`;
   const typeTitle = `Intro ${stamp}`;
@@ -68,7 +74,7 @@ test('a signed-out guest books a time on a page ana made, and ana cancels it', a
 
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
   await signIn(page, 'ana', '/booking');
-  await expect(page.getByRole('heading', { level: 1, name: 'Booking' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Booking' })).toBeVisible({ timeout: 20_000 });
 
   try {
     // 1. A booking page…

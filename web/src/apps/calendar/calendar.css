@@ -62,6 +62,13 @@
   border-radius: 999px;
   box-shadow: var(--elevation-2);
 }
+/* The button floats over the bottom of the view, so on phones every view keeps
+   room below its last row, and focus scrolls things above the button (WCAG
+   2.4.11). 5rem: the button's 3.5rem, its 1rem from the edge, and a gap. */
+.cal-screen[data-size="phone"] :is(.cal-month-body, .cal-tg-scroll, .cal-agenda, .cal-year) {
+  padding-bottom: 5rem;
+  scroll-padding-bottom: 5rem;
+}
 
 /* Shared small parts. */
 .cal-link-btn {

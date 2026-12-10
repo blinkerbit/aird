@@ -8,7 +8,7 @@ import { Popover, pointAnchor } from '@kit/popover';
 import { addDays, dayOfWeek, formatter, sameDate, toInstant } from '@lib/time';
 import type { PlainDate } from '@lib/time';
 import { t } from '@shell';
-import { blockLabel, blockProps, BlockIcons, useHoverPreview } from './Block';
+import { blockLabel, blockProps, BlockIcons, blockTitle, useHoverPreview } from './Block';
 import { canMove, useCal } from './context';
 import { shortTime } from './format';
 import { placeBars } from './model/layout';
@@ -40,6 +40,10 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
   const rows = cal.size === 'phone' ? ROWS_PHONE : ROWS_DESKTOP;
   const month = cal.anchor.month;
   const dayLabel = formatter(cal.locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  // The 1st shows "Dec 1", so its name says "Tuesday, Dec 1" (the name holds what it shows).
+  const monthDay = formatter(cal.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const firstDayLabel = formatter(cal.locale, { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const firstOfMonth = (day: PlainDate) => day.day === 1 && day.month === month;
   const weekdayShort = formatter(cal.locale, { weekday: cal.size === 'phone' ? 'narrow' : 'short', timeZone: 'UTC' });
 
   function update(next: Press | null) {
@@ -132,7 +136,9 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
           </span>
         ))}
       </div>
-      <div class="cal-month-body" role="grid" aria-label={t('calendar.view.month')}>
+      {/* A group, not a grid: there is no arrow-key grid navigation. Every
+          day's button and every event's name says its date. */}
+      <div class="cal-month-body" role="group" aria-label={t('calendar.view.month')}>
         {weeks.map((week, weekIndex) => {
           const longOnes = week.flatMap((day) => (perDay.get(isoKey(day)) ?? []).filter(isLong));
           const unique = [...new Map(longOnes.map((item) => [item.key, item])).values()];
@@ -140,9 +146,9 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
           const laneCount = bars.reduce((most, bar) => Math.max(most, bar.lane + 1), 0);
           const shownLanes = Math.min(laneCount, rows - 1);
           return (
-            <div key={isoKey(week[0]!)} class="cal-month-week" role="row" style={{ '--cal-lanes': String(shownLanes) }}>
+            <div key={isoKey(week[0]!)} class="cal-month-week" style={{ '--cal-lanes': String(shownLanes) }}>
               {cal.weekNumbers ? (
-                <span class="cal-weekno" role="rowheader">
+                <span class="cal-weekno">
                   {t('calendar.weekShort', { n: isoWeek(week[0]!) })}
                 </span>
               ) : null}
@@ -163,7 +169,6 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
                   return (
                     <div
                       key={isoKey(day)}
-                      role="gridcell"
                       class="cal-month-cell"
                       data-cell={cell}
                       data-today={isToday ? '' : undefined}
@@ -189,30 +194,35 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
                       <button
                         type="button"
                         class="cal-month-date"
-                        aria-label={dayLabel.format(Date.UTC(day.year, day.month - 1, day.day, 12))}
+                        aria-label={(firstOfMonth(day) ? firstDayLabel : dayLabel).format(Date.UTC(day.year, day.month - 1, day.day, 12))}
                         aria-current={isToday ? 'date' : undefined}
                         onClick={() => cal.goto(day, 'day')}
                       >
-                        {day.day === 1 && !outside ? formatter(cal.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(Date.UTC(day.year, day.month - 1, 1, 12)) : day.day}
+                        {firstOfMonth(day) ? monthDay.format(Date.UTC(day.year, day.month - 1, 1, 12)) : day.day}
                       </button>
                       <div class="cal-month-items" style={{ paddingTop: `calc(${shownLanes} * var(--cal-bar-step))` }}>
-                        {shownTimed.map((occurrence) => (
-                          <button
-                            key={occurrence.key}
-                            type="button"
-                            {...blockProps(occurrence)}
-                            data-item=""
-                            aria-label={blockLabel(occurrence, cal.zone, cal.locale)}
-                            {...preview.bind(occurrence)}
-                            onPointerDown={(event) => itemDown(event, occurrence, cell)}
-                            onClick={(event) => openItem(occurrence, event.currentTarget)}
-                            onContextMenu={(event) => itemMenu(event, occurrence)}
-                          >
-                            <span class="cal-dot" aria-hidden="true" />
-                            <span class="cal-ev-when">{shortTime(occurrence.start, cal.zone, cal.locale)}</span>
-                            <span class="cal-ev-title">{occurrence.event.title || t('calendar.untitled')}</span>
-                          </button>
-                        ))}
+                        {shownTimed.map((occurrence) => {
+                          const when = shortTime(occurrence.start, cal.zone, cal.locale);
+                          const title = blockTitle(occurrence);
+                          return (
+                            <button
+                              key={occurrence.key}
+                              type="button"
+                              {...blockProps(occurrence)}
+                              data-item=""
+                              aria-label={blockLabel(occurrence, cal.zone, cal.locale, [when, title])}
+                              {...preview.bind(occurrence)}
+                              onPointerDown={(event) => itemDown(event, occurrence, cell)}
+                              onClick={(event) => openItem(occurrence, event.currentTarget)}
+                              onContextMenu={(event) => itemMenu(event, occurrence)}
+                            >
+                              <span class="cal-dot" aria-hidden="true" />
+                              {/* The spaces between the spans (flex drops them) keep the words apart for assistive tech. */}
+                              <span class="cal-ev-when">{when}</span>{' '}
+                              <span class="cal-ev-title">{title}</span>
+                            </button>
+                          );
+                        })}
                         {hidden > 0 ? (
                           <button type="button" class="cal-more-link" onClick={(event) => setMore({ day, el: event.currentTarget })}>
                             {t('calendar.moreCount', { n: hidden })}
@@ -241,7 +251,7 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
                       onClick={(event) => openItem(bar.occurrence, event.currentTarget)}
                       onContextMenu={(event) => itemMenu(event, bar.occurrence)}
                     >
-                      <span class="cal-ev-title">{bar.occurrence.event.title || t('calendar.untitled')}</span>
+                      <span class="cal-ev-title">{blockTitle(bar.occurrence)}</span>
                       <BlockIcons occurrence={bar.occurrence} />
                     </button>
                   ))}
@@ -285,13 +295,17 @@ export function DayPopover({
           {title}
         </button>
         {list.length === 0 ? <p class="text-fg-muted p-2 text-sm">{t('calendar.noEventsDay')}</p> : null}
-        {list.map((occurrence) => (
-          <button key={occurrence.key} type="button" {...blockProps(occurrence)} data-item="" aria-label={blockLabel(occurrence, cal.zone, cal.locale)} onClick={(event) => onOpen(occurrence, event.currentTarget)}>
-            <span class="cal-dot" aria-hidden="true" />
-            <span class="cal-ev-when">{isLong(occurrence) ? t('calendar.allDay') : shortTime(occurrence.start, cal.zone, cal.locale)}</span>
-            <span class="cal-ev-title">{occurrence.event.title || t('calendar.untitled')}</span>
-          </button>
-        ))}
+        {list.map((occurrence) => {
+          const when = isLong(occurrence) ? t('calendar.allDay') : shortTime(occurrence.start, cal.zone, cal.locale);
+          const title = blockTitle(occurrence);
+          return (
+            <button key={occurrence.key} type="button" {...blockProps(occurrence)} data-item="" aria-label={blockLabel(occurrence, cal.zone, cal.locale, [when, title])} onClick={(event) => onOpen(occurrence, event.currentTarget)}>
+              <span class="cal-dot" aria-hidden="true" />
+              <span class="cal-ev-when">{when}</span>{' '}
+              <span class="cal-ev-title">{title}</span>
+            </button>
+          );
+        })}
       </div>
     </Popover>
   );
