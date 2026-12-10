@@ -1,7 +1,7 @@
 // The Files pickers' dialogs (loaded on first use): browse with the
 // breadcrumbs and the folder list, then Save here, or tick files (and folders,
 // when asked) and confirm. A long folder gets a filter box.
-import { FolderDown, Square, SquareCheck } from 'lucide';
+import { FolderDown, FolderPlus, Square, SquareCheck } from 'lucide';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { getEngine, isEngineError } from '@engine';
@@ -14,10 +14,11 @@ import { EmptyState, ErrorState, Spinner } from '@kit/states';
 import { encodePath, fileIcon, formatSize, joinPath } from '@lib/files';
 import { t } from '@lib/i18n';
 import type { PickedFile, PickFilesOptions, PickFolderOptions } from './files-pick';
+import { me } from './state';
 
 /** The pickers' own icons; pickFiles() and pickFolder() call this before showing a dialog. */
 export function registerPickerIcons(): void {
-  registerIcons({ 'folder-down': FolderDown, square: Square, 'square-check': SquareCheck });
+  registerIcons({ 'folder-down': FolderDown, 'folder-plus': FolderPlus, square: Square, 'square-check': SquareCheck });
 }
 
 /** Folders longer than this get a filter box. */
@@ -149,9 +150,103 @@ function OpenFolder({ entry, onOpen }: Readonly<{ entry: PickedFile; onOpen: (pa
   );
 }
 
-export function FolderDialog({ title, confirmLabel, start, slot }: Readonly<PickFolderOptions & { slot: DialogSlot<string> }>) {
+/** A name the server takes for a new folder, or why not (before asking it). */
+function folderNameProblem(name: string): string | null {
+  return name === '.' || name === '..' || /[/\\]/.test(name) ? t('core.files.folderNameInvalid') : null;
+}
+
+/** What went wrong making folder `name`, in words. */
+function folderFailure(error: unknown, name: string): string {
+  if (isEngineError(error, 'conflict')) return t('core.files.folderExists', { name });
+  if (isEngineError(error, 'bad_request')) return t('core.files.folderNameInvalid');
+  if (isEngineError(error, 'forbidden')) return t('core.files.folderNotAllowed');
+  return t('core.files.folderFailed');
+}
+
+/** "New folder" in the folder picker: a name, then the new folder opens. */
+function NewFolder({ folder, onMade }: Readonly<{ folder: string; onMade: (path: string) => void }>) {
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setNaming(false);
+  }, [folder]);
+  if (!naming) {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="folder-plus"
+        class="files-pick-new"
+        onClick={() => {
+          setName('');
+          setError(null);
+          setNaming(true);
+        }}
+      >
+        {t('core.files.newFolder')}
+      </Button>
+    );
+  }
+  const wanted = name.trim();
+  const make = async (event: Event) => {
+    event.preventDefault();
+    const problem = folderNameProblem(wanted);
+    if (problem || !wanted || busy) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
+    try {
+      const reply = await getEngine().http.post<{ path?: unknown }>('/mkdir', undefined, { query: { parent: folder, name: wanted } });
+      setNaming(false);
+      onMade(typeof reply?.path === 'string' ? reply.path : joinPath(folder, wanted));
+    } catch (failure: unknown) {
+      setError(folderFailure(failure, wanted));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form class="files-pick-newform" onSubmit={(event) => void make(event)}>
+      <TextField
+        label={t('core.files.folderName')}
+        hideLabel
+        placeholder={t('core.files.folderName')}
+        size="sm"
+        icon="folder-plus"
+        value={name}
+        onValue={(value) => {
+          setName(value);
+          setError(null);
+        }}
+        error={error}
+        autoFocus
+        maxLength={255}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          // Close the row, not the whole picker.
+          event.stopPropagation();
+          event.preventDefault();
+          setNaming(false);
+        }}
+      />
+      <Button type="submit" variant="primary" size="sm" busy={busy} disabled={!wanted}>
+        {t('core.files.createFolder')}
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => setNaming(false)}>
+        {t('core.action.cancel')}
+      </Button>
+    </form>
+  );
+}
+
+export function FolderDialog({ title, confirmLabel, start, newFolder = true, slot }: Readonly<PickFolderOptions & { slot: DialogSlot<string> }>) {
   const [folder, setFolder] = useState(start ?? lastFolder);
   const listing = useListing(folder, () => setFolder(''));
+  // Folder creation is on unless the admin turned it off.
+  const canMake = newFolder && me.value?.flags['folder_create'] !== false;
   const pick = () => {
     lastFolder = folder;
     slot.done(folder);
@@ -175,7 +270,10 @@ export function FolderDialog({ title, confirmLabel, start, slot }: Readonly<Pick
         </>
       }
     >
-      <Crumbs folder={folder} onOpen={setFolder} />
+      <div class="files-pick-bar">
+        <Crumbs folder={folder} onOpen={setFolder} />
+        {canMake ? <NewFolder folder={folder} onMade={setFolder} /> : null}
+      </div>
       <Browse
         listing={listing}
         folder={folder}

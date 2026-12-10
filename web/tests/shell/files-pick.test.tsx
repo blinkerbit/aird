@@ -5,6 +5,8 @@ import { stopEngine } from '@engine';
 import { FakeJmap, startTestEngine } from '@engine/testing';
 import { DialogHost } from '@kit/dialog';
 import { pickFiles, pickFolder, type PickedFile } from '@shell/files-pick';
+import { me } from '@shell/state';
+import type { Me } from '@contracts/wire.generated';
 
 let server: FakeJmap;
 
@@ -73,6 +75,77 @@ describe('pickFolder', () => {
     const dialog = await dialogNamed('Gone');
     expect(await within(dialog).findByRole('button', { name: 'Photos' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'My files' }).getAttribute('aria-current')).toBe('location');
+  });
+});
+
+describe('a new folder in pickFolder', () => {
+  afterEach(() => {
+    me.value = null;
+  });
+
+  it('is made where the person is, then opened', async () => {
+    const made: string[] = [];
+    server.route('POST', '/mkdir', ({ url }) => {
+      made.push(`${url.searchParams.get('parent')}|${url.searchParams.get('name')}`);
+      return { ok: true, path: 'Work/Drafts' };
+    });
+    server.route('GET', '/api/files/Work/Drafts', () => ({ files: [] }));
+    let answer: string | null | undefined;
+    act(() => {
+      void pickFolder({ title: 'Save b.pdf to…', start: 'Work' }).then((value) => (answer = value));
+    });
+    const dialog = await dialogNamed('Save b.pdf to…');
+    await within(dialog).findByRole('button', { name: 'Q1 notes' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'New folder' }));
+    fireEvent.input(within(dialog).getByRole('textbox', { name: 'Folder name' }), { target: { value: ' Drafts ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    const crumbs = within(dialog).getByRole('navigation', { name: 'Folder' });
+    await waitFor(() => expect(within(crumbs).getByRole('button', { name: 'Drafts' }).getAttribute('aria-current')).toBe('location'));
+    expect(made).toEqual(['Work|Drafts']);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save here' }));
+    await waitFor(() => expect(answer).toBe('Work/Drafts'));
+  });
+
+  it('says why one could not be made, and Escape closes only the name', async () => {
+    server.route('POST', '/mkdir', () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- FakeJmap's way to answer with an error
+      throw new Response('A file or folder with that name already exists', { status: 409 });
+    });
+    act(() => {
+      void pickFolder({ title: 'Taken', start: '' });
+    });
+    const dialog = await dialogNamed('Taken');
+    await within(dialog).findByRole('button', { name: 'Photos' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'New folder' }));
+    const field = within(dialog).getByRole('textbox', { name: 'Folder name' });
+    fireEvent.input(field, { target: { value: 'a/b' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('can\'t contain /');
+    fireEvent.input(field, { target: { value: 'Photos' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain("There's already something called Photos here.");
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(within(dialog).getByRole('button', { name: 'New folder' })).toBeTruthy();
+    expect((dialog as HTMLDialogElement).open).toBe(true);
+  });
+
+  it('is not offered when the caller says so, or when folder creation is off', async () => {
+    act(() => {
+      void pickFolder({ title: 'No new', start: '', newFolder: false });
+    });
+    let dialog = await dialogNamed('No new');
+    await within(dialog).findByRole('button', { name: 'Photos' });
+    expect(within(dialog).queryByRole('button', { name: 'New folder' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'No new' })).toBeNull());
+
+    me.value = { flags: { folder_create: false } } as unknown as Me;
+    act(() => {
+      void pickFolder({ title: 'Turned off', start: '' });
+    });
+    dialog = await dialogNamed('Turned off');
+    await within(dialog).findByRole('button', { name: 'Photos' });
+    expect(within(dialog).queryByRole('button', { name: 'New folder' })).toBeNull();
   });
 });
 

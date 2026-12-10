@@ -146,7 +146,10 @@ await change.undo(); // cancels it if not sent yet (holdMs: undo send), else sen
   live updates don't need one: they ride `/ws/chat` through the engine.
 - Guest pages (`src/public/<id>`) start no engine: they import
   `'@engine/guest'` (`createHttp({ xsrf: readXsrfCookie })`, `EngineError`,
-  `openSocket`).
+  `openSocket`). A section may import its own guest page's modules
+  (`apps/share` → `public/share/p2p/…`, for what runs both signed in and for
+  guests), but not the page's `main.tsx`, which mounts it; a guest page never
+  imports its section, which would come into the guest bundle.
 - A section with its own data writes `apps/<id>/source.ts` exporting a
   `SourceDef` (`get`, and as it can `query`, `queryChanges`, `changes`, `set`,
   live `topics`) as `default`; the build registers it.
@@ -198,6 +201,14 @@ Shortcuts: `'e'`, `'#'`, `'shift+3'`, `'mod+enter'` (Cmd on Apple keyboards,
 Ctrl elsewhere), `'g i'` (one key, then the other). Single keys never fire
 while typing. `runAction` asks first when `confirm` is set, shows the action as
 busy, then a toast with Undo, or what went wrong.
+
+Another section's action is the way to hand work to it (Files' "Share…" runs
+Share's `share.create`). `ensureAction('share.create')` loads that section's
+actions if nobody has yet and resolves the definition, or `undefined` when the
+person may not use that section (hide the entry then);
+`runActionById('share.create', { ...actionContext.value, selection: refs })`
+loads and runs it. Since other sections load it, keep an `actions()` module
+light: import a dialog inside `run`, not at the top.
 
 ## Search queries
 

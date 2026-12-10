@@ -57,10 +57,19 @@ export const boot = signal<Boot>({ user: null, workerUrl: null, workers: new Map
 /** Who is signed in (GET /api/me); null until it has loaded. */
 export const me = signal<Me | null>(null);
 
-export async function loadMe(http: Http): Promise<Me> {
-  const who = await http.get<Me>('/api/me');
-  me.value = who;
-  return who;
+/** Settles once GET /api/me has answered: who is signed in, or null when it failed (or never ran). */
+let meAnswered: Promise<Me | null> = Promise.resolve(null);
+
+export function loadMe(http: Http): Promise<Me> {
+  const pending = http.get<Me>('/api/me').then((who) => {
+    me.value = who;
+    return who;
+  });
+  meAnswered = pending.then(
+    (who) => who,
+    () => null,
+  );
+  return pending;
 }
 
 /** Every section's manifest (generated from web/src/apps; tests swap in their own). */
@@ -73,6 +82,15 @@ export const sections = computed(() => manifests.value.filter((section) => boot.
 export function mayUse(section: SectionManifest, who: Me | null = me.value): boolean {
   if (!section.plugin || !who) return true;
   return who.plugins[section.plugin] !== false;
+}
+
+/**
+ * The section with this id if the person may use it, once /api/me has said
+ * which plugins they have. Actions load another section's actions through it.
+ */
+export async function usableSection(id: string): Promise<SectionManifest | undefined> {
+  const who = me.value ?? (await meAnswered);
+  return sections.value.find((section) => section.id === id && mayUse(section, who));
 }
 
 /** Whether the section's new screens are switched on for this person (the old page serves it otherwise). */

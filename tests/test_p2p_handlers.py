@@ -343,6 +343,16 @@ class TestP2PTransferHandler:
         assert call_args[1]["room_id"] is None
         handler.redirect.assert_not_called()
 
+    def test_get_unauthenticated_lets_share_answer_first(self):
+        """A guest gets Share's page when it answers; the old page otherwise."""
+        handler = self._create_handler()
+        handler.get_current_user = MagicMock(return_value=None)
+        handler.get_argument = MagicMock(return_value="room-9")
+        with patch("aird.handlers.p2p_handlers.served_by", return_value=True) as served:
+            handler.get()
+        served.assert_called_once_with("aird.next.share.guest", "serve_p2p", handler, "room-9")
+        handler.render.assert_not_called()
+
     def test_get_unauthenticated_with_anonymous_room(self):
         """Test GET request with anonymous room allows access."""
         # Create an anonymous room first
