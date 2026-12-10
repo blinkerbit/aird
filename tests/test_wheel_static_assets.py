@@ -25,7 +25,6 @@ pytestmark = pytest.mark.slow
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "aird"
 
-PACKAGE_DATA_DIRS = (PKG / "templates", PKG / "static")
 PACKAGE_DATA_SUFFIXES = {
     ".html",
     ".css",
@@ -39,18 +38,26 @@ PACKAGE_DATA_SUFFIXES = {
     ".gif",
 }
 
+#: Folders whose data files the wheel must carry, and the kinds of file that count.
+PACKAGE_DATA = (
+    (PKG / "templates", PACKAGE_DATA_SUFFIXES),
+    (PKG / "static", PACKAGE_DATA_SUFFIXES),
+    # Wire contracts and the data the new server packages read, such as calendar holidays.
+    (PKG / "next", {".json"}),
+)
+
 STATIC_REF_RE = re.compile(r"""/static/([A-Za-z0-9_./-]+)""")
 
 
 def _source_package_data_paths() -> set[str]:
     paths: set[str] = set()
-    for base in PACKAGE_DATA_DIRS:
+    for base, suffixes in PACKAGE_DATA:
         if not base.is_dir():
             continue
         for path in base.rglob("*"):
             if not path.is_file():
                 continue
-            if path.suffix.lower() not in PACKAGE_DATA_SUFFIXES:
+            if path.suffix.lower() not in suffixes:
                 continue
             paths.add(path.relative_to(ROOT).as_posix())
     return paths
