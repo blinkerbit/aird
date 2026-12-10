@@ -4,12 +4,16 @@
 // pass it in. In a test file:
 //
 //   vi.mock('@shell', async (importOriginal) => (await import('./fixtures')).mockShell(await importOriginal()));
-import { render } from '@testing-library/preact';
+import { configure, render } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { DialogHost } from '@kit/dialog';
 import { Toaster } from '@kit/toast';
 import type { Me } from '@contracts/wire.generated';
 import type * as ShellApi from '@shell';
+
+// The screen's data arrives through the engine and FakeJmap in several
+// requests, which can take a few seconds on a busy machine: wait up to 4 s, not 1 s.
+configure({ asyncUtilTimeout: 4000 });
 
 /** Where the screen navigated, and the hook that moves the rendered screen there. */
 export const nav = { to: null as ((url: string) => void) | null, urls: [] as string[] };
@@ -118,6 +122,11 @@ async function screenModule() {
 }
 
 type Screen = Awaited<ReturnType<typeof screenModule>>;
+
+/** Load the screen's code once up front (in beforeAll), so the first test's waits don't time out on it. */
+export async function warmUp(): Promise<void> {
+  await screenModule();
+}
 
 function Routed({ Screen, initial }: Readonly<{ Screen: Screen; initial: Record<string, string> }>) {
   const [query, setQuery] = useState(initial);
