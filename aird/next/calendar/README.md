@@ -33,11 +33,15 @@ returns `BusyTime(start, end, uid, tentative)`, read as *person*:
 * Not busy: status cancelled, `freeBusyStatus: "free"`, or declined/delegated
   by the person (any of their `ParticipantIdentity` addresses). Tentative: status
   tentative, or not answered yet.
-* Calendars count as `includeInAvailability` says (`all`, `attending`, `none`).
+* Calendars count as `includeInAvailability` says: `all`; `none` never;
+  `attending` only the person's own events (no participants) and instances
+  they accepted or answered tentatively, decided instance by instance. A
+  calendar not looked up yet counts as `all`.
 * Floating and all-day events take their calendar's `timeZone` (as Stalwart
   does), else *zone*, else the default calendar's, else UTC.
 
-Booking's host free/busy uses it. Compared with Stalwart's own
+Booking's host free/busy and the free/busy endpoint below use it, through the
+worker's one shared `busy.reader()`, so they always agree. Compared with Stalwart's own
 `Principal/getAvailability` on staging, both agree on repeats (including series
 from 2000 on), exclusions, moved instances, free, tentative, `none` calendars
 and calendars with a time zone. Stalwart, though:
@@ -50,12 +54,33 @@ and calendars with a time zone. Stalwart, though:
 
 See `tests/next/calendar/test_staging.py`.
 
-A free/busy endpoint for other people (`/api/calendar/freebusy` or `/busy`)
-would be a thin handler over `busy_times`. It waits on the user's decision.
+## Free/busy for scheduling — `freebusy.py`
+
+`GET /api/calendar/freebusy?people=<usernames or mailbox addresses, comma-separated, 1–20>&from=<UtcInstant>&to=<UtcInstant>`
+(at most 42 days) → `FreeBusy`, flag `calendar_freebusy`, plugin `calendar`.
+The user decided (2026-12-10) that Aird people may see each other's busy
+times: blocks only, never titles, places, attendees or ids, in the reply or the
+logs.
+
+* Each entry is resolved to an Aird person: a username (exact, else the one
+  matching case-insensitively), or the address of their own mailbox. They are
+  read as themselves with `busy_times`, so the rules above apply.
+* Someone who is not an active Aird person with the calendar plugin and a
+  mailbox, and someone whose calendar cannot be read just now, both get
+  `{"status": "unavailable", "busy": []}`, so the reply never says which.
+* Blocks are clipped to the range, rounded outwards to whole seconds, merged
+  when they overlap or touch, and sorted. At most 5000 per person; past that,
+  the last block runs to the end of the last one, so busy time never shows as
+  free.
+* A person's blocks for a range are kept a minute (15 seconds when their
+  calendar could not be read). Each worker reads 4 people at a time. Each asker
+  may ask 30 times a minute (429 `rate_limited`, with `retryAfter`).
+* 400 `bad_request` details: `bad_people`, `too_many_people`, `bad_from`,
+  `bad_to`, `bad_range` (`from` not before `to`), `range_too_long`.
 
 ## ICS feeds — `feeds.py`, `handlers.py`
 
-Flag `calendar_feeds` (proposed; unknown flags are off) and plugin `calendar`.
+Flag `calendar_feeds` (off by default) and plugin `calendar`.
 Refreshes run on the timer queue, so `next_timers` must be on too.
 
 | Method and path | Body | Reply |

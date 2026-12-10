@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 
 REFRESH_KIND = "calendar.feed_refresh"
 #: Proposed to the foundation; unknown flags are off, so feeds stay off until it is added and switched on.
-FLAG = getattr(flags, "CALENDAR_FEEDS", "calendar_feeds")
+FLAG = flags.CALENDAR_FEEDS
 PLUGIN = "calendar"
 PARSE = "urn:ietf:params:jmap:calendars:parse"
 BLOB = "urn:ietf:params:jmap:blob"
