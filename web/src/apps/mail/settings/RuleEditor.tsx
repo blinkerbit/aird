@@ -42,6 +42,8 @@ interface ActionDraft {
   copyTo: string;
   markRead: boolean;
   star: boolean;
+  /** Keep it out of Junk: into the Inbox (unless it goes elsewhere), marked not junk. */
+  notJunk: boolean;
   tags: string[];
   importance: '' | Importance;
   forward: string;
@@ -56,6 +58,8 @@ interface ActionDraft {
 
 const SEEN = '$seen';
 const FLAGGED = '$flagged';
+export const NOT_JUNK = '$notjunk';
+const JUNK = '$junk';
 
 export function ruleContext(): RuleContext {
   const tags = getSetting<readonly MailTagDef[]>('mail.tags') ?? [];
@@ -89,16 +93,30 @@ function countLine(count: MatchCount, conditions: RuleConditions | null): string
   return isEmpty(conditions) ? t('mail.rules.allMailHint') : '';
 }
 
-function draftOf(actions: RuleActions, trash: string | null): ActionDraft {
+/** The folders the editor needs by role: Trash for "delete", the Inbox for "keep out of Junk". */
+interface Roles {
+  readonly trash: string | null;
+  readonly inbox: string | null;
+}
+
+/** What the folder menu shows: nothing for Trash (that's "delete"), nor for the Inbox "keep out of Junk" implies. */
+function shownMoveTo(moveTo: string, removal: Removal, notJunk: boolean, roles: Roles): string {
+  if (removal === 'trash') return '';
+  return notJunk && moveTo === roles.inbox ? '' : moveTo;
+}
+
+export function draftOf(actions: RuleActions, roles: Roles): ActionDraft {
   const moveTo = Object.keys(actions.moveTo)[0] ?? '';
   const keywords = Object.keys(actions.addKeywords);
-  const removal = removalOf(actions, moveTo, trash);
+  const removal = removalOf(actions, moveTo, roles.trash);
+  const notJunk = keywords.includes(NOT_JUNK);
   return {
-    moveTo: removal === 'trash' ? '' : moveTo,
+    moveTo: shownMoveTo(moveTo, removal, notJunk, roles),
     copyTo: Object.keys(actions.copyTo)[0] ?? '',
     markRead: keywords.includes(SEEN),
     star: keywords.includes(FLAGGED),
-    tags: keywords.filter((keyword) => keyword !== SEEN && keyword !== FLAGGED),
+    notJunk,
+    tags: keywords.filter((keyword) => keyword !== SEEN && keyword !== FLAGGED && keyword !== NOT_JUNK),
     importance: actions.setImportance ?? '',
     forward: Object.keys(actions.redirect?.addresses ?? {})[0] ?? '',
     keepCopy: actions.redirect?.keepCopy ?? true,
@@ -111,13 +129,22 @@ function draftOf(actions: RuleActions, trash: string | null): ActionDraft {
   };
 }
 
-function actionsOf(draft: ActionDraft, base: RuleActions, trash: string | null): RuleActions {
-  const keywords = [...(draft.markRead ? [SEEN] : []), ...(draft.star ? [FLAGGED] : []), ...draft.tags];
-  const target = targetOf(draft, trash);
+/** Keywords the rule takes off: as before, less Junk's own, which "keep out of Junk" adds back. */
+function removedKeywords(base: RuleActions, notJunk: boolean): Record<string, true> {
+  const out: Record<string, true> = Object.fromEntries(Object.keys(base.removeKeywords).filter((keyword) => keyword !== JUNK).map((keyword) => [keyword, true as const]));
+  if (notJunk) out[JUNK] = true;
+  return out;
+}
+
+export function actionsOf(draft: ActionDraft, base: RuleActions, roles: Roles): RuleActions {
+  const notJunk = draft.notJunk && draft.removal === 'keep';
+  const keywords = [...(draft.markRead ? [SEEN] : []), ...(draft.star ? [FLAGGED] : []), ...(notJunk ? [NOT_JUNK] : []), ...draft.tags];
+  const target = targetOf(draft, roles.trash) || (notJunk ? roles.inbox : null);
   const forward = draft.forward.trim();
   return {
     ...base,
     addKeywords: Object.fromEntries(keywords.map((keyword) => [keyword, true as const])),
+    removeKeywords: removedKeywords(base, notJunk),
     moveTo: target ? { [target]: true } : {},
     copyTo: draft.copyTo && draft.removal !== 'discard' && draft.removal !== 'reject' ? { [draft.copyTo]: true } : {},
     setImportance: draft.importance || null,
@@ -164,11 +191,12 @@ function useMatchCount(account: string, text: string, skip: readonly string[]): 
 }
 
 /** Why the rule can't be saved yet, or null when it can. */
-function saveProblem(compiled: CompiledRule, actions: RuleActions, forwardError: string | null, draft: ActionDraft, trash: string | null): string | null {
+function saveProblem(compiled: CompiledRule, actions: RuleActions, forwardError: string | null, draft: ActionDraft, roles: Roles): string | null {
   if (!compiled.conditions || compiled.problems.length) return t('mail.rules.fixQuery');
   if (!hasAction(actions)) return t('mail.rules.noAction');
   if (forwardError) return forwardError;
-  if (draft.removal === 'trash' && !trash) return t('mail.error.noTrash');
+  if (draft.removal === 'trash' && !roles.trash) return t('mail.error.noTrash');
+  if (draft.notJunk && draft.removal === 'keep' && !draft.moveTo && !roles.inbox) return t('mail.error.noInbox');
   return null;
 }
 
@@ -184,18 +212,21 @@ export interface RuleEditorProps {
   readonly account: string;
   readonly set: MailboxSet | undefined;
   readonly rule: RuleInput;
+  /** Conditions as typed text, when they come as a search rather than a rule ("make a rule from this search"). */
+  readonly text?: string;
   readonly suggestions?: readonly Suggestion[];
   readonly onDone: (result: EditorResult | null) => void;
 }
 
-export function RuleEditor({ account, set, rule, suggestions = [], onDone }: RuleEditorProps) {
+export function RuleEditor({ account, set, rule, text: typed, suggestions = [], onDone }: RuleEditorProps) {
   const ctx = useMemo(ruleContext, []);
-  const trash = set?.byRole.get('trash')?.id ?? null;
+  const roles: Roles = { trash: set?.byRole.get('trash')?.id ?? null, inbox: set?.byRole.get('inbox')?.id ?? null };
+  const trash = roles.trash;
   const skip = ['trash', 'junk', 'drafts', 'sent'].map((role) => set?.byRole.get(role)?.id).filter((id): id is string => !!id);
   const [open, setOpen] = useState(true);
   const [name, setName] = useState(rule.name);
-  const [text, setText] = useState(() => ruleText(rule.conditions, ctx));
-  const [draft, setDraft] = useState<ActionDraft>(() => draftOf(rule.actions, trash));
+  const [text, setText] = useState(() => typed ?? ruleText(rule.conditions, ctx));
+  const [draft, setDraft] = useState<ActionDraft>(() => draftOf(rule.actions, roles));
   const [enabled, setEnabled] = useState(rule.isEnabled);
   const [runOn, setRunOn] = useState<'new' | 'all' | 'folder'>('new');
   const [runFolder, setRunFolder] = useState('');
@@ -217,8 +248,8 @@ export function RuleEditor({ account, set, rule, suggestions = [], onDone }: Rul
   };
 
   const save = async () => {
-    const actions = actionsOf(draft, rule.actions, trash);
-    const problem = saveProblem(compiled, actions, forwardError, draft, trash);
+    const actions = actionsOf(draft, rule.actions, roles);
+    const problem = saveProblem(compiled, actions, forwardError, draft, roles);
     setError(problem);
     if (problem || !compiled.conditions) return;
     const finalName = name.trim() || text.trim() || t('mail.rules.allMail');
@@ -288,6 +319,7 @@ export function RuleEditor({ account, set, rule, suggestions = [], onDone }: Rul
               {countText}
             </p>
           )}
+          <p class="mail-settings-hint mail-rule-query-help">{t('mail.rules.queryHelp')}</p>
         </div>
         <fieldset class="mail-rule-actions">
           <legend class="mail-settings-label">{t('mail.rules.then')}</legend>
@@ -298,6 +330,7 @@ export function RuleEditor({ account, set, rule, suggestions = [], onDone }: Rul
           <div class="mail-rule-checks">
             <Check label={t('mail.rules.markRead')} checked={draft.markRead} onChange={(markRead) => patch({ markRead })} />
             <Check label={t('mail.rules.star')} checked={draft.star} onChange={(star) => patch({ star })} />
+            <Check label={t('mail.rules.notJunk')} description={t('mail.rules.notJunkHint')} checked={draft.notJunk && draft.removal === 'keep'} disabled={draft.removal !== 'keep'} onChange={(notJunk) => patch({ notJunk })} />
           </div>
           {tags.length ? (
             <fieldset class="mail-rule-tags">

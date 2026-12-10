@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { zipSync } from 'fflate';
-import { crc32, keywordsOf, readMailFile, readZip, splitMbox, writeMbox, writeZip, type ExportMessage } from './mail-io';
+import { unzipSync, zipSync } from 'fflate';
+import { crc32, csvLine, keywordsOf, mboxWriter, readMailFile, readZip, splitMbox, writeMbox, writerFor, writeZip, zipWriter, type ExportMessage, type MailWriter } from './mail-io';
 
 const latin1 = new TextDecoder('latin1');
 const bytes = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
@@ -141,5 +141,56 @@ describe('readMailFile', () => {
     expect((await readMailFile('noname', mbox)).map((item) => item.name)).toEqual(['noname #1']);
     const eml = bytes('Status: RO\n\nbody');
     expect(await readMailFile('one.eml', eml)).toEqual([{ name: 'one.eml', bytes: eml, keywords: ['$seen'] }]);
+  });
+});
+
+describe('writing a message at a time', () => {
+  const messages: ExportMessage[] = [
+    { name: 'Inbox/one.eml', bytes: bytes('Subject: one\r\n\r\nFrom me'), from: 'a@example.com', date: Date.UTC(2024, 0, 2) },
+    { name: 'Work/two.eml', bytes: bytes('Subject: two\r\n\r\nbody'), from: 'b@example.com', date: Date.UTC(2024, 0, 3) },
+    { name: 'Work/two.eml', bytes: bytes('Subject: three\r\n\r\nbody'), from: '', date: Date.UTC(2024, 0, 4) },
+  ];
+  const piecewise = async (writer: MailWriter) => blobBytes(new Blob([...messages.flatMap((message) => writer.add(message)), ...writer.finish()] as BlobPart[]));
+
+  it('makes the same file as writing it all at once', async () => {
+    expect(await piecewise(mboxWriter())).toEqual(await blobBytes(writeMbox(messages)));
+    expect(await piecewise(zipWriter())).toEqual(await blobBytes(writeZip(messages)));
+    expect(await piecewise(writerFor('zip'))).toEqual(await blobBytes(writeZip(messages)));
+  });
+
+  it('keeps nothing of an mbox, and only the directory of a zip, between messages', () => {
+    const zip = zipWriter();
+    const [local, body] = zip.add(messages[0] as ExportMessage);
+    expect(body).toBe(messages[0]?.bytes);
+    expect(local?.length).toBe(30 + 'Inbox/one.eml'.length);
+    expect(mboxWriter().finish()).toEqual([]);
+  });
+
+  it('switches to ZIP64 records past the limits, and reads the result back', async () => {
+    const many = Array.from({ length: 5 }, (_, index): ExportMessage => ({ name: `Box/m${index}.eml`, bytes: bytes(`Subject: ${index}\r\n\r\nbody ${index}`), from: '', date: 0 }));
+    // As if the archive held more than 65,535 messages and passed 4 GB: after 3 entries and 100 bytes.
+    const data = await blobBytes(writeZip(many, { entries: 3, offset: 100 }));
+    const view = new DataView(data.buffer);
+    const end = data.length - 22;
+    expect(view.getUint32(end, true)).toBe(0x06054b50);
+    expect(view.getUint16(end + 10, true)).toBe(0xffff);
+    expect(view.getUint32(end + 16, true)).toBe(0xffffffff);
+    expect(view.getUint32(end - 20, true)).toBe(0x07064b50);
+    const read = await readZip(data, 'big.zip');
+    expect(read.map((item) => [item.name, text(item.bytes), item.folder])).toEqual(many.map((item) => [`big.zip: ${item.name}`, text(item.bytes), 'Box']));
+    // Another reader agrees.
+    const other = unzipSync(data);
+    expect(Object.keys(other)).toEqual(many.map((item) => item.name));
+    expect(text(other['Box/m4.eml'] ?? new Uint8Array())).toBe('Subject: 4\r\n\r\nbody 4');
+  });
+});
+
+describe('csvLine', () => {
+  it('quotes commas, quotes and line breaks, and ends with CRLF', () => {
+    expect(csvLine(['plain', 'a,b', 'say "hi"', 'two\nlines', 42, true])).toBe('plain,"a,b","say ""hi""","two\nlines",42,true\r\n');
+  });
+
+  it('puts a quote mark before text a spreadsheet would run as a formula', () => {
+    expect(csvLine(['=SUM(A1:A9)', '+1', '-2', '@cmd', '\tx', 'safe = text', -3])).toBe("'=SUM(A1:A9),'+1,'-2,'@cmd,'\tx,safe = text,-3\r\n");
   });
 });
