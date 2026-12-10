@@ -4,6 +4,7 @@
 // moving around inside Mail.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { RouteProps } from '@contracts/section';
+import { isEngineError } from '@engine';
 import { Panes } from '@kit/layout';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { Button } from '@kit/button';
@@ -18,28 +19,44 @@ import { stopPresence, watchPresence } from './state/presence';
 import { composeValue } from './state/compose-route';
 import { ListPane } from './list/ListPane';
 import { ScheduledPane } from './list/ScheduledPane';
+import { SelectionView } from './list/SelectionView';
 import { Sidebar } from './sidebar/Sidebar';
 import { Reader } from './reader/Reader';
-import { Composer } from './compose/Composer';
+import { composerInPane } from './reader/reply';
+import { ComposeHost, ComposerSlot } from './compose/Slot';
+import { SoloDone } from './compose/Windows';
+import { openComposer } from './state/windows';
+import { AwayBanner } from './settings/AwayBanner';
 import { registerMailIcons } from './icons';
 
 registerMailIcons();
 
+/** The panes' classes: one pane when there's no reading pane and nothing open; the reading pane below the list when asked. */
+function panesClass(noPane: boolean, open: boolean): string {
+  const below = getSetting<string>('mail.panes') === 'bottom' ? ' mail-panes-bottom' : '';
+  return `${noPane && !open ? 'mail-panes mail-panes-single' : 'mail-panes'}${below}`;
+}
+
 function EmptyReader() {
   return <EmptyState icon="mail-open" title={t('mail.reader.nothingOpen')} body={t('mail.reader.nothingOpenHint')} />;
+}
+
+/** Why the session didn't load: Aird's gateway says so when the person has no mailbox (only Aird makes them). */
+function sessionProblem(error: unknown): 'failed' | 'noMailbox' {
+  return isEngineError(error) && error.gateway === 'urn:aird:gateway:noMailbox' ? 'noMailbox' : 'failed';
 }
 
 export default function MailScreen({ query }: Readonly<RouteProps>) {
   const route: MailRoute = useMemo(() => readRoute(query), [JSON.stringify(query)]);
   const me = useMe();
   const { accounts, primary, session } = useMailAccounts();
-  const [sessionError, setSessionError] = useState(false);
+  const [sessionError, setSessionError] = useState<false | 'failed' | 'noMailbox'>(false);
   const [asideOpen, setAsideOpen] = useState(false);
   const sets = mailboxSets.value;
   const accountIds = accounts.map((account) => account.id).join(',');
 
   useEffect(() => {
-    loadSession().catch(() => setSessionError(true));
+    loadSession().catch((error: unknown) => setSessionError(sessionProblem(error)));
   }, []);
   useEffect(() => {
     if (!accounts.length) return;
@@ -59,8 +76,11 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
     return out;
   }, [addresses.size, me?.mail.primary]);
 
+  if (sessionError === 'noMailbox' && !session) {
+    return <EmptyState icon="mail-x" title={t('mail.session.noMailbox')} body={t('mail.session.noMailboxHint')} />;
+  }
   if (sessionError && !session) {
-    return <ErrorState title={t('mail.session.failed')} body={t('mail.session.failedHint')} onRetry={() => loadSession().then(() => setSessionError(false), () => setSessionError(true))} />;
+    return <ErrorState title={t('mail.session.failed')} body={t('mail.session.failedHint')} onRetry={() => loadSession().then(() => setSessionError(false), (error: unknown) => setSessionError(sessionProblem(error)))} />;
   }
   if (!session) {
     return (
@@ -76,13 +96,27 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
   const listAccount = route.account ?? primary?.id ?? accounts[0]?.id ?? '';
   const openAccount = route.emailAccount ?? listAccount;
   const close = () => go(route, { email: null, emailAccount: null, reader: null });
-  const closeCompose = () => go(route, { compose: null });
-  const compose = () => go(route, { compose: composeValue({ mode: 'new', account: null, emailId: null }) });
+  // A composer opened full screen gives the screen back when it closes (a message open full screen stays so).
+  const closeCompose = () => go(route, { compose: null, ...(route.email ? {} : { reader: null }) });
+  const compose = () => openComposer(composeValue({ mode: 'new', account: null, emailId: null }), route);
   const noPane = getSetting<string>('mail.panes') === 'list';
 
   let detail = null;
-  if (route.compose) detail = <Composer key={route.compose} route={route} accounts={accounts} sets={sets} onClose={closeCompose} />;
+  // A reply docked in the reader keeps the reader; the reader shows the composer under the messages.
+  if (composerInPane(route)) detail = <ComposerSlot key={route.compose} route={route} accounts={accounts} sets={sets} onClose={closeCompose} />;
   else if (route.email) detail = <Reader key={`${openAccount}\n${route.email}`} route={route} account={openAccount} emailId={route.email} sets={sets} me={meSet} onClose={close} />;
+
+  // A popped-out window: only the composer or the message, then a note that it's done.
+  if (route.solo) {
+    return (
+      <div class="mail-screen mail-solo">
+        <MailLoaders accounts={accounts} />
+        <MailDialogs />
+        <ComposeHost route={route} query={query} />
+        {detail ?? <SoloDone />}
+      </div>
+    );
+  }
 
   const sidebar = (
     <Sidebar
@@ -108,8 +142,10 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
     <div class="mail-screen">
       <MailLoaders accounts={accounts} />
       <MailDialogs />
+      <ComposeHost route={route} query={query} />
+      {primary ? <AwayBanner account={primary.id} /> : null}
       <Panes
-        class={noPane && !detail ? 'mail-panes mail-panes-single' : 'mail-panes'}
+        class={panesClass(noPane, detail !== null)}
         aside={sidebar}
         asideLabel={t('mail.sidebar.label')}
         asideOpen={asideOpen}
@@ -117,12 +153,12 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
         list={full ? detail : list}
         detail={full ? null : detail}
         empty={
-          noPane ? null : <div class="mail-empty-reader">
+          noPane ? null : <SelectionView><div class="mail-empty-reader">
             <EmptyReader />
             <Button variant="ghost" icon="square-pen" onClick={compose}>
               {t('mail.compose.new')}
             </Button>
-          </div>
+          </div></SelectionView>
         }
       />
     </div>

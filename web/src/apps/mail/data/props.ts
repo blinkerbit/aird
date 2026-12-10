@@ -26,17 +26,21 @@ export const HEADER_PROPS = [
   'header:List-Id:asText',
   'header:List-Unsubscribe:asURLs',
   'header:List-Unsubscribe-Post:asText',
-  'header:Authentication-Results:asText',
-  'header:Received-SPF:asText',
-  'header:X-Spam-Score:asText',
-  'header:X-Spam-Result:asText',
-  'header:X-Spam-Status:asText',
+  'header:List-Post:asURLs',
+  'header:List-Archive:asURLs',
+  // Every instance: the reader trusts the topmost, which Aird's mail server added (reader/headers.ts).
+  'header:Authentication-Results:asText:all',
+  'header:Received-SPF:asText:all',
+  'header:X-Spam-Score:asText:all',
+  'header:X-Spam-Result:asText:all',
+  'header:X-Spam-Status:asText:all',
   'header:Importance:asText',
   'header:X-Priority:asText',
   'header:Disposition-Notification-To:asAddresses',
   'header:Delivered-To:asAddresses:all',
   // Raw: RFC 8621 allows no other form for Received and Return-Path, and
-  // Stalwart rejects the whole Email/get over one such property.
+  // Stalwart rejects the whole Email/get over one such property
+  // (data/header-forms.test.ts checks every form Mail asks for).
   'header:Received:all',
   'header:X-Original-To:asAddresses',
   'header:Return-Path',

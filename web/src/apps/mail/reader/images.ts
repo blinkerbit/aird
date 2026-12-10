@@ -41,10 +41,19 @@ export function trustSender(entry: string): void {
   void setSetting('mail.trusted_senders', [...list, entry]);
 }
 
-/** Show remote images right away? Junk never does. */
+export function remoteImagesChoice(): RemoteImages {
+  return getSetting<RemoteImages>('mail.remote_images') ?? 'ask';
+}
+
+/**
+ * Show remote images right away? Junk never does, nor anything with "Never
+ * show" (trusted senders included); "Always show" does, and "Ask first" for
+ * senders the person trusts.
+ */
 export function showImagesFor(sender: string | undefined, junk: boolean): boolean {
   if (junk) return false;
-  const choice = getSetting<RemoteImages>('mail.remote_images');
+  const choice = remoteImagesChoice();
+  if (choice === 'block') return false;
   if (choice === 'allow') return true;
   return isTrusted(sender);
 }

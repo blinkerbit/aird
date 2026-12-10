@@ -20,7 +20,12 @@ export const MAIL_FIELDS: readonly FieldDef[] = [
     ['from', 'to', 'cc', 'bcc', 'subject', 'body', 'is', 'has', 'in', 'tag', 'before', 'after', 'on', 'older_than', 'newer_than', 'larger', 'smaller', 'header'],
     {
       is: { choices: IS_CHOICES },
-      has: { choices: [{ value: 'attachment', label: 'mail.query.has.attachment', icon: 'paperclip' }] },
+      has: {
+        choices: [
+          { value: 'attachment', label: 'mail.query.has.attachment', icon: 'paperclip' },
+          { value: 'notags', label: 'mail.query.has.noTags', icon: 'tag' },
+        ],
+      },
     },
   ),
   { name: 'list', label: 'mail.query.field.list', kind: 'text', icon: 'newspaper', menu: false },

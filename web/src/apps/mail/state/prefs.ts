@@ -22,6 +22,7 @@ import type {
   SortLevel,
 } from '../settings/defs';
 import { MAIL_SETTINGS } from '../settings/defs';
+import { hexTone } from '../sidebar/tags';
 
 const DEFAULTS: ReadonlyMap<string, unknown> = new Map(MAIL_SETTINGS.map((def) => [def.key, def.default]));
 
@@ -41,7 +42,22 @@ export function listSettings(): ListSettings {
     pinnedOnTop: setting<boolean>('mail.pinned_on_top'),
     savedSearches: setting<readonly SavedSearch[]>('mail.saved_searches') ?? [],
     tags: setting<readonly MailTagDef[]>('mail.tags') ?? [],
+    inboxSections: setting<boolean>('mail.inbox_sections') === true,
+    inboxTabs: setting<boolean>('mail.inbox_tabs') === true,
   };
+}
+
+/** The Inbox as one list, in sections by kind of mail, or in tabs. */
+export type InboxLayout = 'plain' | 'sections' | 'tabs';
+
+export function inboxLayout(settings: Pick<ListSettings, 'inboxSections' | 'inboxTabs'> = listSettings()): InboxLayout {
+  if (settings.inboxSections) return 'sections';
+  return settings.inboxTabs ? 'tabs' : 'plain';
+}
+
+export function setInboxLayout(layout: InboxLayout): void {
+  void setSetting('mail.inbox_sections', layout === 'sections');
+  void setSetting('mail.inbox_tabs', layout === 'tabs');
 }
 
 export interface LookPrefs {
@@ -98,7 +114,7 @@ const isColor = (value: string): value is TagColor => (TAG_COLORS as readonly st
 export function tagRefs(): ReadonlyMap<string, TagRef> {
   const defs = getSetting<readonly MailTagDef[]>('mail.tags') ?? [];
   return new Map(
-    defs.map((def) => [def.keyword, { id: def.keyword, name: def.name, color: isColor(def.color) ? def.color : colorFor(def.keyword), jmapKeyword: def.keyword }]),
+    defs.map((def) => [def.keyword, { id: def.keyword, name: def.name, color: isColor(def.color) ? def.color : (hexTone(def.color) ?? colorFor(def.keyword)), jmapKeyword: def.keyword }]),
   );
 }
 

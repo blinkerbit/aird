@@ -84,15 +84,21 @@ export const undoStack = signal<readonly { readonly label: string; readonly done
 export function remember(label: string, done: Done): void {
   if (!done.count) return;
   undoStack.value = [...undoStack.value.slice(-9), { label, done }];
+  // A deletion for good can't come back once it has been sent: it leaves the history then.
+  if (done.until !== undefined) setTimeout(() => forget(done), Math.max(0, done.until - Date.now()));
 }
+
+/** Entries Undo can still reverse (timers may run late in a background tab). */
+const undoable = (now: number) => undoStack.value.filter((item) => item.done.until === undefined || item.done.until > now);
 
 /** Drop an entry that was undone another way (the toast's Undo). */
 export function forget(done: Done): void {
   undoStack.value = undoStack.value.filter((item) => item.done !== done);
 }
 
-export function takeLast(): { readonly label: string; readonly done: Done } | null {
-  const last = undoStack.value.at(-1) ?? null;
-  if (last) undoStack.value = undoStack.value.slice(0, -1);
+export function takeLast(now = Date.now()): { readonly label: string; readonly done: Done } | null {
+  const live = undoable(now);
+  const last = live.at(-1) ?? null;
+  undoStack.value = last ? live.slice(0, -1) : live;
   return last;
 }

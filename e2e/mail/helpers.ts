@@ -51,15 +51,14 @@ export async function newMailForEveryone(browser: Browser): Promise<number> {
 }
 
 /**
- * Sign in and open Mail; waits for the screen (a first load on a busy server
- * can take a while) and for the shell to know who is signed in: until then it
- * loads every link as a new page (reported to the foundation).
+ * Sign in and open Mail (or one of its settings pages); waits for the screen
+ * (a first load on a busy server can take a while).
  */
 export async function openMail(page: Page, who: Person, url = '/mail'): Promise<void> {
   const started = Date.now();
-  const me = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/me' && response.ok(), { timeout: 90_000 });
   await signIn(page, who, url);
-  await Promise.all([me, expect(page.locator('.mail-screen').first()).toBeVisible({ timeout: 90_000 })]);
+  const screen = url.startsWith('/mail/settings') ? '.mail-settings' : '.mail-screen';
+  await expect(page.locator(screen).first()).toBeVisible({ timeout: 90_000 });
   console.log(`${who}: Mail open after ${Date.now() - started} ms`);
 }
 
@@ -158,6 +157,41 @@ export class Jmap {
     if (!(submitted.created as Record<string, unknown> | undefined)?.s) throw new Error(`not sent: ${JSON.stringify(submitted.notCreated)}`);
   }
 
+  /**
+   * Put a message straight into a folder, as if it had arrived (no sending):
+   * from, subject, text, when it came, and optionally read and threading ids.
+   */
+  async plant(folder: string, mail: Planted): Promise<{ id: string; threadId: string }> {
+    const ids = (key: 'messageId' | 'inReplyTo' | 'references', value?: string) => (value ? { [key]: [value] } : {});
+    const [[, made]] = (await this.call([
+      [
+        'Email/set',
+        {
+          accountId: this.account,
+          create: {
+            p: {
+              mailboxIds: { [folder]: true },
+              keywords: mail.read ? { $seen: true } : {},
+              from: [mail.from],
+              to: [{ email: mail.to }],
+              subject: mail.subject,
+              receivedAt: mail.receivedAt,
+              ...ids('messageId', mail.messageId),
+              ...ids('inReplyTo', mail.inReplyTo),
+              ...ids('references', mail.inReplyTo),
+              bodyValues: { b: { value: mail.text } },
+              textBody: [{ partId: 'b', type: 'text/plain' }],
+            },
+          },
+        },
+        'p',
+      ],
+    ])) as [Answer];
+    const created = (made.created as Record<string, { id: string; threadId: string }> | undefined)?.p;
+    if (!created) throw new Error(`could not put mail in: ${JSON.stringify(made.notCreated)}`);
+    return created;
+  }
+
   /** Ids of mail with this exact subject, optionally only in one folder. */
   async find(subject: string, folder?: string): Promise<string[]> {
     const filter: Record<string, unknown> = { subject };
@@ -196,6 +230,26 @@ export class Jmap {
     const ids = ((got.list as { id: string; name: string }[]) ?? []).filter((rule) => rule.name === name).map((rule) => rule.id);
     if (ids.length) await this.call([['x:MailRule/set', { accountId: this.account, destroy: ids }, 'd']]);
   }
+}
+
+/** A message for Jmap.plant(). */
+export interface Planted {
+  readonly from: { readonly name: string; readonly email: string };
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+  /** ISO time it arrived. */
+  readonly receivedAt: string;
+  readonly read?: boolean;
+  /** Its Message-ID, without <>. */
+  readonly messageId?: string;
+  /** The Message-ID it answers (also used as References). */
+  readonly inReplyTo?: string;
+}
+
+/** ISO time this many seconds from now (negative: in the past). */
+export function secondsFromNow(seconds: number): string {
+  return new Date(Date.now() + seconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 /** A unique tag for this run, so mail from earlier runs never matches. */

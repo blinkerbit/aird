@@ -1,13 +1,15 @@
 // The rich-text editor (TipTap). Loaded with import() only when a composer
 // opens, so the section's first load never carries it.
-import { Editor, type JSONContent } from '@tiptap/core';
+import { Editor, type ChainedCommands, type JSONContent } from '@tiptap/core';
+import type { Mark } from '@tiptap/pm/model';
 import { StarterKit } from '@tiptap/starter-kit';
 import { BackgroundColor, Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
 import { Highlight } from '@tiptap/extension-highlight';
 import { Image } from '@tiptap/extension-image';
 import { TextAlign } from '@tiptap/extension-text-align';
-import { TableKit } from '@tiptap/extension-table';
+import { TableCell, TableHeader, TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
+import { inlineOfficeStyles, pastedImages, pastedLists } from './paste';
 
 export interface EditorOptions {
   readonly element: HTMLElement;
@@ -24,13 +26,27 @@ export interface EditorOptions {
   /** Files dropped that aren't images: attach them. */
   readonly onFiles: (files: readonly File[]) => void;
   readonly onSubmit: () => void;
+  /** A key pressed in the text, before the editor acts on it: true when it was used (an open suggestion list). */
+  readonly onKey?: (event: KeyboardEvent) => boolean;
 }
 
 export type MarkName = 'bold' | 'italic' | 'underline' | 'strike' | 'code' | 'highlight';
+export type TableAction = 'addRowBefore' | 'addRowAfter' | 'deleteRow' | 'addColumnBefore' | 'addColumnAfter' | 'deleteColumn' | 'toggleHeaderRow' | 'mergeCells' | 'splitCell' | 'deleteTable';
+
+/** "@ana" typed just before the cursor: what's typed, where it starts and ends, and where it is on screen. */
+export interface MentionQuery {
+  readonly query: string;
+  readonly from: number;
+  readonly to: number;
+  readonly left: number;
+  readonly top: number;
+  readonly bottom: number;
+}
 
 export interface MailEditor {
   getHTML(): string;
-  getText(): string;
+  /** The text; blocks are separated by a blank line unless asked otherwise. */
+  getText(separator?: string): string;
   setHTML(html: string): void;
   isEmpty(): boolean;
   focus(where?: 'start' | 'end'): void;
@@ -43,13 +59,26 @@ export interface MailEditor {
   codeBlock(): void;
   align(value: 'left' | 'center' | 'right' | 'justify'): void;
   color(value: string | null): void;
+  /** Highlight in this colour (null: none). */
+  highlight(value: string | null): void;
   fontFamily(value: string | null): void;
   fontSize(value: string | null): void;
   link(href: string | null): void;
   linkAt(): string | null;
   image(src: string, alt: string): void;
+  /** The picture selected: its alt text and width (null: natural size). */
+  imageAt(): { readonly alt: string; readonly width: number | null } | null;
+  setImage(attributes: { readonly alt?: string; readonly width?: number | null }): void;
   table(): void;
+  tableAction(action: TableAction): void;
+  cellColor(value: string | null): void;
   clearFormatting(): void;
+  /** Format painter: take the formatting where the cursor is; the next text selected gets it. Again: stop. */
+  paint(): void;
+  painting(): boolean;
+  mentionAt(): MentionQuery | null;
+  /** Replace from…to with this HTML (a mention). */
+  insertAt(from: number, to: number, html: string): void;
   undo(): void;
   redo(): void;
   /** Re-render toolbar state on selection changes. */
@@ -58,9 +87,35 @@ export interface MailEditor {
 }
 
 const SAFE_LINK = /^(?:https?:|mailto:|tel:)/i;
+/** Lines and padding, so tables look like tables in the recipient's mail app too. */
+const CELL_STYLE = 'border:1px solid rgb(191, 191, 191);padding:4px 8px;vertical-align:top';
+const MENTION = /(?:^|\s)@([\p{L}\p{N}._'-]{0,40})$/u;
+
+/** A cell's background, kept from pastes (Excel) and set from the table menu. */
+const cellBackground = {
+  backgroundColor: {
+    default: null,
+    parseHTML: (element: HTMLElement) => element.style.backgroundColor || null,
+    renderHTML: (attributes: Record<string, unknown>) => (typeof attributes.backgroundColor === 'string' && attributes.backgroundColor ? { style: `background-color:${attributes.backgroundColor}` } : {}),
+  },
+};
+
+const StyledCell = TableCell.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...cellBackground };
+  },
+}).configure({ HTMLAttributes: { style: CELL_STYLE } });
+
+const StyledHeader = TableHeader.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...cellBackground };
+  },
+}).configure({ HTMLAttributes: { style: `${CELL_STYLE};text-align:start` } });
 
 export function createEditor(options: EditorOptions): MailEditor {
   const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((listener) => listener());
+  let painter: readonly Mark[] | null = null;
   const editor = new Editor({
     element: options.element,
     content: options.html,
@@ -74,9 +129,11 @@ export function createEditor(options: EditorOptions): MailEditor {
       FontFamily,
       FontSize,
       Highlight.configure({ multicolor: true }),
-      Image.configure({ inline: true, allowBase64: false }),
+      Image.configure({ inline: true, allowBase64: false, resize: { enabled: true, directions: ['bottom-right', 'bottom-left'], minWidth: 32, minHeight: 32, alwaysPreserveAspectRatio: true } }),
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
-      TableKit.configure({ table: { resizable: false } }),
+      TableKit.configure({ table: { resizable: false, HTMLAttributes: { style: 'border-collapse:collapse' } }, tableCell: false, tableHeader: false }),
+      StyledCell,
+      StyledHeader,
       Placeholder.configure({ placeholder: options.placeholder }),
     ],
     editorProps: {
@@ -90,6 +147,12 @@ export function createEditor(options: EditorOptions): MailEditor {
         ...(options.lang ? { lang: options.lang } : {}),
       },
       handleKeyDown: (_view, event) => {
+        if (options.onKey?.(event)) return true;
+        if (event.key === 'Escape' && painter) {
+          painter = null;
+          notify();
+          return true;
+        }
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
           options.onSubmit();
           return true;
@@ -97,12 +160,17 @@ export function createEditor(options: EditorOptions): MailEditor {
         return false;
       },
       handlePaste: (_view, event) => {
-        const files = [...(event.clipboardData?.files ?? [])];
-        const images = files.filter((file) => file.type.startsWith('image/'));
-        if (!images.length) return false;
-        for (const file of images) void options.onImage(file).then((src) => src && api.image(src, file.name));
+        const images = pastedImages(event.clipboardData);
+        if (images.length) {
+          for (const file of images) void options.onImage(file).then((src) => src && api.image(src, file.name));
+          return true;
+        }
+        const lists = pastedLists(event.clipboardData);
+        if (!lists) return false;
+        api.insertHTML(lists);
         return true;
       },
+      transformPastedHTML: inlineOfficeStyles,
       handleDrop: (_view, event) => {
         const files = [...(event.dataTransfer?.files ?? [])];
         if (!files.length) return false;
@@ -115,15 +183,29 @@ export function createEditor(options: EditorOptions): MailEditor {
     },
     onUpdate: () => {
       options.onChange();
-      listeners.forEach((listener) => listener());
+      notify();
     },
-    onSelectionUpdate: () => listeners.forEach((listener) => listener()),
+    onSelectionUpdate: notify,
   });
 
   const chain = () => editor.chain().focus();
+  /** The painter's formatting goes onto the text just selected. */
+  const applyPaint = () => {
+    if (!painter || editor.state.selection.empty) return;
+    let next: ChainedCommands = chain().unsetAllMarks();
+    for (const mark of painter) next = next.setMark(mark.type.name, mark.attrs);
+    painter = null;
+    next.run();
+    notify();
+  };
+  editor.view.dom.addEventListener('mouseup', () => setTimeout(applyPaint));
+  editor.view.dom.addEventListener('keyup', (event) => {
+    if (event.shiftKey) applyPaint();
+  });
+
   const api: MailEditor = {
     getHTML: () => editor.getHTML(),
-    getText: () => editor.getText({ blockSeparator: '\n\n' }),
+    getText: (separator = '\n\n') => editor.getText({ blockSeparator: separator }),
     setHTML: (html) => {
       editor.commands.setContent(html, { emitUpdate: false });
     },
@@ -167,6 +249,10 @@ export function createEditor(options: EditorOptions): MailEditor {
       if (value) chain().setColor(value).run();
       else chain().unsetColor().run();
     },
+    highlight: (value) => {
+      if (value) chain().setHighlight({ color: value }).run();
+      else chain().unsetHighlight().run();
+    },
     fontFamily: (value) => {
       if (value) chain().setFontFamily(value).run();
       else chain().unsetFontFamily().run();
@@ -183,11 +269,63 @@ export function createEditor(options: EditorOptions): MailEditor {
     image: (src, alt) => {
       chain().setImage({ src, alt }).run();
     },
+    imageAt: () => {
+      if (!editor.isActive('image')) return null;
+      const attributes = editor.getAttributes('image') as { alt?: string | null; width?: number | string | null };
+      const width = Number(attributes.width);
+      return { alt: attributes.alt ?? '', width: Number.isFinite(width) && width > 0 ? width : null };
+    },
+    setImage: (attributes) => {
+      // A new width drops the height, so the picture keeps its shape.
+      const size = 'width' in attributes ? { width: attributes.width ?? null, height: null } : {};
+      chain().updateAttributes('image', { ...('alt' in attributes ? { alt: attributes.alt } : {}), ...size }).run();
+    },
     table: () => {
       chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
     },
+    tableAction: (action) => {
+      const run: Record<TableAction, () => boolean> = {
+        addRowBefore: () => chain().addRowBefore().run(),
+        addRowAfter: () => chain().addRowAfter().run(),
+        deleteRow: () => chain().deleteRow().run(),
+        addColumnBefore: () => chain().addColumnBefore().run(),
+        addColumnAfter: () => chain().addColumnAfter().run(),
+        deleteColumn: () => chain().deleteColumn().run(),
+        toggleHeaderRow: () => chain().toggleHeaderRow().run(),
+        mergeCells: () => chain().mergeCells().run(),
+        splitCell: () => chain().splitCell().run(),
+        deleteTable: () => chain().deleteTable().run(),
+      };
+      run[action]();
+    },
+    cellColor: (value) => {
+      chain().setCellAttribute('backgroundColor', value).run();
+    },
     clearFormatting: () => {
       chain().unsetAllMarks().clearNodes().run();
+    },
+    paint: () => {
+      painter = painter ? null : [...(editor.state.storedMarks ?? editor.state.selection.$from.marks())];
+      notify();
+    },
+    painting: () => painter !== null,
+    mentionAt: () => {
+      const { selection } = editor.state;
+      if (!selection.empty) return null;
+      const { $from } = selection;
+      const match = MENTION.exec($from.parent.textBetween(0, $from.parentOffset, undefined, '￼'));
+      if (!match) return null;
+      const query = match[1] ?? '';
+      const from = $from.pos - query.length - 1;
+      try {
+        const at = editor.view.coordsAtPos(from);
+        return { query, from, to: $from.pos, left: at.left, top: at.top, bottom: at.bottom };
+      } catch {
+        return null;
+      }
+    },
+    insertAt: (from, to, html) => {
+      chain().insertContentAt({ from, to }, html).run();
     },
     undo: () => {
       chain().undo().run();

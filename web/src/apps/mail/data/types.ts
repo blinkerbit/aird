@@ -150,10 +150,22 @@ export const KEYWORD = {
   muted: '$muted',
   followUp: '$followup',
   mdnSent: '$mdnsent',
+  /** Set when snoozing; still there when the timer brings the mail back, so the list can float it to the top. */
+  wasSnoozed: '$wassnoozed',
 } as const;
 
-/** Keywords that are state, not tags. Everything else on a message is a tag. */
-export const SYSTEM_KEYWORDS: ReadonlySet<string> = new Set([
+/** A folder a message left for Trash ("$aird.from.<mailbox id>"), so Restore can put it back. */
+export const ORIGIN_PREFIX = '$aird.from.';
+
+/** Aird's own notes on a message ("$aird.…") are never tags either. */
+class SystemKeywords extends Set<string> {
+  override has(keyword: string): boolean {
+    return super.has(keyword) || keyword.startsWith('$aird.');
+  }
+}
+
+/** Keywords that are state, not tags. Everything else on a message is a tag (but Aird's own "$aird." notes). */
+export const SYSTEM_KEYWORDS: ReadonlySet<string> = new SystemKeywords([
   ...Object.values(KEYWORD),
   '$recent',
   '$hasattachment',

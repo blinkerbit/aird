@@ -3,6 +3,7 @@
 // beyond that). Each can be rescheduled, opened to edit (which takes it off
 // the schedule), or taken off the schedule (back to Drafts).
 import { useEffect, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
 import { getEngine } from '@engine';
 import { Button, IconButton } from '@kit/button';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
@@ -14,10 +15,11 @@ import type { Timer } from '@contracts/wire.generated';
 import type { MailAccount } from '../data/accounts';
 import type { MailboxSet } from '../data/mailboxes';
 import type { EmailAddress } from '../data/types';
-import { cancelScheduled, scheduleSaved, type Boxes } from '../compose/send';
+import { cancelScheduled, scheduleSaved, sendSavedNow, type Boxes } from '../compose/send';
+import { openDraft } from '../state/windows';
 import { ask } from '../pickers/host';
 import { snoozePresets, WhenPicker } from '../pickers/WhenPicker';
-import { go, type MailRoute } from '../state/route';
+import type { MailRoute } from '../state/route';
 import { addressLabel } from './MailRow';
 
 export interface ScheduledItem {
@@ -77,6 +79,25 @@ async function detailsFor(items: readonly Pending[]): Promise<Map<string, Detail
     }
   }
   return details;
+}
+
+/** Messages waiting to be sent later ("account\nemail id"): the list marks them in Sent and Drafts. */
+export const scheduledKeys = signal<ReadonlySet<string>>(new Set());
+let keysCheckedAt = 0;
+const KEYS_FRESH_MS = 60_000;
+
+/** Find out which messages are scheduled (at most once a minute unless forced); the mark is only a hint, so failures are quiet. */
+export async function refreshScheduledKeys(accounts: readonly MailAccount[], force = false): Promise<void> {
+  const now = Date.now();
+  if (!force && now - keysCheckedAt < KEYS_FRESH_MS) return;
+  keysCheckedAt = now;
+  try {
+    const held = await Promise.all(accounts.filter((item) => item.canSubmit).map((account) => heldSubmissions(account.id, now)));
+    const pending = [...held.flat(), ...(await timedSends(accounts))];
+    scheduledKeys.value = new Set(pending.map((item) => `${item.account}\n${item.emailId}`));
+  } catch {
+    keysCheckedAt = 0;
+  }
 }
 
 export async function loadScheduled(accounts: readonly MailAccount[]): Promise<ScheduledItem[]> {
@@ -148,10 +169,26 @@ export function ScheduledPane({ route, accounts, sets, onMenu }: ScheduledPanePr
         await scheduleSaved(item.account, item.emailId, item.identityId, at, boxes, account.maxDelayedSend, t('mail.scheduled.rescheduleLabel'));
         toast({ message: t('mail.scheduled.rescheduled', { when: formatInstant(at, { dateStyle: 'medium', timeStyle: 'short' }) }), tone: 'success' });
       } else if (kind === 'edit') {
-        go(route, { compose: `draft:${item.account}:${item.emailId}` });
+        openDraft(item.account, item.emailId, route);
       } else {
-        toast({ message: t('mail.scheduled.canceled'), tone: 'success', action: { label: t('mail.scheduled.openDraft'), run: () => go(route, { compose: `draft:${item.account}:${item.emailId}` }) } });
+        toast({ message: t('mail.scheduled.canceled'), tone: 'success', action: { label: t('mail.scheduled.openDraft'), run: () => openDraft(item.account, item.emailId, route) } });
       }
+    } catch {
+      toast({ message: t('mail.scheduled.failed'), tone: 'error' });
+    } finally {
+      setBusy(null);
+      load();
+    }
+  };
+
+  /** Send it now instead: off the schedule, then out at once. */
+  const sendNow = async (item: ScheduledItem) => {
+    const boxes = boxesOf(item.account);
+    setBusy(`${item.account}\n${item.emailId}`);
+    try {
+      if (!boxes || !(await unschedule(item))) return;
+      await (await sendSavedNow(item.account, item.emailId, item.identityId, boxes, t('mail.scheduled.sendNowLabel', { subject: item.subject || t('mail.list.noSubject') }))).done;
+      toast({ message: t('mail.scheduled.sentNow'), tone: 'success' });
     } catch {
       toast({ message: t('mail.scheduled.failed'), tone: 'error' });
     } finally {
@@ -185,6 +222,9 @@ export function ScheduledPane({ route, accounts, sets, onMenu }: ScheduledPanePr
                   </span>
                 </div>
                 <div class="mail-scheduled-actions">
+                  <Button size="sm" variant="ghost" icon="send" disabled={working} onClick={() => sendNow(item)}>
+                    {t('mail.scheduled.sendNow')}
+                  </Button>
                   <Button size="sm" variant="ghost" icon="clock" disabled={working} onClick={() => act(item, 'reschedule')}>
                     {t('mail.scheduled.reschedule')}
                   </Button>

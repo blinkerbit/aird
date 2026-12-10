@@ -5,17 +5,20 @@ import { Dialog } from '@kit/dialog';
 import { Button } from '@kit/button';
 import { Icon } from '@kit/icons';
 import { SearchField } from '@kit/field';
-import { cx } from '@kit/cx';
-import { colorFor, toneClass } from '@kit/tokens';
+import { colorFor } from '@kit/tokens';
 import { getSetting, setSetting, t } from '@shell';
 import type { MailTagDef } from '../settings/defs';
+import { TagMark } from '../sidebar/tags';
 
 export type TriState = 'on' | 'off' | 'some';
 
-/** A JMAP keyword for a tag name (letters, digits, - and _). */
+/** A JMAP keyword for a tag name (letters, digits, - and _), lower case as servers return keywords (RFC 8621). */
 export function keywordFor(name: string): string {
   const clean = name
     .normalize('NFKD')
+    // Accents come apart from their letters: drop them, so "Ünïcode" is "unicode".
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
     .replace(/[^\w-]+/g, '_');
   return trimUnderscores(clean).slice(0, 60) || `tag_${Date.now().toString(36)}`;
 }
@@ -50,7 +53,8 @@ export function TagPicker({ start, onDone }: Readonly<{ start: ReadonlyMap<strin
   const create = async () => {
     const name = text.trim();
     if (!name) return;
-    const keyword = keywordFor(name);
+    let keyword = keywordFor(name);
+    while (tags.some((tag) => tag.keyword === keyword)) keyword = `${keyword}_`;
     await setSetting('mail.tags', [...tags, { keyword, name, color: colorFor(keyword), show: 'show' }]);
     setStates(new Map(states).set(keyword, 'on'));
     setText('');
@@ -90,7 +94,7 @@ export function TagPicker({ start, onDone }: Readonly<{ start: ReadonlyMap<strin
             <li key={tag.keyword}>
               <button type="button" class="mail-picker-item w-full" role="checkbox" aria-checked={ARIA_CHECKED[state]} onClick={() => cycle(tag.keyword)}>
                 <Icon name={STATE_ICON[state]} size={16} />
-                <span class={cx('mail-tag-dot', toneClass(colorFor(tag.keyword)))} aria-hidden="true" />
+                <TagMark tag={tag} />
                 <span class="truncate">{tag.name}</span>
               </button>
             </li>
@@ -99,7 +103,7 @@ export function TagPicker({ start, onDone }: Readonly<{ start: ReadonlyMap<strin
       </ul>
       {text.trim() && !exact ? (
         <Button variant="soft" icon="tag" onClick={create} class="mt-2">
-          {t('mail.tags.create', { name: text.trim() })}
+          {t('mail.tags.createNamed', { name: text.trim() })}
         </Button>
       ) : null}
     </Dialog>
