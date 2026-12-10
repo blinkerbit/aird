@@ -9,8 +9,9 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/views.test.tsx › views › shows the %s view from its link, with %i day columns; web/src/apps/calendar/views.test.tsx › views › shows the month as a grid of days with their events; web/src/apps/calendar/views.test.tsx › views › shows the agenda as a list of days; web/src/apps/calendar/views.test.tsx › views › shows only Aird list items in the tasks view; web/src/apps/calendar/views.test.tsx › views › changes the view from the view menu, keeping the day; web/src/apps/calendar/calendar.test.tsx › calendar screen › opens an event from its link and answers the invitation'
+    note: 'Day, 3 days, work week, week, month, year, agenda and tasks, each at /calendar?view=<view>&date=<day>; phones open 3 days. An event''s link is /calendar?account=<id>&event=<id> (plus &rid= for one occurrence), which opens its card.'
     detail: |-
       - Month, week, day, agenda, tasks; work week; 3 days on narrow screens.
       - Every view and event has a link. (B)
@@ -19,24 +20,27 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/views.test.tsx › views › shows the year as twelve months, with busy days counted'
+    note: 'Twelve small months shaded by how busy each day is; a day opens its day view.'
     detail: (New)
   - id: calendar.7.navigation
     title: Navigation
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/views.test.tsx › moving through time › goes back, on, and to today with the toolbar; web/src/apps/calendar/views.test.tsx › moving through time › marks busy days in the mini month and goes to the day picked there; web/src/apps/calendar/views.test.tsx › moving through time › shows week numbers when they are on; web/src/apps/calendar/views.test.tsx › moving through time › swipes to the next week on a touch screen'
+    note: 'Today, Previous and Next (also T, K/P and J/N), a mini month with dots on busy days, ISO week numbers (setting), sideways swipe on touch screens; the time grid scrolls freely.'
     detail: today, previous/next, swipe; mini month with dots; week numbers; free scrolling. (B)
   - id: calendar.7.time-grid
     title: Time grid
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/views.test.tsx › the time grid › draws the now line in today''s column; web/src/apps/calendar/views.test.tsx › the time grid › keeps all-day events in their own lane; web/src/apps/calendar/views.test.tsx › the time grid › puts overlapping events side by side; web/src/apps/calendar/views.test.tsx › the time grid › says how many events are above and below the hours in view; web/src/apps/calendar/views.test.tsx › the time grid › previews an event after hovering it with a mouse; web/src/apps/calendar/model/model.test.ts › layout'
+    note: 'Opens at the start of the working day; chips say "N earlier" or "N later" and scroll to them; the hover preview waits 450 ms and only follows a mouse.'
     detail: a now-line, visible hours with "N earlier/later", an all-day lane, overlapping events side
       by side, preview on hover. (B)
   - id: calendar.7.status-styling
@@ -44,8 +48,9 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/views.test.tsx › status styling › marks cancelled, declined, unanswered and tentative events'
+    note: 'Blocks carry data-status and data-answer; calendar.css strikes cancelled and declined events through, hatches unanswered ones and dashes tentative ones. Screen readers hear the state in the block''s name. Declined events show only with the "show declined" setting.'
     detail: declined and cancelled struck through, unanswered hatched, tentative dashed. (B)
   - id: calendar.7.creating-events
     title: Creating events
@@ -133,8 +138,9 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
+    status: dropped
     test: null
+    note: 'Not Calendar''s to build: the banner sits inside a message in Mail''s reader (the mail section''s files). Calendar gives it /calendar?account=<id>&event=<id> to open the event, where the card answers it (RSVP with a note).'
     detail: >-
       - Covers invitations, updates, replies, counter-proposals (with a diff and "apply") and
       cancellations.
@@ -230,15 +236,17 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/views.test.tsx › a second time zone › labels the hours in both zones'
+    note: 'Setting calendar.secondZone adds a second hour column with both offsets in the corner.'
     detail: in the grid. (New)
   - id: calendar.7.tasks-are-aird-lists-items-shown-on-the-calendar
     title: Tasks are Aird Lists items, shown on the calendar.
     from: catalog 7. Calendar and tasks
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/calendar.test.tsx › calendar screen › shows a list item''s copy as a link to Lists, not as an event to edit; web/src/apps/calendar/views.test.tsx › views › shows only Aird list items in the tasks view'
+    note: 'Stalwart''s copies of list items (uid aird-list-<note>-…) show with a Lists icon and open as a link to /lists?note=<id>, never as an event to edit. The task features themselves (due dates, subtasks, filters) are Lists'' checklist.'
     detail: |-
       We don't build a separate tasks app. (A)
       - Bulwark's task features are the checklist for Lists:
@@ -261,22 +269,25 @@ items:
     from: catalog 7. Calendar and tasks
     sources:
       - B
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/calendar/views.test.tsx › printing › prints the days shown as a plain list'
+    note: 'Every view prints the days it shows as a readable list (cancelled events left out); an event prints its details from its card. The sheet is laid over the page only while printing.'
     detail: month, week, day, agenda or tasks. (B)
   - id: calendar.7.rooms-and-equipment
     title: Rooms and equipment
     from: catalog 7. Calendar and tasks
     sources:
       - S
-    status: todo
+    status: dropped
     test: null
+    note: 'Stalwart 1.2.2 offers no room or equipment principals to people who aren''t admins (Principal/query is forbidden), so there is nothing to list or book. Its own rules for resources stay in Stalwart''s admin settings. A room invited by its address works like any guest.'
     detail: accept or decline on their own, by rules on conflicts, booking window and duration. (S)
   - id: calendar.7.booking-pages
     title: Booking pages
     from: catalog 7. Calendar and tasks
     sources:
       - New
-    status: todo
-    test: null
+    status: done
+    test: 'e2e/booking/booking.spec.ts › a signed-out guest books a time on a page ana made, and ana cancels it'
+    note: 'Built in the Booking section (web/features/booking.yml) and its guest pages (web/src/public/booking).'
     detail: see section 13. (New)

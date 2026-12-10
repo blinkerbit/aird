@@ -70,19 +70,23 @@ describe('views', () => {
     expect(area?.querySelectorAll('.cal-col')).toHaveLength(columns);
   });
 
-  it('shows the month as a grid of days with their events', async () => {
+  it('shows the month as weeks of days with their events', async () => {
     const { view } = await show({ view: 'month', date: '2026-12-16' });
-    const grid = await screen.findByRole('grid', { name: 'Month' });
-    expect(within(grid).getAllByRole('row').length).toBeGreaterThanOrEqual(5);
-    expect(await within(grid).findByRole('button', { name: /^Design review,/ })).toBeTruthy();
+    const grid = await screen.findByRole('group', { name: 'Month' });
+    expect(grid.querySelectorAll('.cal-month-week').length).toBeGreaterThanOrEqual(5);
+    // The 1st shows "Dec 1", and its name holds that.
+    expect(within(grid).getByRole('button', { name: 'Tuesday, Dec 1' }).textContent).toBe('Dec 1');
+    // Each item's name starts with what it shows: the time, then the title.
+    expect(await within(grid).findByRole('button', { name: /^10(:00)?\s?AM, Design review, Wed, Dec 16, 10:00\s?–\s?11:00\s?AM/ })).toBeTruthy();
     // The weekly standup, once in each of its four weeks.
-    expect(within(grid).getAllByRole('button', { name: /^Standup,/ })).toHaveLength(4);
+    expect(within(grid).getAllByRole('button', { name: /AM, Standup,/ })).toHaveLength(4);
     expect(view.container.querySelector('.cal-views')?.getAttribute('data-view')).toBe('month');
   });
 
   it('shows the agenda as a list of days', async () => {
     const { view } = await show({ view: 'agenda', date: '2026-12-16' });
-    expect(await screen.findByRole('button', { name: /^Design review,/ })).toBeTruthy();
+    // Each row's name starts with what it shows: the time, then the title.
+    expect(await screen.findByRole('button', { name: /^10:00\s?–\s?11:00\s?AM, Design review, Wed, Dec 16/ })).toBeTruthy();
     expect(view.container.querySelector('.cal-views')?.getAttribute('data-view')).toBe('agenda');
     expect(screen.getByRole('region', { name: 'Wednesday, December 16' })).toBeTruthy();
   });
@@ -92,15 +96,16 @@ describe('views', () => {
     await waitFor(() => expect(view.container.querySelectorAll('.cal-year-month')).toHaveLength(12));
     expect(screen.getByRole('region', { name: 'December' })).toBeTruthy();
     // A day with events says how many, and opens its day view.
-    const busy = await screen.findByRole('button', { name: 'Wednesday, December 16, events: 1' }, { timeout: 3000 });
+    const busy = await screen.findByRole('button', { name: 'Wednesday, December 16, events: 1' }, { timeout: 10_000 });
     fireEvent.click(busy);
     expect(lastUrl()).toBe('/calendar?view=day&date=2026-12-16');
   });
 
   it('shows only Aird list items in the tasks view', async () => {
     await show({ view: 'tasks', date: '2026-12-16' });
-    expect(await screen.findByRole('button', { name: /^Send the invoice,/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Design review,/ })).toBeNull();
+    // Rows start with their time, then the title.
+    expect(await screen.findByRole('button', { name: /, Send the invoice,/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Design review/ })).toBeNull();
   });
 
   it('changes the view from the view menu, keeping the day', async () => {
@@ -109,7 +114,7 @@ describe('views', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Week' }));
     fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Month/ }));
     expect(lastUrl()).toBe('/calendar?view=month&date=2026-12-16');
-    expect(await screen.findByRole('grid', { name: 'Month' })).toBeTruthy();
+    expect(await screen.findByRole('group', { name: 'Month' })).toBeTruthy();
   });
 });
 

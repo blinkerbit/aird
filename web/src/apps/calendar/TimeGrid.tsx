@@ -10,7 +10,7 @@ import { pointAnchor } from '@kit/popover';
 import { addDays, compareDates, dayOfWeek, formatter, minutesOf, sameDate, toInstant, zonedParts } from '@lib/time';
 import type { PlainDate } from '@lib/time';
 import { t } from '@shell';
-import { blockLabel, blockProps, BlockIcons, useHoverPreview } from './Block';
+import { blockLabel, blockProps, BlockIcons, blockTitle, useHoverPreview } from './Block';
 import { canMove, useCal } from './context';
 import type { Slot } from './context';
 import { shortTime, timeRange } from './format';
@@ -324,7 +324,7 @@ export function TimeGrid({ days, occurrences }: Readonly<{ days: readonly PlainD
                     menu.openAt({ x: event.clientX, y: event.clientY }, cal.menuFor(bar.occurrence), bar.occurrence.event.title ?? '');
                   }}
                 >
-                  <span class="cal-ev-title">{bar.occurrence.event.title || t('calendar.untitled')}</span>
+                  <span class="cal-ev-title">{blockTitle(bar.occurrence)}</span>
                   <BlockIcons occurrence={bar.occurrence} />
                 </button>
               ))}
@@ -393,6 +393,8 @@ export function TimeGrid({ days, occurrences }: Readonly<{ days: readonly PlainD
                     width: `calc(${(span / columns) * 100}% - 3px)`,
                   };
                   const short = item.endMin - item.startMin <= 30;
+                  const title = blockTitle(occurrence);
+                  const range = short ? null : timeRange(occurrence.start, occurrence.end, cal.zone, cal.locale);
                   return (
                     <button
                       key={occurrence.key}
@@ -403,7 +405,7 @@ export function TimeGrid({ days, occurrences }: Readonly<{ days: readonly PlainD
                       data-cont-before={item.startsBefore ? '' : undefined}
                       data-cont-after={item.endsAfter ? '' : undefined}
                       style={style}
-                      aria-label={blockLabel(occurrence, cal.zone, cal.locale)}
+                      aria-label={blockLabel(occurrence, cal.zone, cal.locale, [title, range])}
                       {...preview.bind(occurrence)}
                       onPointerDown={(event) => onEventDown(event, occurrence, 'move')}
                       onClick={(event) => openBlock(occurrence, event.currentTarget)}
@@ -414,10 +416,10 @@ export function TimeGrid({ days, occurrences }: Readonly<{ days: readonly PlainD
                       }}
                     >
                       <span class="cal-ev-title">
-                        {occurrence.event.title || t('calendar.untitled')}
+                        {title}
                         <BlockIcons occurrence={occurrence} />
-                      </span>
-                      {short ? null : <span class="cal-ev-time">{timeRange(occurrence.start, occurrence.end, cal.zone, cal.locale)}</span>}
+                      </span>{' '}
+                      {range === null ? null : <span class="cal-ev-time">{range}</span>}
                       {movable && !short ? (
                         <span class="cal-ev-resize" aria-hidden="true" onPointerDown={(event) => onEventDown(event, occurrence, 'resize')} />
                       ) : null}
@@ -474,7 +476,7 @@ function DragGhost({ drag, occurrences }: Readonly<{ drag: Drag; occurrences: re
   const label = `${String(Math.floor(clampedFrom / 60)).padStart(2, '0')}:${String(clampedFrom % 60).padStart(2, '0')} – ${String(Math.floor(clampedTo / 60) % 24).padStart(2, '0')}:${String(clampedTo % 60).padStart(2, '0')}`;
   return (
     <div {...blockProps(occurrence)} data-drag="" style={{ top: `${(clampedFrom / 1440) * 100}%`, height: `${((clampedTo - clampedFrom) / 1440) * 100}%`, insetInlineStart: '1px', width: 'calc(100% - 3px)' }} aria-hidden="true">
-      <span class="cal-ev-title">{occurrence.event.title || t('calendar.untitled')}</span>
+      <span class="cal-ev-title">{blockTitle(occurrence)}</span>
       <span class="cal-ev-time">{label}</span>
     </div>
   );

@@ -205,6 +205,7 @@
   "answer.declined": "Not going",
   "answer.delegated": "Sent someone else",
   "answer.none": "Hasn't answered",
+  "answer.mineNone": "Not answered",
 
   "status.confirmed": "Confirmed",
   "status.tentative": "Tentative",
@@ -388,6 +389,8 @@
   "settings.workingHours": "Working hours",
   "settings.workingHoursOn": "Set working hours",
   "settings.workingHoursHint": "People checking when you're free see time outside these hours as unavailable.",
+  "settings.workingHoursLoading": "Getting your working hours…",
+  "settings.workingHoursMissing": "Working hours can't be set on this server yet.",
   "settings.from": "From",
   "settings.to": "To",
   "settings.workingZone": "Working hours time zone",

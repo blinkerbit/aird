@@ -55,7 +55,10 @@ export function CalendarDialog({ info, account, onClose }: Readonly<CalendarDial
   const [availability, setAvailability] = useState<Availability>(calendar?.includeInAvailability ?? 'all');
   const [timed, setTimed] = useState<AlertDraft[]>(() => alertDrafts(calendar?.defaultAlertsWithTime));
   const [allDay, setAllDay] = useState<AlertDraft[]>(() => alertDrafts(calendar?.defaultAlertsWithoutTime));
-  const [shares, setShares] = useState<Record<string, ShareLevel>>(() => Object.fromEntries(Object.entries(calendar?.shareWith ?? {}).map(([id, rights]) => [id, levelOf(rights)])));
+  // Who it's shared with follows the calendar (its latest copy may arrive after the dialog opens) until it's edited.
+  const sharedNow: Record<string, ShareLevel> = Object.fromEntries(Object.entries(calendar?.shareWith ?? {}).map(([id, rights]) => [id, levelOf(rights)]));
+  const [editedShares, setShares] = useState<Record<string, ShareLevel> | null>(null);
+  const shares = editedShares ?? sharedNow;
   const [error, setError] = useState<string | null>(null);
   const canShare = info === null || calendar?.myRights?.mayShare !== false;
 
@@ -82,9 +85,8 @@ export function CalendarDialog({ info, account, onClose }: Readonly<CalendarDial
     for (const [key, value] of Object.entries(fields)) {
       if (JSON.stringify((calendar as Record<string, unknown>)[key] ?? null) !== JSON.stringify(value ?? null)) patch[key] = value;
     }
-    const before = Object.fromEntries(Object.entries(calendar.shareWith ?? {}).map(([id, rights]) => [id, levelOf(rights)]));
-    for (const id of new Set([...Object.keys(before), ...Object.keys(shares)])) {
-      if (before[id] === shares[id]) continue;
+    for (const id of new Set([...Object.keys(sharedNow), ...Object.keys(shares)])) {
+      if (sharedNow[id] === shares[id]) continue;
       patch[`shareWith/${id}`] = shares[id] ? LEVEL_RIGHTS[shares[id]] : null;
     }
     if (Object.keys(patch).length) {

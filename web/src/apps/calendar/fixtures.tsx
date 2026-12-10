@@ -6,14 +6,17 @@
 //   vi.mock('@shell', async (importOriginal) => (await import('./fixtures')).mockShell(await importOriginal()));
 import { configure, render } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
+import { vi } from 'vitest';
 import { DialogHost } from '@kit/dialog';
 import { Toaster } from '@kit/toast';
 import type { Me } from '@contracts/wire.generated';
 import type * as ShellApi from '@shell';
 
 // The screen's data arrives through the engine and FakeJmap in several
-// requests, which can take a few seconds on a busy machine: wait up to 4 s, not 1 s.
+// requests, which can take a few seconds on a busy machine (the server is
+// shared): wait up to 4 s for each thing, not 1 s, and give a test 15 s, not 5 s.
 configure({ asyncUtilTimeout: 4000 });
+vi.setConfig({ testTimeout: 15_000 });
 
 /** Where the screen navigated, and the hook that moves the rendered screen there. */
 export const nav = { to: null as ((url: string) => void) | null, urls: [] as string[] };
