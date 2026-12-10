@@ -606,13 +606,16 @@ describe('calendars', () => {
       expect(toasts.value.some((item) => item.message === 'Events imported: 1')).toBe(true);
     });
 
-    it("makes a parsed event a new one: the server's fields dropped, old names updated", async () => {
+    it("makes a parsed event a new one: the server's fields dropped, the repeat as Stalwart repeats by it", async () => {
       const { importable } = await import('./ImportDialog');
       const made = importable(
         { id: 'x', uid: 'u1', title: 'Retro', blobId: 'b', created: 'c', updated: 'u', sequence: 2, isOrigin: true, calendarIds: { other: true }, recurrenceRule: { frequency: 'weekly' }, excludedRecurrenceRule: { frequency: 'monthly' }, description: null },
         'cal1',
       );
-      expect(made).toEqual({ uid: 'u1', title: 'Retro', '@type': 'Event', calendarIds: { cal1: true }, recurrenceRules: [{ frequency: 'weekly' }], excludedRecurrenceRules: [{ frequency: 'monthly' }] });
+      expect(made).toEqual({ uid: 'u1', title: 'Retro', '@type': 'Event', calendarIds: { cal1: true }, recurrenceRule: { frequency: 'weekly' }, excludedRecurrenceRule: { frequency: 'monthly' } });
+      // An RFC 8984 list (from another server) becomes the one rule Stalwart repeats by.
+      expect(importable({ uid: 'u2', recurrenceRules: [{ frequency: 'daily' }] }, 'cal1')).toMatchObject({ recurrenceRule: { frequency: 'daily' } });
+      expect(importable({ uid: 'u2', recurrenceRules: [{ frequency: 'daily' }] }, 'cal1')).not.toHaveProperty('recurrenceRules');
       expect(typeof importable({ title: 'No uid' }, 'cal1').uid).toBe('string');
     });
 

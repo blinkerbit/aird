@@ -1,7 +1,7 @@
 // iCalendar (RFC 5545) export of JSCalendar events: one event, or a whole
 // calendar. Import goes the other way through the server (CalendarEvent/parse).
 import { applyPatch } from '@engine';
-import { instanceEvent, stripRecurrence } from './recur';
+import { instanceEvent, rulesOf, stripRecurrence } from './recur';
 import { instantOf, parseDuration, parseLocal, validZone } from './time';
 import type { Alert, CalendarEvent, LocalDateTime, NDay, Participant, RecurrenceRule } from './types';
 
@@ -176,7 +176,7 @@ function exdateLine(ids: readonly string[], zone: string | null, allDay: boolean
 }
 
 function repeatLines(event: CalendarEvent, zone: string | null, allDay: boolean): string[] {
-  const lines = (event.recurrenceRules ?? []).map((rule) => `RRULE:${ruleText(rule, zone, allDay)}`);
+  const lines = rulesOf(event).map((rule) => `RRULE:${ruleText(rule, zone, allDay)}`);
   const excluded = Object.entries(event.recurrenceOverrides ?? {})
     .filter(([, patch]) => patch.excluded === true)
     .map(([id]) => id);

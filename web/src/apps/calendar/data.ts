@@ -346,11 +346,18 @@ export function updateEvent(account: string, id: string, patch: Readonly<Record<
   });
 }
 
+/**
+ * How long a delete waits before it's sent: as long as the Undo toast shows
+ * (8 s in the kit), so Undo cancels it outright. A sent delete can't be undone.
+ */
+const UNDO_HOLD_MS = 8000;
+
 export function destroyEvent(account: string, id: string, options: SaveOptions = {}): ChangeHandle {
   return getEngine().change({
     ...eventWhere(account),
     destroy: [id],
     args: eventArgs(options.notify),
+    holdMs: UNDO_HOLD_MS,
     label: options.label ?? t('calendar.change.delete'),
   });
 }

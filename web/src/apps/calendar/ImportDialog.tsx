@@ -16,7 +16,7 @@ import type { CalendarInfo } from './context';
 import { eventWhere, failureText } from './data';
 import { spanText } from './format';
 import { newUid } from './model/edit';
-import { eventSpan, isRecurring } from './model/recur';
+import { eventSpan, isRecurring, rulesOf, rulesProps } from './model/recur';
 import { describeRules } from './model/repeat';
 import type { CalendarEvent } from './model/types';
 import { feedUrl, importFromUrl, missing, NotAvailable } from './server';
@@ -28,7 +28,7 @@ function importError(failure: unknown): string {
   return failureText(failure);
 }
 
-/** A parsed event as a new one for a calendar: server fields dropped, older names updated. */
+/** A parsed event as a new one for a calendar: server fields dropped, the repeat in the form Stalwart repeats by. */
 export function importable(parsed: Readonly<Record<string, unknown>>, calendarId: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(parsed)) {
@@ -36,10 +36,10 @@ export function importable(parsed: Readonly<Record<string, unknown>>, calendarId
     if (['id', 'baseEventId', 'isDraft', 'isOrigin', 'iCalendar', 'calendarIds', 'utcStart', 'utcEnd', 'blobId', 'created', 'updated', 'sequence'].includes(key)) continue;
     out[key] = value;
   }
-  if (out.recurrenceRule && !out.recurrenceRules) out.recurrenceRules = [out.recurrenceRule];
-  delete out.recurrenceRule;
-  if (out.excludedRecurrenceRule && !out.excludedRecurrenceRules) out.excludedRecurrenceRules = [out.excludedRecurrenceRule];
-  delete out.excludedRecurrenceRule;
+  // Stalwart repeats by one recurrenceRule; an RFC 8984 list (from another server) becomes that.
+  const rules = rulesOf(out as Pick<CalendarEvent, 'recurrenceRule' | 'recurrenceRules'>);
+  delete out.recurrenceRules;
+  if (rules.length) Object.assign(out, rulesProps(rules));
   out['@type'] = 'Event';
   out.uid ??= newUid();
   out.calendarIds = { [calendarId]: true };
@@ -213,7 +213,7 @@ export function ImportDialog({ calendars, defaultKey, zone, locale, onClose }: R
                   <li key={row.key}>
                     <Check
                       label={row.event.title || t('calendar.untitled')}
-                      description={[spanText({ ...span, allDay: Boolean(row.event.showWithoutTime) }, zone, locale), isRecurring(row.event) ? describeRules(row.event.recurrenceRules, row.event.start) : '']
+                      description={[spanText({ ...span, allDay: Boolean(row.event.showWithoutTime) }, zone, locale), isRecurring(row.event) ? describeRules(rulesOf(row.event), row.event.start) : '']
                         .filter(Boolean)
                         .join(' · ')}
                       checked={chosen.has(row.key)}

@@ -12,6 +12,7 @@ import { joinLink, placeName } from './model/links';
 import { byDay, isoKey } from './model/occurrences';
 import type { Occurrence } from './model/occurrences';
 import { addressOf, guests } from './model/people';
+import { rulesOf } from './model/recur';
 import { describeRules } from './model/repeat';
 import { dayStart } from './model/time';
 import { statusText } from './pickers/GuestField';
@@ -85,7 +86,7 @@ function EventSheet({ occurrence }: Readonly<{ occurrence: Occurrence }>) {
   const place = placeName(event);
   const join = joinLink(event);
   const people = guests(occurrence.base);
-  const repeat = describeRules(occurrence.base.recurrenceRules, occurrence.base.start);
+  const repeat = describeRules(rulesOf(occurrence.base), occurrence.base.start);
   return (
     <>
       <h1>{event.title || t('calendar.untitled')}</h1>

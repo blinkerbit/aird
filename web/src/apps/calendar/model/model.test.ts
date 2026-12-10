@@ -110,7 +110,8 @@ describe('edit and delete plans', () => {
     start: '2026-11-02T09:00:00',
     timeZone: 'UTC',
     duration: 'PT1H',
-    recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly', count: 6 }],
+    // As Stalwart 1.2.2 stores it: one rule.
+    recurrenceRule: { '@type': 'RecurrenceRule', frequency: 'weekly', count: 6 },
   });
 
   it('changes a single event in place', () => {
@@ -131,11 +132,12 @@ describe('edit and delete plans', () => {
 
   it('splits the series for "this and following"', () => {
     const plan = planEdit(series, '2026-11-16T09:00:00', 'following', { title: 'Sync (new time)', start: '2026-11-16T11:00:00' });
-    expect(plan.update?.patch.recurrenceRules).toEqual([{ '@type': 'RecurrenceRule', frequency: 'weekly', until: '2026-11-16T08:59:59' }]);
+    expect(plan.update?.patch.recurrenceRule).toEqual({ '@type': 'RecurrenceRule', frequency: 'weekly', until: '2026-11-16T08:59:59' });
+    expect(plan.update?.patch).not.toHaveProperty('recurrenceRules');
     expect(plan.create?.start).toBe('2026-11-16T11:00:00');
     expect(plan.create?.title).toBe('Sync (new time)');
     // Two of six came before the split, so four remain.
-    expect(plan.create?.recurrenceRules).toEqual([{ '@type': 'RecurrenceRule', frequency: 'weekly', count: 4 }]);
+    expect(plan.create?.recurrenceRule).toEqual({ '@type': 'RecurrenceRule', frequency: 'weekly', count: 4 });
     expect(plan.create?.uid).not.toBe(series.uid);
   });
 
@@ -143,7 +145,15 @@ describe('edit and delete plans', () => {
     expect(planDelete(series, '2026-11-16T09:00:00', 'this')).toEqual({ update: { id: 's1', patch: { recurrenceOverrides: { '2026-11-16T09:00:00': { excluded: true } } } } });
     expect(planDelete(series, '2026-11-16T09:00:00', 'all')).toEqual({ destroy: 's1' });
     expect(planDelete(series, '2026-11-02T09:00:00', 'following')).toEqual({ destroy: 's1' });
-    expect(planDelete(series, '2026-11-16T09:00:00', 'following').update?.patch.recurrenceRules).toEqual([{ '@type': 'RecurrenceRule', frequency: 'weekly', until: '2026-11-16T08:59:59' }]);
+    expect(planDelete(series, '2026-11-16T09:00:00', 'following').update?.patch.recurrenceRule).toEqual({ '@type': 'RecurrenceRule', frequency: 'weekly', until: '2026-11-16T08:59:59' });
+  });
+
+  it("writes Stalwart's single rule, clearing an RFC 8984 list the event had", () => {
+    // Stalwart 1.2.2 stores a recurrenceRules list but doesn't repeat by it.
+    const listed = event({ ...series, recurrenceRule: undefined, recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly', count: 6 }] });
+    expect(expand(listed, { from: Date.UTC(2026, 10, 1), to: Date.UTC(2026, 11, 31), zone: 'UTC' })).toHaveLength(6);
+    const patch = planDelete(listed, '2026-11-16T09:00:00', 'following').update?.patch;
+    expect(patch).toMatchObject({ recurrenceRule: { frequency: 'weekly', until: '2026-11-16T08:59:59' }, recurrenceRules: null });
   });
 });
 

@@ -6,7 +6,7 @@ import type { PlainDate, PlainTime } from '@lib/time';
 import type { CalendarInfo, Slot } from './context';
 import { newUid } from './model/edit';
 import { addressOf, isOptional, mailto, newGuest, organizerAddress, participantKey } from './model/people';
-import { eventZone } from './model/recur';
+import { eventZone, rulesOf, rulesProps } from './model/recur';
 import { DAY_MS, durationMinutes, durationOfMinutes, endInstant, formatLocal, MINUTE_MS, parseDuration, parseLocal } from './model/time';
 import type { Alert, CalendarEvent, EventLink, Participant, ParticipationStatus, RecurrenceRule } from './model/types';
 import { cssColor, toneOf } from './model/colors';
@@ -168,7 +168,7 @@ export function draftOf(event: CalendarEvent, calendarKey: string, displayZone: 
     link: virtual?.uri ?? '',
     description: event.description ?? '',
     guests,
-    rules: event.recurrenceRules ?? [],
+    rules: [...rulesOf(event)],
     useDefaultAlerts: Boolean(event.useDefaultAlerts),
     alerts,
     color: toneOf(event.color),
@@ -327,7 +327,7 @@ export function eventProps(draft: Draft, original: CalendarEvent | null, ctx: Bu
     locations: location ? { [firstLocation?.[0] ?? 'l1']: { ...(firstLocation?.[1] ?? {}), '@type': 'Location', name: location } } : null,
     virtualLocations: link ? { [firstVirtual?.[0] ?? 'v1']: { ...(firstVirtual?.[1] ?? {}), '@type': 'VirtualLocation', uri: link } } : null,
     participants,
-    recurrenceRules: draft.rules.length ? draft.rules : null,
+    ...rulesProps(draft.rules, original),
     useDefaultAlerts: draft.useDefaultAlerts,
     alerts: draft.useDefaultAlerts ? null : alertsRecord(draft.alerts),
     color: draft.color ? cssColor(draft.color) : null,

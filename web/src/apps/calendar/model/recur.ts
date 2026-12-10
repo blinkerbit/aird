@@ -1,8 +1,8 @@
 // Repeating events: the occurrences of a JSCalendar event between two instants.
 //
-// Stalwart neither expands repeats in CalendarEvent/query nor filters them by
-// date (its after/before filter sees only the first occurrence), so the
-// calendar expands every event here. Rules run on the wall clock of the event's
+// The calendar expands every event here rather than asking Stalwart to
+// (CalendarEvent/query's after/before filter saw only first occurrences when
+// this was written). Rules run on the wall clock of the event's
 // own zone (floating events use the display zone), with RFC 5545 semantics:
 // BYxxx parts expand or limit by frequency, BYSETPOS picks from each period,
 // the start is always the first occurrence, COUNT counts it, UNTIL is inclusive.
@@ -335,25 +335,44 @@ function takePeriod(walk: Walk, candidates: readonly Wall[]): boolean {
   return any;
 }
 
-function untilWallOf(rule: RecurrenceRule): Wall {
-  const until = rule.until ? parseLocal(rule.until) : null;
-  return until ? wallOf(until) : Number.POSITIVE_INFINITY;
+/**
+ * The last wall-clock time a rule may give. UNTIL is inclusive and in the
+ * event's zone, but one ending in Z is a UTC instant, and a bare date covers
+ * that whole day.
+ */
+function untilWallOf(rule: RecurrenceRule, zone: string): Wall {
+  const text = rule.until?.trim() ?? '';
+  if (/z$/i.test(text) && Number.isFinite(Date.parse(text))) return wallIn(Date.parse(text), zone);
+  const until = parseLocal(text);
+  if (!until) return Number.POSITIVE_INFINITY;
+  return text.includes('T') ? wallOf(until) : wallOf(until) + DAY_MS - 1;
+}
+
+export interface RuleWalk {
+  /** Stop after this many (default 5000). */
+  readonly limit?: number;
+  /** The event's zone, for an UNTIL given in UTC (default UTC). */
+  readonly zone?: string;
+  /** A rule that takes occurrences away: the start isn't one unless the rule picks it. */
+  readonly excluding?: boolean;
 }
 
 /**
  * Start times (wall clock) a rule gives from `start` on, up to `upper`,
  * skipping those before `lower` when it can tell COUNT doesn't need them.
  */
-export function ruleStarts(rule: RecurrenceRule, start: LocalParts, lower: Wall, upper: Wall, limit = 5000): Wall[] {
+export function ruleStarts(rule: RecurrenceRule, start: LocalParts, lower: Wall, upper: Wall, options: RuleWalk = {}): Wall[] {
+  const limit = options.limit ?? 5000;
   const startWall = wallOf(start);
   const first = firstPeriod(rule, start, lower);
-  // The start is always the first occurrence, whether or not the rule picks it.
-  const fromStart = first === 0;
+  // The start is always the first occurrence, whether or not the rule picks it
+  // (but a rule taking occurrences away takes the start only if it picks it).
+  const fromStart = first === 0 && !options.excluding;
   const walk: Walk = {
     startWall,
     lower,
     upper,
-    untilWall: untilWallOf(rule),
+    untilWall: untilWallOf(rule, options.zone ?? 'UTC'),
     count: rule.count ?? Number.POSITIVE_INFINITY,
     sawStart: fromStart,
     counted: fromStart ? 1 : 0,
@@ -374,8 +393,33 @@ export function eventZone(event: CalendarEvent, fallback: string): string {
   return validZone(event.timeZone) ?? fallback;
 }
 
+/** How an event repeats: Stalwart's single recurrenceRule, or RFC 8984's recurrenceRules list. */
+export function rulesOf(event: Pick<CalendarEvent, 'recurrenceRule' | 'recurrenceRules'>): readonly RecurrenceRule[] {
+  if (event.recurrenceRule) return [event.recurrenceRule];
+  return event.recurrenceRules ?? [];
+}
+
+/** The occurrences a rule takes away, in either form. */
+export function excludedRulesOf(event: Pick<CalendarEvent, 'excludedRecurrenceRule' | 'excludedRecurrenceRules'>): readonly RecurrenceRule[] {
+  if (event.excludedRecurrenceRule) return [event.excludedRecurrenceRule];
+  return event.excludedRecurrenceRules ?? [];
+}
+
+/**
+ * The properties to write for these rules. Stalwart 1.2.2 repeats an event only
+ * by JSCalendar 2.0's single recurrenceRule. It stores RFC 8984's recurrenceRules
+ * list, but treats such an event as a single one in invitations, phone sync and
+ * free/busy. So the rule goes in recurrenceRule, and a list the event had is
+ * cleared. JMAP can hold one rule; a second can't be kept.
+ */
+export function rulesProps(rules: readonly RecurrenceRule[], before?: Pick<CalendarEvent, 'recurrenceRules'> | null): Record<string, unknown> {
+  const out: Record<string, unknown> = { recurrenceRule: rules[0] ?? null };
+  if (before?.recurrenceRules) out.recurrenceRules = null;
+  return out;
+}
+
 export function isRecurring(event: CalendarEvent): boolean {
-  return Boolean(event.recurrenceRules?.length || (event.recurrenceOverrides && Object.keys(event.recurrenceOverrides).length));
+  return Boolean(rulesOf(event).length || (event.recurrenceOverrides && Object.keys(event.recurrenceOverrides).length));
 }
 
 /** The start and end instants of an event as it is (not expanded). */
@@ -414,19 +458,32 @@ function wallIn(ms: number, zone: string): Wall {
   return Date.UTC(parts.date.year, parts.date.month - 1, parts.date.day, parts.time.hour, parts.time.minute, parts.second);
 }
 
+/** Whether a rule is in a calendar we can repeat by: Gregorian (another rscale leaves only the start, as on the server). */
+function gregorian(rule: RecurrenceRule): boolean {
+  return !rule.rscale || rule.rscale.toLowerCase() === 'gregorian';
+}
+
+/** Whether a LocalDateTime falls between two wall times. */
+function within(text: unknown, lower: Wall, upper: Wall): boolean {
+  const parts = typeof text === 'string' ? parseLocal(text) : null;
+  return parts !== null && wallOf(parts) >= lower && wallOf(parts) <= upper;
+}
+
 /** Recurrence ids of a series between two wall times: the rules' starts, less excluded rules, plus overrides. */
-function seriesIds(event: CalendarEvent, start: LocalParts, lower: Wall, upper: Wall, limit: number): LocalDateTime[] {
+function seriesIds(event: CalendarEvent, start: LocalParts, lower: Wall, upper: Wall, walk: RuleWalk): LocalDateTime[] {
   const ids = new Set<LocalDateTime>();
-  for (const rule of event.recurrenceRules ?? []) {
-    for (const wall of ruleStarts(rule, start, lower, upper, limit)) ids.add(localOfWall(wall));
+  const rules = rulesOf(event).filter(gregorian);
+  for (const rule of rules) {
+    for (const wall of ruleStarts(rule, start, lower, upper, walk)) ids.add(localOfWall(wall));
   }
-  if (!event.recurrenceRules?.length) ids.add(localOfWall(wallOf(start)));
-  for (const rule of event.excludedRecurrenceRules ?? []) {
-    for (const wall of ruleStarts(rule, start, lower, upper, limit)) ids.delete(localOfWall(wall));
+  if (!rules.length) ids.add(localOfWall(wallOf(start)));
+  for (const rule of excludedRulesOf(event).filter(gregorian)) {
+    for (const wall of ruleStarts(rule, start, lower, upper, { ...walk, excluding: true })) ids.delete(localOfWall(wall));
   }
-  for (const id of Object.keys(event.recurrenceOverrides ?? {})) {
-    const parts = parseLocal(id);
-    if (parts && wallOf(parts) >= lower && wallOf(parts) <= upper) ids.add(id.slice(0, 19));
+  // Every override is an occurrence (an added date, or a changed one); one moved
+  // here from far away counts too.
+  for (const [id, patch] of Object.entries(event.recurrenceOverrides ?? {})) {
+    if (within(id, lower, upper) || within(patch.start, lower, upper)) ids.add(id.slice(0, 19));
   }
   return [...ids].sort(compareLocal);
 }
@@ -449,7 +506,7 @@ export function expand(event: CalendarEvent, options: ExpandOptions): Instance[]
   const overrides = event.recurrenceOverrides ?? {};
   const base = stripRecurrence(event);
   const out: Instance[] = [];
-  for (const id of seriesIds(event, start, lower, upper, limit)) {
+  for (const id of seriesIds(event, start, lower, upper, { limit, zone })) {
     const patch = overrideFor(overrides, id);
     if (patch?.excluded === true) continue;
     const instance = instanceEvent(base, id, patch);
@@ -472,7 +529,7 @@ export function without<T extends object>(value: T, keys: readonly string[]): T 
 
 /** The master without its repeat parts: what every occurrence starts from. */
 export function stripRecurrence(event: CalendarEvent): CalendarEvent {
-  return without(event, ['recurrenceRules', 'excludedRecurrenceRules', 'recurrenceOverrides']);
+  return without(event, ['recurrenceRule', 'recurrenceRules', 'excludedRecurrenceRule', 'excludedRecurrenceRules', 'recurrenceOverrides']);
 }
 
 /** One occurrence as an event: the master moved to `recurrenceId`, with its override applied. */

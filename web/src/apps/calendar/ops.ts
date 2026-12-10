@@ -123,9 +123,7 @@ export async function move(occurrence: Occurrence, minutes: number, grow: number
 /** A new event like this one (this occurrence only, without the repeat). */
 export function duplicateOf(occurrence: Occurrence, calendarId?: string): Record<string, unknown> {
   const copy = copyOf(occurrence.event);
-  delete copy.recurrenceRules;
-  delete copy.recurrenceOverrides;
-  delete copy.excludedRecurrenceRules;
+  for (const key of ['recurrenceRule', 'recurrenceRules', 'recurrenceOverrides', 'excludedRecurrenceRule', 'excludedRecurrenceRules']) delete copy[key];
   copy.title = occurrence.event.title ?? '';
   if (calendarId) copy.calendarIds = { [calendarId]: true };
   // A copy is mine: no guests, no organiser.

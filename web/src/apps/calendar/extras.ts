@@ -65,7 +65,7 @@ export function birthdayEvents(cards: readonly CardLike[], contactsAccount: stri
         showWithoutTime: true,
         duration: 'P1D',
         freeBusyStatus: 'free',
-        recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'yearly' }],
+        recurrenceRule: { '@type': 'RecurrenceRule', frequency: 'yearly' },
         'x-aird-contact': { account: contactsAccount, id: card.id },
       });
       break;
@@ -91,7 +91,7 @@ export function nationalHolidays(): CalendarEvent[] {
     showWithoutTime: true,
     duration: 'P1D',
     freeBusyStatus: 'free',
-    recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'yearly' }],
+    recurrenceRule: { '@type': 'RecurrenceRule', frequency: 'yearly' },
   }));
 }
 
