@@ -1,0 +1,186 @@
+{
+ "country": "IN",
+ "about": "India's 28 states and 8 union territories, by their ISO 3166-2:IN codes.",
+ "regions": [
+  {
+   "code": "AN",
+   "name": "Andaman and Nicobar Islands",
+   "type": "union territory"
+  },
+  {
+   "code": "AP",
+   "name": "Andhra Pradesh",
+   "type": "state"
+  },
+  {
+   "code": "AR",
+   "name": "Arunachal Pradesh",
+   "type": "state"
+  },
+  {
+   "code": "AS",
+   "name": "Assam",
+   "type": "state"
+  },
+  {
+   "code": "BR",
+   "name": "Bihar",
+   "type": "state"
+  },
+  {
+   "code": "CH",
+   "name": "Chandigarh",
+   "type": "union territory"
+  },
+  {
+   "code": "CG",
+   "name": "Chhattisgarh",
+   "type": "state"
+  },
+  {
+   "code": "DH",
+   "name": "Dadra and Nagar Haveli and Daman and Diu",
+   "type": "union territory"
+  },
+  {
+   "code": "DL",
+   "name": "Delhi",
+   "type": "union territory"
+  },
+  {
+   "code": "GA",
+   "name": "Goa",
+   "type": "state"
+  },
+  {
+   "code": "GJ",
+   "name": "Gujarat",
+   "type": "state"
+  },
+  {
+   "code": "HR",
+   "name": "Haryana",
+   "type": "state"
+  },
+  {
+   "code": "HP",
+   "name": "Himachal Pradesh",
+   "type": "state"
+  },
+  {
+   "code": "JK",
+   "name": "Jammu and Kashmir",
+   "type": "union territory"
+  },
+  {
+   "code": "JH",
+   "name": "Jharkhand",
+   "type": "state"
+  },
+  {
+   "code": "KA",
+   "name": "Karnataka",
+   "type": "state"
+  },
+  {
+   "code": "KL",
+   "name": "Kerala",
+   "type": "state"
+  },
+  {
+   "code": "LA",
+   "name": "Ladakh",
+   "type": "union territory"
+  },
+  {
+   "code": "LD",
+   "name": "Lakshadweep",
+   "type": "union territory"
+  },
+  {
+   "code": "MP",
+   "name": "Madhya Pradesh",
+   "type": "state"
+  },
+  {
+   "code": "MH",
+   "name": "Maharashtra",
+   "type": "state"
+  },
+  {
+   "code": "MN",
+   "name": "Manipur",
+   "type": "state"
+  },
+  {
+   "code": "ML",
+   "name": "Meghalaya",
+   "type": "state"
+  },
+  {
+   "code": "MZ",
+   "name": "Mizoram",
+   "type": "state"
+  },
+  {
+   "code": "NL",
+   "name": "Nagaland",
+   "type": "state"
+  },
+  {
+   "code": "OD",
+   "name": "Odisha",
+   "type": "state"
+  },
+  {
+   "code": "PY",
+   "name": "Puducherry",
+   "type": "union territory"
+  },
+  {
+   "code": "PB",
+   "name": "Punjab",
+   "type": "state"
+  },
+  {
+   "code": "RJ",
+   "name": "Rajasthan",
+   "type": "state"
+  },
+  {
+   "code": "SK",
+   "name": "Sikkim",
+   "type": "state"
+  },
+  {
+   "code": "TN",
+   "name": "Tamil Nadu",
+   "type": "state"
+  },
+  {
+   "code": "TS",
+   "name": "Telangana",
+   "type": "state"
+  },
+  {
+   "code": "TR",
+   "name": "Tripura",
+   "type": "state"
+  },
+  {
+   "code": "UP",
+   "name": "Uttar Pradesh",
+   "type": "state"
+  },
+  {
+   "code": "UK",
+   "name": "Uttarakhand",
+   "type": "state"
+  },
+  {
+   "code": "WB",
+   "name": "West Bengal",
+   "type": "state"
+  }
+ ]
+}
