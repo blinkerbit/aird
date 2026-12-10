@@ -1,7 +1,7 @@
 // The settings frame on a wide screen: pages listed beside the open one.
 import { act, render, screen } from '@testing-library/preact';
 import { describe, expect, it } from 'vitest';
-import { markSaved, SettingsFrame, SettingsGroup } from '@shell/settings-ui';
+import { markSaved, SettingsFrame, SettingsGroup } from '@shell/parts/settings';
 
 const pages = [
   { id: 'security', icon: 'shield', label: 'Security' },

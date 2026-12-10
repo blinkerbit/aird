@@ -1,10 +1,12 @@
 // Settings screens: Mail's, Profile's and Admin's look and work the same.
+// import { SettingsFrame, … } from '@shell/parts/settings' (a part of its own,
+// so sections without settings screens don't load it).
 //
 // A screen (SettingsFrame) lists its pages on the left with the open one
 // beside them; on phones the list comes first, then the page with a way back.
 // A page holds groups (SettingsGroup) of rows. Each row is one setting bound
 // to its key and saved the moment it changes: account settings follow the
-// person to every device, device ones stay in this browser (see settings.ts).
+// person to every device, device ones stay in this browser (see ../settings.ts).
 // A "Saved" note in the header confirms each change; a failed save puts the
 // old value back and says so (setSetting).
 //
@@ -15,7 +17,7 @@
 // Rows that aren't settings (a list of sessions, a card per passkey) use the
 // same classes: settings-row, settings-list / settings-item(-main, -sub),
 // settings-card(-head, -title, -body, -foot), settings-hint, settings-warning,
-// settings-error, settings-row-actions (settings.css).
+// settings-error, settings-row-actions (../settings.css).
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useState } from 'preact/hooks';
@@ -25,8 +27,8 @@ import { Check, Select, TextField, type ChoiceOption } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { useBreakpoint } from '@kit/layout';
 import { t } from '@lib/i18n';
-import { getSetting, setSetting, useSetting } from './settings';
-import { navigate } from './state';
+import { getSetting, setSetting, useSetting } from '../settings';
+import { navigate } from '../state';
 
 /** When the last change was saved (the screen's header shows "Saved" for a moment). */
 export const savedAt = signal(0);

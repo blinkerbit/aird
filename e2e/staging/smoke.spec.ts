@@ -39,6 +39,9 @@ test("calls follow the kit's LiveKit choice", async ({ page }) => {
   expect(ring.status()).toBe(kitInfo().livekit === 'fake' ? 200 : 503);
 });
 
+/** Subjects (or their starts) of mail the seed puts in ana's inbox. */
+const SEEDED = ['Q3 planning', 'The Weekly Harbour', 'Invitation: Design review'];
+
 test('ana reads seeded mail through Aird', async ({ page }) => {
   await signIn(page, 'ana', '/files/');
   const session = await page.request.get('/api/mail/jmap', { headers: { Accept: 'application/json' } });
@@ -58,7 +61,10 @@ test('ana reads seeded mail through Aird', async ({ page }) => {
     data: {
       using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'],
       methodCalls: [
-        ['Email/query', { accountId, sort: [{ property: 'receivedAt', isAscending: false }], limit: 50 }, 'q'],
+        // By subject: every e2e run on a slot adds mail, so the seeded messages
+        // soon fall out of the newest 50.
+        ['Email/query', { accountId, filter: { operator: 'OR', conditions: SEEDED.map((subject) => ({ subject })) },
+          sort: [{ property: 'receivedAt', isAscending: false }], limit: 50 }, 'q'],
         ['Email/get', { accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' },
           properties: ['subject', 'from'] }, 'g'],
       ],
