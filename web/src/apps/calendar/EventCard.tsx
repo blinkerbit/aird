@@ -179,11 +179,13 @@ function WhenRow({ occurrence }: Readonly<{ occurrence: Occurrence }>) {
   const cal = useCal();
   const event = occurrence.event;
   const zone = eventZone(event, cal.zone);
-  const otherZone = !occurrence.allDay && Boolean(event.timeZone) && zone !== cal.zone;
+  const mine = spanText(occurrence, cal.zone, cal.locale);
+  // The event's own time, when it reads differently (not for another name of the same zone).
+  const theirs = !occurrence.allDay && event.timeZone ? spanText(occurrence, zone, cal.locale) : mine;
   return (
     <Row icon="clock">
-      <p>{spanText(occurrence, cal.zone, cal.locale)}</p>
-      {otherZone ? <p class="text-fg-muted text-sm">{t('calendar.card.eventTime', { time: spanText(occurrence, zone, cal.locale), zone: zoneCity(zone) })}</p> : null}
+      <p>{mine}</p>
+      {theirs === mine ? null : <p class="text-fg-muted text-sm">{t('calendar.card.eventTime', { time: theirs, zone: zoneCity(zone) })}</p>}
       {isRecurring(occurrence.base) ? (
         <p class="text-fg-muted flex items-center gap-1 text-sm">
           <Icon name="repeat" size={14} />

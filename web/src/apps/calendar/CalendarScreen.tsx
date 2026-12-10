@@ -79,6 +79,13 @@ interface QuickState {
   readonly anchor: Anchor | null;
 }
 
+/** A new event asked for before the calendars arrived. */
+interface PendingCreate {
+  readonly slot: Slot;
+  readonly at: Anchor | null;
+  readonly full: boolean;
+}
+
 type Tone = (account: string, calendarId: string) => TagColor;
 
 /** How events become occurrences on this screen. */
@@ -298,10 +305,14 @@ function useCalendars(accounts: readonly CalendarAccount[], accountIds: readonly
   const infos = useMemo(() => calendarInfos(accounts, lists, primary, myColors, hidden), [records, accounts, primary, myColors, hidden]);
   const infoMap = useMemo(() => new Map(infos.map((info) => [info.key, info])), [infos]);
   const defaultCalendar = useMemo(() => pickDefault(infos), [infos]);
+  const calendarsLoading = accountIds.some((id) => {
+    const list = lists.get(id);
+    return !list || (list.status === 'loading' && !list.list.length);
+  });
   const hiddenAll = useMemo(() => new Set([...hidden, ...infos.filter((info) => info.calendar.isVisible === false).map((info) => info.key)]), [hidden, infos]);
   const toneKey = infos.map((info) => `${info.key}:${info.tone}`).join('|');
   const tone = useMemo((): Tone => (account, calendarId) => EXTRA_TONES[account] ?? infoMap.get(`${account}/${calendarId}`)?.tone ?? colorFor(calendarId), [toneKey]);
-  return { infos, infoMap, defaultCalendar, hiddenAll, tone, refreshCalendars: refresh };
+  return { infos, infoMap, defaultCalendar, calendarsLoading, hiddenAll, tone, refreshCalendars: refresh };
 }
 
 /** Birthdays from contacts and public holidays, when they're on. */
@@ -391,6 +402,8 @@ interface ScreenUi {
   readonly setDialog: (dialog: DialogState) => void;
   readonly printing: PrintRequest | null;
   readonly setPrinting: (printing: PrintRequest | null) => void;
+  readonly pending: PendingCreate | null;
+  readonly setPending: (pending: PendingCreate | null) => void;
 }
 
 function useScreenUi(): ScreenUi {
@@ -399,7 +412,18 @@ function useScreenUi(): ScreenUi {
   const [editor, setEditor] = useState<EditorRequest | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [printing, setPrinting] = useState<PrintRequest | null>(null);
-  return { card, setCard, quick, setQuick, editor, setEditor, dialog, setDialog, printing, setPrinting };
+  const [pending, setPending] = useState<PendingCreate | null>(null);
+  return { card, setCard, quick, setQuick, editor, setEditor, dialog, setDialog, printing, setPrinting, pending, setPending };
+}
+
+/** Run a new event asked for while the calendars were loading, once they're in (the loading bar shows meanwhile). */
+function usePendingCreate(ui: ScreenUi, waiting: boolean, create: (slot: Slot, at: Anchor | null, full: boolean) => void): void {
+  useEffect(() => {
+    const pending = ui.pending;
+    if (!pending || waiting) return;
+    ui.setPending(null);
+    create(pending.slot, pending.at, pending.full);
+  }, [ui.pending, waiting]);
 }
 
 // ---- verbs ----------------------------------------------------------------------
@@ -427,6 +451,8 @@ interface VerbInput {
   readonly phone: boolean;
   readonly infoMap: ReadonlyMap<string, CalendarInfo>;
   readonly defaultCalendar: CalendarInfo | null;
+  /** The calendars are still on their way (a new event waits for them). */
+  readonly calendarsLoading: boolean;
   readonly accountEvents: readonly AccountEvents[];
   readonly accountIds: readonly string[];
   readonly refreshCalendars: () => void;
@@ -436,6 +462,10 @@ interface VerbInput {
 /** A new event in `slot`: the quick form by the slot, or the full editor (always on phones). */
 function startCreate(input: VerbInput, slot: Slot, at: Anchor | null, full: boolean): void {
   const target = input.defaultCalendar;
+  if (!target && input.calendarsLoading) {
+    input.ui.setPending({ slot, at, full });
+    return;
+  }
   if (!target) {
     toast({ message: t('calendar.noWritable'), tone: 'error' });
     return;
@@ -485,7 +515,10 @@ function screenVerbs(input: VerbInput) {
     create: (slot: Slot, at: Anchor | null, full = false) => startCreate(input, slot, at, full),
     newEvent: () => startCreate(input, nextSlot(input), null, true),
     outOfOffice: (slot: Slot) => {
-      if (!input.defaultCalendar) return;
+      if (!input.defaultCalendar) {
+        toast({ message: t('calendar.noWritable'), tone: 'error' });
+        return;
+      }
       const draft = newDraft(slot, zone, input.defaultCalendar);
       ui.setEditor({ draft: { ...draft, title: t('calendar.outOfOffice'), outOfOffice: true, free: false }, occurrence: null });
     },
@@ -597,7 +630,8 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
   const accountIds = useMemo(() => accounts.map((account) => account.id), [accountKey]);
   const primary = accounts[0]?.id ?? null;
   const contactsAccount = session?.primaryAccounts[CAPABILITIES.contacts] ?? null;
-  const { infos, infoMap, defaultCalendar, hiddenAll, tone, refreshCalendars } = useCalendars(accounts, accountIds, primary);
+  const { infos, infoMap, defaultCalendar, calendarsLoading, hiddenAll, tone, refreshCalendars } = useCalendars(accounts, accountIds, primary);
+  const waitingForCalendars = (!session && !sessionFailed) || calendarsLoading;
   const accountEvents = useEvents(accountIds);
   const mine = useMyAddresses(primary, [me?.mail?.primary ?? null]);
   const stalwartSettings = useCalendarSettings(primary);
@@ -619,7 +653,8 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
   const ui = useScreenUi();
   const [asideOpen, setAsideOpen] = useState(true);
   const [drawer, setDrawer] = useState(false);
-  const verbs = screenVerbs({ view, anchor, today, now, days, zone, locale, phone: size === 'phone', infoMap, defaultCalendar, accountEvents, accountIds, refreshCalendars, ui });
+  const verbs = screenVerbs({ view, anchor, today, now, days, zone, locale, phone: size === 'phone', infoMap, defaultCalendar, calendarsLoading: waitingForCalendars, accountEvents, accountIds, refreshCalendars, ui });
+  usePendingCreate(ui, waitingForCalendars, verbs.create);
   useBridge({ today: verbs.today, step: verbs.stepBy, view: verbs.changeView, newEvent: verbs.newEvent, print: verbs.print, refresh: verbs.refresh });
   useEventTarget(place, primary, accountEvents, now, expansion, (occurrence) => showTarget(occurrence, verbs, zone));
   // Close the card when its event is gone.
@@ -655,7 +690,7 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
   };
 
   const events = loadState(accountEvents);
-  const loading = events.loading || (!session && !sessionFailed);
+  const loading = events.loading || waitingForCalendars;
   const failed = events.failed || sessionFailed;
   const desktop = size === 'desktop';
   const allEvents = (info: CalendarInfo): readonly CalendarEvent[] => (accountEvents.find((item) => item.account === info.account)?.events ?? []).filter((event) => event.calendarIds?.[info.calendar.id]);

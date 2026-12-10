@@ -1,128 +1,27 @@
 // The Calendar screen against the engine and a fake JMAP server: the week with
 // a repeat expanded, an event opened from a link (as notifications do), an
 // invitation answered, a new event saved, and Aird's own copies shown as links.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
-import { useState } from 'preact/hooks';
+import { fireEvent, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stopEngine } from '@engine';
 // eslint-disable-next-line aird-web/boundaries -- tests drive the engine against FakeJmap (engine/testing/index.ts); the rule lacks the test exception for sections
 import { FakeJmap, startTestEngine } from '@engine/testing';
-import { DialogHost } from '@kit/dialog';
-import { toasts, Toaster } from '@kit/toast';
-import type * as ShellApi from '@shell';
+import { toasts } from '@kit/toast';
+import { callsOf, nav, renderScreen, seedCalendar } from './fixtures';
 import manifest from './manifest';
 
-const nav = vi.hoisted(() => ({ to: null as ((url: string) => void) | null, urls: [] as string[] }));
-
-vi.mock('@shell', async (importOriginal) => {
-  const real = await importOriginal<typeof ShellApi>();
-  return {
-    ...real,
-    navigate: (url: string) => {
-      nav.urls.push(url);
-      nav.to?.(url);
-    },
-    useMe: () => ({
-      user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: false },
-      plugins: {},
-      flags: {},
-      mail: { primary: 'ana@example.com', shared: [] },
-    }),
-  };
-});
-
-const RIGHTS = {
-  mayReadFreeBusy: true,
-  mayReadItems: true,
-  mayWriteAll: true,
-  mayWriteOwn: true,
-  mayUpdatePrivate: true,
-  mayRSVP: true,
-  mayShare: true,
-  mayDelete: true,
-};
-
-const person = (address: string, extra: Record<string, unknown> = {}) => ({
-  '@type': 'Participant',
-  calendarAddress: `mailto:${address}`,
-  sendTo: { imip: `mailto:${address}` },
-  ...extra,
-});
-
-function seed(): FakeJmap {
-  const server = new FakeJmap();
-  server.put('Calendar', [{ id: 'cal1', name: 'Personal', color: '#3b82f6', isDefault: true, isSubscribed: true, isVisible: true, sortOrder: 0, myRights: RIGHTS }]);
-  server.put('ParticipantIdentity', [{ id: 'pi1', name: 'Ana', calendarAddress: 'mailto:ana@example.com', isDefault: true }]);
-  server.put('CalendarEvent', [
-    { id: 'e1', '@type': 'Event', uid: 'e1@test', calendarIds: { cal1: true }, title: 'Design review', start: '2026-12-16T10:00:00', timeZone: 'UTC', duration: 'PT1H' },
-    {
-      id: 'e2',
-      '@type': 'Event',
-      uid: 'e2@test',
-      calendarIds: { cal1: true },
-      title: 'Standup',
-      start: '2026-12-14T09:00:00',
-      timeZone: 'UTC',
-      duration: 'PT15M',
-      recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly', count: 4 }],
-    },
-    {
-      id: 'e3',
-      '@type': 'Event',
-      uid: 'e3@test',
-      calendarIds: { cal1: true },
-      title: 'Budget sync',
-      start: '2026-12-17T14:00:00',
-      timeZone: 'UTC',
-      duration: 'PT30M',
-      organizerCalendarAddress: 'mailto:ben@example.com',
-      participants: {
-        ben: person('ben@example.com', { name: 'Ben', roles: { owner: true, attendee: true }, participationStatus: 'accepted' }),
-        ana: person('ana@example.com', { name: 'Ana', roles: { attendee: true }, participationStatus: 'needs-action', expectReply: true }),
-      },
-    },
-    {
-      id: 'e4',
-      '@type': 'Event',
-      uid: 'aird-list-abcdefghijklmnop-ana@example.com',
-      calendarIds: { cal1: true },
-      title: 'Send the invoice',
-      start: '2026-12-18T00:00:00',
-      showWithoutTime: true,
-      duration: 'P1D',
-    },
-  ]);
-  return server;
-}
-
-async function screenModule() {
-  const route = manifest.routes[0];
-  if (!route) throw new Error('no route');
-  return (await route.load()).default;
-}
-
-function Routed({ Screen, initial }: Readonly<{ Screen: Awaited<ReturnType<typeof screenModule>>; initial: Record<string, string> }>) {
-  const [query, setQuery] = useState(initial);
-  nav.to = (url) => setQuery(Object.fromEntries(new URL(url, 'http://aird.test').searchParams));
-  return <Screen params={{}} query={query} />;
-}
+vi.mock('@shell', async (importOriginal) => (await import('./fixtures')).mockShell(await importOriginal()));
 
 async function show(initial: Record<string, string>, prepare?: (server: FakeJmap) => void) {
-  const server = seed();
+  const server = new FakeJmap();
+  seedCalendar(server);
   prepare?.(server);
   startTestEngine({ server });
-  const Screen = await screenModule();
-  render(
-    <>
-      <Routed Screen={Screen} initial={initial} />
-      <DialogHost />
-      <Toaster />
-    </>,
-  );
+  await renderScreen(initial);
   return server;
 }
 
-const setCalls = (server: FakeJmap) => server.requests.flatMap((request) => request.methodCalls).filter(([name]) => name === 'CalendarEvent/set');
+const setCalls = (server: FakeJmap) => callsOf(server, 'CalendarEvent/set');
 
 describe('calendar screen', () => {
   beforeEach(() => {
@@ -169,6 +68,25 @@ describe('calendar screen', () => {
     await waitFor(() => expect(server.all('CalendarEvent').some((event) => event.title === 'Planning')).toBe(true));
     const created = server.all('CalendarEvent').find((event) => event.title === 'Planning')!;
     expect(created.calendarIds).toEqual({ cal1: true });
+  });
+
+  it('opens a new event asked for before the calendars arrived, once they have', async () => {
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await show({ view: 'week', date: '2026-12-16' }, (server) => {
+      server.route('GET', '/api/mail/jmap', async () => {
+        await gate;
+        return server.session();
+      });
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'New event' })[0]!);
+    expect(screen.queryByRole('dialog', { name: 'New event' })).toBeNull();
+    release();
+    expect(await screen.findByRole('dialog', { name: 'New event' })).toBeTruthy();
+    // Not "you don't have a calendar": it only had to wait.
+    expect(toasts.value).toHaveLength(0);
   });
 
   it("shows a list item's copy as a link to Lists, not as an event to edit", async () => {
