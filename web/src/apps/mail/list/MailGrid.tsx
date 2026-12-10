@@ -319,6 +319,23 @@ interface GridRowProps {
   readonly children: ComponentChildren;
 }
 
+/** What a swipe will do, shown under the row as it slides. */
+function SwipeBackground({ action, state }: Readonly<{ action: GridSwipe | null | undefined; state: SwipeState }>) {
+  if (!action || state.offset === 0) return null;
+  return (
+    <div class={cx('kit-swipe-bg', `kit-swipe-${action.tone ?? 'info'}`, state.offset > 0 ? 'justify-start' : 'justify-end')} data-armed={state.armed ? '' : undefined} aria-hidden="true">
+      <Icon name={action.icon} size={20} />
+      <span>{action.label}</span>
+    </div>
+  );
+}
+
+/** A row's swipe handling, made once (only when the row can be swiped). */
+function makeTracker(swipe: GridRowProps['swipe'], width: () => number, onChange: (state: SwipeState) => void, run: (side: SwipeSide) => void): ReturnType<typeof swipeTracker> | null {
+  if (!swipe?.start && !swipe?.end) return null;
+  return swipeTracker({ width, enabled: (side: SwipeSide) => !!swipe[side], onChange, onCommit: run });
+}
+
 function GridRow(props: Readonly<GridRowProps>) {
   const { id, index, item, place, measure, active, selected, swipe, draggable, onDragStart, onClick, onDoubleClick, onContextMenu, children } = props;
   const el = useRef<HTMLDivElement | null>(null);
@@ -328,18 +345,11 @@ function GridRow(props: Readonly<GridRowProps>) {
   const latest = useRef(item);
   latest.current = item;
   const tracker = useRef<ReturnType<typeof swipeTracker> | null>(null);
-  if (!tracker.current && swipe && (swipe.start || swipe.end)) {
-    tracker.current = swipeTracker({
-      width: () => el.current?.offsetWidth ?? 320,
-      enabled: (side: SwipeSide) => !!swipe[side],
-      onChange: setState,
-      onCommit: (side) => {
-        void swipe[side]?.run(latest.current);
-      },
-    });
-  }
+  tracker.current ??= makeTracker(swipe, () => el.current?.offsetWidth ?? 320, setState, (side) => void swipe?.[side]?.run(latest.current));
   useEffect(() => () => clearTimeout(press.current), []);
   const action = state.offset > 0 ? swipe?.start : swipe?.end;
+  const member = item.kind === 'member';
+  const rowClass = cx('mail-grid-row mail-row', member && 'mail-row-member', member && 'last' in item && item.last && 'mail-row-member-last', active && 'mail-row-active', selected && 'mail-row-selected');
   return (
     <div
       ref={(node) => {
@@ -355,7 +365,7 @@ function GridRow(props: Readonly<GridRowProps>) {
       aria-expanded={item.kind === 'row' && item.expandable ? item.expanded : undefined}
       aria-selected={selected}
       draggable={draggable}
-      class={cx('mail-grid-row mail-row', item.kind === 'member' && 'mail-row-member', active && 'mail-row-active', selected && 'mail-row-selected')}
+      class={rowClass}
       style={place}
       onClick={(event) => {
         if (pressed.current) {
@@ -395,16 +405,7 @@ function GridRow(props: Readonly<GridRowProps>) {
         tracker.current?.cancel();
       }}
     >
-      {action && state.offset !== 0 ? (
-        <div
-          class={cx('kit-swipe-bg', `kit-swipe-${action.tone ?? 'info'}`, state.offset > 0 ? 'justify-start' : 'justify-end')}
-          data-armed={state.armed ? '' : undefined}
-          aria-hidden="true"
-        >
-          <Icon name={action.icon} size={20} />
-          <span>{action.label}</span>
-        </div>
-      ) : null}
+      <SwipeBackground action={action} state={state} />
       <div role="gridcell" class="mail-row-content" style={state.offset ? { transform: `translateX(${state.offset}px)` } : undefined}>
         {children}
       </div>

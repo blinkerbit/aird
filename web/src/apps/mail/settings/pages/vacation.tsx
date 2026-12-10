@@ -117,7 +117,7 @@ export function VacationPage({ accounts }: Readonly<{ accounts: readonly MailAcc
             <TimeField label={t('mail.vacation.fromTime')} value={draft.from.time} onValue={(time) => time && patch({ from: { date: draft.from?.date ?? today, time } })} />
           </div>
         ) : null}
-        <Check label={t('mail.vacation.untilOn')} checked={!!draft.until} onChange={(on) => patch({ until: on ? { date: today, time: { hour: 18, minute: 0 } as PlainTime } : null })} />
+        <Check label={t('mail.vacation.untilOn')} checked={!!draft.until} onChange={(on) => patch({ until: on ? { date: today, time: { hour: 18, minute: 0 } } : null })} />
         {draft.until ? (
           <div class="mail-rule-grid">
             <DateField label={t('mail.vacation.untilDate')} value={draft.until.date} onValue={(date) => date && patch({ until: { date, time: draft.until?.time ?? nine } })} />

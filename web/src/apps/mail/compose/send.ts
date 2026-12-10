@@ -20,18 +20,28 @@ export class DraftSaver {
   #account: string;
   #boxes: Boxes;
   #id: string | null;
-  #chain: Promise<string | null> = Promise.resolve(null);
+  /** The draft the composer started from: the first save replaces it. */
+  readonly #first: string | null;
+  #discarding: Promise<ChangeHandle | null> | null = null;
+  /** Saves one after another, each resolving to the draft id it leaves (made on first use). */
+  #chain: Promise<string | null> | null = null;
   #version = 0;
 
   constructor(account: string, boxes: Boxes, existingId: string | null) {
     this.#account = account;
     this.#boxes = boxes;
     this.#id = existingId;
-    this.#chain = Promise.resolve(existingId);
+    this.#first = existingId;
   }
 
   get id(): string | null {
     return this.#id;
+  }
+
+  /** The saves so far; before the first, the draft the composer started from. */
+  #saves(): Promise<string | null> {
+    this.#chain ??= Promise.resolve(this.#first);
+    return this.#chain;
   }
 
   /** Save this version (after any save in progress); resolves to the draft's server id. */
@@ -52,17 +62,23 @@ export class DraftSaver {
       this.#id = id;
       return id;
     };
-    this.#chain = this.#chain.then(run, () => run(this.#id));
-    return this.#chain;
+    const chain = this.#saves().then(run, () => run(this.#id));
+    this.#chain = chain;
+    return chain;
   }
 
   /** Wait for saves in progress. */
   settled(): Promise<string | null> {
-    return this.#chain.catch(() => this.#id);
+    return this.#saves().catch(() => this.#id);
   }
 
-  /** Throw the draft away (and any save in progress). */
-  async discard(label: string): Promise<ChangeHandle | null> {
+  /** Throw the draft away (and any save in progress). Asking again gives the same answer: the draft goes once. */
+  discard(label: string): Promise<ChangeHandle | null> {
+    this.#discarding ??= this.#throwAway(label);
+    return this.#discarding;
+  }
+
+  async #throwAway(label: string): Promise<ChangeHandle | null> {
     this.#version += 1;
     const id = await this.settled();
     if (!id) return null;
@@ -97,6 +113,13 @@ export interface Sent {
 
 const isoSeconds = (ms: number) => new Date(Math.ceil(ms / 1000) * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
+/** FUTURERELEASE: the server holds the message until the time asked for, or for the undo seconds when it can. */
+function holdParameters(later: number | null, undoSeconds: number, hold: number): Record<string, string> | null {
+  if (later !== null) return { HOLDUNTIL: isoSeconds(later) };
+  if (undoSeconds > 0 && hold > 0) return { HOLDFOR: String(undoSeconds) };
+  return null;
+}
+
 function backToDrafts(account: string, emailId: string, boxes: Boxes, label: string): ChangeHandle {
   return getEngine().change({
     ...whereOf(account, 'Email'),
@@ -123,7 +146,7 @@ export async function sendDraft(request: SendRequest): Promise<Sent> {
     return { timer, done: Promise.resolve(timer), undo: () => engine.http.del(`/api/timers/${encodeURIComponent(timer.id)}`).then(() => undefined) };
   }
 
-  const parameters: Record<string, string> | null = later !== null ? { HOLDUNTIL: isoSeconds(later) } : request.undoSeconds > 0 && hold > 0 ? { HOLDFOR: String(request.undoSeconds) } : null;
+  const parameters = holdParameters(later, request.undoSeconds, hold);
   const clientHold = later === null && request.undoSeconds > 0 && hold <= 0 ? request.undoSeconds * 1000 : 0;
   const onSent: Record<string, unknown> = { [`keywords/${KEYWORD.draft}`]: null, [`mailboxIds/${boxes.drafts}`]: null, ...(boxes.sent ? { [`mailboxIds/${boxes.sent}`]: true } : {}) };
   const handle = engine.change({

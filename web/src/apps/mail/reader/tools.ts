@@ -91,9 +91,9 @@ export function readAloud(doc: Document | null, email: Email): void {
       const range = doc.createRange();
       range.setStart(node, Math.min(local, node.length));
       range.setEnd(node, Math.min(local + length, node.length));
-      const win = doc.defaultView as (Window & typeof globalThis) | null;
+      const win = doc.defaultView;
       if (win?.CSS.highlights && 'Highlight' in win) win.CSS.highlights.set('aird-speaking', new win.Highlight(range));
-      (node.parentElement as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
+      node.parentElement?.scrollIntoView({ block: 'nearest' });
     } catch {
       // Highlighting is a nicety; speech goes on.
     }

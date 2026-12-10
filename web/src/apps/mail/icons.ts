@@ -1,7 +1,7 @@
 // Icons only Mail uses, registered when a Mail screen loads (the shared set
 // stays small). Path data: Lucide (ISC licence, https://lucide.dev).
 import {
-  ALargeSmall, AlarmClockOff, AlertCircle, AlignCenter, AlignLeft, AlignRight, BellRing, Bold,
+  ALargeSmall, AlarmClockOff, AlertCircle, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, BellRing, Bold,
   ChevronsDown, ChevronsUp, Circle, Code, CopyPlus, CornerUpRight, FileCode, FilePlus, FolderDown,
   FolderInput, FolderMinus, FolderPlus, HardDrive, Heading, Highlighter, ImageOff, Italic, List,
   ListOrdered, MailCheck, MailX, Mails, Maximize2, Minimize2, MoreHorizontal, Newspaper,
@@ -24,6 +24,8 @@ export function registerMailIcons(): void {
     'align-center': AlignCenter,
     'align-left': AlignLeft,
     'align-right': AlignRight,
+    'arrow-down': ArrowDown,
+    'arrow-up': ArrowUp,
     'bell-ring': BellRing,
     'bold': Bold,
     'chevrons-down': ChevronsDown,

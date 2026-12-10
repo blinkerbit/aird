@@ -19,7 +19,8 @@ export function IdentityLoader({ account }: Readonly<{ account: string }>) {
     .filter((id): id is string => !!id)
     .map((id) => engine.record<Identity>(whereOf(account, 'Identity'), id).value)
     .filter((item): item is Identity => !!item);
-  const fingerprint = list.map((item) => `${item.id}:${item.email}:${item.name}:${item.textSignature?.length ?? 0}:${item.htmlSignature?.length ?? 0}:${item.mayDelete}`).join('|');
+  // Everything the composer uses: a change to any of it re-publishes the list.
+  const fingerprint = JSON.stringify(list.map((item) => [item.id, item.email, item.name, item.replyTo, item.bcc, item.textSignature, item.htmlSignature, item.mayDelete]));
   useEffect(() => {
     identitiesByAccount.value = new Map(identitiesByAccount.value).set(account, list);
   }, [account, fingerprint]);

@@ -1,7 +1,6 @@
 // One row of the message list: who, subject, preview, tags, time and the
 // row's quick buttons. Reads its own message (and conversation) from the
 // engine, so only rows whose data changed re-render.
-import type { ComponentChildren } from 'preact';
 import { getEngine, useRow } from '@engine';
 import { RowCheck } from '@kit/list';
 import { Icon } from '@kit/icons';
@@ -11,8 +10,9 @@ import { colorFor, toneClass } from '@kit/tokens';
 import type { TagRef } from '@contracts/wire.generated';
 import { formatInstant, localTimeZone, todayIn, zonedParts, compareDates } from '@lib/time';
 import { t } from '@shell';
-import type { Density, ListAction, RowShape } from '../settings/defs';
+import type { Density, HoverStyle, ListAction, RowShape } from '../settings/defs';
 import { has, KEYWORD, SYSTEM_KEYWORDS, whereOf, type Email, type EmailAddress, type Thread } from '../data/types';
+import { formatSize } from '../reader/attachments-data';
 import { findCode } from './model';
 import type { GridRowItem, GridRowState } from './MailGrid';
 
@@ -34,6 +34,8 @@ export interface RowEnv {
   readonly folderName: (account: string, id: string) => string | null;
   readonly currentFolder: string | null;
   readonly hoverActions: readonly ListAction[];
+  /** Hover actions as a strip over the row's end, or a small floating bar. */
+  readonly hoverStyle: HoverStyle;
   readonly now: number;
   readonly run: (command: RowCommand, item: GridRowItem, event?: Event) => void;
 }
@@ -126,14 +128,19 @@ function TagDots({ list }: Readonly<{ list: readonly TagRef[] }>) {
   );
 }
 
+function hoverLabel(action: ListAction, unread: boolean): string {
+  if (action !== 'read') return t(`mail.action.${action}`);
+  return t(unread ? 'mail.action.markRead' : 'mail.action.markUnread');
+}
+
 function HoverActions({ env, item, unread }: Readonly<{ env: RowEnv; item: GridRowItem; unread: boolean }>) {
   const actions = env.hoverActions.filter((action) => action !== 'none');
   if (!actions.length) return null;
   return (
     // Pointer shortcuts only: the toolbar, the row's menu and the keyboard offer the same.
-    <span class="mail-row-hover" aria-hidden="true">
+    <span class={cx('mail-row-hover', env.hoverStyle === 'floating' && 'mail-row-hover-floating')} aria-hidden="true">
       {actions.map((action) => {
-        const label = action === 'read' ? t(unread ? 'mail.action.markRead' : 'mail.action.markUnread') : t(`mail.action.${action}`);
+        const label = hoverLabel(action, unread);
         return (
           <button
             key={action}
@@ -221,6 +228,230 @@ export function SkeletonRow() {
   );
 }
 
+type Member = Email | null | undefined;
+
+/** What a row shows, worked out once for both row shapes. */
+interface RowModel {
+  readonly email: Email;
+  readonly members: readonly Member[];
+  readonly draft: boolean;
+  readonly unread: boolean;
+  readonly starred: boolean;
+  /** Sent, drafts and scheduled show who it went to instead of who sent it. */
+  readonly showTo: boolean;
+  readonly at: number | null;
+  readonly tags: TagRef[];
+  readonly code: string | null;
+  readonly subject: string;
+  readonly folders: string[];
+  /** Messages in the conversation (0 for a lone message). */
+  readonly count: number;
+  readonly tint: string | null;
+  /** State for screen readers: unread, starred, draft, how many messages. */
+  readonly spoken: string;
+}
+
+const isUnread = (email: Email) => !has(email.keywords, KEYWORD.seen) && !has(email.keywords, KEYWORD.draft);
+
+function otherFolders(email: Email, item: GridRowItem, env: RowEnv): string[] {
+  if (!env.showFolders) return [];
+  return Object.keys(email.mailboxIds ?? {})
+    .filter((id) => id !== env.currentFolder)
+    .map((id) => env.folderName(item.account, id))
+    .filter((name): name is string => !!name);
+}
+
+function spokenState(unread: boolean, starred: boolean, draft: boolean, count: number): string {
+  const parts = [unread && t('mail.state.unread'), starred && t('mail.state.starred'), draft && t('mail.state.draft'), count > 0 && t('mail.list.messages', { count })];
+  return parts.filter(Boolean).join(', ');
+}
+
+function rowModel(email: Email, members: readonly Member[], item: GridRowItem, env: RowEnv): RowModel {
+  const draft = has(email.keywords, KEYWORD.draft);
+  const several = members.length > 0;
+  const unread = several ? members.some((member) => !!member && isUnread(member)) : isUnread(email);
+  const starred = several ? members.some((member) => has(member?.keywords, KEYWORD.flagged)) : has(email.keywords, KEYWORD.flagged);
+  const at = email.receivedAt ? Date.parse(email.receivedAt) : null;
+  const tags = userTags(email, env.tags);
+  const first = tags[0];
+  const count = members.length;
+  return {
+    email,
+    members,
+    draft,
+    unread,
+    starred,
+    showTo: env.role === 'sent' || env.role === 'drafts' || env.role === 'scheduled',
+    at,
+    tags,
+    code: findCode(email.subject ?? '', email.preview ?? '', at, env.now),
+    subject: (email.subject ?? '').trim() || t('mail.list.noSubject'),
+    folders: otherFolders(email, item, env),
+    count,
+    tint: env.tagTint && first ? toneClass(first.color) : null,
+    spoken: spokenState(unread, starred, draft, count),
+  };
+}
+
+/** Who: recipients in Sent and Drafts, the people in a conversation, else the sender. */
+function Who({ model, env }: Readonly<{ model: RowModel; env: RowEnv }>) {
+  if (model.showTo) return <span class="mail-who-text">{recipients(model.email)}</span>;
+  const names = model.members.length ? people(model.members, env.me) : [];
+  if (!names.length) return <span class="mail-who-text">{addressLabel(model.email.from?.[0]) || t('mail.list.unknownSender')}</span>;
+  return (
+    <span class="mail-who-text">
+      {names.slice(0, 3).map((person, index) => (
+        <span key={`${person.name}-${index}`} class={cx(person.unread && 'mail-who-unread')}>
+          {index ? ', ' : ''}
+          {person.name}
+        </span>
+      ))}
+      {names.length > 3 ? ' …' : ''}
+    </span>
+  );
+}
+
+function RowTime({ model, env }: Readonly<{ model: RowModel; env: RowEnv }>) {
+  if (!model.at) return null;
+  return (
+    <time class="mail-row-time" dateTime={model.email.receivedAt} title={fullTime(model.at)}>
+      {shortTime(model.at, env.now)}
+    </time>
+  );
+}
+
+/** How many messages; a click opens or closes the conversation in the list. */
+function CountBadge({ model, item, env }: Readonly<{ model: RowModel; item: GridRowItem; env: RowEnv }>) {
+  if (!model.count) return null;
+  const open = item.kind === 'row' && item.expanded;
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-hidden="true"
+      class={cx('mail-count', open && 'mail-count-open')}
+      title={open ? t('mail.list.collapse') : t('mail.list.expand')}
+      onClick={(event) => {
+        event.stopPropagation();
+        env.run('expand', item, event);
+      }}
+    >
+      {model.count}
+    </button>
+  );
+}
+
+function FolderChips({ names }: Readonly<{ names: readonly string[] }>) {
+  return (
+    <>
+      {names.map((name) => (
+        <span key={name} class="mail-folder-chip">
+          {name}
+        </span>
+      ))}
+    </>
+  );
+}
+
+interface ShapeProps {
+  readonly model: RowModel;
+  readonly item: GridRowItem;
+  readonly state: GridRowState;
+  readonly env: RowEnv;
+}
+
+const bodyClass = (shape: string, model: RowModel) => cx('mail-row-body', shape, model.unread && 'mail-unread', model.tint && `mail-tint ${model.tint}`);
+
+/** One line (and the columns shape, and conversation members under an open row). */
+function LineRow({ model, item, state, env }: ShapeProps) {
+  const { email } = model;
+  return (
+    <div class={bodyClass('mail-row-line', model)} data-density={env.density} data-shape={env.shape}>
+      {model.spoken ? <span class="sr-only">{model.spoken}</span> : null}
+      {item.kind === 'member' ? (
+        <span class="mail-member-line" aria-hidden="true" />
+      ) : (
+        <span class="mail-row-lead">
+          <RowCheck checked={state.selected} onToggle={state.toggle} />
+          <Star on={model.starred} env={env} item={item} />
+        </span>
+      )}
+      <span class="mail-who">
+        {model.draft ? <span class="mail-draft">{t('mail.state.draft')}</span> : null}
+        <Who model={model} env={env} />
+        <CountBadge model={model} item={item} env={env} />
+      </span>
+      <span class="mail-line-main">
+        <Indicators email={email} conversation={model.members} />
+        {model.code ? <CodeChip code={model.code} env={env} item={item} /> : null}
+        <span class="mail-subject">{model.subject}</span>
+        {env.preview && email.preview ? <span class="mail-preview"> — {email.preview}</span> : null}
+      </span>
+      <FolderChips names={model.folders} />
+      <TagDots list={model.tags} />
+      {env.shape === 'columns' ? <span class="mail-size">{formatSize(email.size ?? 0)}</span> : null}
+      <span class="mail-row-end">
+        <RowTime model={model} env={env} />
+        <HoverActions env={env} item={item} unread={model.unread} />
+      </span>
+    </div>
+  );
+}
+
+function RowAvatar({ model, env }: Readonly<{ model: RowModel; env: RowEnv }>) {
+  const person = model.showTo ? model.email.to?.[0] : model.email.from?.[0];
+  return (
+    <span class="mail-row-avatar" aria-hidden="true">
+      <Avatar person={{ name: addressLabel(person), email: person?.email ?? undefined }} size={env.density === 'comfortable' ? 40 : 32} />
+    </span>
+  );
+}
+
+/** Two or three lines: who and when, the subject, a preview. */
+function StackedRow({ model, item, state, env }: ShapeProps) {
+  const { email } = model;
+  const avatars = env.density !== 'nopics' && env.density !== 'xcompact';
+  const preview = env.preview && env.density !== 'xcompact';
+  return (
+    <div class={bodyClass('mail-row-stacked', model)} data-density={env.density}>
+      {model.spoken ? <span class="sr-only">{model.spoken}</span> : null}
+      <span class="mail-row-lead">
+        <RowCheck checked={state.selected} onToggle={state.toggle} />
+      </span>
+      {avatars ? <RowAvatar model={model} env={env} /> : null}
+      <span class="mail-row-text">
+        <span class="mail-row-top">
+          <span class="mail-who">
+            {model.unread ? <span class="mail-dot" aria-hidden="true" /> : null}
+            {model.draft ? <span class="mail-draft">{t('mail.state.draft')}</span> : null}
+            <Who model={model} env={env} />
+            <CountBadge model={model} item={item} env={env} />
+          </span>
+          <Indicators email={email} conversation={model.members} />
+          <span class="mail-row-end">
+            <RowTime model={model} env={env} />
+            <HoverActions env={env} item={item} unread={model.unread} />
+          </span>
+        </span>
+        <span class="mail-row-mid">
+          {model.code ? <CodeChip code={model.code} env={env} item={item} /> : null}
+          <span class="mail-subject">{model.subject}</span>
+          <Star on={model.starred} env={env} item={item} />
+        </span>
+        {preview ? (
+          <span class="mail-row-bottom">
+            <span class="mail-preview">{email.preview ?? ''}</span>
+            <FolderChips names={model.folders} />
+            <TagDots list={model.tags} />
+          </span>
+        ) : (
+          <TagDots list={model.tags} />
+        )}
+      </span>
+    </div>
+  );
+}
+
 export function MailRow({ item, state, env }: Readonly<{ item: GridRowItem; state: GridRowState; env: RowEnv }>) {
   const email = useRow<Email>(whereOf(item.account, 'Email'), item.id);
   const thread = useRow<Thread>(whereOf(item.account, 'Thread'), email?.threadId);
@@ -229,153 +460,7 @@ export function MailRow({ item, state, env }: Readonly<{ item: GridRowItem; stat
   const engine = getEngine();
   const members = conversationIds.length > 1 ? conversationIds.map((id) => engine.record<Email>(whereOf(item.account, 'Email'), id).value) : [];
   if (!email) return <SkeletonRow />;
-
-  const draft = has(email.keywords, KEYWORD.draft);
-  const unread = members.length ? members.some((member) => member && !has(member.keywords, KEYWORD.seen) && !has(member.keywords, KEYWORD.draft)) : !has(email.keywords, KEYWORD.seen) && !draft;
-  const starred = members.length ? members.some((member) => has(member?.keywords, KEYWORD.flagged)) : has(email.keywords, KEYWORD.flagged);
-  const showTo = env.role === 'sent' || env.role === 'drafts' || env.role === 'scheduled';
-  const names = members.length ? people(members, env.me) : [];
-  const from = email.from?.[0];
-  const at = email.receivedAt ? Date.parse(email.receivedAt) : null;
-  const tags = userTags(email, env.tags);
-  const code = findCode(email.subject ?? '', email.preview ?? '', at, env.now);
-  const subject = (email.subject ?? '').trim() || t('mail.list.noSubject');
-  const folders = env.showFolders
-    ? Object.keys(email.mailboxIds ?? {})
-        .filter((id) => id !== env.currentFolder)
-        .map((id) => env.folderName(item.account, id))
-        .filter((name): name is string => !!name)
-    : [];
-  const count = conversationIds.length > 1 ? conversationIds.length : 0;
-  const tint = env.tagTint && tags[0] ? toneClass(tags[0].color) : null;
-  const avatars = env.density !== 'nopics' && env.density !== 'xcompact' && env.shape === 'stacked' && item.kind === 'row';
-
-  let who: ComponentChildren;
-  if (showTo) who = <span class="mail-who-text">{recipients(email)}</span>;
-  else if (names.length) {
-    who = (
-      <span class="mail-who-text">
-        {names.slice(0, 3).map((person, index) => (
-          <span key={`${person.name}-${index}`} class={cx(person.unread && 'mail-who-unread')}>
-            {index ? ', ' : ''}
-            {person.name}
-          </span>
-        ))}
-        {names.length > 3 ? ' …' : ''}
-      </span>
-    );
-  } else who = <span class="mail-who-text">{addressLabel(from) || t('mail.list.unknownSender')}</span>;
-
-  const time = at ? (
-    <time class="mail-row-time" dateTime={email.receivedAt} title={fullTime(at)}>
-      {shortTime(at, env.now)}
-    </time>
-  ) : null;
-
-  const lead = (
-    <span class="mail-row-lead">
-      <RowCheck checked={state.selected} onToggle={state.toggle} />
-      {env.shape !== 'stacked' ? <Star on={starred} env={env} item={item} /> : null}
-    </span>
-  );
-
-  const countBadge = count ? (
-    <button
-      type="button"
-      tabIndex={-1}
-      aria-hidden="true"
-      class={cx('mail-count', item.kind === 'row' && item.expanded && 'mail-count-open')}
-      title={item.kind === 'row' && item.expanded ? t('mail.list.collapse') : t('mail.list.expand')}
-      onClick={(event) => {
-        event.stopPropagation();
-        env.run('expand', item, event);
-      }}
-    >
-      {count}
-    </button>
-  ) : null;
-
-  const spoken = [
-    unread ? t('mail.state.unread') : null,
-    starred ? t('mail.state.starred') : null,
-    draft ? t('mail.state.draft') : null,
-    count ? t('mail.list.messages', { count }) : null,
-  ]
-    .filter(Boolean)
-    .join(', ');
-
-  if (env.shape !== 'stacked' || item.kind === 'member') {
-    return (
-      <div class={cx('mail-row-body mail-row-line', unread && 'mail-unread', tint && `mail-tint ${tint}`)} data-density={env.density}>
-        {spoken ? <span class="sr-only">{spoken}</span> : null}
-        {item.kind === 'member' ? <span class="mail-member-line" aria-hidden="true" /> : lead}
-        <span class="mail-who">
-          {draft ? <span class="mail-draft">{t('mail.state.draft')}</span> : null}
-          {who}
-          {countBadge}
-        </span>
-        <span class="mail-line-main">
-          <Indicators email={email} conversation={members} />
-          {code ? <CodeChip code={code} env={env} item={item} /> : null}
-          <span class="mail-subject">{subject}</span>
-          {env.preview && email.preview ? <span class="mail-preview"> — {email.preview}</span> : null}
-        </span>
-        {folders.map((name) => (
-          <span key={name} class="mail-folder-chip">
-            {name}
-          </span>
-        ))}
-        <TagDots list={tags} />
-        <span class="mail-row-end">
-          {time}
-          <HoverActions env={env} item={item} unread={unread} />
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <div class={cx('mail-row-body mail-row-stacked', unread && 'mail-unread', tint && `mail-tint ${tint}`)} data-density={env.density}>
-      {spoken ? <span class="sr-only">{spoken}</span> : null}
-      {lead}
-      {avatars ? (
-        <span class="mail-row-avatar" aria-hidden="true">
-          <Avatar person={{ name: showTo ? addressLabel(email.to?.[0]) : addressLabel(from), email: (showTo ? email.to?.[0]?.email : from?.email) ?? undefined }} size={env.density === 'comfortable' ? 40 : 32} />
-        </span>
-      ) : null}
-      <span class="mail-row-text">
-        <span class="mail-row-top">
-          <span class="mail-who">
-            {unread ? <span class="mail-dot" aria-hidden="true" /> : null}
-            {draft ? <span class="mail-draft">{t('mail.state.draft')}</span> : null}
-            {who}
-            {countBadge}
-          </span>
-          <Indicators email={email} conversation={members} />
-          <span class="mail-row-end">
-            {time}
-            <HoverActions env={env} item={item} unread={unread} />
-          </span>
-        </span>
-        <span class="mail-row-mid">
-          {code ? <CodeChip code={code} env={env} item={item} /> : null}
-          <span class="mail-subject">{subject}</span>
-          <Star on={starred} env={env} item={item} />
-        </span>
-        {env.preview && env.density !== 'xcompact' ? (
-          <span class="mail-row-bottom">
-            <span class="mail-preview">{email.preview ?? ''}</span>
-            {folders.map((name) => (
-              <span key={name} class="mail-folder-chip">
-                {name}
-              </span>
-            ))}
-            <TagDots list={tags} />
-          </span>
-        ) : (
-          <TagDots list={tags} />
-        )}
-      </span>
-    </div>
-  );
+  const model = rowModel(email, members, item, env);
+  if (env.shape !== 'stacked' || item.kind === 'member') return <LineRow model={model} item={item} state={state} env={env} />;
+  return <StackedRow model={model} item={item} state={state} env={env} />;
 }

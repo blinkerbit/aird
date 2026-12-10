@@ -37,9 +37,14 @@ export function looksForged(email: Email): boolean {
   return !!auth.spf && FAILING.has(auth.spf) && !!auth.dkim && FAILING.has(auth.dkim);
 }
 
+/** Where a spam header's score is: after "score=" when it says so (X-Spam-Status lists other numbers too), else the first number. */
+const scoreText = (raw: string) => (raw.includes('score=') ? (raw.split('score=')[1] ?? '') : raw);
+
 export function spamScore(email: Email): number | null {
-  const raw = header<string>(email, 'header:X-Spam-Score:asText') ?? header<string>(email, 'header:X-Spam-Status:asText') ?? header<string>(email, 'header:X-Spam-Result:asText');
-  const match = raw ? /(-?\d+(?:\.\d+)?)/.exec(raw.includes('score=') ? (raw.split('score=')[1] ?? '') : raw) : null;
+  // The first of these headers that says something (an empty one doesn't count).
+  const raw = ['header:X-Spam-Score:asText', 'header:X-Spam-Status:asText', 'header:X-Spam-Result:asText'].map((name) => header<string>(email, name)?.trim()).find(Boolean);
+  if (!raw) return null;
+  const match = /(-?\d+(?:\.\d+)?)/.exec(scoreText(raw));
   return match ? Number(match[1]) : null;
 }
 
@@ -58,11 +63,28 @@ export function listInfo(email: Email): ListInfo | null {
   return { id, urls, oneClick: /List-Unsubscribe=One-Click/i.test(post) && urls.some((url) => url.startsWith('https:')) };
 }
 
-/** The list's name from List-Id ("Harbour weekly <weekly.harbour.example>"). */
+/** The text without its first <…> (from the first <, to the first > after it). */
+function withoutAngled(text: string): string {
+  const open = text.indexOf('<');
+  const close = open < 0 ? -1 : text.indexOf('>', open + 1);
+  return close < 0 ? text : text.slice(0, open) + text.slice(close + 1);
+}
+
+/** What the first <…> with something in it holds, or null. */
+function firstAngled(text: string): string | null {
+  for (let open = text.indexOf('<'); open >= 0; open = text.indexOf('<', open + 1)) {
+    const close = text.indexOf('>', open + 1);
+    if (close < 0) return null;
+    if (close > open + 1) return text.slice(open + 1, close);
+  }
+  return null;
+}
+
+/** The list's name from List-Id ("Harbour weekly <weekly.harbour.example>"), else its id. */
 export function listName(info: ListInfo): string | null {
   if (!info.id) return null;
-  const name = info.id.replace(/<[^>]*>/, '').replace(/^"|"$/g, '').trim();
-  return name || /<([^>]+)>/.exec(info.id)?.[1] || null;
+  const name = withoutAngled(info.id).replace(/^"|"$/g, '').trim();
+  return name || firstAngled(info.id);
 }
 
 export function importance(email: Email): 'high' | 'low' | null {

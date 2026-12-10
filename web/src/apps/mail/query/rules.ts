@@ -136,45 +136,70 @@ class RuleCompiler {
   term(term: Term): RuleCondition | null {
     const field = term.field ?? 'body';
     const text = TEXT_FIELDS[field];
-    if (text) {
-      const match = textMatch(term, field === 'from' || field === 'to' || field === 'cc');
-      return match.value ? { '@type': text, operator: match.operator, values: one(match.value) } : this.problem(term, 'badValue');
-    }
+    if (text) return this.textTerm(term, text, field === 'from' || field === 'to' || field === 'cc');
     switch (field) {
       case 'has':
         return term.value.toLowerCase().startsWith('attach') ? { '@type': 'HasAttachment' } : this.problem(term, 'badValue');
-      case 'is': {
-        const value = term.value.toLowerCase();
-        if (value === 'important') return { '@type': 'Importance', level: 'high' };
-        if (value === 'starred' || value === 'flagged') return { '@type': 'Keyword', keywords: one('$flagged') };
-        return this.problem(term, 'unsupported');
-      }
+      case 'is':
+        return this.isTerm(term);
       case 'tag':
         return { '@type': 'Keyword', keywords: one(this.ctx.tag(term.value)) };
       case 'larger':
-      case 'smaller': {
-        const bytes = parseSize(term.value);
-        if (bytes === null) return this.problem(term, 'badSize');
-        const kilobytes = Math.max(1, Math.round(bytes / 1024));
-        return { '@type': field === 'larger' ? 'SizeOver' : 'SizeUnder', kilobytes };
-      }
-      case 'header': {
-        const at = term.value.indexOf('=');
-        const name = (at < 0 ? term.value : term.value.slice(0, at)).trim();
-        const value = at < 0 ? '' : term.value.slice(at + 1).trim();
-        if (!name || !value) return this.problem(term, 'badValue');
-        return { '@type': 'Header', header: name.toLowerCase(), operator: term.quoted ? 'is' : 'contains', values: one(value) };
-      }
+      case 'smaller':
+        return this.sizeTerm(term, field);
+      case 'header':
+        return this.headerTerm(term);
       case 'list':
-        return term.value === '*' || term.value === '' ? { '@type': 'MailingList' } : { '@type': 'Header', header: 'list-id', operator: 'contains', values: one(term.value) };
-      case 'spam': {
-        const percent = Number.parseInt(term.value, 10);
-        return Number.isFinite(percent) && percent >= 0 && percent <= 100 ? { '@type': 'SpamScore', percent } : this.problem(term, 'badValue');
-      }
+        return listCondition(term.value);
+      case 'spam':
+        return this.spamTerm(term);
       default:
         return this.problem(term, 'unsupported');
     }
   }
+
+  /** from:, to:, subject: and the other fields that match text. */
+  textTerm(term: Term, type: TextType, address: boolean): RuleCondition | null {
+    const match = textMatch(term, address);
+    return match.value ? { '@type': type, operator: match.operator, values: one(match.value) } : this.problem(term, 'badValue');
+  }
+
+  /** is:important, is:starred (or is:flagged). */
+  isTerm(term: Term): RuleCondition | null {
+    const value = term.value.toLowerCase();
+    if (value === 'important') return { '@type': 'Importance', level: 'high' };
+    if (value === 'starred' || value === 'flagged') return { '@type': 'Keyword', keywords: one('$flagged') };
+    return this.problem(term, 'unsupported');
+  }
+
+  /** larger:2MB, smaller:100KB, in whole kilobytes (at least one). */
+  sizeTerm(term: Term, field: 'larger' | 'smaller'): RuleCondition | null {
+    const bytes = parseSize(term.value);
+    if (bytes === null) return this.problem(term, 'badSize');
+    const kilobytes = Math.max(1, Math.round(bytes / 1024));
+    return { '@type': field === 'larger' ? 'SizeOver' : 'SizeUnder', kilobytes };
+  }
+
+  /** header:name=value; both parts are needed. */
+  headerTerm(term: Term): RuleCondition | null {
+    const at = term.value.indexOf('=');
+    const name = (at < 0 ? term.value : term.value.slice(0, at)).trim();
+    const value = at < 0 ? '' : term.value.slice(at + 1).trim();
+    if (!name || !value) return this.problem(term, 'badValue');
+    return { '@type': 'Header', header: name.toLowerCase(), operator: term.quoted ? 'is' : 'contains', values: one(value) };
+  }
+
+  /** spam:80, a percentage from 0 to 100. */
+  spamTerm(term: Term): RuleCondition | null {
+    const percent = Number.parseInt(term.value, 10);
+    return Number.isFinite(percent) && percent >= 0 && percent <= 100 ? { '@type': 'SpamScore', percent } : this.problem(term, 'badValue');
+  }
+}
+
+/** list:* (or list: alone) is any mailing list; list:name one whose List-Id has the name. */
+function listCondition(value: string): RuleCondition {
+  if (value === '*' || value === '') return { '@type': 'MailingList' };
+  return { '@type': 'Header', header: 'list-id', operator: 'contains', values: one(value) };
 }
 
 /** A rule's conditions from query text, or what stands in the way. */

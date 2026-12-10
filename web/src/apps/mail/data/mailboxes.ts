@@ -155,6 +155,6 @@ export function useMailboxes(account: string | null): MailboxSet {
     tree: buildTree(list),
     status: query.status,
     stale: query.stale,
-    refresh: query.refresh,
+    refresh: () => query.refresh(),
   };
 }

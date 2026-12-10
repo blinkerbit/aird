@@ -6,6 +6,7 @@ import type { SettingDef } from '@contracts/section';
 export type Density = 'xcompact' | 'compact' | 'regular' | 'nopics' | 'comfortable';
 export type RowShape = 'stacked' | 'oneline' | 'columns';
 export type PaneLayout = 'split' | 'list' | 'bottom';
+export type HoverStyle = 'inline' | 'floating';
 export type SortChoice = 'newest' | 'oldest' | 'unread' | 'starred' | 'sender' | 'subject' | 'size' | 'custom';
 export type MarkRead = 'instant' | 'delay3' | 'delay5' | 'never';
 export type DeleteMode = 'trash' | 'trashRead' | 'permanent';

@@ -8,13 +8,24 @@ import { SearchField } from '@kit/field';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { formatInstant } from '@lib/time';
+import type { MessageKey } from '@contracts/ui';
 import { t } from '@shell';
 import type { MailAccount } from '../../data/accounts';
 import { addSenders, createMasked, destroyMasked, readMasked, readSenders, removeSenders, senderLists, updateMasked, type MaskedEmail, type SenderList } from '../../data/senders';
 import { plural } from '../../i18n';
 import { SettingsGroup } from '../rows';
 
-const ENTRY = /^(?:[^\s@<>(),;:"]+@)?[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
+const BAD_CHAR = /[\s@<>(),;:"]/;
+const cleanPart = (part: string) => part.length > 0 && !BAD_CHAR.test(part);
+
+/** An address ("ana@example.com") or a domain ("example.com"); the domain needs a dot inside it. */
+function isEntry(entry: string): boolean {
+  const parts = entry.split('@');
+  if (parts.length > 2) return false;
+  if (parts.length === 2 && !cleanPart(parts[0] ?? '')) return false;
+  const domain = parts[parts.length - 1] ?? '';
+  return cleanPart(domain) && domain.slice(1, -1).includes('.');
+}
 
 /** "ana@example.com, @spam.test" → clean entries; returns the bad ones too. */
 export function parseEntries(text: string): { good: string[]; bad: string[] } {
@@ -23,10 +34,55 @@ export function parseEntries(text: string): { good: string[]; bad: string[] } {
   for (const raw of text.split(/[\s,;]+/)) {
     const entry = raw.trim().toLowerCase().replace(/^@/, '');
     if (!entry) continue;
-    if (ENTRY.test(entry)) good.push(raw.trim().startsWith('@') || !entry.includes('@') ? `@${entry}` : entry);
+    if (isEntry(entry)) good.push(raw.trim().startsWith('@') || !entry.includes('@') ? `@${entry}` : entry);
     else bad.push(raw.trim());
   }
   return { good: [...new Set(good)], bad };
+}
+
+function entriesProblem(value: string): string | null {
+  const { good, bad } = parseEntries(value);
+  if (bad.length) return t('mail.senders.badEntries', { list: bad.join(', ') });
+  return good.length ? null : t('mail.senders.nothing');
+}
+
+/** Each list's wording. */
+const LIST_TEXT = {
+  'x:BlockedSender': {
+    title: 'mail.senders.blockedTitle',
+    hint: 'mail.senders.blockedHint',
+    add: 'mail.senders.addBlocked',
+    ask: 'mail.senders.blockTitle',
+    confirm: 'mail.senders.block',
+    added: 'mail.senders.blocked',
+    none: 'mail.senders.noBlocked',
+    remove: 'mail.senders.unblock',
+    removed: 'mail.senders.unblocked',
+  },
+  'x:SafeSender': {
+    title: 'mail.senders.safeTitle',
+    hint: 'mail.senders.safeHint',
+    add: 'mail.senders.addSafe',
+    ask: 'mail.senders.safeTitle',
+    confirm: 'mail.senders.trust',
+    added: 'mail.senders.trusted',
+    none: 'mail.senders.noSafe',
+    remove: 'mail.senders.remove',
+    removed: 'mail.senders.untrusted',
+  },
+} as const satisfies Record<SenderList, Record<string, MessageKey>>;
+
+/** Ask for addresses or domains to add to a list; null when cancelled. */
+async function askEntries(list: SenderList): Promise<string[] | null> {
+  const text = await promptDialog({
+    title: t(LIST_TEXT[list].ask),
+    label: t('mail.senders.entries'),
+    body: t('mail.senders.entriesHint'),
+    placeholder: 'name@example.com, @example.org',
+    confirmLabel: t(LIST_TEXT[list].confirm),
+    validate: entriesProblem,
+  });
+  return text ? parseEntries(text).good : null;
 }
 
 function SenderListGroup({ account, list }: Readonly<{ account: string; list: SenderList }>) {
@@ -34,7 +90,7 @@ function SenderListGroup({ account, list }: Readonly<{ account: string; list: Se
   const entries = senderLists.value.get(key);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(entries ? 'ready' : 'loading');
   const [filter, setFilter] = useState('');
-  const blocked = list === 'x:BlockedSender';
+  const words = LIST_TEXT[list];
   const load = () => {
     setStatus('loading');
     readSenders(list, account)
@@ -45,23 +101,11 @@ function SenderListGroup({ account, list }: Readonly<{ account: string; list: Se
   const shown = (entries ?? []).filter((entry) => !filter.trim() || entry.address.includes(filter.trim().toLowerCase()));
 
   const add = async () => {
-    const text = await promptDialog({
-      title: t(blocked ? 'mail.senders.blockTitle' : 'mail.senders.safeTitle'),
-      label: t('mail.senders.entries'),
-      body: t('mail.senders.entriesHint'),
-      placeholder: 'name@example.com, @example.org',
-      confirmLabel: t(blocked ? 'mail.senders.block' : 'mail.senders.trust'),
-      validate: (value) => {
-        const { good, bad } = parseEntries(value);
-        if (bad.length) return t('mail.senders.badEntries', { list: bad.join(', ') });
-        return good.length ? null : t('mail.senders.nothing');
-      },
-    });
-    if (!text) return;
-    const { good } = parseEntries(text);
+    const good = await askEntries(list);
+    if (!good) return;
     try {
       await addSenders(list, account, good);
-      toast({ message: plural(blocked ? 'mail.senders.blocked' : 'mail.senders.trusted', good.length), tone: 'success' });
+      toast({ message: plural(words.added, good.length), tone: 'success' });
     } catch {
       toast({ message: t('mail.senders.saveFailed'), tone: 'error' });
     }
@@ -70,7 +114,7 @@ function SenderListGroup({ account, list }: Readonly<{ account: string; list: Se
   const remove = async (id: string, address: string) => {
     try {
       await removeSenders(list, account, [id]);
-      toast({ message: t(blocked ? 'mail.senders.unblocked' : 'mail.senders.untrusted', { address }), tone: 'success', undo: () => void addSenders(list, account, [address]) });
+      toast({ message: t(words.removed, { address }), tone: 'success', undo: () => void addSenders(list, account, [address]) });
     } catch {
       toast({ message: t('mail.senders.saveFailed'), tone: 'error' });
     }
@@ -78,25 +122,25 @@ function SenderListGroup({ account, list }: Readonly<{ account: string; list: Se
 
   return (
     <SettingsGroup
-      title={t(blocked ? 'mail.senders.blockedTitle' : 'mail.senders.safeTitle')}
-      hint={t(blocked ? 'mail.senders.blockedHint' : 'mail.senders.safeHint')}
+      title={t(words.title)}
+      hint={t(words.hint)}
       actions={
         <Button size="sm" variant="secondary" icon="plus" disabled={status !== 'ready'} onClick={add}>
-          {t(blocked ? 'mail.senders.addBlocked' : 'mail.senders.addSafe')}
+          {t(words.add)}
         </Button>
       }
     >
       {status === 'loading' && !entries ? <Skeleton lines={3} /> : null}
       {status === 'error' ? <ErrorState title={t('mail.senders.loadFailed')} onRetry={load} /> : null}
       {entries && entries.length > 8 ? <SearchField label={t('mail.senders.search')} value={filter} onValue={setFilter} size="sm" /> : null}
-      {entries && !entries.length ? <p class="mail-settings-hint">{t(blocked ? 'mail.senders.noBlocked' : 'mail.senders.noSafe')}</p> : null}
+      {entries?.length === 0 ? <p class="mail-settings-hint">{t(words.none)}</p> : null}
       {shown.length ? (
-        <ul class="mail-settings-list" aria-label={t(blocked ? 'mail.senders.blockedTitle' : 'mail.senders.safeTitle')}>
+        <ul class="mail-settings-list" aria-label={t(words.title)}>
           {shown.map((entry) => (
             <li key={entry.id} class="mail-settings-item">
               <span class="mail-settings-item-main">{entry.address}</span>
               <Button size="xs" variant="ghost" icon="x" onClick={() => remove(entry.id, entry.address)}>
-                {t(blocked ? 'mail.senders.unblock' : 'mail.senders.remove')}
+                {t(words.remove)}
               </Button>
             </li>
           ))}

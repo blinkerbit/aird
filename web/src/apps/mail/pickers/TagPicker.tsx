@@ -16,11 +16,20 @@ export type TriState = 'on' | 'off' | 'some';
 export function keywordFor(name: string): string {
   const clean = name
     .normalize('NFKD')
-    .replace(/[^\w-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 60);
-  return clean || `tag_${Date.now().toString(36)}`;
+    .replace(/[^\w-]+/g, '_');
+  return trimUnderscores(clean).slice(0, 60) || `tag_${Date.now().toString(36)}`;
 }
+
+function trimUnderscores(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text[start] === '_') start += 1;
+  while (end > start && text[end - 1] === '_') end -= 1;
+  return text.slice(start, end);
+}
+
+const ARIA_CHECKED = { on: 'true', off: 'false', some: 'mixed' } as const satisfies Record<TriState, string>;
+const STATE_ICON = { on: 'square-check', off: 'square', some: 'square-minus' } as const satisfies Record<TriState, string>;
 
 export function TagPicker({ start, onDone }: Readonly<{ start: ReadonlyMap<string, TriState>; onDone: (changes: Readonly<Record<string, boolean>> | null) => void }>) {
   const tags = getSetting<readonly MailTagDef[]>('mail.tags') ?? [];
@@ -79,8 +88,8 @@ export function TagPicker({ start, onDone }: Readonly<{ start: ReadonlyMap<strin
           const state = states.get(tag.keyword) ?? 'off';
           return (
             <li key={tag.keyword}>
-              <button type="button" class="mail-picker-item w-full" role="checkbox" aria-checked={state === 'on' ? 'true' : state === 'some' ? 'mixed' : 'false'} onClick={() => cycle(tag.keyword)}>
-                <Icon name={state === 'on' ? 'square-check' : state === 'some' ? 'square-minus' : 'square'} size={16} />
+              <button type="button" class="mail-picker-item w-full" role="checkbox" aria-checked={ARIA_CHECKED[state]} onClick={() => cycle(tag.keyword)}>
+                <Icon name={STATE_ICON[state]} size={16} />
                 <span class={cx('mail-tag-dot', toneClass(colorFor(tag.keyword)))} aria-hidden="true" />
                 <span class="truncate">{tag.name}</span>
               </button>

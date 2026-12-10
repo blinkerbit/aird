@@ -15,7 +15,7 @@ import type { MailboxSet } from '../data/mailboxes';
 import { flattenTree, mailboxName } from '../data/mailboxes';
 import { saveRule, runOnExisting, type RunResult } from '../data/rules';
 import { isAddress } from '../compose/model';
-import { compileRule, EMPTY_ACTIONS, RULE_FIELD_DEFS, ruleFilter, ruleText, type Importance, type MailRule, type RuleActions, type RuleContext } from '../query/rules';
+import { compileRule, EMPTY_ACTIONS, RULE_FIELD_DEFS, ruleFilter, ruleText, type CompiledRule, type Importance, type MailRule, type RuleActions, type RuleConditions, type RuleContext } from '../query/rules';
 import { suggestMailValues } from '../query/suggest';
 import { keywordFor } from '../pickers/TagPicker';
 import type { MailTagDef } from './defs';
@@ -65,10 +65,34 @@ export function ruleContext(): RuleContext {
   };
 }
 
+function removalOf(actions: RuleActions, moveTo: string, trash: string | null): Removal {
+  if (actions.reject) return 'reject';
+  if (actions.discard) return 'discard';
+  return moveTo && moveTo === trash ? 'trash' : 'keep';
+}
+
+/** Where a rule moves mail: Trash for "delete", the chosen folder for "keep", nowhere otherwise. */
+function targetOf(draft: ActionDraft, trash: string | null): string | null {
+  if (draft.removal === 'trash') return trash;
+  return draft.removal === 'keep' ? draft.moveTo : null;
+}
+
+const isEmpty = (conditions: RuleConditions | null) => !!conditions && !Object.keys(conditions.matchAll).length && !Object.keys(conditions.matchAny).length && !Object.keys(conditions.matchNone).length;
+
+/** "12 messages here match", "Every message", or why there's no count. */
+/** How much existing mail a rule matches: a number, unknown (null), or the count failed. */
+type MatchCount = number | null | 'error';
+
+function countLine(count: MatchCount, conditions: RuleConditions | null): string {
+  if (count === 'error') return t('mail.rules.countFailed');
+  if (count !== null) return plural('mail.rules.matchCount', count);
+  return isEmpty(conditions) ? t('mail.rules.allMailHint') : '';
+}
+
 function draftOf(actions: RuleActions, trash: string | null): ActionDraft {
   const moveTo = Object.keys(actions.moveTo)[0] ?? '';
   const keywords = Object.keys(actions.addKeywords);
-  const removal: Removal = actions.reject ? 'reject' : actions.discard ? 'discard' : moveTo && moveTo === trash ? 'trash' : 'keep';
+  const removal = removalOf(actions, moveTo, trash);
   return {
     moveTo: removal === 'trash' ? '' : moveTo,
     copyTo: Object.keys(actions.copyTo)[0] ?? '',
@@ -89,7 +113,7 @@ function draftOf(actions: RuleActions, trash: string | null): ActionDraft {
 
 function actionsOf(draft: ActionDraft, base: RuleActions, trash: string | null): RuleActions {
   const keywords = [...(draft.markRead ? [SEEN] : []), ...(draft.star ? [FLAGGED] : []), ...draft.tags];
-  const target = draft.removal === 'trash' ? trash : draft.removal === 'keep' ? draft.moveTo : '';
+  const target = targetOf(draft, trash);
   const forward = draft.forward.trim();
   return {
     ...base,
@@ -115,8 +139,8 @@ export function folderChoices(set: MailboxSet | undefined, none: string): Choice
   return [{ value: '', label: none }, ...nodes.filter((node) => node.mailbox.role !== 'drafts').map((node) => ({ value: node.mailbox.id, label: `${' '.repeat(node.depth)}${mailboxName(node.mailbox)}` }))];
 }
 
-function useMatchCount(account: string, text: string, skip: readonly string[]): number | null | 'error' {
-  const [count, setCount] = useState<number | null | 'error'>(null);
+function useMatchCount(account: string, text: string, skip: readonly string[]): MatchCount {
+  const [count, setCount] = useState<MatchCount>(null);
   useEffect(() => {
     const compiled = compileRule(text, ruleContext());
     const filter = compiled.conditions ? ruleFilter(compiled.conditions) : null;
@@ -138,6 +162,23 @@ function useMatchCount(account: string, text: string, skip: readonly string[]): 
   }, [account, text]);
   return count;
 }
+
+/** Why the rule can't be saved yet, or null when it can. */
+function saveProblem(compiled: CompiledRule, actions: RuleActions, forwardError: string | null, draft: ActionDraft, trash: string | null): string | null {
+  if (!compiled.conditions || compiled.problems.length) return t('mail.rules.fixQuery');
+  if (!hasAction(actions)) return t('mail.rules.noAction');
+  if (forwardError) return forwardError;
+  if (draft.removal === 'trash' && !trash) return t('mail.error.noTrash');
+  return null;
+}
+
+/** The folder "run on mail in a folder" means: the chosen one, else the first in the list. */
+function runScopeFolder(runOn: 'all' | 'folder', runFolder: string, folders: readonly ChoiceOption<string>[]): string | null {
+  if (runOn !== 'folder') return null;
+  return runFolder || folders[1]?.value || null;
+}
+
+const failureText = (failure: unknown) => (failure instanceof Error ? failure.message : '');
 
 export interface RuleEditorProps {
   readonly account: string;
@@ -176,12 +217,10 @@ export function RuleEditor({ account, set, rule, suggestions = [], onDone }: Rul
   };
 
   const save = async () => {
-    setError(null);
-    if (!compiled.conditions || compiled.problems.length) return setError(t('mail.rules.fixQuery'));
     const actions = actionsOf(draft, rule.actions, trash);
-    if (!hasAction(actions)) return setError(t('mail.rules.noAction'));
-    if (forwardError) return setError(forwardError);
-    if (draft.removal === 'trash' && !trash) return setError(t('mail.error.noTrash'));
+    const problem = saveProblem(compiled, actions, forwardError, draft, trash);
+    setError(problem);
+    if (problem || !compiled.conditions) return;
     const finalName = name.trim() || text.trim() || t('mail.rules.allMail');
     setSaving(true);
     try {
@@ -189,20 +228,16 @@ export function RuleEditor({ account, set, rule, suggestions = [], onDone }: Rul
       const id = await saveRule(account, saved);
       const missing = extra.filter((tag) => draft.tags.includes(tag.keyword));
       if (missing.length) await saveSetting('mail.tags', [...known, ...missing.map((tag) => ({ ...tag, color: colorFor(tag.keyword), show: 'show' as const }))]);
-      let run: RunResult | null = null;
-      if (runOn !== 'new') {
-        run = await runOnExisting(account, { ...saved, id }, { folder: runOn === 'folder' ? runFolder || folders[1]?.value || null : null, skip, trash }, t('mail.rules.runLabel', { name: finalName }));
-      }
+      const run: RunResult | null = runOn === 'new' ? null : await runOnExisting(account, { ...saved, id }, { folder: runScopeFolder(runOn, runFolder, folders), skip, trash }, t('mail.rules.runLabel', { name: finalName }));
       close({ id, name: finalName, run });
     } catch (failure) {
-      setError(t('mail.rules.saveFailed', { reason: failure instanceof Error ? failure.message : '' }));
+      setError(t('mail.rules.saveFailed', { reason: failureText(failure) }));
     } finally {
       setSaving(false);
     }
-    return undefined;
   };
 
-  const countText = count === 'error' ? t('mail.rules.countFailed') : count === null ? (compiled.conditions && !Object.keys(compiled.conditions.matchAll).length && !Object.keys(compiled.conditions.matchAny).length && !Object.keys(compiled.conditions.matchNone).length ? t('mail.rules.allMailHint') : '') : plural('mail.rules.matchCount', count);
+  const countText = countLine(count, compiled.conditions);
 
   return (
     <Dialog

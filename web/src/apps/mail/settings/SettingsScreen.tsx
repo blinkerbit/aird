@@ -84,7 +84,8 @@ export default function SettingsScreen({ params, query }: Readonly<RouteProps>) 
     loadSession().catch(() => setFailed(true));
   }, []);
   useEffect(() => {
-    document.title = current ? `${t(`mail.settings.page.${current.id}`)} · ${t('mail.settings.title')}` : t('mail.settings.title');
+    const title = t('mail.settings.title');
+    document.title = current ? [t(`mail.settings.page.${current.id}`), title].join(' · ') : title;
   }, [current?.id]);
 
   const nav = (
@@ -119,7 +120,7 @@ export default function SettingsScreen({ params, query }: Readonly<RouteProps>) 
         )}
       </header>
       <div class={`mail-settings-body${phone ? ' is-phone' : ''}`}>
-        {phone ? (chosen ? null : nav) : nav}
+        {phone && chosen ? null : nav}
         {current ? (
           <section class="mail-settings-page" aria-label={t(`mail.settings.page.${current.id}`)}>
             {body}

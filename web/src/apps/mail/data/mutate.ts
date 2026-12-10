@@ -107,15 +107,21 @@ export async function setKeyword(scope: Scope, keyword: string, on: boolean, lab
   return applyUpdates(scope.account, update, label);
 }
 
+/** Keywords turned on or off on one message, leaving out those that are so already. */
+function keywordPatch(email: Email, changes: Readonly<Record<string, boolean>>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const [keyword, on] of Object.entries(changes)) {
+    if (has(email.keywords, keyword) !== on) patch[`keywords/${keyword}`] = on ? true : null;
+  }
+  return patch;
+}
+
 /** Several keywords at once, each on or off (the three-state tag picker). */
 export async function setKeywords(scope: Scope, changes: Readonly<Record<string, boolean>>, label: string): Promise<Done> {
   const emails = await messagesFor(scope, 'all');
   const update = new Map<string, Record<string, unknown>>();
   for (const email of emails) {
-    const patch: Record<string, unknown> = {};
-    for (const [keyword, on] of Object.entries(changes)) {
-      if (has(email.keywords, keyword) !== on) patch[`keywords/${keyword}`] = on ? true : null;
-    }
+    const patch = keywordPatch(email, changes);
     if (Object.keys(patch).length) update.set(email.id, patch);
   }
   return applyUpdates(scope.account, update, label);
@@ -131,24 +137,30 @@ export interface MoveOptions {
 /** Folders a message leaves when moved "out of everything" (search results). */
 const KEEP_ROLES = new Set(['sent', 'drafts']);
 
+/** A move takes a message out of the folder being looked at; from search results, out of every folder but Sent and Drafts. */
+function leavesFolder(box: string, scope: Scope, byId: ReadonlyMap<string, Mailbox>): boolean {
+  if (scope.folder) return box === scope.folder;
+  return !KEEP_ROLES.has(byId.get(box)?.role ?? '');
+}
+
+/** The folder part of a move: into the target, and out of the folders it leaves (none for a copy). */
+function movePatch(email: Email, target: string, leaves: (box: string) => boolean, copy: boolean): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  if (!has(email.mailboxIds, target)) patch[`mailboxIds/${target}`] = true;
+  if (copy) return patch;
+  for (const box of Object.keys(email.mailboxIds ?? {})) {
+    if (box !== target && has(email.mailboxIds, box) && leaves(box)) patch[`mailboxIds/${box}`] = null;
+  }
+  return patch;
+}
+
 /** Move (or copy) to a folder. From a folder, only the messages in it move. */
 export async function moveTo(scope: Scope, target: string, label: string, byId: ReadonlyMap<string, Mailbox>, options: MoveOptions = {}): Promise<Done> {
   const emails = await messagesFor(scope, scope.folder ? 'folder' : 'all');
+  const leaves = (box: string) => leavesFolder(box, scope, byId);
   const update = new Map<string, Record<string, unknown>>();
   for (const email of emails) {
-    const patch: Record<string, unknown> = {};
-    if (!has(email.mailboxIds, target)) patch[`mailboxIds/${target}`] = true;
-    if (!options.copy) {
-      for (const box of Object.keys(email.mailboxIds ?? {})) {
-        if (box === target || !has(email.mailboxIds, box)) continue;
-        const role = byId.get(box)?.role ?? '';
-        const leaves = scope.folder ? box === scope.folder : !KEEP_ROLES.has(role);
-        if (leaves) patch[`mailboxIds/${box}`] = null;
-      }
-    }
-    for (const [keyword, on] of Object.entries(options.keywords ?? {})) {
-      if (has(email.keywords, keyword) !== on) patch[`keywords/${keyword}`] = on ? true : null;
-    }
+    const patch = { ...movePatch(email, target, leaves, !!options.copy), ...keywordPatch(email, options.keywords ?? {}) };
     if (Object.keys(patch).length) update.set(email.id, patch);
   }
   return applyUpdates(scope.account, update, label);

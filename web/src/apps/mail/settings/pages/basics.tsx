@@ -44,6 +44,7 @@ export function ListPage() {
             />
           ))}
         </fieldset>
+        <ChoiceSetting setting="mail.hover_style" label={t('mail.settings.hoverStyle')} options={options('mail.settings.hoverStyleChoice', ['inline', 'floating'] as const)} />
         <ChoiceSetting setting="mail.swipe_start" label={t('mail.settings.swipeStart')} hint={t('mail.settings.swipeHint')} options={actionChoices} />
         <ChoiceSetting setting="mail.swipe_end" label={t('mail.settings.swipeEnd')} options={actionChoices} />
         <ChoiceSetting setting="mail.after_action" label={t('mail.settings.afterAction')} hint={t('mail.settings.afterActionHint')} options={options('mail.settings.afterActionChoice', ['next', 'previous', 'list'] as const)} />

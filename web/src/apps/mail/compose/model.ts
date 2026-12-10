@@ -9,10 +9,30 @@ export interface Recipient {
   readonly email: string;
 }
 
-const ADDRESS = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
+/** Characters an address can't have (quoted local parts are not taken). */
+const NOT_IN_ADDRESS = /[\s@<>(),;:"]/;
 
 export function isAddress(text: string): boolean {
-  return ADDRESS.test(text.trim());
+  const parts = text.trim().split('@');
+  if (parts.length !== 2) return false;
+  const [local = '', domain = ''] = parts;
+  // The domain needs a dot with something on either side of it.
+  return local !== '' && !NOT_IN_ADDRESS.test(local) && !NOT_IN_ADDRESS.test(domain) && domain.slice(1, -1).includes('.');
+}
+
+/**
+ * "Name <address>": the text before the < that opens the address, and what is
+ * between it and the > that ends the text. The address can't hold a > (so it
+ * opens after the last other one), and the name can't run over a line.
+ */
+function angleAddress(item: string): { name: string; email: string } | null {
+  if (!item.endsWith('>')) return null;
+  const close = item.length - 1;
+  const open = item.indexOf('<', item.lastIndexOf('>', close - 1) + 1);
+  if (open < 0 || open > close - 2) return null;
+  const name = item.slice(0, open);
+  if (/[\n\r\u2028\u2029]/.test(name)) return null;
+  return { name, email: item.slice(open + 1, close) };
 }
 
 /** "Ana <ana@x.org>, ravi@y.org; \"Doe, J\" <j@z>" → recipients (bad ones skipped). */
@@ -25,10 +45,10 @@ export function parseRecipients(text: string): Recipient[] {
     const item = current.trim();
     current = '';
     if (!item) return;
-    const match = /^(.*?)<([^>]+)>$/.exec(item);
+    const match = angleAddress(item);
     if (match) {
-      const email = (match[2] ?? '').trim();
-      const name = (match[1] ?? '').trim().replace(/^"|"$/g, '').trim();
+      const email = match.email.trim();
+      const name = match.name.trim().replace(/^"|"$/g, '').trim();
       if (isAddress(email)) out.push(name ? { name, email } : { email });
       return;
     }
@@ -91,16 +111,30 @@ export function replyAddresses(original: Email, me: ReadonlySet<string>, all: bo
   return { to, cc };
 }
 
-const REPLY_PREFIX = /^\s*(?:(?:re|aw|sv|antw|vs|ref|r|res|rif|odp|tr|wg)\s*(?:\[\d+\])?\s*:\s*)+/i;
-const FORWARD_PREFIX = /^\s*(?:(?:fwd?|fw|wg|tr|rv|enc|i)\s*(?:\[\d+\])?\s*:\s*)+/i;
+/** One subject prefix: a word, maybe a count ("Re[2]"), and a colon. */
+const PREFIX = /^\s*([a-z]+)\s*(?:\[\d+\]\s*)?:\s*/i;
+/** "Re" in the languages mail apps write it in. */
+const REPLY_WORDS: ReadonlySet<string> = new Set(['re', 'aw', 'sv', 'antw', 'vs', 'ref', 'r', 'res', 'rif', 'odp', 'tr', 'wg']);
+const FORWARD_WORDS: ReadonlySet<string> = new Set(['fwd', 'fw', 'wg', 'tr', 'rv', 'enc', 'i']);
+
+/** The subject without the run of prefixes it starts with ("Re: AW: …"), counting only these words. */
+function stripPrefixes(subject: string, words: ReadonlySet<string>): string {
+  let rest = subject;
+  let match = PREFIX.exec(rest);
+  while (match && words.has((match[1] ?? '').toLowerCase())) {
+    rest = rest.slice(match[0].length);
+    match = PREFIX.exec(rest);
+  }
+  return rest;
+}
 
 export function replySubject(subject: string | null | undefined): string {
-  const base = (subject ?? '').replace(REPLY_PREFIX, '').trim();
+  const base = stripPrefixes(subject ?? '', REPLY_WORDS).trim();
   return `Re: ${base}`;
 }
 
 export function forwardSubject(subject: string | null | undefined): string {
-  const base = (subject ?? '').replace(FORWARD_PREFIX, '').replace(REPLY_PREFIX, '').trim();
+  const base = stripPrefixes(stripPrefixes(subject ?? '', FORWARD_WORDS), REPLY_WORDS).trim();
   return `Fwd: ${base}`;
 }
 
@@ -111,9 +145,12 @@ export function replyThreading(original: Email): { inReplyTo: string[]; referenc
   return { inReplyTo: [...ids], references: [...new Set(references)].slice(-30) };
 }
 
+/** "Ana Lima <ana@x.org>", or the address alone when there is no name. */
+const nameAndAddress = (address: EmailAddress) => (address.name ? `${address.name} <${address.email}>` : address.email);
+
 export function attribution(original: Email, when: string): string {
   const from = original.from?.[0];
-  const who = from ? (from.name ? `${from.name} <${from.email}>` : from.email) : '';
+  const who = from ? nameAndAddress(from) : '';
   return `On ${when}, ${who} wrote:`;
 }
 
@@ -130,7 +167,7 @@ export function quoteText(bodyText: string, intro: string): string {
 }
 
 export function forwardHeaderHtml(original: Email, when: string, labels: { title: string; from: string; date: string; subject: string; to: string; cc: string }): string {
-  const who = (list: readonly EmailAddress[] | null | undefined) => (list ?? []).map((address) => escapeHtml(address.name ? `${address.name} <${address.email}>` : address.email)).join(', ');
+  const who = (list: readonly EmailAddress[] | null | undefined) => (list ?? []).map((address) => escapeHtml(nameAndAddress(address))).join(', ');
   const rows: [string, string][] = [
     [labels.from, who(original.from)],
     [labels.date, escapeHtml(when)],

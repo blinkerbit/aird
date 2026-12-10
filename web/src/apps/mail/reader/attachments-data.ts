@@ -60,6 +60,18 @@ export function startDownload(url: string, name: string): void {
   link.remove();
 }
 
+/** A file name not in the zip yet, ignoring case: a number goes before the extension until it is free. */
+function unusedName(name: string, used: ReadonlySet<string>): string {
+  let unused = name;
+  let copy = 1;
+  // Each try numbers the original name: "a (2).pdf", not "a (1) (2).pdf".
+  while (used.has(unused.toLowerCase())) {
+    unused = name.replace(/(\.[^.]*)?$/, ` (${copy})$1`);
+    copy += 1;
+  }
+  return unused;
+}
+
 /** Every attachment of a message in one zip. */
 export async function downloadAll(account: string, parts: readonly EmailBodyPart[], zipName: string, onProgress?: (done: number, total: number) => void): Promise<void> {
   const { zip } = await import('fflate');
@@ -69,8 +81,7 @@ export async function downloadAll(account: string, parts: readonly EmailBodyPart
   for (const part of parts) {
     if (!part.blobId) continue;
     const blob = await getEngine().download(account, part.blobId, part.name ?? 'attachment', part.type ?? 'application/octet-stream');
-    let name = (part.name || 'attachment').replace(/[\\/]/g, '_');
-    for (let copy = 1; used.has(name.toLowerCase()); copy += 1) name = name.replace(/(\.[^.]*)?$/, ` (${copy})$1`);
+    const name = unusedName((part.name || 'attachment').replace(/[\\/]/g, '_'), used);
     used.add(name.toLowerCase());
     files[name] = new Uint8Array(await blob.arrayBuffer());
     done += 1;

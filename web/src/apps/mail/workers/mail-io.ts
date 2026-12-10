@@ -41,30 +41,49 @@ function header(headers: string, name: string): string | null {
   return match?.[1]?.replace(/\r?\n[ \t]+/g, ' ').trim() ?? null;
 }
 
+/** The letters of mbox Status and X-Status headers. */
+const STATUS_LETTERS: readonly (readonly [letter: string, keyword: string])[] = [
+  ['R', '$seen'],
+  ['F', '$flagged'],
+  ['A', '$answered'],
+  ['T', '$draft'],
+];
+
+/** The bits of Thunderbird's X-Mozilla-Status header (four hex digits). */
+const MOZILLA_BITS: readonly (readonly [bit: number, keyword: string])[] = [
+  [0x0001, '$seen'],
+  [0x0002, '$answered'],
+  [0x0004, '$flagged'],
+  [0x1000, '$forwarded'],
+];
+
+function statusKeywords(headers: string): string[] {
+  const status = `${header(headers, 'Status') ?? ''}${header(headers, 'X-Status') ?? ''}`;
+  return STATUS_LETTERS.filter(([letter]) => status.includes(letter)).map(([, keyword]) => keyword);
+}
+
+function mozillaKeywords(headers: string): string[] {
+  const mozilla = header(headers, 'X-Mozilla-Status');
+  if (!mozilla || !/^[0-9a-f]{4}$/i.test(mozilla)) return [];
+  const bits = Number.parseInt(mozilla, 16);
+  return MOZILLA_BITS.filter(([bit]) => (bits & bit) !== 0).map(([, keyword]) => keyword);
+}
+
+/** Gmail's Takeout labels: read unless labelled Unread, starred when Starred. */
+function gmailKeywords(headers: string): string[] {
+  const labels = header(headers, 'X-Gmail-Labels');
+  if (!labels) return [];
+  const list = labels.split(',').map((label) => label.trim().toLowerCase());
+  const out: string[] = [];
+  if (!list.includes('unread')) out.push('$seen');
+  if (list.includes('starred')) out.push('$flagged');
+  return out;
+}
+
 /** Read/starred/answered/draft flags as JMAP keywords. */
 export function keywordsOf(bytes: Uint8Array): string[] {
   const headers = headerText(bytes);
-  const out = new Set<string>();
-  const status = `${header(headers, 'Status') ?? ''}${header(headers, 'X-Status') ?? ''}`;
-  if (status.includes('R')) out.add('$seen');
-  if (status.includes('F')) out.add('$flagged');
-  if (status.includes('A')) out.add('$answered');
-  if (status.includes('T')) out.add('$draft');
-  const mozilla = header(headers, 'X-Mozilla-Status');
-  if (mozilla && /^[0-9a-f]{4}$/i.test(mozilla)) {
-    const bits = Number.parseInt(mozilla, 16);
-    if (bits & 0x0001) out.add('$seen');
-    if (bits & 0x0002) out.add('$answered');
-    if (bits & 0x0004) out.add('$flagged');
-    if (bits & 0x1000) out.add('$forwarded');
-  }
-  const labels = header(headers, 'X-Gmail-Labels');
-  if (labels) {
-    const list = labels.split(',').map((label) => label.trim().toLowerCase());
-    if (!list.includes('unread')) out.add('$seen');
-    if (list.includes('starred')) out.add('$flagged');
-  }
-  return [...out];
+  return [...new Set([...statusKeywords(headers), ...mozillaKeywords(headers), ...gmailKeywords(headers)])];
 }
 
 /** Split an mbox file (mboxo or mboxrd) into messages. */
@@ -132,42 +151,87 @@ async function inflate(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+/** Where the end of central directory record starts (within the last 64 KB, after any comment), or -1. */
+function findEndRecord(bytes: Uint8Array, view: DataView): number {
+  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 65_557); at -= 1) {
+    if (view.getUint32(at, true) === 0x06054b50) return at;
+  }
+  return -1;
+}
+
+/** One file listed in the central directory. */
+interface ZipEntry {
+  readonly path: string;
+  /** 0: stored, 8: deflated. */
+  readonly method: number;
+  /** Compressed size. */
+  readonly size: number;
+  /** Where its local header starts. */
+  readonly local: number;
+  /** Where the next central directory entry starts. */
+  readonly next: number;
+}
+
+/** The central directory entry at `at`, or null where there is none. */
+function centralEntry(bytes: Uint8Array, view: DataView, at: number, utf8: TextDecoder): ZipEntry | null {
+  if (view.getUint32(at, true) !== 0x02014b50) return null;
+  const method = view.getUint16(at + 10, true);
+  const size = view.getUint32(at + 20, true);
+  const nameLength = view.getUint16(at + 28, true);
+  const extraLength = view.getUint16(at + 30, true);
+  const commentLength = view.getUint16(at + 32, true);
+  const local = view.getUint32(at + 42, true);
+  const path = utf8.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+  return { path, method, size, local, next: at + 46 + nameLength + extraLength + commentLength };
+}
+
+/** An entry's bytes, stored or deflated; null for any other compression. */
+async function entryBytes(bytes: Uint8Array, view: DataView, entry: ZipEntry): Promise<Uint8Array | null> {
+  // The data follows the local header, whose name and extra field lengths are its own.
+  const dataStart = entry.local + 30 + view.getUint16(entry.local + 26, true) + view.getUint16(entry.local + 28, true);
+  const raw = bytes.subarray(dataStart, dataStart + entry.size);
+  if (entry.method === 0) return raw.slice();
+  if (entry.method === 8) return inflate(raw);
+  return null;
+}
+
+/** .eml files, but not the copies of their metadata macOS adds to archives. */
+const isMailPath = (path: string) => /\.eml$/i.test(path) && !path.startsWith('__MACOSX/');
+
+function zipMessage(name: string, path: string, bytes: Uint8Array): MailFileMessage {
+  const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : undefined;
+  return { name: `${name}: ${path}`, bytes, keywords: keywordsOf(bytes), ...(folder ? { folder } : {}) };
+}
+
 /** .eml files in a .zip, with the folder each was in. */
 export async function readZip(bytes: Uint8Array, name: string): Promise<MailFileMessage[]> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let end = -1;
-  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 65_557); at -= 1) {
-    if (view.getUint32(at, true) === 0x06054b50) {
-      end = at;
-      break;
-    }
-  }
+  const end = findEndRecord(bytes, view);
   if (end < 0) throw new Error('not a zip');
   const count = view.getUint16(end + 10, true);
   let at = view.getUint32(end + 16, true);
   const out: MailFileMessage[] = [];
   const utf8 = new TextDecoder();
   for (let index = 0; index < count; index += 1) {
-    if (view.getUint32(at, true) !== 0x02014b50) break;
-    const method = view.getUint16(at + 10, true);
-    const size = view.getUint32(at + 20, true);
-    const nameLength = view.getUint16(at + 28, true);
-    const extraLength = view.getUint16(at + 30, true);
-    const commentLength = view.getUint16(at + 32, true);
-    const local = view.getUint32(at + 42, true);
-    const path = utf8.decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    at += 46 + nameLength + extraLength + commentLength;
-    if (!/\.eml$/i.test(path) || path.startsWith('__MACOSX/')) continue;
-    const dataStart = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-    const raw = bytes.subarray(dataStart, dataStart + size);
-    let message: Uint8Array;
-    if (method === 0) message = raw.slice();
-    else if (method === 8) message = await inflate(raw);
-    else continue;
-    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : undefined;
-    out.push({ name: `${name}: ${path}`, bytes: message, keywords: keywordsOf(message), ...(folder ? { folder } : {}) });
+    const entry = centralEntry(bytes, view, at, utf8);
+    if (!entry) break;
+    at = entry.next;
+    const message = isMailPath(entry.path) ? await entryBytes(bytes, view, entry) : null;
+    if (message) out.push(zipMessage(name, entry.path, message));
   }
   return out;
+}
+
+/** A path not in the archive yet: the name with characters archives refuse replaced, else "name (2).eml", "name (3).eml" … */
+function unusedPath(name: string, used: ReadonlySet<string>): string {
+  const safe = name.replace(/[\\:*?"<>|]+/g, '_');
+  let path = safe;
+  let copy = 2;
+  while (used.has(path)) {
+    path = safe.replace(/(\.eml)?$/i, ` (${copy}).eml`);
+    copy += 1;
+  }
+  return path;
 }
 
 /** A .zip of .eml files (stored, not compressed: mail compresses poorly once encoded). */
@@ -178,8 +242,7 @@ export function writeZip(messages: readonly ExportMessage[]): Blob {
   let offset = 0;
   const used = new Set<string>();
   for (const message of messages) {
-    let path = message.name.replace(/[\\:*?"<>|]+/g, '_');
-    for (let n = 2; used.has(path); n += 1) path = message.name.replace(/(\.eml)?$/i, ` (${n}).eml`);
+    const path = unusedPath(message.name, used);
     used.add(path);
     const name = encoder.encode(path);
     const crc = crc32(message.bytes);

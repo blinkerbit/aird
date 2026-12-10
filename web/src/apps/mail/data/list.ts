@@ -179,44 +179,96 @@ function viewBase(route: MailRoute, set: MailboxSet, settings: ListSettings): Ba
   return null;
 }
 
+/** The accounts a list shows: all of them for a combined view, else the route's (or the primary) one. */
+function chosenAccounts(route: MailRoute, accounts: readonly MailAccount[], combined: boolean): readonly MailAccount[] {
+  if (combined) return accounts;
+  const wanted = route.account ?? accounts.find((item) => item.isPrimary)?.id ?? accounts[0]?.id;
+  return accounts.filter((account) => account.id === wanted);
+}
+
+/** What planning each account's part needs. */
+interface Planning {
+  readonly route: MailRoute;
+  readonly settings: ListSettings;
+  /** The combined view across accounts ('inboxes', 'unread', …), if it is one. */
+  readonly combined: string | null;
+  readonly searching: boolean;
+}
+
+/** What one account's part lists before any search: a combined view, a tag or saved search, or a folder. */
+function baseOf(planning: Planning, set: MailboxSet): Base | null {
+  if (planning.combined) return combinedBase(planning.combined, set);
+  return viewBase(planning.route, set, planning.settings) ?? folderBase(planning.route, set);
+}
+
+/** A part's filter: its base, narrowed by the search when there is one; and the search terms the server can't use. */
+function partFilter(planning: Planning, set: MailboxSet, base: Base): { filter: JmapFilter | null; problems: readonly CompileProblem[] } {
+  const { route, settings } = planning;
+  if (!planning.searching) return { filter: base.filter, problems: [] };
+  const compiled = compileMailText(route.q, { mailbox: mailboxResolver(set), tag: tagResolver(settings.tags) });
+  // A view (a combined one too), or a search of this folder only, is searched
+  // as it is; other searches look through the whole search scope.
+  const within = route.scope === 'folder' || route.view ? base.filter : scopeFilter(route, set, base.folder);
+  return { filter: andFilters(within, compiled.filter), problems: compiled.problems };
+}
+
+/** Search results come newest first; a list uses the sort setting where it applies (the inbox, or everywhere). */
+function partSort(planning: Planning, base: Base): Comparator[] {
+  const { settings } = planning;
+  const everywhere = settings.sortEverywhere || base.role === 'inbox';
+  return planning.searching || !everywhere ? [DATE_DESC] : comparators(settings.sort, settings.sortLevels);
+}
+
+interface PlannedPart {
+  readonly part: ListPart;
+  readonly base: Base;
+  readonly byDate: boolean;
+  readonly problems: readonly CompileProblem[];
+}
+
+/** One account's query, or null when it has nothing to list for the route. */
+function planPart(planning: Planning, { account, set }: Where): PlannedPart | null {
+  const base = baseOf(planning, set);
+  if (!base) return null;
+  const { route, settings, searching } = planning;
+  const { filter, problems } = partFilter(planning, set, base);
+  const sort = partSort(planning, base);
+  // Search results (but for a search of this folder only) come from many
+  // folders: there is no one folder to move them out of.
+  const folder = searching && route.scope !== 'folder' ? null : base.folder;
+  return { part: { account: account.id, spec: spec(account.id, filter, sort, settings.conversations), folder }, base, byDate: isDateSort(sort), problems };
+}
+
+/** The "Pinned" and "Unread" sections, above the rest of one inbox (not of search results). */
+function sectionsOf(settings: ListSettings, searching: boolean, parts: number, role: string | null): ('pinned' | 'unread')[] {
+  const sections: ('pinned' | 'unread')[] = [];
+  if (searching || parts !== 1 || role !== 'inbox') return sections;
+  if (settings.pinnedOnTop) sections.push('pinned');
+  if (settings.unreadFirst) sections.push('unread');
+  return sections;
+}
+
 /** The list for a route, or null until the folders it needs are known. */
 export function planList(route: MailRoute, accounts: readonly MailAccount[], sets: ReadonlyMap<string, MailboxSet>, settings: ListSettings): ListPlan | null {
   const combined = route.view?.startsWith('all:') ? route.view.slice(4) : null;
-  const chosen = combined ? accounts : accounts.filter((account) => account.id === (route.account ?? accounts.find((item) => item.isPrimary)?.id ?? accounts[0]?.id));
+  const chosen = chosenAccounts(route, accounts, !!combined);
   const places: Where[] = chosen.flatMap((account) => {
     const set = sets.get(account.id);
     return set && set.status !== 'loading' ? [{ account, set }] : [];
   });
+  // A combined view waits for the folders of every account.
   if (!places.length || (combined && places.length < chosen.length)) return null;
-  const problems: CompileProblem[] = [];
-  const searching = route.q.trim() !== '';
-  let title = '';
-  let role: string | null = null;
-  let byDate = true;
-  const parts: ListPart[] = [];
-  for (const { account, set } of places) {
-    const base = combined ? combinedBase(combined, set) : (viewBase(route, set, settings) ?? folderBase(route, set));
-    if (!base) continue;
-    title = base.title;
-    role = base.role;
-    let filter = base.filter;
-    if (searching) {
-      const compiled = compileMailText(route.q, { mailbox: mailboxResolver(set), tag: tagResolver(settings.tags) });
-      if (!problems.length) problems.push(...compiled.problems);
-      filter = route.scope === 'folder' || combined || route.view ? andFilters(filter, compiled.filter) : andFilters(scopeFilter(route, set, base.folder), compiled.filter);
-    }
-    const everywhere = settings.sortEverywhere || base.role === 'inbox';
-    const sort = searching || !everywhere ? [DATE_DESC] : comparators(settings.sort, settings.sortLevels);
-    byDate = isDateSort(sort);
-    parts.push({ account: account.id, spec: spec(account.id, filter, sort, settings.conversations), folder: searching && route.scope !== 'folder' ? null : base.folder });
-  }
-  if (!parts.length) return null;
-  const sections: ('pinned' | 'unread')[] = [];
-  if (!searching && parts.length === 1 && role === 'inbox') {
-    if (settings.pinnedOnTop) sections.push('pinned');
-    if (settings.unreadFirst) sections.push('unread');
-  }
-  return { parts, byDate: byDate || parts.length > 1, title, problems, searching, sections, role, account: parts[0]?.account ?? null };
+  const planning: Planning = { route, settings, combined, searching: route.q.trim() !== '' };
+  const planned = places.map((place) => planPart(planning, place)).filter((item): item is PlannedPart => item !== null);
+  const last = planned.at(-1);
+  if (!last) return null;
+  const parts = planned.map((item) => item.part);
+  // Each account's search has the same problems: the first ones found are shown.
+  const problems = [...(planned.find((item) => item.problems.length)?.problems ?? [])];
+  // Title and role come from the last part (the same view in every account).
+  const { title, role } = last.base;
+  const { searching } = planning;
+  return { parts, byDate: last.byDate || parts.length > 1, title, problems, searching, sections: sectionsOf(settings, searching, parts.length, role), role, account: parts[0]?.account ?? null };
 }
 
 /**

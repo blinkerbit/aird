@@ -73,54 +73,74 @@ function partText(part: EmailBodyPart, values: Readonly<Record<string, EmailBody
   return value ? { value: value.value, truncated: !!value.isTruncated } : null;
 }
 
+/** A Content-ID without its angle brackets. */
+const bareCid = (cid: string) => cid.replace(/^<|>$/g, '');
+
+/** What assembleBody gathers, part by part. */
+interface Assembly {
+  readonly html: string[];
+  readonly text: string[];
+  readonly inline: InlinePart[];
+  rich: boolean;
+  truncated: boolean;
+}
+
+/** One part of the HTML body: HTML as it is, other text as paragraphs, images where they stand. */
+function addHtmlPart(body: Assembly, part: EmailBodyPart, values: Readonly<Record<string, EmailBodyValue>>): void {
+  const type = (part.type ?? '').toLowerCase();
+  if (type.startsWith('image/')) {
+    if (part.blobId) addInlineImage(body, part, part.blobId, type);
+    return;
+  }
+  const found = type.startsWith('text/') ? partText(part, values) : null;
+  if (!found) return;
+  body.truncated ||= found.truncated;
+  if (type === 'text/html') {
+    body.rich = true;
+    body.html.push(found.value);
+  } else {
+    body.html.push(textToHtml(found.value));
+  }
+}
+
+function addInlineImage(body: Assembly, part: EmailBodyPart, blobId: string, type: string): void {
+  const cid = part.cid ? bareCid(part.cid) : null;
+  body.inline.push({ blobId, type, size: part.size ?? 0, cid, name: part.name ?? null });
+  // An image that is a part of its own shows where it stands in the message
+  // (as reader/sanitize's inlineCid(), since it has no Content-ID).
+  if (!cid) body.html.push(`<p><img src="cid:aird-inline-${body.inline.length - 1}" alt="${escapeHtml(part.name ?? '')}"></p>`);
+}
+
+/** One part of the plain-text body (an HTML one as its text). */
+function addTextPart(body: Assembly, part: EmailBodyPart, values: Readonly<Record<string, EmailBodyValue>>): void {
+  const type = (part.type ?? '').toLowerCase();
+  const found = type.startsWith('text/') ? partText(part, values) : null;
+  if (!found) return;
+  body.truncated ||= found.truncated;
+  body.text.push(type === 'text/html' ? htmlToText(found.value) : found.value);
+}
+
+/** Mark cid: images too, so the reader can fill them in (each Content-ID once). */
+function addCidImages(inline: InlinePart[], parts: readonly EmailBodyPart[]): void {
+  for (const part of parts) {
+    const cid = bareCid(part.cid ?? '');
+    if (!cid || !part.blobId || inline.some((item) => item.cid === cid)) continue;
+    inline.push({ blobId: part.blobId, type: (part.type ?? '').toLowerCase(), size: part.size ?? 0, cid, name: part.name ?? null });
+  }
+}
+
 export function assembleBody(
   htmlParts: readonly EmailBodyPart[],
   textParts: readonly EmailBodyPart[],
   values: Readonly<Record<string, EmailBodyValue>>,
 ): Body {
-  const inline: InlinePart[] = [];
-  let truncated = false;
-  let rich = false;
-  const html: string[] = [];
-  for (const part of htmlParts) {
-    const type = (part.type ?? '').toLowerCase();
-    if (type === 'text/html') {
-      const found = partText(part, values);
-      if (found) {
-        rich = true;
-        truncated ||= found.truncated;
-        html.push(found.value);
-      }
-    } else if (type.startsWith('text/')) {
-      const found = partText(part, values);
-      if (found) {
-        truncated ||= found.truncated;
-        html.push(textToHtml(found.value));
-      }
-    } else if (type.startsWith('image/') && part.blobId) {
-      const cid = part.cid ? part.cid.replace(/^<|>$/g, '') : null;
-      inline.push({ blobId: part.blobId, type, size: part.size ?? 0, cid, name: part.name ?? null });
-      // An image that is a part of its own shows where it stands in the message
-      // (as reader/sanitize's inlineCid(), since it has no Content-ID).
-      if (!cid) html.push(`<p><img src="cid:aird-inline-${inline.length - 1}" alt="${escapeHtml(part.name ?? '')}"></p>`);
-    }
-  }
-  const text: string[] = [];
-  for (const part of textParts) {
-    const type = (part.type ?? '').toLowerCase();
-    const found = type.startsWith('text/') ? partText(part, values) : null;
-    if (!found) continue;
-    truncated ||= found.truncated;
-    text.push(type === 'text/html' ? htmlToText(found.value) : found.value);
-  }
-  // Mark cid: images too, so the reader can fill them in.
-  for (const part of [...htmlParts, ...textParts]) {
-    const cid = part.cid?.replace(/^<|>$/g, '');
-    if (!cid || !part.blobId || inline.some((item) => item.cid === cid)) continue;
-    inline.push({ blobId: part.blobId, type: (part.type ?? '').toLowerCase(), size: part.size ?? 0, cid, name: part.name ?? null });
-  }
-  const plain = text.join('\n\n');
-  return { html: html.join('\n') || textToHtml(plain), text: plain || htmlToText(html.join('\n')), rich, truncated, inline };
+  const body: Assembly = { html: [], text: [], inline: [], rich: false, truncated: false };
+  for (const part of htmlParts) addHtmlPart(body, part, values);
+  for (const part of textParts) addTextPart(body, part, values);
+  addCidImages(body.inline, [...htmlParts, ...textParts]);
+  const html = body.html.join('\n');
+  const plain = body.text.join('\n\n');
+  return { html: html || textToHtml(plain), text: plain || htmlToText(html), rich: body.rich, truncated: body.truncated, inline: body.inline };
 }
 
 async function fetchBody(account: string, id: string): Promise<Body> {
@@ -132,18 +152,23 @@ async function fetchBody(account: string, id: string): Promise<Body> {
   const values = (email.bodyValues ?? {}) as Readonly<Record<string, EmailBodyValue>>;
   const body = assembleBody((email.htmlBody ?? []) as readonly EmailBodyPart[], (email.textBody ?? []) as readonly EmailBodyPart[], values);
   // Attachments marked inline with a cid are images in the body too.
-  const extra = ((email.attachments ?? []) as readonly EmailBodyPart[]).filter((part) => part.cid && part.blobId && !body.inline.some((item) => item.cid === part.cid?.replace(/^<|>$/g, '')));
+  const extra: InlinePart[] = [];
+  for (const part of (email.attachments ?? []) as readonly EmailBodyPart[]) {
+    const cid = part.cid ? bareCid(part.cid) : null;
+    if (cid === null || !part.blobId || body.inline.some((item) => item.cid === cid)) continue;
+    extra.push({ blobId: part.blobId, type: (part.type ?? '').toLowerCase(), size: part.size ?? 0, cid, name: part.name ?? null });
+  }
   if (!extra.length) return body;
-  return { ...body, inline: [...body.inline, ...extra.map((part) => ({ blobId: part.blobId ?? '', type: (part.type ?? '').toLowerCase(), size: part.size ?? 0, cid: part.cid?.replace(/^<|>$/g, '') ?? null, name: part.name ?? null }))] };
+  return { ...body, inline: [...body.inline, ...extra] };
 }
 
-/** The body of a message (fetched once per visit). */
 /** Put a body in the cache under an id of our own (a parsed .eml file, shown without importing it). */
 export function primeBody(account: string, id: string, body: Body): void {
   cache.set(`${account}\n${id}`, Promise.resolve(body));
   while (cache.size > KEEP) cache.delete(cache.keys().next().value as string);
 }
 
+/** The body of a message (fetched once per visit). */
 export function loadBody(account: string, id: string): Promise<Body> {
   const key = `${account}\n${id}`;
   let pending = cache.get(key);

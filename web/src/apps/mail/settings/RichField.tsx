@@ -48,7 +48,7 @@ export function RichField({ label, hint, html, placeholder, onChange }: RichFiel
           spellcheck: true,
           lang: document.documentElement.lang || 'en',
           onChange: () => changed.current(made.getHTML(), made.getText()),
-          onImage: async () => null,
+          onImage: () => Promise.resolve(null),
           onFiles: () => undefined,
           onSubmit: () => undefined,
         });
