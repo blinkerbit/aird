@@ -94,12 +94,13 @@ All of them take an optional checkout path (default: this checkout).
 
 Run them under `nice -n 10 ionice -c3`. The server also runs production.
 
-**Feature flags.** Set `AIRD_STAGING_FLAGS="booking=1,mail_gateway=1,other=0"` on `up.sh --seed`
-or on `seed.sh`. The seed writes the flags into the checkout's Aird database, on top
-of the production-like defaults in `seed.py`, and the variable is also passed to
-Aird's environment. A plain `up.sh` after the first seed keeps whatever flags the
-database already has. Booking and the mail gateway are off by default; booking
-then answers 404 `{"error":"disabled"}`.
+**Feature flags.** The seed turns on what production has on (`PRODUCTION_LIKE_FLAGS` in
+`seed.py`), the new web app and its sections included. Set
+`AIRD_STAGING_FLAGS="booking=0,other=1"` on `up.sh --seed` or on `seed.sh` to change
+that: the seed writes the flags into the checkout's Aird database on top of the
+defaults, and the variable is also passed to Aird's environment. A plain `up.sh`
+after the first seed keeps whatever flags the database already has. With booking
+off, booking answers 404 `{"error":"disabled"}`.
 
 **Calls.** `AIRD_STAGING_FAKE_LIVEKIT=1 scripts/staging/up.sh` gives Aird a fake
 LiveKit, so chat calls ring and their `call_*` signals flow:
@@ -259,7 +260,7 @@ To check all of it, run `kit.sh prove-no-outbound`.
 `README.md`). To record it again, use a checkout that has `aird/next/mail`:
 
 ```bash
-AIRD_STAGING_FLAGS=mail_gateway=1 scripts/staging/up.sh <it> --seed
+scripts/staging/up.sh <it> --seed
 scripts/staging/kit.sh record-jmap-fixtures <it>
 ```
 

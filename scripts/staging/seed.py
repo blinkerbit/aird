@@ -137,8 +137,8 @@ def seed_relay(conn, dead_end: int) -> None:
     say(f"invite relay: 127.0.0.1:{load_relay(conn)['port']} (nothing listens there)")
 
 
-# Sections production has on. Override per run with AIRD_STAGING_FLAGS="name=1,other=0"
-# (for example mail_gateway=1); flags apply to a running Aird within seconds.
+# Sections production has on. Override per run with AIRD_STAGING_FLAGS="name=1,other=0";
+# flags apply to a running Aird within seconds.
 PRODUCTION_LIKE_FLAGS = {
     "direct_messages": True,
     "lists": True,
@@ -146,6 +146,19 @@ PRODUCTION_LIKE_FLAGS = {
     "meet": True,
     "reminders": True,
     "voice_video": True,
+    # The new web app and what it needs, on in production since 2026-12-10
+    # (who sees a section is then up to its plugin scope and policy).
+    "next_shell": True,
+    "mail_client": True,
+    "calendar": True,
+    "contacts": True,
+    "booking": True,
+    "mail_gateway": True,
+    "mail_live": True,
+    "next_timers": True,
+    "image_proxy": True,
+    "calendar_freebusy": True,
+    "calendar_feeds": True,
 }
 
 
