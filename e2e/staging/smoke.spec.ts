@@ -1,24 +1,17 @@
 // Smoke test of the staging kit with today's UI: the fake Authentik edge signs
-// people in, the seed is there, and seeded mail is reachable through Aird.
+// people in and lets guests into booking, the seed is there, and seeded mail is
+// reachable through Aird.
 import { expect, test } from '@playwright/test';
 import { signIn, xsrfToken } from './auth';
 import { kitInfo, stagingBaseURL } from './kit';
 
+// e2e/playwright.config.ts already runs full Chromium against this checkout's kit.
 const baseURL = stagingBaseURL();
-// The kit's TLS edge (base_url_tls) has a certificate from Caddy's internal CA.
+// The kit's TLS edge (base_url_tls) has a certificate from Caddy's internal CA. Over
+// TLS, the switch lets Chrome register the service worker, and ignoreHTTPSErrors
+// covers Playwright's own API requests.
 const tls = baseURL.startsWith('https:');
-
-// Full Chromium in new headless mode, not Playwright's default headless shell. The
-// shell stops a page's service worker about 100 ms after each start, so the fetches
-// it was handling fail with net::ERR_FAILED: today's /chat list then stays empty in
-// about 5 of 6 loads. Chrome keeps an idle worker for 30 s, and so does this build.
-test.use({
-  baseURL,
-  channel: 'chromium',
-  // Over TLS: the switch lets Chrome register the service worker, and
-  // ignoreHTTPSErrors covers Playwright's own API requests.
-  ...(tls ? { ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } } : {}),
-});
+if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
 
 test('ana sees her seeded files', async ({ page }) => {
   await signIn(page, 'ana', '/files/');
@@ -90,4 +83,26 @@ test('someone outside the aird group is refused at the edge', async ({ page }) =
   const response = await page.goto(`/__staging/login?user=eve&rd=${encodeURIComponent('/files/')}`);
   expect(response?.status()).toBe(403);
   expect(kitInfo().outsiders).toContain('eve');
+  // Like Authentik, which never gives her a session for Aird: on booking she is a guest.
+  const guest = await page.request.get('/book/no-such-page', { maxRedirects: 0 });
+  expect(guest.status()).toBe(404);
+  expect(await guest.text()).toContain('data-view="missing"');
+});
+
+// Booking's guest pages and public API pass the edge unsigned, the way the live
+// Authentik provider lets them through from go-live; the owner API does not.
+test('guests reach booking through the edge, its owner API needs sign-in', async ({ request }) => {
+  const page = await request.get('/book/no-such-page', { maxRedirects: 0 });
+  expect(page.status()).toBe(404);
+  // Booking's own guest shell answered: Aird, not the edge's sign-in redirect.
+  expect(await page.text()).toContain('data-view="missing"');
+  const api = await request.get('/api/book/pages/no-such-page', { maxRedirects: 0 });
+  expect(api.status()).toBe(404);
+  expect(api.headers()['location']).toBeUndefined();
+  expect(api.headers()['content-type']).toContain('json');
+  for (const path of ['/api/book/my/', '/api/book/my/pages', '/api/book/%6Dy/pages']) {
+    const owner = await request.get(path, { maxRedirects: 0 });
+    expect(owner.status(), path).toBe(302);
+    expect(owner.headers()['location'], path).toContain('/outpost.goauthentik.io/start?rd=');
+  }
 });
