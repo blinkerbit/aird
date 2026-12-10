@@ -1,6 +1,7 @@
 // Every request the Share screens make. Shares keep their old endpoints (the
 // Android app and aird-cli use them too); Received and P2P have JSON of their
 // own under /api/share (aird/next/share/handlers.py).
+import type { ShareReceivedItem, ShareReceivedList, ShareReceivedSource } from '@contracts/wire.generated';
 import { getEngine } from '@engine';
 import { encodePath, joinPath, parentPath } from '@lib/files';
 import type { Share } from './model';
@@ -135,33 +136,13 @@ export async function revokeShare(id: string): Promise<void> {
 
 // ----------------------------------------------------------------------- received
 
-export type ReceivedSource = 'chat' | 'share' | 'mail' | 'tag';
+export type ReceivedSource = ShareReceivedSource;
 
-/** One thing someone sent you (ShareReceivedItem in tests/next/share/wire_share.json). */
-export interface ReceivedItem {
-  readonly key: string;
-  readonly source: ReceivedSource;
-  readonly name: string;
-  readonly sender: string;
-  readonly senderName?: string;
-  readonly size: number;
-  readonly when: string;
-  readonly detail: string;
-  readonly href: string;
-  readonly tagIds: readonly number[];
-  readonly kind?: 'file' | 'folder' | 'collection';
-  readonly shareId?: string;
-  readonly shareUrl?: string;
-  readonly canEdit?: true;
-  readonly messageId?: string;
-}
+/** One thing someone sent you, as the wire has it (ShareReceivedItem), with its tag ids as a plain list. */
+export type ReceivedItem = Readonly<Omit<ShareReceivedItem, 'tagIds'>> & { readonly tagIds: readonly number[] };
 
-export interface ReceivedList {
-  readonly items: readonly ReceivedItem[];
-  readonly truncated: boolean;
-  /** Whether attachments from email can be asked for. */
-  readonly mail: 'ok' | 'off';
-}
+/** GET /api/share/received (ShareReceivedList); `mail` says whether attachments from email can be asked for. */
+export type ReceivedList = Readonly<Omit<ShareReceivedList, 'items'>> & { readonly items: readonly ReceivedItem[] };
 
 const SOURCES: readonly ReceivedSource[] = ['chat', 'share', 'mail', 'tag'];
 
