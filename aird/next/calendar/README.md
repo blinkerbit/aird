@@ -27,8 +27,9 @@ returns `BusyTime(start, end, uid, tentative)`, read as *person*:
 
 * Each worker keeps a trimmed copy of a person's events (no titles), loaded
   once and then kept current with `CalendarEvent/changes`. A copy is reused for
-  15 seconds unless `fresh=True`. Events are read with `properties: null`,
-  because Stalwart drops `recurrenceRule` when it is named.
+  15 seconds unless `fresh=True`, or `BusyReader.changed(person)` says Aird just
+  wrote to that calendar. Events are read with `properties: null`, because
+  Stalwart drops `recurrenceRule` when it is named.
 * Not busy: status cancelled, `freeBusyStatus: "free"`, or declined/delegated
   by the person (any of their `ParticipantIdentity` addresses). Tentative: status
   tentative, or not answered yet.

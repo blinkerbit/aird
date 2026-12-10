@@ -171,6 +171,38 @@ def test_the_copy_is_loaded_once_then_kept_current_with_changes(fake, clock):
     assert len(reader.busy_times("ana", DAY, DAY + timedelta(days=1), fresh=True)) == 3  # fresh: ask now
 
 
+def test_a_write_by_aird_is_seen_at_once(fake, clock):
+    reader = BusyReader(jmap_for(fake))
+    day = (DAY, DAY + timedelta(days=1))
+    reader.changed("ana")  # no copy yet: nothing to mark
+    reader.busy_times("ana", *day)
+    fake.add_event("n", **single(12))
+    assert len(reader.busy_times("ana", *day)) == 2  # within CHECK_EVERY: the copy is used
+    reader.changed("ana")
+    assert len(reader.busy_times("ana", *day)) == 3
+    reader.busy_times("ana", *day)
+    assert fake.names().count("CalendarEvent/changes") == 1
+
+
+def test_a_write_made_while_reading_is_not_lost(fake, clock):
+    reader = BusyReader(jmap_for(fake))
+    day = (DAY, DAY + timedelta(days=1))
+    reader.busy_times("ana", *day)
+    answer = fake.m_CalendarEvent_changes
+
+    def late(args):
+        reply = answer(args)
+        fake.add_event("n", **single(12))  # lands just after the server answered
+        reader.changed("ana")
+        return reply
+
+    fake.m_CalendarEvent_changes = late
+    reader.changed("ana")
+    assert len(reader.busy_times("ana", *day)) == 2
+    fake.m_CalendarEvent_changes = answer
+    assert len(reader.busy_times("ana", *day)) == 3  # still within CHECK_EVERY, but that write is pending
+
+
 def test_changes_the_server_cannot_give_mean_a_full_reload(fake, clock):
     reader = BusyReader(jmap_for(fake))
     reader.busy_times("ana", DAY, DAY + timedelta(days=1))

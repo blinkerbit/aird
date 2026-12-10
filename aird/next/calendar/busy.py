@@ -181,13 +181,16 @@ class EventStore:
         self.addresses: frozenset[str] = frozenset()
         self.zone: str | None = None
         self.checked = 0.0
+        self.writes = 0  # bumped by BusyReader.changed, possibly while a sync runs
+        self.writes_seen = 0
         self.calendars_checked = 0.0
         self.unknown_seen: frozenset[str] = frozenset()
         self.account_id = ""
 
     def sync(self, jmap: PersonJmap, person: str, *, fresh: bool = False) -> None:
         now = time.monotonic()
-        if not fresh and self.state is not None and now - self.checked < CHECK_EVERY:
+        writes = self.writes  # read before asking: a write made during this sync is still to be seen
+        if not fresh and self.state is not None and now - self.checked < CHECK_EVERY and writes == self.writes_seen:
             return
 
         def work(session: Session) -> None:
@@ -210,6 +213,7 @@ class EventStore:
 
         jmap.run(person, work)
         self.checked = now
+        self.writes_seen = writes
 
     def _unknown_calendars(self) -> frozenset[str]:
         known = self.calendars
@@ -336,6 +340,13 @@ class BusyReader:
             events = list(store.events.values())
             calendars, addresses, own_zone = dict(store.calendars), store.addresses, store.zone
         return busy_from(events, start, end, calendars=calendars, addresses=addresses, zone=zone or own_zone)
+
+    def changed(self, person: str) -> None:
+        """Aird just wrote to *person*'s calendar: the next read asks for changes, however new the copy."""
+        with self._lock:
+            store = self._stores.get(person)
+            if store is not None:
+                store.writes += 1
 
     def forget(self, person: str) -> None:
         with self._lock:
