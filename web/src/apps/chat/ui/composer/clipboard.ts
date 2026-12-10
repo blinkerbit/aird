@@ -1,4 +1,4 @@
-// Files from a paste (and pictures from a drop), as chat-attach.js finds
+// Files from a paste (and pictures from a drop), as the old chat page found
 // them: clipboard files, pasted images (also inline data: images in pasted
 // HTML, not SVG), generic names renamed screenshot.<ext>, GIFs recognised from
 // their bytes.

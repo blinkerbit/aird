@@ -4,8 +4,8 @@
 // - handles: the `type` values they compare against or switch on;
 // - constants: strings passed to TextEncoder().encode (HKDF info strings);
 // - storage: localStorage/sessionStorage keys and IndexedDB names.
-// Section sessions may add to these; removing or renaming breaks old pages,
-// the Android app, or data people already have.
+// Section sessions may add to these; removing or renaming breaks the Android
+// app or data people already have.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'espree';
@@ -16,26 +16,14 @@ export const ENGINE_FILES = [
   'chat-secret.js',
   'chat-calls.js',
   'chat-key-backup.js',
-  'chat-notify.js',
-  'chat-dock.js',
   'core/ws.js',
   'core/chat-crypto.js',
-  'pages/chat.js',
-  'pages/p2p-page.js',
-  'pages/meet.js',
-  'pages/meet-join.js',
-  'pwa.js',
   'sw.js',
   'transfer-background.js',
   'transfer-manager.js',
   'download-manager.js',
   'file-transfer-http.js',
-  'runtime-config.js',
-  'folder-size-scan.js',
   'transfer-engine/scheduler.js',
-  'transfer-engine/worker-lib.js',
-  'collab/blocks/sync-client.js',
-  'collab/blocks/local-db.js',
   'onedrive-fe/auth.js',
   'onedrive-fe/graph.js',
   'onedrive-fe/index.js',

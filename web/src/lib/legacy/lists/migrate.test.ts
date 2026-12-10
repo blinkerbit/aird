@@ -18,7 +18,7 @@ const op = (listId: string, opId: string, content: string) => ({
   payload: { content },
 });
 
-/** The old page's database (as aird/static/js/collab/blocks/local-db.js made it) with these ops in its queue. */
+/** The old Lists page's database, as that page made it, with these ops in its queue. */
 function seed(ops: readonly Readonly<Record<string, unknown>>[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('aird-list-blocks', 1);

@@ -91,7 +91,6 @@
         "web/src/lib/legacy/chat/**",
         "aird/static/js/chat-secret.js",
         "aird/static/js/chat-calls.js",
-        "aird/static/js/chat-notify.js",
         "aird/next/chat/**",
         "tests/next/chat/**",
         "e2e/chat/**",

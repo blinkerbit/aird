@@ -23,9 +23,8 @@ def _npm_ci(session: nox.Session) -> None:
 
 @nox.session(venv_backend="none")
 def js(session: nox.Session) -> None:
-    """Install Node deps, build the share bundle, and run Vitest."""
+    """Install Node deps and run Vitest over the kept engines (tests/js)."""
     _npm_ci(session)
-    session.run("npm", "run", "js:share", external=True)
     session.run("npm", "run", "test:js", external=True)
 
 
@@ -49,7 +48,6 @@ def tests(session: nox.Session) -> None:
     """Pytest. AIRD_CI=1 matches the GitHub Actions backend job."""
     if os.environ.get("AIRD_CI") == "1":
         _npm_ci(session)
-        session.run("npm", "run", "js:share", external=True)
         session.install(
             "--require-hashes",
             "--only-binary=:all:",
@@ -80,7 +78,6 @@ def tests(session: nox.Session) -> None:
         return
 
     _npm_ci(session)
-    session.run("npm", "run", "js:build", external=True)
     session.install("-r", "requirements-test.txt")
     session.install("-e", ".[chat]")
     session.run("python", "-m", "pytest", "tests/", *session.posargs)
