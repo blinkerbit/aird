@@ -6,6 +6,9 @@
 //   apps/<id>/source.ts and apps/<id>/source/**  (data sources, run in the
 //                engine worker) only '@engine/source', contracts, lib (not
 //                lib/legacy) and the section's own source files; no Preact.
+//   apps/<id>/workers/**  (section workers and the jobs they run, which the
+//                page may also run) only contracts, lib (not lib/legacy) and
+//                the section's own workers/ files; no Preact.
 //   public/<id>  its own folder, kit, contracts, lib, '@engine'.
 //   kit          kit, contracts, lib.
 //   engine       engine, contracts, lib; only the generated source registry
@@ -61,6 +64,8 @@ function stripExt(p) {
 
 /** A section's data source module (path without extension). */
 const isSourceModule = (p) => /^apps\/[^/]+\/source(\/|$)/.test(p);
+/** A section worker or a module it runs (path without extension). */
+const isWorkerModule = (p) => /^apps\/[^/]+\/workers\//.test(p);
 const isTest = (p) => /\.test\.tsx?$/.test(p);
 
 function checkSource(fromRel, t) {
@@ -70,6 +75,15 @@ function checkSource(fromRel, t) {
   if (t === 'engine/source' || tArea === 'contracts') return null;
   if (tArea === 'lib' && !t.startsWith('lib/legacy/')) return null;
   return "Data sources run in the engine worker: import only '@engine/source', contracts, lib and the section's own source files.";
+}
+
+function checkWorker(fromRel, t) {
+  const [, sub] = fromRel.split('/');
+  const [tArea, tSub] = t.split('/');
+  if (tArea === 'apps' && tSub === sub && isWorkerModule(t)) return null;
+  if (tArea === 'contracts') return null;
+  if (tArea === 'lib' && !t.startsWith('lib/legacy/')) return null;
+  return "Section workers run off the page: import only contracts, lib and the section's own workers/ files.";
 }
 
 function check(fromRel, target) {
@@ -85,6 +99,7 @@ function check(fromRel, target) {
     return "Only tests import '@engine/testing'.";
   }
   if (isSourceModule(stripExt(fromRel))) return checkSource(fromRel, t);
+  if (isWorkerModule(stripExt(fromRel))) return checkWorker(fromRel, t);
   switch (area) {
     case 'apps':
     case 'public': {
@@ -129,10 +144,12 @@ const boundaries = {
     const fromRel = srcRelative(context.filename ?? context.getFilename());
     if (!fromRel) return {};
     const inSource = isSourceModule(stripExt(fromRel));
+    const inWorker = isWorkerModule(stripExt(fromRel));
     const visit = (node, source) => {
       if (!source || source.type !== 'Literal' || typeof source.value !== 'string') return;
-      if (inSource && /^(preact|@preact\/)/.test(source.value)) {
-        context.report({ node: source, message: 'Data sources run in the engine worker: no Preact or signals.' });
+      if ((inSource || inWorker) && /^(preact|@preact\/)/.test(source.value)) {
+        const where = inSource ? 'Data sources run in the engine worker' : 'Section workers run off the page';
+        context.report({ node: source, message: `${where}: no Preact or signals.` });
         return;
       }
       const target = resolveTarget(fromRel, source.value);
