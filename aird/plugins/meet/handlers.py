@@ -57,6 +57,32 @@ class MeetPageHandler(BaseHandler):
         self.render("meet/index.html")
 
 
+class MeetSlugDetailHandler(BaseHandler):
+    """GET /api/meet/by-slug/<slug>: what /api/meet/<id> answers, for /meet/<slug> links.
+
+    A slug that is unknown answers 403 like a room the person may not see.
+    """
+
+    SUPPORTED_METHODS = ("GET",)
+
+    @tornado.web.authenticated
+    @require_db
+    def get(self, slug: str):
+        if not _require(self):
+            return
+        name = require_username(self)
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            room = meet_db.get_meet_by_slug(conn, slug)
+            _write_detail(self, conn, str(room["id"]) if room else "", name)
+        finally:
+            conn.close()
+
+
 class MeetJoinPageHandler(BaseHandler):
     @tornado.web.authenticated
     @require_db
@@ -142,6 +168,21 @@ class MeetListHandler(BaseHandler, XSRFTokenMixin):
             conn.close()
 
 
+def _write_detail(handler: BaseHandler, conn, meet_id: str, name: str) -> None:
+    """A room's details for *name*, or 403 when it is missing or not theirs to see."""
+    detail = meet_db.meet_detail(conn, meet_id, name) if meet_id else None
+    if not detail:
+        handler.set_status(403)
+        handler.write({"error": "Forbidden"})
+        return
+    from aird.db import user_tags as user_tags_db
+    from aird.db.user_tag_collab import augment_detail_tag_ids
+
+    detail = augment_detail_tag_ids(handler.db_conn, detail, viewer=name, kind=user_tags_db.KIND_MEET)
+    detail["conversation_id"] = attach_meet_chat(handler.db_conn, conn, meet_id, name)
+    handler.write(detail)
+
+
 class MeetDetailHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db
@@ -155,19 +196,7 @@ class MeetDetailHandler(BaseHandler, XSRFTokenMixin):
             self.write({"error": "Database unavailable"})
             return
         try:
-            detail = meet_db.meet_detail(conn, meet_id, name)
-            if not detail:
-                self.set_status(403)
-                self.write({"error": "Forbidden"})
-                return
-            from aird.db import user_tags as user_tags_db
-            from aird.db.user_tag_collab import augment_detail_tag_ids
-
-            detail = augment_detail_tag_ids(
-                self.db_conn, detail, viewer=name, kind=user_tags_db.KIND_MEET
-            )
-            detail["conversation_id"] = attach_meet_chat(self.db_conn, conn, meet_id, name)
-            self.write(detail)
+            _write_detail(self, conn, meet_id, name)
         finally:
             conn.close()
 
