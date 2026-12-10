@@ -20,6 +20,7 @@ const phoneOnly = (name: string) => test.skip(name !== 'phone', 'phone layout');
 const THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn'];
 
 async function seriousProblems(page: Page, where: string, include?: string): Promise<string[]> {
+  await settle(page);
   const builder = new AxeBuilder({ page });
   if (include) builder.include(include);
   const results = await builder.analyze();
@@ -28,9 +29,19 @@ async function seriousProblems(page: Page, where: string, include?: string): Pro
     .map((item) => `${where} ${item.id}: ${item.nodes.map((node) => node.target.join(' ')).join(', ')}`);
 }
 
-/** Two painted frames: layout and placement done. */
+/**
+ * Let what just opened finish arriving. Menus and popovers fade in (120 ms),
+ * and axe measures colours as painted, so text caught mid-fade reads as too
+ * faint. Waits for every animation that ends (not spinners), at most 2 s,
+ * then two painted frames.
+ */
 async function settle(page: Page): Promise<void> {
-  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await page.evaluate(async () => {
+    const ends = (animation: Animation) => Number.isFinite(Number(animation.effect?.getComputedTiming().endTime));
+    const finished = document.getAnimations().filter(ends).map((animation) => animation.finished.catch(() => undefined));
+    await Promise.race([Promise.all(finished), new Promise((done) => setTimeout(done, 2000))]);
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  });
 }
 
 async function setTheme(page: Page, theme: string): Promise<void> {
@@ -85,11 +96,7 @@ test('menus, dialogs and calendars stay readable in every theme', async ({ page 
     await page.getByRole('button', { name: 'Dialog', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Snooze until' });
     await dialog.getByRole('button', { name: 'Open calendar' }).click();
-    // Measure once the calendar is up and placed: axe reads colours from what
-    // is painted at each day, and a popover still being placed over the modal
-    // dialog read as grey on black in about one run in five.
     await expect(dialog.getByRole('grid')).toBeVisible();
-    await settle(page);
     problems.push(...(await seriousProblems(page, `${theme} dialog`, 'dialog[open]')));
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
