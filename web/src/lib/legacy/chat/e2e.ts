@@ -64,9 +64,32 @@ function need(): AirdChatE2E {
   return found;
 }
 
+// The first key waits until the always-on layer is ready for it. There it
+// loads the OneDrive restore, which chat-e2e.js tries before it makes a new
+// key, so a fresh browser gets its key back rather than a new one that
+// replaces the published key. It never waits longer than FIRST_KEY_WAIT_MS,
+// so a page without that layer still gets a key.
+const FIRST_KEY_WAIT_MS = 4000;
+let firstKey: Promise<void> | null = null;
+let openFirstKey: (() => void) | null = null;
+
+function firstKeyGate(): Promise<void> {
+  firstKey ??= new Promise<void>((resolve) => {
+    openFirstKey = resolve;
+    setTimeout(resolve, FIRST_KEY_WAIT_MS);
+  });
+  return firstKey;
+}
+
+/** The always-on layer is ready for this page's key (see initE2E). */
+export function firstKeyMayStart(): void {
+  void firstKeyGate();
+  openFirstKey?.();
+}
+
 /** Load or make this person's chat key (once per page; later calls share the first). */
 export function initE2E(user: string): Promise<JsonWebKey> {
-  return need().init(user);
+  return firstKeyGate().then(() => need().init(user));
 }
 
 export function e2eReady(): boolean {
