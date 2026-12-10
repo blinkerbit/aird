@@ -1,16 +1,21 @@
-// GitLab's JSON API (/api/gitlab/*) over XMLHttpRequest instead of the
-// engine's http. These routes answer 401 when the person has no GitLab token
-// (and pass GitLab's own 401s through); the engine reads every 401 as "signed
-// out" and would flip the whole app. Here a 401 is 'no_token' or
-// 'token_rejected', and every other failure becomes a GitlabError the screen
-// can put into words:
+// GitLab's JSON API (/api/gitlab/*) over XMLHttpRequest. Every failure
+// becomes a GitlabError the screen can put into words. The server's error
+// bodies are {"error": "…", "code": "…"}:
 //
+// * 409 gitlab_token_missing is 'no_token' (none saved), 409
+//   gitlab_token_refused is 'token_rejected' (GitLab refused the saved one),
+//   and any other 409 is 'conflict'.
+// * 404 is 'not_found' (gitlab_no_binding: the folder has no link; or
+//   GitLab's own 404). Other GitLab 4xx keep their status: 429 is
+//   'rate_limited'.
+// * 413 too_large: the request body was over the server's limit.
+// * 502 gitlab_unavailable: GitLab is down or unreachable ('unavailable').
+// * 401 means the Aird sign-in has ended, as does a GET that was redirected
+//   to the login page ('signed_out').
 // * 403 with the plugin's own words is 'disabled'; a 403 HTML page (Tornado's
 //   XSRF check, or a write after the session ended) is 'session'.
-// * Some routes let a GitLab error escape as a 500 HTML page ('server').
-// * A JSON body over 512 KiB makes most writes answer an empty 200: a write
-//   with an empty answer did not happen ('too_large').
-// * A GET that was redirected to the login page is 'signed_out'.
+// * An uncaught error page (500) is 'server'; an answer that isn't JSON,
+//   empty ones included, is 'bad_reply'.
 import { getEngine, readXsrfCookie } from '@engine';
 
 export type GitlabFailure =
@@ -76,12 +81,11 @@ export interface GitlabRequest {
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
 
-/** The server's own words for "no token"; any other 401 is GitLab refusing the token it was given. */
-const NO_TOKEN_WORDS = new Set([
-  'Configure a GitLab token for this account',
-  'GitLab binding or token missing',
-  'GitLab token is not configured',
-]);
+/** What a 409's code says; any other 409 is a conflict. */
+const CONFLICTS: Readonly<Record<string, GitlabFailure>> = {
+  gitlab_token_missing: 'no_token',
+  gitlab_token_refused: 'token_rejected',
+};
 /** The plugin is off, or not given to this person (handlers.py _require_gitlab). */
 const DISABLED_WORDS = new Set(['GitLab integration is disabled.', 'GitLab is not assigned to this account.']);
 
@@ -153,6 +157,11 @@ export function serverWords(body: unknown): string {
   return trimmed;
 }
 
+/** The server's code for an error ({"error": "…", "code": "gitlab_token_missing"}), or ''. */
+function serverCode(body: unknown): string {
+  return isRecord(body) && typeof body['code'] === 'string' ? body['code'] : '';
+}
+
 function retryAfterSeconds(header: string | null): number | undefined {
   if (!header) return undefined;
   const seconds = Number(header);
@@ -162,19 +171,18 @@ function retryAfterSeconds(header: string | null): number | undefined {
 }
 
 function failureFor(status: number, body: unknown, isJson: boolean): GitlabFailure {
-  const words = serverWords(body);
   switch (status) {
     case 400:
       return 'invalid';
     case 401:
-      return !words || NO_TOKEN_WORDS.has(words) ? 'no_token' : 'token_rejected';
+      return 'signed_out';
     case 403:
       if (!isJson) return 'session';
-      return DISABLED_WORDS.has(words) ? 'disabled' : 'forbidden';
+      return DISABLED_WORDS.has(serverWords(body)) ? 'disabled' : 'forbidden';
     case 404:
       return 'not_found';
     case 409:
-      return 'conflict';
+      return CONFLICTS[serverCode(body)] ?? 'conflict';
     case 413:
       return 'too_large';
     case 429:
@@ -200,7 +208,7 @@ function redirected(xhr: XMLHttpRequest, url: string): boolean {
   }
 }
 
-function readReply(xhr: XMLHttpRequest, method: Method, url: string): unknown {
+function readReply(xhr: XMLHttpRequest, url: string): unknown {
   const status = xhr.status;
   const type = xhr.getResponseHeader('Content-Type') ?? '';
   const text = xhr.responseText || '';
@@ -209,10 +217,6 @@ function readReply(xhr: XMLHttpRequest, method: Method, url: string): unknown {
   const isJson = body !== undefined;
   if (status >= 200 && status < 300) {
     if (redirected(xhr, url) && !isJson) throw new GitlabError('signed_out', { status });
-    if (!text.trim()) {
-      // A write answered with nothing: the server refused the body (over 512 KiB) and swallowed the 413.
-      throw new GitlabError(method === 'GET' ? 'bad_reply' : 'too_large', { status });
-    }
     if (!isJson) throw new GitlabError('bad_reply', { status });
     return body;
   }
@@ -242,7 +246,7 @@ export function gitlabRequest<T = unknown>(route: string, options: GitlabRequest
     xhr.onload = () =>
       finish(() => {
         try {
-          resolve(readReply(xhr, method, url) as T);
+          resolve(readReply(xhr, url) as T);
         } catch (error) {
           reject(error instanceof Error ? error : new GitlabError('bad_reply'));
         }

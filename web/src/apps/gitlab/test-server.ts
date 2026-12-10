@@ -26,7 +26,8 @@ export class Reply extends Error {
   }
 }
 
-export const refuse = (status: number, error: string) => new Reply(status, { error });
+/** An error as the server words it: {"error": "…", "code": "…"} (a code only where the server gives one). */
+export const refuse = (status: number, error: string, code?: string) => new Reply(status, code ? { error, code } : { error });
 /** Tornado's own error page, for an exception the handler didn't catch. */
 export const crash = () => new Reply(500, undefined, { text: '<html><title>500: Internal Server Error</title></html>', type: 'text/html' });
 
@@ -39,7 +40,11 @@ export interface FakeEntry {
 }
 
 export const NO_TOKEN = 'Configure a GitLab token for this account';
-const BINDING_OR_TOKEN = 'GitLab binding or token missing';
+/** The server's answers for a missing token and a folder with no link. */
+const noToken = () => refuse(409, NO_TOKEN, 'gitlab_token_missing');
+const noBinding = () => refuse(404, 'No GitLab binding for this folder', 'gitlab_no_binding');
+/** The server refuses a JSON body over this (413). */
+const MAX_JSON_BYTES = 512 * 1024;
 
 export class FakeGitlab {
   readonly requests: FakeRequest[] = [];
@@ -203,7 +208,9 @@ export class FakeGitlab {
           headers: { ...this.#headers },
         };
         server.requests.push(request);
-        void server.answer(request).then((reply) => {
+        const tooLarge = body !== null && new TextEncoder().encode(body).length > MAX_JSON_BYTES;
+        const answered = tooLarge ? Promise.resolve(refuse(413, 'JSON request body too large', 'too_large')) : server.answer(request);
+        void answered.then((reply) => {
           if (this.#done) return;
           this.#done = true;
           if (reply.options.fail === 'offline') return this.onerror?.();
@@ -239,8 +246,8 @@ export class FakeGitlab {
 
   #needLinkAndToken(path: string): Raw {
     const binding = this.bindingFor(path);
-    if (!binding) throw refuse(404, BINDING_OR_TOKEN);
-    if (!this.tokenConfigured) throw refuse(401, BINDING_OR_TOKEN);
+    if (!binding) throw noBinding();
+    if (!this.tokenConfigured) throw noToken();
     return binding;
   }
 
@@ -285,8 +292,8 @@ export class FakeGitlab {
       return { binding: this.bindingFor(folder), comment_counts: counts, is_self: true, can_write: true };
     });
     this.route('GET', 'cached-issues', (request) => {
-      if (!this.bindingFor(pathOf(request))) return refuse(404, 'No GitLab binding for this folder');
-      if (!this.tokenConfigured) return refuse(401, NO_TOKEN);
+      if (!this.bindingFor(pathOf(request))) return noBinding();
+      if (!this.tokenConfigured) return noToken();
       const byName: Record<string, Raw[]> = {};
       for (const name of request.query.getAll('name')) byName[name] = this.issues.get(name) ?? [];
       return { issues_by_name: byName, cache: { issue_count: 3, refreshed_at: '2026-12-10T08:00:00Z' } };
@@ -389,7 +396,8 @@ export class FakeGitlab {
     });
     this.route('POST', 'comments/*/promote', (request) => {
       const [path, comment] = find(request);
-      if (!this.bindingFor(path) || !this.tokenConfigured) return refuse(401, BINDING_OR_TOKEN);
+      if (!this.bindingFor(path)) return noBinding();
+      if (!this.tokenConfigured) return noToken();
       const iid = bodyOf(request)['gitlab_issue_iid'];
       return { comment: replace(path, { ...comment, gitlab_issue_iid: iid, gitlab_note_id: 9001 }), note: { id: 9001 } };
     });
