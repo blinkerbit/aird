@@ -146,7 +146,10 @@ await change.undo(); // cancels it if not sent yet (holdMs: undo send), else sen
   live updates don't need one: they ride `/ws/chat` through the engine.
 - Guest pages (`src/public/<id>`) start no engine: they import
   `'@engine/guest'` (`createHttp({ xsrf: readXsrfCookie })`, `EngineError`,
-  `openSocket`).
+  `openSocket`). A section may import its own guest page's modules
+  (`apps/share` → `public/share/p2p/…`, for what runs both signed in and for
+  guests), but not the page's `main.tsx`, which mounts it; a guest page never
+  imports its section, which would come into the guest bundle.
 - A section with its own data writes `apps/<id>/source.ts` exporting a
   `SourceDef` (`get`, and as it can `query`, `queryChanges`, `changes`, `set`,
   live `topics`) as `default`; the build registers it.

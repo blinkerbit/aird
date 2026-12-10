@@ -25,6 +25,7 @@
         "eslint.config.mjs",
         "vitest.config.mjs",
         "scripts/*.mjs",
+        "scripts/*.d.mts",
         "scripts/*.sh",
         "scripts/build_frontend.py",
         "setup.py",
