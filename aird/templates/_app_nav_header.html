@@ -376,7 +376,9 @@
   }
   if (android && !window.__AIRD_NATIVE_CALL_HOOKED__) {
     window.__AIRD_NATIVE_CALL_HOOKED__ = true;
-    document.addEventListener('aird-call-invite', function (e) {
+    // chat-notify.js dispatches aird-call-invite on window (globalThis). Only
+    // app builds with the old AndroidHost bridge use this; current ones have none.
+    window.addEventListener('aird-call-invite', function (e) {
       var data = e && e.detail;
       if (!data || !window.AndroidHost || typeof window.AndroidHost.onIncomingCall !== 'function') return;
       var id = String(data.conversation_id || '');
