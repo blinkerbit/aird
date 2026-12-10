@@ -145,17 +145,40 @@ describe('gitlabRequest', () => {
     document.cookie = '_xsrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
   });
 
-  it("reads the server's own 401 as no token, and GitLab's as a refused token", async () => {
-    answer({ status: 401, text: '{"error":"Configure a GitLab token for this account"}' });
+  it("reads the server's codes on a 409: no token, a refused token, and any other conflict", async () => {
+    answer({ status: 409, text: '{"error":"Configure a GitLab token for this account","code":"gitlab_token_missing"}' });
     const none = await failure(gitlabRequest('pipelines'));
     expect(none.failure).toBe('no_token');
     expect(isTokenProblem(none)).toBe(true);
-    answer({ status: 401, text: '{"error":"GitLab binding or token missing"}' });
-    expect((await failure(gitlabRequest('mrs'))).failure).toBe('no_token');
-    answer({ status: 401, text: '{"error":"{\\"message\\":\\"401 Unauthorized\\"}"}' });
+    answer({ status: 409, text: '{"error":"{\\"message\\":\\"401 Unauthorized\\"}","code":"gitlab_token_refused"}' });
     const refused = await failure(gitlabRequest('mrs'));
     expect(refused.failure).toBe('token_rejected');
     expect(refused.detail).toBe('401 Unauthorized');
+    expect(isTokenProblem(refused)).toBe(true);
+    answer({ status: 409, text: '{"error":"Already linked","code":"conflict"}' });
+    const other = await failure(gitlabRequest('bindings', { method: 'PUT', json: { code_project: 'x' } }));
+    expect(other.failure).toBe('conflict');
+    expect(isTokenProblem(other)).toBe(false);
+  });
+
+  it('reads a 401 as the Aird sign-in ending, never as token trouble', async () => {
+    answer({ status: 401, text: '{"error":"Not signed in"}' });
+    const ended = await failure(gitlabRequest('status'));
+    expect(ended.failure).toBe('signed_out');
+    expect(isTokenProblem(ended)).toBe(false);
+  });
+
+  it("reads the server's other codes: no link, GitLab down, GitLab's own refusals", async () => {
+    answer({ status: 404, text: '{"error":"No GitLab binding for this folder","code":"gitlab_no_binding"}' });
+    expect((await failure(gitlabRequest('mrs'))).failure).toBe('not_found');
+    answer({ status: 502, text: '{"error":"GitLab is unreachable","code":"gitlab_unavailable"}' });
+    const down = await failure(gitlabRequest('mrs'));
+    expect(down.failure).toBe('unavailable');
+    expect(down.detail).toBe('GitLab is unreachable');
+    answer({ status: 429, text: '{"error":"{\\"message\\":\\"Too many requests\\"}","code":"gitlab_error"}', headers: { 'Retry-After': '30' } });
+    const slow = await failure(gitlabRequest('board'));
+    expect(slow.failure).toBe('rate_limited');
+    expect(slow.retryAfter).toBe(30);
   });
 
   it('tells "GitLab is off" from a session problem on 403', async () => {
@@ -171,9 +194,11 @@ describe('gitlabRequest', () => {
     expect(other.detail).toBe('Only the folder owner can promote via Aird GitLab token');
   });
 
-  it('reads an empty answer to a write as "too large" (the swallowed 413)', async () => {
+  it('reads a 413 as too large, and an empty answer as a bad reply', async () => {
+    answer({ status: 413, text: '{"error":"JSON request body too large","code":"too_large"}' });
+    expect((await failure(gitlabRequest('comments', { method: 'POST', json: { body: 'x' } }))).failure).toBe('too_large');
     answer({ status: 200, text: '', type: 'text/html' });
-    expect((await failure(gitlabRequest('bindings', { method: 'PUT', json: { code_project: 'x' } }))).failure).toBe('too_large');
+    expect((await failure(gitlabRequest('bindings', { method: 'PUT', json: { code_project: 'x' } }))).failure).toBe('bad_reply');
     expect((await failure(gitlabRequest('status'))).failure).toBe('bad_reply');
   });
 

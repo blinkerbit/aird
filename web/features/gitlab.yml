@@ -343,8 +343,9 @@ items:
     note: >-
       A composer (Ctrl+Enter posts) with an "About" chooser of the linked tickets, newest first by
       default (the old page silently used the first), empty and 8000-character checks with a counter
-      near the limit, and a read-only note when can_write is false. The comment appears in place. An
-      empty 200 (the swallowed 413, quirk 22) reads as "too big", not success. Unsent text and the
+      near the limit, and a read-only note when can_write is false. The comment appears in place. A
+      body over the server's limit gets a 413 (the old server swallowed it into an empty 200, quirk
+      22), which reads as "too big". Unsent text and the
       chosen ticket stay while you switch tabs, folders or entries or change the token, and while any
       is unsent the app holds its automatic reload (a new version) back. When the tickets can't be
       read, the composer says the comment won't be tied to one.
@@ -501,15 +502,18 @@ items:
       - A
     status: done
     test: >-
-      web/src/apps/gitlab/data/http.test.ts › gitlabRequest › reads the server's own 401 as no token,
-      and GitLab's as a refused token; web/src/apps/gitlab/data/http.test.ts › gitlabRequest › turns an
+      web/src/apps/gitlab/data/http.test.ts › gitlabRequest › reads the server's codes on a 409: no
+      token, a refused token, and any other conflict; web/src/apps/gitlab/data/http.test.ts ›
+      gitlabRequest › reads a 401 as the Aird sign-in ending, never as token trouble;
+      web/src/apps/gitlab/data/http.test.ts › gitlabRequest › turns an
       uncaught server error page into a retryable failure; web/src/apps/gitlab/data/http.test.ts ›
       gitlabRequest › says offline, timeout and aborted apart; web/src/apps/gitlab/GitlabScreen.test.tsx
       › merge requests › says why they can't load
     note: >-
       No alert(): failures show where they happened (inline, in the dialog, or a toast) with the reason
-      in words and a way to retry. /api/gitlab/* goes through the section's own XHR client, so a 401
-      (no token, or GitLab refusing it) never signs the app out (quirk 11).
+      in words and a way to retry. Token trouble comes as a 409 with a code (gitlab_token_missing,
+      gitlab_token_refused) instead of the old 401 (quirk 11), so it never reads as signed out; a 401
+      now only means the Aird sign-in ended.
     detail: |-
       - bind, refresh, comment, promote and MR comment used alert(); status and folder-meta failures
         were silent (inventory 1.2 gitlab.errors).

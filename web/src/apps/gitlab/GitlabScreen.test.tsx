@@ -11,7 +11,7 @@ import { toasts } from '@kit/toast';
 import type * as Shell from '@shell';
 import { isBusy } from '@shell';
 import GitlabScreen from './GitlabScreen';
-import { crash, FakeGitlab, refuse, Reply } from './test-server';
+import { crash, FakeGitlab, refuse } from './test-server';
 import { forgetDrafts } from './ui/drafts';
 import { forgetAll } from './ui/resource';
 
@@ -302,7 +302,7 @@ describe('the token', () => {
 
   it('says when GitLab refuses the token', async () => {
     server.link('Work');
-    server.route('GET', 'dashboard', () => refuse(401, '{"message":"401 Unauthorized"}'));
+    server.route('GET', 'dashboard', () => refuse(409, '{"message":"401 Unauthorized"}', 'gitlab_token_refused'));
     show();
     expect(await screen.findByText('GitLab refused the token')).toBeTruthy();
     expect(screen.getByText('GitLab refused the token. It may have expired or lack the api scope: add a new one.')).toBeTruthy();
@@ -498,7 +498,7 @@ describe('files, tickets and comments', () => {
   });
 
   it('says when a comment could not be sent because it was too big', async () => {
-    server.failNext(new Reply(200, undefined, { text: '', type: 'text/html' }), 'POST', 'comments');
+    server.failNext(refuse(413, 'JSON request body too large', 'too_large'), 'POST', 'comments');
     show('/gitlab?path=Work&tab=files&open=README.md');
     const detail = await screen.findByRole('article', { name: 'README.md' });
     type(await within(detail).findByLabelText('Add a comment'), 'Hello');
