@@ -111,7 +111,9 @@ test('adam turns down a suggestion, and an email invite says why it cannot go ou
 test('the plugins page opens a plugin from the old ?p= link and saves who may use it', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page, 'adam', '/admin/plugins');
-  const gitlab = page.getByRole('link', { name: /GitLab/ });
+  // By address: the app's nav has a link of the same name when that plugin is on.
+  const pluginLink = (id: string) => page.locator(`a[href="/admin/plugins?p=${id}"]`);
+  const gitlab = pluginLink('gitlab');
   await expect(gitlab).toBeVisible({ timeout: 20_000 });
   await expect(gitlab).toHaveAttribute('href', '/admin/plugins?p=gitlab');
   await gitlab.click();
@@ -130,7 +132,8 @@ test('the plugins page opens a plugin from the old ?p= link and saves who may us
 
   await page.getByRole('button', { name: 'All plugins' }).click();
   await expect(page).toHaveURL(/\/admin\/plugins$/);
-  await expect(page.getByRole('link', { name: /Polls/ })).toBeVisible();
+  await expect(pluginLink('polls')).toBeVisible();
+  await expect(pluginLink('polls')).toContainText('Polls');
 });
 
 /**
