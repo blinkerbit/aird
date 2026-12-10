@@ -154,9 +154,22 @@ async function rememberPage(request, response) {
   }
 }
 
+/* fetch() from a worker goes out as Sec-Fetch-Dest: empty, even when it loads the
+   page a tab is navigating to, so the server can't tell it from a script's fetch
+   and would not give a reload the new app's page (aird/next/shell.py
+   is_navigation). Page loads carry this header instead. */
+const NAVIGATION_HEADER = 'X-Aird-Navigation';
+
+function pageInit(request) {
+  if (request.mode !== 'navigate') return { cache: 'reload' };
+  const headers = new Headers(request.headers);
+  headers.set(NAVIGATION_HEADER, '1');
+  return { cache: 'reload', headers };
+}
+
 async function networkFirstPage(request) {
   try {
-    const response = await fetch(request, { cache: 'reload' });
+    const response = await fetch(request, pageInit(request));
     await rememberPage(request, response);
     return response;
   } catch {

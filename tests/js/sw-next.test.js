@@ -143,6 +143,24 @@ describe('new app files and page', () => {
     expect([...pages.store.keys()]).toEqual([`${ORIGIN}/__aird/next-shell`]);
   });
 
+  it('marks page loads, which fetch() from a worker sends as Sec-Fetch-Dest: empty', async () => {
+    fetchMock.mockResolvedValue(page('new app', { 'X-Aird-Shell': '1', 'X-Aird-Shell-Scope': 'calendar' }));
+    const reload = navigation('/calendar?account=a1&event=e1');
+    reload.headers.set('Accept', 'text/html');
+    await fetchEvent(reload);
+    const [sent, init] = fetchMock.mock.calls[0];
+    expect(sent).toBe(reload);
+    expect(init.cache).toBe('reload');
+    expect(init.headers.get('X-Aird-Navigation')).toBe('1');
+    expect(init.headers.get('Accept')).toBe('text/html');
+    expect(reload.headers.has('X-Aird-Navigation')).toBe(false);
+
+    // A script fetching a page's URL is not a page load.
+    fetchMock.mockClear();
+    await fetchEvent({ url: `${ORIGIN}/calendar`, method: 'GET', mode: 'cors', headers: new Headers() });
+    expect(fetchMock.mock.calls[0][1]).toEqual({ cache: 'reload' });
+  });
+
   it('forgets cached pages on sign-out', async () => {
     fetchMock.mockResolvedValue(page('new app', { 'X-Aird-Shell': '1', 'X-Aird-Shell-Scope': 'next' }));
     await fetchEvent(navigation('/next'));
