@@ -122,3 +122,39 @@ def test_free_busy_carries_busy_blocks_only():
         validate("FreeBusyPerson", {"status": "ok", "busy": [], "calendars": ["Work"]})
     with pytest.raises(fastjsonschema.JsonSchemaException):
         validate("FreeBusyBlock", {"start": "2026-12-14 09:00", "end": "2026-12-14T10:30:00Z"})
+
+
+def test_calendar_subscriptions_keep_their_shape():
+    subscription = {
+        "id": "s1",
+        "url": "https://example.test/team.ics",
+        "name": "Team",
+        "account": "a1",
+        "calendarId": "c9",
+        "refreshMinutes": 360,
+        "color": "#1a2b3c",
+        "state": "ok",
+        "lastFetched": "2026-12-10T08:00:00Z",
+        "lastError": None,
+        "eventCount": 12,
+        "skippedCount": 0,
+        "createdCalendar": True,
+    }
+    validate("CalendarSubscriptionList", {"subscriptions": [subscription]})
+    validate("CalendarSubscriptionCreate", {"url": "webcal://example.test/team.ics", "name": "Team", "color": "#1A2B3C"})
+    validate("CalendarSubscriptionUpdate", {"refreshMinutes": 10080, "color": None})
+    validate("CalendarImportUrlRequest", {"url": "https://example.test/once.ics"})
+    validate("CalendarImportUrlResult", {"blobId": "b1", "type": "text/calendar", "size": 2048})
+    validate("CalendarFeedRefreshPayload", {"subscriptionId": "s1"})
+    # Stored colours are lower case; refreshes run at most hourly and at least weekly.
+    for bad in ({"color": "#1A2B3C"}, {"refreshMinutes": 5}, {"state": "fetching"}, {"token": "x"}):
+        with pytest.raises(fastjsonschema.JsonSchemaException):
+            validate("CalendarSubscription", {**subscription, **bad})
+    for name, value in (
+        ("CalendarSubscriptionCreate", {"name": "No address"}),
+        ("CalendarSubscriptionUpdate", {"url": "https://example.test/other.ics"}),
+        ("CalendarImportUrlResult", {"blobId": "b1", "type": "text/html", "size": 1}),
+    ):
+        with pytest.raises(fastjsonschema.JsonSchemaException):
+            validate(name, value)
+    assert "calendar.feed_refresh" in contracts.wire_schema()["definitions"]["TimerKind"]["enum"]

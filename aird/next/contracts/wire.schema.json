@@ -1281,7 +1281,7 @@
     },
     "FreeBusy": {
       "title": "FreeBusy",
-      "description": "GET /api/calendar/freebusy?people=<comma-separated Aird usernames or their mailbox addresses, at most 20>&from=<UtcInstant>&to=<UtcInstant> (at most 42 days): when each person is busy, read as that person. Busy blocks only, never titles, places, attendees or any other detail. An event counts unless it is marked free, is cancelled, or the person declined it; tentative and unanswered invitations count as busy, and repeats are expanded. Only calendars the person includes in their availability count.",
+      "description": "GET /api/calendar/freebusy?people=<comma-separated Aird usernames or their mailbox addresses, at most 20>&from=<UtcInstant>&to=<UtcInstant> (at most 42 days): when each person is busy, read as that person. Busy blocks only, never titles, places, attendees or any other detail. An event counts unless it is marked free, is cancelled, or the person declined it, and repeats are expanded. Only calendars the person includes in their availability count (JMAP includeInAvailability): one set to all counts all its events, tentative and unanswered invitations included; one set to attending counts only the person's own events and the ones they accepted or tentatively accepted, decided per occurrence. Errors: 400 bad_people, too_many_people, bad_from, bad_to, bad_range or range_too_long; 429 rate_limited (30 a minute per asker) with retryAfter; 404 while the calendar_freebusy flag is off.",
       "type": "object",
       "additionalProperties": false,
       "required": ["from", "to", "people"],
@@ -1295,6 +1295,115 @@
           "additionalProperties": { "$ref": "#/definitions/FreeBusyPerson" }
         }
       }
+    },
+    "CalendarSubscriptionState": {
+      "title": "CalendarSubscriptionState",
+      "description": "pending: not filled yet; ok: the last refresh worked; error: it failed (see lastError).",
+      "type": "string",
+      "enum": ["pending", "ok", "error"]
+    },
+    "CalendarSubscription": {
+      "title": "CalendarSubscription",
+      "description": "An ICS feed the person subscribes to. Aird refreshes it into calendarId on the timer queue (calendar.feed_refresh).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "url", "name", "account", "calendarId", "refreshMinutes", "color", "state", "lastFetched", "lastError", "eventCount", "skippedCount", "createdCalendar"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "url": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "http or https; webcal:// is stored as https://. May carry a secret token: shown only to its owner."
+        },
+        "name": { "type": "string", "maxLength": 100 },
+        "account": { "type": "string", "maxLength": 64, "description": "JMAP account of the calendar." },
+        "calendarId": { "type": "string", "maxLength": 64 },
+        "refreshMinutes": { "type": "integer", "minimum": 60, "maximum": 10080 },
+        "color": { "type": ["string", "null"], "pattern": "^#[0-9a-f]{6}$" },
+        "state": { "$ref": "#/definitions/CalendarSubscriptionState" },
+        "lastFetched": {
+          "type": ["string", "null"],
+          "maxLength": 40,
+          "description": "UTC time of the last successful fetch."
+        },
+        "lastError": {
+          "type": ["string", "null"],
+          "maxLength": 200,
+          "description": "Code of the last failure: a fetch code (network, timeout, too_large, bad_url, blocked_address, too_many_redirects, http_<status>), not_icalendar, too_many_events, calendar_missing, calendar_unavailable, calendar_rejected, no_mailbox or internal."
+        },
+        "eventCount": { "type": "integer", "minimum": 0 },
+        "skippedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Feed events not stored, usually because the account already holds an event with the same UID."
+        },
+        "createdCalendar": {
+          "type": "boolean",
+          "description": "Aird made the calendar for this feed (includeInAvailability none)."
+        }
+      }
+    },
+    "CalendarSubscriptionList": {
+      "title": "CalendarSubscriptionList",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subscriptions"],
+      "properties": {
+        "subscriptions": { "type": "array", "maxItems": 100, "items": { "$ref": "#/definitions/CalendarSubscription" } }
+      }
+    },
+    "CalendarSubscriptionCreate": {
+      "title": "CalendarSubscriptionCreate",
+      "description": "POST /api/calendar/subscriptions. Without calendarId Aird makes a calendar named name (required then).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": { "type": "string", "maxLength": 4096 },
+        "name": { "type": "string", "maxLength": 100 },
+        "calendarId": { "type": "string", "maxLength": 64 },
+        "refreshMinutes": { "type": "integer", "minimum": 60, "maximum": 10080 },
+        "color": { "type": ["string", "null"], "pattern": "^#[0-9A-Fa-f]{6}$" }
+      }
+    },
+    "CalendarSubscriptionUpdate": {
+      "title": "CalendarSubscriptionUpdate",
+      "description": "PATCH /api/calendar/subscriptions/<id>. A new name or color also changes a calendar Aird made.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "refreshMinutes": { "type": "integer", "minimum": 60, "maximum": 10080 },
+        "color": { "type": ["string", "null"], "pattern": "^#[0-9A-Fa-f]{6}$" }
+      }
+    },
+    "CalendarImportUrlRequest": {
+      "title": "CalendarImportUrlRequest",
+      "description": "POST /api/calendar/import-url: fetch an ICS file once; account defaults to the person's calendar account.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": { "url": { "type": "string", "maxLength": 4096 }, "account": { "type": "string", "maxLength": 64 } }
+    },
+    "CalendarImportUrlResult": {
+      "title": "CalendarImportUrlResult",
+      "description": "The fetched file, uploaded as the person; parse and import it with CalendarEvent/parse and CalendarEvent/set.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blobId", "type", "size"],
+      "properties": {
+        "blobId": { "type": "string", "maxLength": 256 },
+        "type": { "type": "string", "const": "text/calendar" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CalendarFeedRefreshPayload": {
+      "title": "CalendarFeedRefreshPayload",
+      "description": "payload of a Timer whose kind is calendar.feed_refresh (scheduled by the server only).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subscriptionId"],
+      "properties": { "subscriptionId": { "type": "string", "maxLength": 64 } }
     }
   }
 }

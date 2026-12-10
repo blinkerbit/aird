@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import os
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 _MAIL_ENV_LOADED = False
+
+#: The production server's mail settings, with live secrets (the Stalwart admin token).
+PRODUCTION_MAIL_ENV = "/opt/aird-home/mail.env"
 
 MAIL_DOMAIN_DEFAULT = "myaird.com"
 PUBLIC_HOST_DEFAULT = "mail.myaird.com"
@@ -13,6 +20,37 @@ MAIL_QUOTA_BYTES = 2 * 1024 * 1024 * 1024
 OUTBOUND_PER_DAY = 10
 SUPPORT_LOCAL = "admin"
 SYSTEM_LOCAL = "noreply"
+
+
+def in_linked_worktree(start: Path | None = None) -> bool:
+    """Whether this code runs from a linked git worktree, that is a development copy.
+
+    A linked worktree's top folder holds a ``.git`` file that points at the main
+    repository. The production checkout holds a ``.git`` folder, and an installed
+    package has neither.
+    """
+    here = (start or Path(__file__)).resolve()
+    for folder in (here, *here.parents):
+        marker = folder / ".git"
+        if marker.exists():
+            return marker.is_file()
+    return False
+
+
+def may_read_production_env() -> bool:
+    """Whether this process may read the production server's mail.env on its own.
+
+    Never in staging (``AIRD_STAGING=1``) or from a development copy, so a script
+    run there can't pick up the live admin token by accident. An explicit
+    ``AIRD_MAIL_ENV`` still applies everywhere.
+    """
+    if os.environ.get("AIRD_STAGING", "").strip() == "1":
+        return False
+    return not in_linked_worktree()
+
+
+def _is_production_env(path: str) -> bool:
+    return os.path.realpath(path) == os.path.realpath(PRODUCTION_MAIL_ENV)
 
 
 def load_mail_env() -> None:
@@ -33,12 +71,16 @@ def load_mail_env() -> None:
             paths.append(os.path.join(root, "mail.env"))
     except Exception:
         pass
-    paths.append("/opt/aird-home/mail.env")
+    paths.append(PRODUCTION_MAIL_ENV)
+    allowed = may_read_production_env()
     seen: set[str] = set()
     for path in paths:
         if not path or path in seen or not os.path.isfile(path):
             continue
         seen.add(path)
+        if path != explicit and not allowed and _is_production_env(path):
+            logger.info("Not reading %s here (staging or a development copy); set AIRD_MAIL_ENV to choose a mail.env.", path)
+            continue
         with open(path, encoding="utf-8") as handle:
             for line in handle:
                 line = line.strip()
