@@ -9,6 +9,7 @@ import { EngineError } from '../errors';
 import { createHttp } from '../http';
 import type { Http } from '../http';
 import { JmapClient } from '../jmap/client';
+import type { JmapCall } from '../jmap/client';
 import { createJmapSource } from '../jmap/source';
 import type { JmapSession } from '../jmap/types';
 import { recordKey } from '../keys';
@@ -47,6 +48,24 @@ const ACCOUNTS_META = 'accounts';
 /** Records the cache keeps before dropping the oldest. */
 const CACHE_RECORDS = 20_000;
 const XSRF_WAIT_MS = 10_000;
+
+/**
+ * Page calls name the call whose result they use by its index in the list
+ * ('#ids': { resultOf: 0, path: '/ids' }); the batch gives calls their own ids.
+ */
+function withReferences(args: Readonly<Record<string, unknown>>, made: readonly JmapCall[]): Readonly<Record<string, unknown>> {
+  let out: Record<string, unknown> | null = null;
+  for (const [key, value] of Object.entries(args)) {
+    if (!key.startsWith('#') || !value || typeof value !== 'object') continue;
+    const ref = value as { readonly resultOf?: unknown; readonly path?: unknown; readonly name?: unknown };
+    if (typeof ref.resultOf !== 'number') continue;
+    const call = made[ref.resultOf];
+    if (!call || typeof ref.path !== 'string') throw new EngineError({ code: 'bad_request', message: `${key} refers to no earlier call.` });
+    out ??= { ...args };
+    out[key] = typeof ref.name === 'string' ? call.ref(ref.path, ref.name) : call.ref(ref.path);
+  }
+  return out ?? args;
+}
 
 export async function outcome<T>(work: () => Promise<T>): Promise<Outcome<T>> {
   try {
@@ -318,7 +337,9 @@ export class EngineCore {
   jmap(calls: readonly (readonly [string, Readonly<Record<string, unknown>>])[]): Promise<Outcome<readonly Readonly<Record<string, unknown>>[]>> {
     return outcome(async () => {
       const batch = this.#jmap.batch();
-      return Promise.all(calls.map(([method, args]) => batch.call(method, args)));
+      const made: JmapCall[] = [];
+      for (const [method, args] of calls) made.push(batch.call(method, withReferences(args, made)));
+      return Promise.all(made);
     });
   }
 

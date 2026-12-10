@@ -72,11 +72,13 @@
       ]
     },
     "booking-server": {
-      "who": "booking pages, availability, public booking API, booking emails",
+      "who": "booking pages, availability, public booking API, booking emails; the calendar server: busy times read as each person, free/busy, ICS subscriptions",
       "paths": [
         "aird/next/booking/**",
         "aird/plugins/collab/meet_db.py",
-        "tests/next/booking/**"
+        "tests/next/booking/**",
+        "aird/next/calendar/**",
+        "tests/next/calendar/**"
       ]
     },
     "chat": {

@@ -75,6 +75,19 @@ export function emailMatches(record: Rec, filter: unknown): Tri {
 }
 
 /** Mailboxes, calendars, address books: filters on a parent id and a role. */
+/**
+ * Filters of types listed whole (Calendar, AddressBook, Identity, …), which
+ * have no server-side filter: { property: value } pairs, each equal. Anything
+ * else (operators, objects) can't be told.
+ */
+export function fieldMatches(record: Rec, filter: unknown): Tri {
+  if (filter === null || filter === undefined) return true;
+  if (typeof filter !== 'object' || Array.isArray(filter) || 'operator' in filter) return undefined;
+  const pairs = Object.entries(filter as Rec);
+  if (pairs.some(([, value]) => value !== null && typeof value === 'object')) return undefined;
+  return pairs.every(([name, value]) => (record[name] ?? null) === value);
+}
+
 export function containerMatches(record: Rec, filter: unknown): Tri {
   if (filter === null || filter === undefined) return true;
   if (typeof filter !== 'object' || 'operator' in filter) return undefined;

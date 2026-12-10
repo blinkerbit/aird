@@ -19,7 +19,7 @@
   <script nonce="{{ csp_nonce }}" src="{{ static_url('js/chat-ws.js') }}" type="module"></script>
 </head>
 <body>
-  <div id="app" data-user="{{ username }}" data-build="{{ build.id }}"{% if build.worker_js %} data-worker="{{ app_url }}{{ build.worker_js }}"{% end %}></div>
+  <div id="app" data-user="{{ username }}" data-build="{{ build.id }}"{% if build.worker_js %} data-worker="{{ app_url }}{{ build.worker_js }}"{% end %}{% if workers_json %} data-workers="{{ workers_json }}"{% end %}></div>
   <noscript><p style="padding:1rem">Aird needs JavaScript for this page. <a href="?ui=old">Open the classic page</a>.</p></noscript>
   <script nonce="{{ csp_nonce }}" src="{{ app_url }}{{ build.app_js }}" type="module"></script>
 </body>
