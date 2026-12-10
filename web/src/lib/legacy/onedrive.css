@@ -1,8 +1,8 @@
 /* OneDrive's kept engine (aird/static/js/onedrive-fe) builds its own sign-in
    dialog and folder/file pickers, with the old pages' class names: the Files
    section's OneDrive actions and the chat key backup show them. These are the
-   old pages' rules for them (src/browse-page.css) on the new app's tokens,
-   plus the DaisyUI 4 names the engine still uses (form-control, label-text).
+   old pages' rules for them on the new app's tokens, plus the DaisyUI 4 names
+   the engine still uses (form-control, label-text).
    Its Tailwind and DaisyUI classes come from app.css's @source on the engine.
    Under utilities, so the engine's own `hidden` still hides. */
 @layer components {

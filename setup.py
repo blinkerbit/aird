@@ -66,8 +66,6 @@ setup(
     include_package_data=True,
     package_data={"aird": [
         "templates/*.html",
-        "static/css/*.css",
-        "static/css/**/*.css",
         "static/js/*.js",
         "static/js/**/*.js",
         "static/app/*",

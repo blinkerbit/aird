@@ -4,8 +4,6 @@
   "private": true,
   "description": "Frontend build tooling for Aird (dev-only, not shipped)",
   "scripts": {
-    "css:build": "npx @tailwindcss/cli -i ./src/input.css -o ./aird/static/css/app.css --minify",
-    "css:watch": "npx @tailwindcss/cli -i ./src/input.css -o ./aird/static/css/app.css --watch",
     "lint:js": "eslint aird/static/js",
     "test:js": "vitest run",
     "test:js:watch": "vitest",
