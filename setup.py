@@ -61,7 +61,7 @@ extras_require = {
 setup(
     name="aird",
     version="0.5.8",
-    packages=find_packages(exclude=["aird.ms", "aird.ms.*"]),
+    packages=find_packages(),
     cmdclass={"build_py": BuildPyWithFrontend, "sdist": SdistWithFrontend},
     include_package_data=True,
     package_data={"aird": [
@@ -78,7 +78,7 @@ setup(
         "static/*.html",  # pwa-shell.html, the offline page
         "static/manifest.webmanifest",
         "static/vendor/swagger/*",
-        "next/**/*.json",  # wire contracts, and data such as calendar holidays
+        "next/**/*.json",  # wire contracts
     ]},
     entry_points={
         "console_scripts": [

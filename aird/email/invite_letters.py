@@ -105,13 +105,13 @@ def welcome_letter(
 ) -> tuple[str, str, str]:
     greet = escape(first_name.strip() or username)
     base = public_base_url().rstrip("/")
-    webmail = f"https://mail.{AIR_DOMAIN}/" if estate else ""
+    mail = f"{base}/mail" if estate else ""
     subject = "Your MyAird account is ready"
     perks = _allowances_html() if estate else ""
     perks_t = _allowances_text() if estate else ""
     extra = (
         f'<p>Your mailbox is <strong>{escape(username)}@{escape(AIR_DOMAIN)}</strong>. '
-        f'Webmail: <a href="{escape(webmail)}">{escape(webmail)}</a></p>'
+        f'Mail: <a href="{escape(mail)}">{escape(mail)}</a></p>'
         if estate
         else ""
     )
@@ -130,7 +130,7 @@ def welcome_letter(
         f"Hello {first_name or username},\n\n"
         f"Your account is ready. Username: {username}\n"
         + (f"\nYour estate includes:\n{perks_t}\n" if estate else "")
-        + (f"\nMailbox: {username}@{AIR_DOMAIN}\nWebmail: {webmail}\n" if estate else "")
+        + (f"\nMailbox: {username}@{AIR_DOMAIN}\nMail: {mail}\n" if estate else "")
         + f"\nOpen AirD: {base}\n"
     )
     return subject, text, body_html

@@ -264,11 +264,30 @@ def shell_assets(handler: BaseHandler) -> str:
         return ""
 
 
+def shell_stylesheet() -> str:
+    """The app's stylesheet alone, for a guest page shown without the app; empty if the helper fails."""
+    from aird.next.core.assets import app_stylesheet_tag
+
+    try:
+        return str(app_stylesheet_tag())
+    except Exception:
+        logger.exception("booking shell: asset helper failed")
+        return ""
+
+
 NOSCRIPT = "This booking page needs JavaScript. Turn it on, or ask the host for another way to meet."
+#: A link that doesn't work, in plain markup and the guest app's own words (its "missing" view).
+MISSING = (
+    '<main class="bk-guest"><div class="bk-card bk-center">'
+    "<h1 class=\"bk-title\">This booking link doesn't work</h1>"
+    "<p class=\"text-fg-muted\">The page may have moved, or it isn't taking bookings right now. "
+    "Ask the person who sent it for a new link.</p>"
+    "</div></main>"
+)
 
 
 class GuestShellHandler(BaseHandler):
-    """``/book/...``: a minimal HTML page that the guest booking app takes over."""
+    """``/book/...``: a minimal HTML page that the guest booking app takes over; a link that doesn't work says so itself."""
 
     def initialize(self, view: str) -> None:
         self.view = view
@@ -283,13 +302,17 @@ class GuestShellHandler(BaseHandler):
         self._set_csp_header()
         self.xsrf_token  # sets the _xsrf cookie the guest app sends back as X-XSRFToken
         data = "".join(f' data-{key}="{html.escape(value, quote=True)}"' for key, value in attrs.items())
+        if status == 200:
+            head, inside, after = shell_assets(self), "", f"<noscript>{html.escape(NOSCRIPT)}</noscript>"
+        else:
+            # No app for a link that doesn't work: the page says so itself, with or without JavaScript.
+            head, inside, after = shell_stylesheet(), MISSING, ""
         self.finish(
             "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             '<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">'
-            f"<title>{html.escape(title)}</title>{shell_assets(self) if status == 200 else ''}</head>"
-            f'<body><div id="app" data-section="booking"{data}></div>'
-            f"<noscript>{html.escape(NOSCRIPT)}</noscript></body></html>"
+            f"<title>{html.escape(title)}</title>{head}</head>"
+            f'<body><div id="app" data-section="booking"{data}>{inside}</div>{after}</body></html>'
         )
 
     def get(self, *args: str) -> None:

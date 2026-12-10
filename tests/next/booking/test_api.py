@@ -310,3 +310,22 @@ class BookingApiTest(tornado.testing.AsyncHTTPTestCase):
         with mock.patch("aird.next.core.assets.public_entry_tags", fake):
             response = self.call("/book/ana", user=None, raw=True)
         assert b'<script type="module" src="/next/booking.js" nonce="' in response.body
+
+    def test_a_link_that_does_not_work_says_so_without_the_app(self):
+        """A 404 loads no app, so its message is in the page itself, styled by the app's stylesheet alone."""
+        self.setup_page()
+        script = '<script type="module" src="/next/booking.js"></script>'
+        sheet = '<link rel="stylesheet" href="/static/app/app-test.css">'
+        with (
+            mock.patch("aird.next.core.assets.public_entry_tags", lambda handler, entry: script),
+            mock.patch("aird.next.core.assets.app_stylesheet_tag", lambda: sheet),
+        ):
+            mistyped = self.call("/book/nobody", user=None, raw=True)
+            self.flags_on.clear()
+            switched_off = self.call("/book/ana", user=None, raw=True)
+        for response in (mistyped, switched_off):
+            body = response.body.decode()
+            assert response.code == 404 and 'data-view="missing"' in body
+            assert "<h1 class=\"bk-title\">This booking link doesn't work</h1>" in body
+            assert "Ask the person who sent it for a new link." in body
+            assert sheet in body and "<script" not in body and "<noscript>" not in body

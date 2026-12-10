@@ -234,10 +234,12 @@ def test_public_entry_tags_come_from_the_build(tmp_path):
             '<script type="module" nonce="n0nce" src="/static/app/public-booking-B.js"></script>'
         )
         assert assets.public_entry_tags(handler, "p2p") == ""
+        assert assets.app_stylesheet_tag() == '<link rel="stylesheet" href="/static/app/app-C.css">'
     finally:
         shell.use_manifest(None)
     shell.use_manifest(tmp_path / "missing.json")
     try:
         assert assets.public_entry_tags(handler, "booking") == ""
+        assert assets.app_stylesheet_tag() == ""
     finally:
         shell.use_manifest(None)

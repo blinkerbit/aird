@@ -160,29 +160,13 @@ def test_calendar_subscriptions_keep_their_shape():
     assert "calendar.feed_refresh" in contracts.wire_schema()["definitions"]["TimerKind"]["enum"]
 
 
-def test_calendar_principals_and_holidays_keep_their_shape():
+def test_calendar_principals_keep_their_shape():
     principal = {"id": "b", "username": "ana", "name": "Ana Silva", "address": "ana@example.test"}
     validate("CalendarPrincipalList", {"principals": [principal, {"id": "c"}]})
-    validate(
-        "CalendarHolidayList",
-        {
-            "holidays": [
-                {"date": "2026-01-26", "name": "Republic Day", "kind": "national"},
-                {"date": "2026-04-14", "name": "Tamil New Year", "kind": "state"},
-                {"date": "2026-03-04", "name": "Holi", "kind": "optional"},
-            ],
-            "regions": [{"code": "TN", "name": "Tamil Nadu"}],
-        },
-    )
-    validate("CalendarHolidayList", {"holidays": [], "regions": []})  # no list for that year
     for name, value in (
         ("CalendarPrincipal", {"id": "a b"}),  # JMAP ids only
         ("CalendarPrincipal", {"id": "b", "secret": "x"}),
         ("CalendarPrincipalList", {"principals": [{"id": str(n)} for n in range(21)]}),
-        ("CalendarHoliday", {"date": "26-01-2026", "name": "Republic Day", "kind": "national"}),
-        ("CalendarHoliday", {"date": "2026-01-26", "name": "Republic Day", "kind": "bank"}),
-        ("CalendarHolidayRegion", {"code": "tamil-nadu", "name": "Tamil Nadu"}),
-        ("CalendarHolidayList", {"holidays": []}),
     ):
         with pytest.raises(fastjsonschema.JsonSchemaException):
             validate(name, value)
