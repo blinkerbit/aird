@@ -202,8 +202,7 @@ class Server:
                 assert ctype.startswith("application/problem+json")
                 check("GatewayError", data)
                 assert data["status"] == response.code
-            elif "error" in data and not (response.code == 410 and data["error"] == "gone"):
-                # PushActionHandler's 410 {"error": "gone"} is not an ApiErrorCode yet (told the foundation).
+            elif "error" in data:
                 check("ApiError", data)
         return data
 
