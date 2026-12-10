@@ -1,4 +1,4 @@
-"""Who may reach /api/admin/*: admins only, signed in, with the new app switched on."""
+"""Who may reach /api/admin/*: admins only, signed in."""
 
 from __future__ import annotations
 
@@ -60,11 +60,11 @@ class AccessTest(AdminApiTest):
             code, data = self.call(path, user=None)
             self.assertEqual((code, data["error"]), (401, "auth_required"), path)
 
-    def test_everything_is_404_while_the_new_app_is_off(self):
+    def test_no_flag_turns_the_admin_api_off(self):
         self.flags_on = set()
         for path in READS:
             code, data = self.admin(path)
-            self.assertEqual((code, data["error"]), (404, "disabled"), path)
+            self.assertNotEqual((code, isinstance(data, dict) and data.get("error")), (404, "disabled"), path)
 
     def test_writes_need_the_xsrf_token(self):
         code, data = self.admin("/api/admin/flags/file_upload", "PUT", {"on": False}, xsrf=False)

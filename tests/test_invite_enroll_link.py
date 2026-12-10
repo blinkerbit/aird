@@ -9,14 +9,13 @@ the person was shut out of AirD. The self-service endpoint also ignores
 import json
 import logging
 import sqlite3
-from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from aird.core import invite_provision
 from aird.core.authentik_directory import AuthentikClient
-from aird.db.invites import get_invite, insert_direct, mark_sent, nominate
+from aird.db.invites import get_invite, insert_direct, mark_sent
 from aird.db.schema import init_db
 from aird.db.users import get_user_by_authentik_username
 
@@ -158,38 +157,6 @@ def test_enrollment_without_a_code_check_is_still_refused(conn, monkeypatch):
     )
     assert get_user_by_authentik_username(conn, "manash") is None
     assert get_invite(conn, int(invite["id"]))["status"] == "sent"
-
-
-def _approve_with(conn, monkeypatch, args):
-    from aird.handlers import invite_handlers
-
-    sent = []
-    monkeypatch.setattr(
-        invite_handlers, "_dispatch", lambda h, c, invite, action: sent.append(invite) or None
-    )
-    handler = SimpleNamespace(get_argument=lambda k, d=None: args.get(k, d))
-    return invite_handlers._approve(handler, conn), sent
-
-
-@pytest.mark.parametrize(("ticked", "estate"), [(True, 1), (False, 0)])
-def test_approving_a_nomination_follows_full_account(conn, monkeypatch, ticked, estate):
-    assert nominate(conn, "friend@example.com", "test") is None
-    invite_id = conn.execute("SELECT id FROM invites").fetchone()[0]
-    args = {"invite_id": str(invite_id)}
-    if ticked:
-        args["estate"] = "on"
-    error, sent = _approve_with(conn, monkeypatch, args)
-    assert error is None and len(sent) == 1
-    row = conn.execute("SELECT status, estate FROM invites WHERE id = ?", (invite_id,)).fetchone()
-    assert row == ("sending", estate)
-
-
-def test_approve_page_ticks_full_account_by_default():
-    from pathlib import Path
-
-    page = Path("aird/templates/admin_invites.html").read_text(encoding="utf-8")
-    form = page.split('value="approve"', 1)[1].split("</form>", 1)[0]
-    assert 'name="estate"' in form and "checked" in form
 
 
 def test_refused_enrollment_logs_why(conn, monkeypatch, caplog):

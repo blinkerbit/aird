@@ -7,8 +7,8 @@ import type { SectionManifest } from '@contracts/section';
 const manifest: SectionManifest = {
   id: 'gitlab',
   title: 'gitlab.title',
-  // A core icon: this one shows (in the new-look switches) before the section's
-  // own icons load. Core has no git icon yet (see the section's Asks).
+  // A core icon, so it shows before the section's own icons load. Core has no
+  // git icon yet (see the section's Asks).
   icon: 'list-checks',
   plugin: 'gitlab',
   routes: [{ path: '/gitlab', load: () => import('./GitlabScreen') }],

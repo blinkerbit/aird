@@ -19,8 +19,6 @@ from aird.handlers.base_handler import (
     require_feature_flag,
     require_modify_access,
 )
-from aird.plugins.access import PLUGIN_CHAT, user_may_use_plugin
-from aird.plugins.chat import is_chat_enabled
 from aird.core.events import ShareCreatedEvent, now_ts
 from aird.domain.contracts import ShareCreateRequest, ShareCreateResponse
 from aird.constants.input_limits import ACCESS_TOKEN_MAX_LEN, SHARE_JSON_BODY_MAX_BYTES, SHARE_ID_MAX_LEN
@@ -56,8 +54,8 @@ from aird.core.share_root import filesystem_root_for_share
 from aird.db.shares import list_files_for_tag_share, share_covers_relative_path
 from aird import constants as constants_module
 from aird.cloud import CloudProviderError
-from aird.handlers.view_handlers import MainHandler
-from aird.next.hooks import served_by
+from aird.handlers.view_handlers import MainHandler, wants_file_content
+from aird.next.share import guest
 
 # ---------------------------------------------------------------------------
 # Helpers for share creation (reduce cognitive complexity)
@@ -729,30 +727,6 @@ def _compute_share_update_fields(
     return (update_fields, cloud_paths_to_remove, new_cloud_paths, None)
 
 
-class ShareFilesHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_action("share.view")
-    @require_feature_flag(
-        "file_share",
-        body="Feature disabled: File sharing is currently disabled by administrator",
-    )
-    def get(self):
-        from aird.mail.actions import group_received, library_for
-
-        name = get_username_string_for_db(self)
-        try:
-            received = group_received(library_for(self.db_conn, name, name, False))
-        except Exception:
-            logging.debug("received items unavailable", exc_info=True)
-            received = {"owner": name, "chat": [], "mail": [], "share": [], "truncated": False, "counts": {"chat": 0, "mail": 0, "share": 0}}
-        self.render(
-            "share.html",
-            shares={},
-            received=received,
-            chat_enabled=is_chat_enabled() and user_may_use_plugin(PLUGIN_CHAT, name, self.db_conn),
-        )
-
-
 class ShareCreateHandler(XSRFTokenMixin, BaseHandler):
 
     def _build_share_paths(self, req, sid: str) -> tuple[list | None, tuple | None]:
@@ -978,8 +952,8 @@ class TokenVerificationHandler(BaseHandler):
     @require_db
     def get(self, sid):
         """Show token verification page — or redirect if no token is needed."""
-        # The new web app's guest page, for people (and guests) it is on for.
-        if served_by("aird.next.share.guest", "serve_verify", self, sid):
+        # The new web app's guest page; this page only when the build lacks it.
+        if guest.serve_verify(self, sid):
             return
         share = self.get_service("share_service").get_share(self.db_conn, sid)
         if not share:
@@ -1049,39 +1023,7 @@ class SharedListHandler(BaseHandler):
     @require_db
     def get(self, sid):
         # The new web app's guest page (it keeps the files-json block aird-cli reads).
-        if served_by("aird.next.share.guest", "serve_list", self, sid):
-            return
-        share = self.get_service("share_service").get_share(self.db_conn, sid)
-        if not share:
-            self.set_status(404)
-            self.write(INVALID_SHARE_LINK)
-            return
-        if self.get_service("share_service").is_expired(share.get("expiry_date")):
-            self.set_status(410)
-            self.write("Share expired: This share is no longer available")
-            return
-        viewer = get_username_string_for_db(self)
-        allowed_ok, redirect_to_verify, user_err = _check_share_access(
-            share, sid, self.request, self.get_cookie, self.get_secure_cookie, viewer
-        )
-        if not allowed_ok:
-            if redirect_to_verify:
-                self.redirect(f"/shared/{sid}/verify")
-            else:
-                self.set_status(user_err[0])
-                self.write(user_err[1])
-            return
-        filtered_files = _get_share_file_list(share, self.db_conn)
-        can_modify, _ = _is_user_allowed_for_modify(share, self.get_secure_cookie, viewer)
-        # Replace </script> so the raw JSON is safe to embed directly in a <script> tag
-        files_json_safe = json.dumps(filtered_files).replace("</", "<\\/")
-        self.render(
-            "shared_list.html",
-            share_id=sid,
-            files=filtered_files,
-            files_json=files_json_safe,
-            can_modify=can_modify,
-        )
+        guest.serve_list(self, sid)
 
 
 def _deny_shared_file_access(handler, share, sid, path) -> bool:
@@ -1147,6 +1089,10 @@ class SharedFileHandler(BaseHandler):
             return
         abspath = _resolve_shared_file_abspath(self, share, path)
         if abspath is None:
+            return
+        if not wants_file_content(self):
+            # The guest page has no view of one file; the browser shows it inline.
+            self.redirect(self.request.path + "?mode=raw")
             return
         if self.db_conn:
             try:

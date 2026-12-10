@@ -18,19 +18,17 @@ from aird.core.avatar import (
 )
 from aird.core.invite_signup import clean_gender, complete_signup, signup_field_error
 from aird.core.security import validate_password
-from aird.db.audit import log_audit
 from aird.db.invites import valid_username
 from aird.db.invites_aird import (
     bump_otp_attempt,
     get_invite_by_token,
-    mark_opened,
     mark_otp_verified,
     otp_context,
     otp_resend_allowed,
     store_otp,
 )
 from aird.email.invite_letters import otp_letter
-from aird.handlers.base_handler import BaseHandler, require_admin
+from aird.handlers.base_handler import BaseHandler
 from aird.mail.otp import MAX_ATTEMPTS, codes_match, expired, new_code
 from aird.mail.send import send_system
 from aird.services.email_service import public_base_url
@@ -52,38 +50,11 @@ def _retired_api(handler: BaseHandler) -> None:
 
 
 class InviteSignupHandler(BaseHandler):
-    """GET /invite/<token> — retired AIRD-hosted sign-up; explains what to do instead."""
+    """GET /invite/<token> — retired AIRD-hosted sign-up; says the link no longer works."""
 
     def get(self, token: str):
         self.set_status(410)
-        self.render("invite_signup.html", error=RETIRED_INVITE_MSG, invite=None, token="")
-
-    def _retired_wizard(self, token: str):
-        conn = self.db_conn
-        if conn is None:
-            self.set_status(503)
-            self.write("Service unavailable")
-            return
-        if not TOKEN_RE.fullmatch(token or ""):
-            self.render("invite_signup.html", error="Invite not found", invite=None, token="")
-            return
-        invite = get_invite_by_token(conn, token)
-        if invite is None:
-            self.render("invite_signup.html", error="This invite has expired or was already used", invite=None, token="")
-            return
-        if invite["status"] == "sent":
-            mark_opened(conn, int(invite["id"]))
-            invite = get_invite_by_token(conn, token) or invite
-        default_user = invite["email"].split("@", 1)[0]
-        default_user = re.sub(r"[^a-zA-Z0-9_-]", "", default_user)[:50]
-        self.render(
-            "invite_signup.html",
-            error=None,
-            invite=invite,
-            token=token,
-            default_username=default_user,
-            estate=bool(invite.get("estate")),
-        )
+        self.render("error.html", status_code=410, error_message="This invite link has been replaced")
 
 
 class InviteOtpSendHandler(BaseHandler):
@@ -261,44 +232,6 @@ class InviteCompleteHandler(BaseHandler):
             except Exception:
                 logger.warning("Invite signup portrait was not created", exc_info=True)
         self.write({"ok": True, "username": username})
-
-
-class AdminAirdInviteHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_admin(deny_status=403, deny_body="Access denied")
-    def post(self):
-        conn = self.db_conn
-        if conn is None:
-            self.set_status(503)
-            self.write("Database not available")
-            return
-        action = self.get_argument("invite_action", "")
-        actor = str((self.current_user or {}).get("username") or "")
-        from aird.core.invite_send import invite_by_email, resend_invite
-
-        if action == "send":
-            email = self.get_argument("invite_email", "").strip()
-            estate = self.get_argument("invite_estate", "off") == "on"
-            error = invite_by_email(conn, email, actor, estate=estate)
-            if error:
-                self.redirect(f"/admin/users?invite_error={tornado.escape.url_escape(error)}")
-                return
-            log_audit(conn, "invite_sent", username=actor, details=email)
-            self.redirect("/admin/users?invite_notice=" + tornado.escape.url_escape(f"Invite sent to {email}"))
-            return
-        if action == "resend":
-            try:
-                invite_id = int(self.get_argument("invite_id", "0"))
-            except ValueError:
-                invite_id = 0
-            error = resend_invite(conn, invite_id) if invite_id > 0 else "Invite not found"
-            if error:
-                self.redirect(f"/admin/users?invite_error={tornado.escape.url_escape(error)}")
-                return
-            log_audit(conn, "invite_resent", username=actor, details=f"id={invite_id}")
-            self.redirect("/admin/users?invite_notice=Invite%20sent%20again")
-            return
-        self.redirect("/admin/users")
 
 
 def _current_portrait(username: str, root=None) -> tuple[str, str] | None:

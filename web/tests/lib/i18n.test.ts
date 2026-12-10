@@ -44,7 +44,7 @@ describe('formatMessage', () => {
 describe('t', () => {
   it('fills placeholders and leaves unknown ones and keys as they are', () => {
     expect(t('core.notify.open')).toBe('Open');
-    expect(t('core.newLook.switchedOn', { section: 'Mail' })).toContain('Mail');
+    expect(t('core.command.goToSection', { section: 'Mail' })).toBe('Go to Mail');
     expect(t('core.nothing.here')).toBe('core.nothing.here');
   });
 

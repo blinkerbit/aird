@@ -1,8 +1,8 @@
 """``GET /api/me``: who is signed in and what they may use (``Me`` in the wire schema).
 
 The new web app loads this once at start. It holds no secrets: the person's own
-names, their plugin access, the feature flags, their mail addresses, their
-new-UI switches and the deployed build.
+names, their plugin access, the feature flags, their mail addresses and the
+deployed build.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Any
 
 from tornado.escape import url_escape
 
-from aird.next import flags, shell
+from aird.next import shell
 from aird.next.core.http import NextJsonHandler
 
 logger = logging.getLogger(__name__)
@@ -83,19 +83,15 @@ def me_payload(handler: Any) -> dict[str, Any]:
     username = handler.username
     conn = handler.db_conn
     build = shell.current_build()
-    section_ids = [section.id for section in build.sections] if build else []
     return {
         "user": user_info(handler, username),
         "plugins": plugin_map(username, conn),
         "flags": flag_map(),
         "mail": mail_info(conn, username),
-        "uiNext": shell.switches_for(conn, username, section_ids),
         "build": build.id if build else "",
     }
 
 
 class MeHandler(NextJsonHandler):
-    flag = flags.NEXT_SHELL
-
     def get(self) -> None:
         self.send_json(me_payload(self))

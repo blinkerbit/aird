@@ -6,8 +6,8 @@ old UI. It replaces every section (Chat, Files, Lists, Meet, Polls, Share, Tags,
 Search, Profile, Admin, Help) and adds Mail, Calendar, Contacts and Booking, which
 replace Bulwark at `/webmail`.
 
-The old UI keeps running and stays the default. Each section moves over on its
-own, through a per-person switch (`ui_next`), and can be switched back on its own.
+It is the only UI: the old server-rendered pages are gone. Without a build
+(`npm run web:build`) the server answers the app's pages with a 503.
 
 ## Layout
 
@@ -227,7 +227,7 @@ phones, offline and signed-out strips, the side panel, the account menu, the
 command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
 
 - `navigate(url)`: inside the app when it shows that page, else a page load
-  (sections switched off still use their old pages).
+  (sections the person may not use load from the server, which says so).
 - `openPanel({ key, title, render })` / `closePanel(key)`: beside the screen.
 - `useSetting(key)`, from the manifest's `settings` (`account` ones follow the
   person through `/api/settings`; `device` ones stay in the browser).

@@ -1,4 +1,4 @@
-// The chat button beside other pages (wide screens, chat switched on).
+// The chat button beside other pages (wide screens, off the chat page).
 import { fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me } from '@contracts/wire.generated';
@@ -18,14 +18,14 @@ vi.mock('./runtime', async () => {
 });
 vi.mock('@shell', async (original) => ({ ...(await original<Record<string, unknown>>()), openPanel: vi.fn(), useMe: () => where.who }));
 
-function person(chat: 0 | 1): Me {
-  return { user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: false }, plugins: {}, flags: {}, mail: { primary: null, shared: [] }, uiNext: { chat }, build: 'test' };
+function person(): Me {
+  return { user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: false }, plugins: {}, flags: {}, mail: { primary: null, shared: [] }, build: 'test' };
 }
 
 describe('Dock', () => {
   beforeEach(() => {
     where.path = '/mail';
-    where.who = person(1);
+    where.who = person();
     vi.mocked(useWide).mockReturnValue(true);
   });
 
@@ -46,7 +46,7 @@ describe('Dock', () => {
     expect(dockId.value).toBe('c7');
   });
 
-  it('stays away on the chat page, on narrow screens and while chat is switched off', () => {
+  it('stays away on the chat page, on narrow screens and until it knows who is signed in', () => {
     where.path = '/chat';
     const first = render(<Dock />);
     expect(screen.queryByRole('button')).toBeNull();
@@ -57,7 +57,7 @@ describe('Dock', () => {
     expect(screen.queryByRole('button')).toBeNull();
     second.unmount();
     vi.mocked(useWide).mockReturnValue(true);
-    where.who = person(0);
+    where.who = null;
     render(<Dock />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(dockOpener.value).toBeNull();

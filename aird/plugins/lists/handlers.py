@@ -112,17 +112,11 @@ def _require(handler: BaseHandler) -> bool:
     return True
 
 
-class ListPageHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_db
-    def get(self):
-        if not _require(self):
-            return
-        self.render("lists/index.html")
-
-
 class ListPreviewHandler(BaseHandler):
-    """Live list for a signed-in viewer. Everyone else gets a sign-in link and no items."""
+    """The list preview page: the new app's guest page, for anyone (aird/next/lists/preview.py).
+
+    It reads the list through /api/next/lists/<id>/preview, which checks access.
+    """
 
     @require_db
     def get(self, list_id: str):
@@ -130,49 +124,9 @@ class ListPreviewHandler(BaseHandler):
             self.set_status(404)
             self.write("Not found")
             return
-        item_id = self.get_argument("item", "")
-        # The new app's guest page (aird/next/lists/preview.py) once the build has
-        # it; it reads the list through /api/next/lists/<id>/preview, which checks access.
-        from aird.next.hooks import served_by
+        from aird.next.lists.preview import render_page
 
-        if served_by("aird.next.lists.preview", "render_page", self, list_id, item_id):
-            return
-        self.set_header("Cache-Control", "no-store")
-        self.set_header("X-Robots-Tag", "noindex")
-        user = self.current_user if isinstance(self.current_user, dict) else None
-        name = str((user or {}).get("username") or "")
-        path = lists_db.preview_path(list_id, item_id)
-        if not name:
-            from urllib.parse import quote
-
-            self.render(
-                "lists/preview.html",
-                signed_in=False,
-                login="/login?next=" + quote(path, safe=""),
-                preview=None,
-            )
-            return
-        if not user_may_use_plugin(PLUGIN_LISTS, name, self.db_conn):
-            self.set_status(403)
-            self.render("lists/preview.html", signed_in=True, login="", preview=None)
-            return
-        conn = collab_conn()
-        if conn is None:
-            self.set_status(503)
-            self.write("Lists are unavailable")
-            return
-        try:
-            preview = lists_db.list_preview(conn, list_id, name, item_id)
-        finally:
-            conn.close()
-        if not preview:
-            self.set_status(403)
-        self.render(
-            "lists/preview.html",
-            signed_in=True,
-            login="",
-            preview=preview,
-        )
+        render_page(self, list_id, self.get_argument("item", ""))
 
 
 class ListListHandler(BaseHandler, XSRFTokenMixin):

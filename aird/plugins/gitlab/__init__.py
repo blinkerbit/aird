@@ -31,7 +31,6 @@ def register_gitlab(routes: list) -> None:
         GitlabMrItemHandler,
         GitlabMrNotesHandler,
         GitlabMrsHandler,
-        GitlabPageHandler,
         GitlabPipelinesHandler,
         GitlabPromoteHandler,
         GitlabRefreshHandler,
@@ -43,7 +42,6 @@ def register_gitlab(routes: list) -> None:
     cid = r"([^/]+)"
     routes.extend(
         [
-            (r"/gitlab", GitlabPageHandler),
             (r"/api/gitlab/status", GitlabStatusHandler),
             (r"/api/gitlab/token", GitlabTokenHandler),
             (r"/api/gitlab/bindings", GitlabBindingHandler),

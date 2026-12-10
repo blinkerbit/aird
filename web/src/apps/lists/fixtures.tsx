@@ -329,7 +329,6 @@ export function mockShell(real: typeof ShellApi): typeof ShellApi {
       plugins: { lists: true },
       flags: {},
       mail: { primary: 'ana@example.com', shared: [] },
-      uiNext: { lists: 1 },
       build: 'test',
     }),
   };

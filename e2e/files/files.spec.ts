@@ -3,7 +3,6 @@
 // uses: /mkdir, /upload) and deletes it afterwards.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { switchOn } from '../calendar/switch-on';
 import { signIn, xsrfToken } from '../staging/auth';
 import { stagingBaseURL } from '../staging/kit';
 
@@ -112,8 +111,6 @@ async function selectionAction(page: Page, label: string): Promise<void> {
   await bar.getByRole('button', { name: 'More actions for the selection' }).click();
   await page.getByRole('menuitem', { name: label }).click();
 }
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['files']));
 
 test.beforeEach(async ({ page }, info) => {
   test.setTimeout(120_000);

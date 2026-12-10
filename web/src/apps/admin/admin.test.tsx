@@ -32,7 +32,7 @@ const SETTINGS: AdminSettings = {
     { name: 'abac_engine', group: 'instance', on: false, needs: null },
     { name: 'webdav_server', group: 'instance', on: false, needs: 'webdav_package' },
     { name: 'gitlab_integration', group: 'plugin', on: true, needs: null },
-    { name: 'next_shell', group: 'next', on: true, needs: null },
+    { name: 'mail_client', group: 'next', on: true, needs: null },
   ],
   hosting: { profile: 'open', effective: 'open', locked: false, profiles: ['cloudflare', 'wireguard', 'open'] },
   upload: { maxFileSizeMb: 10240, singleRequestMaxMb: 100, rangeChunkMb: 90, rangeUploadConcurrency: 16, wsChunkMb: 90, allowAllFileTypes: true },
@@ -493,23 +493,23 @@ describe('mailboxes page', () => {
 });
 
 describe('overview page', () => {
-  it('turns a switch off at once, and asks before turning off the new pages', async () => {
+  it('turns a switch off at once, and asks before turning on the policy engine', async () => {
     const server = show({ page: 'overview' });
     const flag = vi.fn((request: { body: unknown }) => ({ name: 'file_upload', on: (request.body as { on: boolean }).on, notice: null }));
     server.route('PUT', '/api/admin/flags/file_upload', flag);
-    const next = vi.fn(() => ({ name: 'next_shell', on: false, notice: null }));
-    server.route('PUT', '/api/admin/flags/next_shell', next);
+    const abac = vi.fn(() => ({ name: 'abac_engine', on: true, notice: null }));
+    server.route('PUT', '/api/admin/flags/abac_engine', abac);
 
     fireEvent.click(await screen.findByLabelText('Upload files'));
     await waitFor(() => expect(flag).toHaveBeenCalledTimes(1));
     expect(bodyOf(flag)).toEqual({ on: false });
     expect(screen.getByText("This server lacks the WebDAV package, so this switch does nothing yet.")).toBeTruthy();
 
-    fireEvent.click(screen.getByLabelText(/^New web app pages/));
-    const ask = await screen.findByRole('dialog', { name: 'Turn off the new pages?' });
+    fireEvent.click(screen.getByLabelText(/^Policy engine/));
+    const ask = await screen.findByRole('dialog', { name: 'Turn on the policy engine?' });
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(next).not.toHaveBeenCalled();
+    expect(abac).not.toHaveBeenCalled();
   });
 
   it('shows a range error next to the upload limits', async () => {

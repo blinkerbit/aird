@@ -60,7 +60,6 @@ FEATURE_FLAGS = {
     "transfer_sendfile": True,
     # New web app (aird/next). Each part stays off until turned on; aird/next/flags.py
     # says what each one controls.
-    "next_shell": False,
     "mail_client": False,
     "calendar": False,
     "contacts": False,

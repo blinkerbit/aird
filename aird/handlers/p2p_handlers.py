@@ -21,7 +21,9 @@ from aird.core.events import TransferStartedEvent, now_ts
 from aird.core.security import is_valid_websocket_origin
 from aird.utils.util import is_feature_enabled
 from aird.services.p2p_service import P2PSignalingService
-from aird.next.hooks import optional, served_by
+from aird.next import shell
+from aird.next.hooks import optional
+from aird.next.share import guest
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +176,11 @@ room_manager = P2PRoomManager()
 
 
 class P2PTransferHandler(BaseHandler):
-    """Handler for the P2P transfer page."""
+    """``/p2p``: the web app's page, or its guest page for people who are not signed in."""
+
+    def shell_eligible(self) -> bool:
+        """get() answers page loads too: the flag and access checks come before the page."""
+        return False
 
     def _find_room(self, room_id: str):
         """The room: in Share's cross-worker rooms once that package is merged (it signals
@@ -206,22 +212,6 @@ class P2PTransferHandler(BaseHandler):
             return False
         return True
 
-    def _handle_anonymous_p2p(self, room_id: str | None) -> None:
-        room_join_error = None
-        if room_id:
-            room = self._find_room(room_id)
-            if not room:
-                room_join_error = "not_found"
-            elif not room.allow_anonymous:
-                room_join_error = "requires_login"
-        self.render(
-            "p2p_transfer.html",
-            room_id=room_id,
-            current_user=None,
-            is_anonymous=True,
-            room_join_error=room_join_error,
-        )
-
     @require_feature_flag(
         "p2p_transfer",
         body="Feature disabled: P2P Transfer is currently disabled by administrator",
@@ -234,20 +224,10 @@ class P2PTransferHandler(BaseHandler):
         if not self._check_p2p_access(room_id, current_user):
             return
 
-        if not current_user:
-            # The new web app's guest page, when it is on.
-            if served_by("aird.next.share.guest", "serve_p2p", self, room_id):
-                return
-            self._handle_anonymous_p2p(room_id)
-            return
-
-        self.render(
-            "p2p_transfer.html",
-            room_id=room_id,
-            current_user=current_user,
-            is_anonymous=False,
-            room_join_error=None,
-        )
+        if current_user:
+            shell.serve_page(self)
+        else:
+            guest.serve_p2p(self, room_id)
 
 
 class P2PSignalingHandler(tornado.websocket.WebSocketHandler):

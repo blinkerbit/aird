@@ -39,17 +39,16 @@ items:
       - A
     status: redesigned
     test: web/src/apps/admin/admin.test.tsx › overview page › turns a switch off at once, and asks
-      before turning off the new pages; tests/next/admin/test_settings.py › SettingsTest ›
+      before turning on the policy engine; tests/next/admin/test_settings.py › SettingsTest ›
       test_turning_a_flag_off_and_on; tests/next/admin/test_settings.py › SettingsTest ›
       test_a_flag_whose_library_is_missing_stays_off_with_a_notice;
       tests/next/admin/test_settings.py › SettingsTest ›
       test_a_failed_save_puts_this_workers_flag_back
     note: The instance, plugin and new web app switches in three groups. Each switch saves when flipped;
-      the old page saved everything with one Save configuration button. Turning off New web app
-      pages and turning on the policy engine ask first. A switch whose library is missing (WebDAV,
-      SMB, chat, LiveKit, GitLab) stays off and says what it needs. Every switch has an anchor
-      (/admin/overview#flag-<name>) that the plugins page links to, and the group links to /next,
-      where sections are turned on.
+      the old page saved everything with one Save configuration button. Turning on the policy
+      engine asks first. A switch whose library is missing (WebDAV, SMB, chat, LiveKit, GitLab)
+      stays off and says what it needs. Every switch has an anchor (/admin/overview#flag-<name>)
+      that the plugins page links to.
   - id: admin.aird.hosting-profile
     title: Hosting profile
     from: old Aird admin pages (/admin)

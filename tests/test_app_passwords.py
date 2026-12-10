@@ -85,23 +85,3 @@ def test_stalwart_client_lists_without_secrets_and_checks_destroy(monkeypatch):
     monkeypatch.setattr(client, "call", lambda method, args: {"notDestroyed": {"p1": {}}})
     with pytest.raises(StalwartError):
         client.destroy_app_password("acct-1", "p1")
-
-
-def test_handler_create_is_not_cached(conn, stalwart, monkeypatch):
-    from aird.handlers import mail_handlers
-    from tests.handler_helpers import _default_services, authenticate, patch_db_conn, prepare_handler
-
-    monkeypatch.setattr(mail_handlers, "_mail_on", lambda: True)
-    rendered = []
-    monkeypatch.setattr(mail_handlers, "_profile_render", lambda h, user, **kw: rendered.append(kw))
-    app = MagicMock()
-    app.settings = {"cookie_secret": "x", "login_url": "/login", "services": _default_services()}
-    handler = prepare_handler(mail_handlers.ProfileAppPasswordHandler(app, MagicMock()))
-    values = {"action": "create", "label": "Phone"}
-    handler.get_argument = MagicMock(side_effect=lambda k, d=None: values.get(k, d))
-    authenticate(handler, role="user", username="ada")
-    with patch_db_conn(conn):
-        handler.post()
-    handler.set_header.assert_any_call("Cache-Control", "no-store")
-    assert rendered[0]["app_password_plain"] == "s3cret-app-password"
-    assert rendered[0]["app_password_label"] == "Phone"

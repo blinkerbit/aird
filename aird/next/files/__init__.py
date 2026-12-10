@@ -6,7 +6,7 @@ Android app, aird-cli and old links keep working unchanged. This package adds:
 
 ``routes()``
     ``GET /api/file-thumbs``: small pictures of photos for the grid view; see
-    :mod:`aird.next.files.thumbs`. Behind the ``next_shell`` flag.
+    :mod:`aird.next.files.thumbs`.
 """
 
 from __future__ import annotations

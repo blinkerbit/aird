@@ -1,4 +1,4 @@
-"""Per-user tag API and management page."""
+"""Per-user tag API."""
 
 from __future__ import annotations
 
@@ -15,20 +15,9 @@ from aird.handlers.base_handler import (
     get_username_string_for_db,
     require_db,
 )
-from aird.utils.tag_display import tag_chip_inline_style
 
 logger = logging.getLogger(__name__)
 CONTENT_TYPE_JSON = "application/json"
-
-
-class UserTagsPageHandler(BaseHandler):
-    @tornado.web.authenticated
-    def get(self) -> None:
-        self.render(
-            "user_tags.html",
-            nav_active="tags",
-            tag_chip_style=tag_chip_inline_style,
-        )
 
 
 class UserTagsAPIHandler(XSRFTokenMixin, BaseHandler):

@@ -106,10 +106,12 @@ def test_validators_check_the_payload_of_their_own_kind():
 async def test_people_can_schedule_mail_timers_over_http(conn, flags_on, monkeypatch):
     """POST /api/timers takes the mail kinds now that the package lists validators."""
     import aird.next.mail as mail
-    from aird.next import register
+    from aird.next import flags, register
     from aird.next.core import timers as queue
     from tests.next.mail.conftest import Server
 
+    # The mail kinds belong to the Mail plugin, which is on here.
+    monkeypatch.setattr("aird.utils.util.is_feature_enabled", lambda name, default=False: name == flags.MAIL_CLIENT or default)
     queue.ensure_schema(conn)
     monkeypatch.setattr(register, "_found", [mail])
     server = Server([(r"/api/timers", queue.TimersHandler)], conn)

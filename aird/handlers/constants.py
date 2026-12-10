@@ -27,7 +27,6 @@ INVALID_INPUT_LENGTH_MSG = "Invalid input length."
 INVALID_CREDENTIALS_MSG = "Invalid username or password."
 ADMIN_URL = "/admin"
 ADMIN_LOGIN_TEMPLATE = "admin_login.html"
-PROFILE_TEMPLATE = "profile.html"
 MANDATORY_PASSWORD_TEMPLATE = "mandatory_password.html"
 
 

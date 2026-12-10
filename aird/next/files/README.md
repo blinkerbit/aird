@@ -14,6 +14,6 @@ This package only adds what those routes lack:
   applied; camera RAW uses its embedded JPEG; SVG is never drawn; HEIC needs
   pillow-heif (absent, so those keep their icon). Cached by the browser for a
   year (`v` is the file's mtime), ETag for revalidation, nothing stored on the
-  server. Two decodes at a time per worker. Behind the `next_shell` flag.
+  server. Two decodes at a time per worker.
 
 Tests: `scripts/pytest-next.sh tests/next/files`.

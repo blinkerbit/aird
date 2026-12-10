@@ -1,7 +1,7 @@
-// Normal chat between two browsers in the new UI: an encrypted message each
+// Normal chat between two browsers: an encrypted message each
 // way, read receipts, a reply, a reaction, an edit and typing.
 import { test } from '@playwright/test';
-import { expect, chooseChatUi, directChatId, composer, seat, send, unique, message, type Seat } from './helpers';
+import { expect, directChatId, composer, seat, send, unique, message, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -10,18 +10,16 @@ test.describe('chat between two people', () => {
   let ben: Seat;
   let convId = '';
 
-  test.beforeAll(async ({ playwright, browser }) => {
-    await chooseChatUi(playwright, ['ana', 'ben'], 1);
+  test.beforeAll(async ({ browser }) => {
     // Ben first, so his chat key is published before Ana writes.
     ben = await seat(browser, 'ben', '/chat');
     ana = await seat(browser, 'ana', '/chat');
     convId = await directChatId(ana.page, 'ben');
   });
 
-  test.afterAll(async ({ playwright }) => {
+  test.afterAll(async () => {
     await ana?.context.close();
     await ben?.context.close();
-    await chooseChatUi(playwright, ['ana', 'ben'], null);
   });
 
   test('a message each way, decrypted, with "Seen"', async ({}, testInfo) => {

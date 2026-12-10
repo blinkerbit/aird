@@ -4,7 +4,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { signIn } from '../staging/auth';
 import { stagingBaseURL } from '../staging/kit';
-import { switchOn } from './switch-on';
 
 const baseURL = stagingBaseURL();
 const tls = baseURL.startsWith('https:');
@@ -16,8 +15,6 @@ const SIZES = [
   { name: 'tablet', width: 820, height: 1180 },
   { name: 'desktop', width: 1440, height: 900 },
 ] as const;
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['calendar', 'contacts', 'booking']));
 
 /** How far the page reaches past the window's right edge, in CSS px (0 when it fits). */
 async function sideways(page: Page): Promise<number> {

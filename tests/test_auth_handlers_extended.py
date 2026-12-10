@@ -7,7 +7,6 @@ from aird.handlers.auth_handlers import (
     LDAPLoginHandler,
     LoginHandler,
     AdminLoginHandler,
-    ProfileHandler,
     LogoutHandler,
 )
 from aird.handlers.base_handler import BaseHandler
@@ -424,98 +423,6 @@ class TestLogoutHandler:
             cleared = [c.args[0] for c in mock_clear.call_args_list]
             assert "user" in cleared
             mock_redirect.assert_called_with("/login?logged_out=1")
-
-
-class TestProfileHandlerExtended:
-    def setup_method(self):
-        self.mock_app = MagicMock()
-        self.mock_request = MagicMock()
-        self.mock_app.settings = {"cookie_secret": "test_secret", "services": _default_services()}
-
-    def test_post_password_update_success(self):
-        handler = ProfileHandler(self.mock_app, self.mock_request)
-        handler.current_user = {"username": "user", "id": 1}
-        handler.get_argument = MagicMock(
-            side_effect=lambda k, d=None: "Complex!1Password" if "password" in k else ""
-        )
-
-        self.mock_app.settings["db_conn"] = MagicMock()
-        with patch(
-            "aird.services.user_service.get_user_by_username",
-            return_value={"id": 1, "username": "user"},
-        ), patch(
-            "aird.services.user_service.authenticate_user",
-            return_value={"id": 1, "username": "user", "role": "user"},
-        ), patch(
-            "aird.services.user_service.update_user"
-        ) as mock_update, patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            handler.post()
-            mock_update.assert_called()
-            mock_render.assert_called_with(
-                "profile.html",
-                user=ANY,
-                success="Password updated successfully",
-                error=None,
-                ldap_enabled=False,
-                quota=ANY,
-                passkeys=ANY,
-                shared_with_me=ANY,
-                user_plugins=ANY,
-                authentik_password_url=ANY,
-                account_email=ANY,
-                mail=ANY,
-                recovery=ANY,
-                avatar=ANY,
-                app_password_plain=ANY,
-                app_password_label=ANY,
-            )
-
-    def test_post_password_mismatch(self):
-        handler = ProfileHandler(self.mock_app, self.mock_request)
-        handler.current_user = {"username": "user", "id": 1}
-
-        def get_arg(k, d=None):
-            if k == "new_password":
-                return "pass1"
-            if k == "confirm_password":
-                return "pass2"
-            if k == "current_password":
-                return "OldP@ssword1!"
-            return ""
-
-        handler.get_argument = MagicMock(side_effect=get_arg)
-
-        self.mock_app.settings["db_conn"] = MagicMock()
-        with patch(
-            "aird.services.user_service.get_user_by_username",
-            return_value={"id": 1, "username": "user"},
-        ), patch(
-            "aird.services.user_service.authenticate_user",
-            return_value={"id": 1, "username": "user", "role": "user"},
-        ), patch.object(handler, "render") as mock_render:
-
-            handler.post()
-            mock_render.assert_called_with(
-                "profile.html",
-                user=ANY,
-                error="Passwords do not match",
-                success=None,
-                ldap_enabled=False,
-                quota=ANY,
-                passkeys=ANY,
-                shared_with_me=ANY,
-                user_plugins=ANY,
-                authentik_password_url=ANY,
-                account_email=ANY,
-                mail=ANY,
-                recovery=ANY,
-                avatar=ANY,
-                app_password_plain=ANY,
-                app_password_label=ANY,
-            )
 
 
 class TestBaseHandlerExtended:

@@ -1,19 +1,17 @@
 // Contract probes: the URLs and answers that clients outside the web app rely on.
 //
-// The old server-rendered pages give way to the new web app (web/, aird/next/) section by
-// section, and then get deleted. The Android app, aird-cli (aird/cli/), the service worker
-// and links people saved or were sent keep calling today's URLs, so each probe pins one of
-// them against today's code: when one fails later, a client broke.
+// The web app (web/, aird/next/) answers every page; the old server-rendered pages are
+// gone. The Android app, aird-cli (aird/cli/), the service worker and links people saved or
+// were sent keep calling today's URLs, so each probe pins one of them against today's code:
+// when one fails later, a client broke.
 //
 // - Request level only, and once: the desktop project runs them, the phone project skips.
 // - Strict where a client parses the answer (fields, markers, bytes); loose where it only
-//   needs the URL to answer: a page load gets HTML, the old page or the new web app, never
-//   404/5xx, and lands where it should (not on a sign-in).
+//   needs the URL to answer: a page load gets HTML, never 404/5xx, and lands where it
+//   should (not on a sign-in).
 // - A page load is sent the way a browser sends one (Sec-Fetch-Dest: document) and the way
 //   the service worker refetches one (Sec-Fetch-Dest: empty + X-Aird-Navigation: 1).
 //   Clients that send neither (Android's native requests, aird-cli) are probed without.
-// - Page loads the new web app may answer run with each of the person's switchable
-//   sections old, then new; their own switches are put back afterwards.
 // - Fixtures, made as ana and removed afterwards: a folder with one file, a share of it
 //   with ben, a meeting and a poll. Seeded lists, chats and ana's calendar feed are read.
 import { createHash, randomBytes } from 'node:crypto';
@@ -31,7 +29,7 @@ const baseURL = stagingBaseURL();
 const base = new URL(baseURL);
 const tls = base.protocol === 'https:';
 
-// Some probes switch sections and walk through both looks; the shared server can be slow.
+// Some probes load several pages; the shared server can be slow.
 test.describe.configure({ timeout: 90_000 });
 
 // ------------------------------------------------------------------ how each client asks
@@ -204,8 +202,7 @@ function onEdgeSignIn(landed: URL): boolean {
 }
 
 /**
- * A page load answered with HTML (old page or the new web app), not an error and not the
- * edge's sign-in; landing on `path`, or anywhere in Aird when `path` is null.
+ * A page load answered with HTML, not an error and not the edge's sign-in; landing on `path`, or anywhere in Aird when `path` is null.
  */
 async function expectPage(response: APIResponse, path: string | null, what: string): Promise<string> {
   const body = await response.text();
@@ -247,70 +244,28 @@ async function revoke(context: APIRequestContext, id: string): Promise<void> {
   await ok(context.post('/share/revoke', { form: { id }, headers: await writeHeaders(context) }), 'revoke a share');
 }
 
-// ------------------------------------------------------------------ the two looks
-
-type Mode = 0 | 1;
-const LOOKS: ReadonlyArray<{ name: string; mode: Mode }> = [
-  { name: 'old look', mode: 0 },
-  { name: 'new look', mode: 1 },
-];
-
-/**
- * Run `probe` with every switchable section old for `people`, then with every one new
- * (admin switches, as adam), and put their own switches back. Without the new web app
- * (next_shell off: /api/ui-next answers 404) it runs once, as things are.
- */
-async function inEachLook(people: readonly Person[], probe: (look: string) => Promise<void>): Promise<void> {
-  const admin = fx.adam;
-  const state = await admin.get('/api/ui-next', { headers: { Accept: 'application/json' } });
-  if (state.status() === 404) {
-    await probe('old look (no new web app here)');
-    return;
-  }
-  const { sections } = await jsonOf<{ sections: Array<{ id: string; maySwitch: boolean }> }>(state, 'GET /api/ui-next');
-  const switchable = sections.filter((s) => s.maySwitch).map((s) => s.id);
-  const saved = new Map<string, Mode | null>();
-  for (const id of switchable) {
-    const { people: chosen } = await jsonOf<{ people: Array<{ username: string; mode: Mode }> }>(
-      await admin.get(`/api/ui-next/${id}/people`),
-      `GET /api/ui-next/${id}/people`,
-    );
-    for (const who of people) saved.set(`${id}/${who}`, chosen.find((p) => p.username === who)?.mode ?? null);
-  }
-  const token = await xsrfToken(admin);
-  const choose = async (mode: (id: string, who: Person) => Mode | null): Promise<void> => {
-    for (const id of switchable) {
-      for (const who of people) {
-        await ok(
-          admin.put(`/api/ui-next/${id}/people/${who}`, { data: { mode: mode(id, who) }, headers: { 'X-XSRFToken': token } }),
-          `${id} switch for ${who}`,
-        );
-      }
+/** `who` loads each [url, path it lands on] as a page (browser and service worker). */
+async function pageLoads(context: APIRequestContext, who: Person, targets: ReadonlyArray<readonly [string, string]>): Promise<void> {
+  for (const [url, path] of targets) {
+    for (const [kind, headers] of PAGE_LOADS) {
+      await expectPage(await context.get(url, { headers }), path, `${who}, ${kind} of ${url}`);
     }
-  };
-  try {
-    for (const look of LOOKS) {
-      await choose(() => look.mode);
-      await test.step(look.name, () => probe(look.name));
-    }
-  } finally {
-    await choose((id, who) => saved.get(`${id}/${who}`) ?? null);
   }
 }
 
-/** `who` loads each [url, path it lands on] as a page (browser and service worker) in each look. */
-async function pageLoadsInEachLook(
-  context: APIRequestContext,
-  who: Person,
-  targets: ReadonlyArray<readonly [string, string]>,
-): Promise<void> {
-  await inEachLook([who], async (look) => {
-    for (const [url, path] of targets) {
-      for (const [kind, headers] of PAGE_LOADS) {
-        await expectPage(await context.get(url, { headers }), path, `${who}, ${look}, ${kind} of ${url}`);
-      }
-    }
-  });
+/**
+ * A shared file's own URL, without download=1 or mode=raw: the guest page has no view of
+ * one file, so it redirects to the file shown inline (?mode=raw).
+ */
+async function expectInlineFile(context: APIRequestContext, viewer: string, headers: HeaderMap, what: string): Promise<void> {
+  const first = await context.get(viewer, { headers, maxRedirects: 0 });
+  expect(first.status(), `${what}: redirects`).toBe(302);
+  const response = await context.get(viewer, { headers });
+  const landed = new URL(response.url());
+  expect(response.status(), what).toBe(200);
+  expect(`${landed.pathname}${landed.search}`, `${what}: where it landed`).toBe(`${viewer}?mode=raw`);
+  expect(response.headers()['content-disposition'] ?? '', `${what}: shown inline`).toBe('inline');
+  expect(await response.text(), what).toBe(TEXT);
 }
 
 // ------------------------------------------------------------------ aird-cli's bulk upload
@@ -574,27 +529,17 @@ test.beforeAll(async ({ playwright }, testInfo) => {
     return chat.id;
   });
 
-  // Profile shows the feed link: the new one in GET /api/account/mail (feedUrl, the full
-  // https URL), the old one in the /profile page until that page is deleted. Both show
-  // the same token (store.ensure_feed_token()); the probe below names the one it used.
+  // Profile shows the feed link: GET /api/account/mail's feedUrl (the full https URL),
+  // with the token store.ensure_feed_token() keeps.
   const feed = await make("ana's calendar feed token, from Profile", async () => {
     const FEED_LINK = /\/calendar\/feed\/([\w-]+)\.ics/;
-    const reply = await ana.get('/api/account/mail', { headers: { Accept: 'application/json' } });
-    let feedUrl = '';
-    if (reply.ok()) {
-      try {
-        const { feedUrl: url } = JSON.parse(await reply.text()) as { feedUrl?: unknown };
-        if (typeof url === 'string') feedUrl = url;
-      } catch {
-        // Not the new Profile's reply: the old page has the link.
-      }
-    }
-    const fromJson = FEED_LINK.exec(feedUrl)?.[1];
-    if (fromJson) return { token: fromJson, from: 'GET /api/account/mail (feedUrl)' };
-    const page = await ana.get('/profile');
-    const fromPage = FEED_LINK.exec(await page.text())?.[1];
-    if (!fromPage) throw new Error(`no feed link: /api/account/mail HTTP ${reply.status()}, /profile HTTP ${page.status()}`);
-    return { token: fromPage, from: 'the old /profile page' };
+    const { feedUrl } = await jsonOf<{ feedUrl?: unknown }>(
+      await ana.get('/api/account/mail', { headers: { Accept: 'application/json' } }),
+      'GET /api/account/mail',
+    );
+    const token = FEED_LINK.exec(typeof feedUrl === 'string' ? feedUrl : '')?.[1];
+    if (!token) throw new Error(`no feed link in GET /api/account/mail: ${String(feedUrl)}`);
+    return { token, from: 'GET /api/account/mail (feedUrl)' };
   });
 
   fx = { ana, ben, adam, dir, file, share, meet, poll, list, conversation, feed };
@@ -623,26 +568,22 @@ test.beforeEach(({}, testInfo) => {
 test('android: /login?next=/chat signs in and lands on /chat HTML with an _xsrf cookie (native request and WebView page load)', async ({
   playwright,
 }) => {
-  await inEachLook(['ana'], async (look) => {
-    // Session.probe: AirdHttp.get follows the redirects; later writes read _xsrf from the cookie jar.
-    for (const [kind, headers] of [['native request', ANDROID], ['WebView page load', PAGE_LOAD]] as const) {
-      const phone = await edgeOnly(playwright, 'ana');
-      await expectPage(await phone.get('/login?next=%2Fchat', { headers }), '/chat', `${look}, ${kind}`);
-      const xsrf = await cookie(phone, '_xsrf');
-      expect(xsrf?.value, `${look}, ${kind}: _xsrf cookie`).toBeTruthy();
-      expect(xsrf?.path, `${look}, ${kind}: _xsrf cookie path`).toBe('/');
-    }
-  });
+  // Session.probe: AirdHttp.get follows the redirects; later writes read _xsrf from the cookie jar.
+  for (const [kind, headers] of [['native request', ANDROID], ['WebView page load', PAGE_LOAD]] as const) {
+    const phone = await edgeOnly(playwright, 'ana');
+    await expectPage(await phone.get('/login?next=%2Fchat', { headers }), '/chat', kind);
+    const xsrf = await cookie(phone, '_xsrf');
+    expect(xsrf?.value, `${kind}: _xsrf cookie`).toBeTruthy();
+    expect(xsrf?.path, `${kind}: _xsrf cookie path`).toBe('/');
+  }
 });
 
 test('android: /chat answers HTML with __AIRD_CHAT_USER__ for Accept: application/json', async () => {
-  await inEachLook(['ana'], async (look) => {
-    const html = await expectPage(await fx.ana.get('/chat', { headers: ANDROID }), '/chat', `${look}: /chat`);
-    const quoted = CHAT_USER.exec(html)?.[1];
-    expect(quoted, `${look}: Session.kt's pattern finds window.__AIRD_CHAT_USER__`).toBeTruthy();
-    const user: unknown = JSON.parse(quoted ?? '""');
-    expect(user, `${look}: the signed-in name`).toBe('ana');
-  });
+  const html = await expectPage(await fx.ana.get('/chat', { headers: ANDROID }), '/chat', '/chat');
+  const quoted = CHAT_USER.exec(html)?.[1];
+  expect(quoted, "Session.kt's pattern finds window.__AIRD_CHAT_USER__").toBeTruthy();
+  const user: unknown = JSON.parse(quoted ?? '""');
+  expect(user, 'the signed-in name').toBe('ana');
 });
 
 test('android: /api/chat/conversations items carry _me', async () => {
@@ -700,7 +641,7 @@ test('android: /api/files/<path> lists entries with the fields FilesRepository.l
   expect(typeof entry?.is_shared, 'is_shared').toBe('boolean');
 });
 
-test('android: /files/<path>?download=1 answers the bytes (saveTo, and as a page load in each look)', async () => {
+test('android: /files/<path>?download=1 answers the bytes (saveTo, and as a page load)', async () => {
   need(fx.file);
   const url = `/files/${rel(FILE_PATH)}?download=1`;
   const saved = await fx.ana.get(url, { headers: ANDROID_SAVE });
@@ -708,13 +649,11 @@ test('android: /files/<path>?download=1 answers the bytes (saveTo, and as a page
   expect(saved.headers()['content-type'] ?? '', 'saveTo opens the file by its Content-Type').toContain('text/plain');
   expect(await saved.text()).toBe(TEXT);
   // DownloadManager and a tapped link: never a page in front of the file.
-  await inEachLook(['ana'], async (look) => {
-    for (const [kind, headers] of PAGE_LOADS) {
-      const response = await fx.ana.get(url, { headers });
-      expect(response.status(), `${look}, ${kind}`).toBe(200);
-      expect(await response.text(), `${look}, ${kind}`).toBe(TEXT);
-    }
-  });
+  for (const [kind, headers] of PAGE_LOADS) {
+    const response = await fx.ana.get(url, { headers });
+    expect(response.status(), kind).toBe(200);
+    expect(await response.text(), kind).toBe(TEXT);
+  }
 });
 
 test('android: /upload takes X-Upload-Dir and X-Upload-Filename (an empty file)', async () => {
@@ -1074,7 +1013,7 @@ test('pwa: /manifest.webmanifest answers the manifest; its icons, start_url and 
   }
   // The installed app opens start_url and its shortcuts as pages.
   const pages = [manifest.start_url ?? '', ...(manifest.shortcuts ?? []).map((shortcut) => shortcut.url)];
-  await pageLoadsInEachLook(fx.ana, 'ana', pages.map((url) => [url, new URL(url, baseURL).pathname] as const));
+  await pageLoads(fx.ana, 'ana', pages.map((url) => [url, new URL(url, baseURL).pathname] as const));
 });
 
 // ------------------------------------------------------------------ links
@@ -1093,8 +1032,8 @@ test('link: /shared/<sid>, /shared/<sid>/verify and /shared/<sid>/file/* for a g
   const viewer = `${shared}/file/${rel(FILE_PATH)}`;
   for (const [kind, headers] of PAGE_LOADS) {
     await expectPage(await guest.get(shared, { headers }), shared, `${kind} of /shared/<sid> with the token`);
-    // Without download=1 the file opens in its viewer page; with it, the file itself.
-    await expectPage(await guest.get(viewer, { headers }), viewer, `${kind} of /shared/<sid>/file/…`);
+    // Without download=1 the file opens inline; with it, the file itself.
+    await expectInlineFile(guest, viewer, headers, `${kind} of /shared/<sid>/file/…`);
     const file = await guest.get(`${viewer}?download=1`, { headers });
     expect(file.status(), `${kind} of /shared/<sid>/file/…?download=1`).toBe(200);
     expect(await file.text(), `${kind} of /shared/<sid>/file/…?download=1`).toBe(TEXT);
@@ -1104,10 +1043,8 @@ test('link: /shared/<sid>, /shared/<sid>/verify and /shared/<sid>/file/* for a g
 test('link: /shared/<sid> and /shared/<sid>/file/* open for ben, who it is shared with', async () => {
   const share = need(fx.share);
   const viewer = `/shared/${share.id}/file/${rel(FILE_PATH)}`;
-  await pageLoadsInEachLook(fx.ben, 'ben', [
-    [`/shared/${share.id}`, `/shared/${share.id}`],
-    [viewer, viewer],
-  ]);
+  await pageLoads(fx.ben, 'ben', [[`/shared/${share.id}`, `/shared/${share.id}`]]);
+  for (const [kind, headers] of PAGE_LOADS) await expectInlineFile(fx.ben, viewer, headers, `ben, ${kind} of /shared/<sid>/file/…`);
 });
 
 test('link: /chat?c=…&call_action=… (a call notification) opens chat', async () => {
@@ -1118,12 +1055,12 @@ test('link: /chat?c=…&call_action=… (a call notification) opens chat', async
     call_mode: 'audio',
     call_from: 'Ben Brooks',
   });
-  await pageLoadsInEachLook(fx.ana, 'ana', [[`/chat?${query.toString()}`, '/chat']]);
+  await pageLoads(fx.ana, 'ana', [[`/chat?${query.toString()}`, '/chat']]);
 });
 
 test('link: /meet/<slug> and /meet?id= open the meeting', async () => {
   const meet = need(fx.meet);
-  await pageLoadsInEachLook(fx.ana, 'ana', [
+  await pageLoads(fx.ana, 'ana', [
     [`/meet/${encodeURIComponent(meet.slug)}`, `/meet/${encodeURIComponent(meet.slug)}`],
     [`/meet?id=${encodeURIComponent(meet.id)}`, '/meet'],
   ]);
@@ -1131,33 +1068,32 @@ test('link: /meet/<slug> and /meet?id= open the meeting', async () => {
 
 test('link: /lists/<id>/preview?item= and /lists?id=&note= open the list', async () => {
   const list = need(fx.list);
-  await pageLoadsInEachLook(fx.ana, 'ana', [
+  await pageLoads(fx.ana, 'ana', [
     [`/lists/${list.id}/preview?item=${encodeURIComponent(list.item)}`, `/lists/${list.id}/preview`],
     [`/lists?id=${encodeURIComponent(list.id)}&note=${encodeURIComponent(list.item)}`, '/lists'],
   ]);
 });
 
 test('link: /polls?id= opens the poll', async () => {
-  await pageLoadsInEachLook(fx.ana, 'ana', [[`/polls?id=${encodeURIComponent(need(fx.poll))}`, '/polls']]);
+  await pageLoads(fx.ana, 'ana', [[`/polls?id=${encodeURIComponent(need(fx.poll))}`, '/polls']]);
 });
 
 test('link: /search?path= opens search', async () => {
   need(fx.dir);
-  await pageLoadsInEachLook(fx.ana, 'ana', [[`/search?path=${encodeURIComponent(DIR)}`, '/search']]);
+  await pageLoads(fx.ana, 'ana', [[`/search?path=${encodeURIComponent(DIR)}`, '/search']]);
 });
 
 /**
- * A plugin's page answers HTML in each look when the plugin's flag is on. The kit's
- * production-like flags keep gitlab_integration and onedrive_browser off, and a probe must
- * not turn them on: /admin/api/feature-flags saves every flag from the answering worker's
- * memory, which on the kit predates the seed, so it would undo the seeded flags. With the
- * flag off, the URL must still answer (the plugin's own refusal, not 404/5xx). To see the
- * pages, seed with AIRD_STAGING_FLAGS=gitlab_integration=1,onedrive_browser=1 first.
+ * A plugin's page answers HTML when the plugin's flag is on. The kit's production-like
+ * flags keep gitlab_integration and onedrive_browser off, and a probe must not turn them
+ * on: the flags are the kit's seed, which every spec shares. With the flag off, the URL
+ * must still answer (the plugin's own refusal, not 404/5xx). To see the pages, seed with
+ * AIRD_STAGING_FLAGS=gitlab_integration=1,onedrive_browser=1 first.
  */
 async function pluginPage(flag: string, url: string, path: string): Promise<void> {
   const features = await jsonOf<Record<string, unknown>>(await fx.ana.get('/api/features', { headers: ANDROID }), 'GET /api/features');
   if (features[flag] === true) {
-    await pageLoadsInEachLook(fx.ana, 'ana', [[url, path]]);
+    await pageLoads(fx.ana, 'ana', [[url, path]]);
     return;
   }
   test.info().annotations.push({ type: 'not exercised', description: `${flag} is off here, so ${url} cannot show its page` });
@@ -1179,23 +1115,21 @@ test('link: /onedrive-browser/callback answers (when the plugin is on, its page)
 
 test('link: /login?next= and /login?logged_out=1 land on pages', async ({ playwright }) => {
   const ana = await signedIn(playwright, 'ana');
-  await inEachLook(['ana'], async (look) => {
-    for (const [kind, headers] of PAGE_LOADS) {
-      await expectPage(await ana.get('/login?next=%2Fchat', { headers }), '/chat', `${look}, signed in, ${kind} of /login?next=/chat`);
-      // Where logged_out=1 lands is Aird's choice: today the files, as Aird signs a person
-      // the edge knows straight back in (LoginHandler.get, Authentik only); without
-      // Authentik, its sign-in form. Either way an Aird page.
-      await expectPage(await ana.get('/login?logged_out=1', { headers }), null, `${look}, signed in, ${kind} of /login?logged_out=1`);
-      // Back from Authentik with no Aird session yet.
-      const back = await edgeOnly(playwright, 'ana');
-      await expectPage(await back.get('/login?next=%2Fchat', { headers }), '/chat', `${look}, from Authentik, ${kind} of /login?next=/chat`);
-      await expectPage(await back.get('/login?logged_out=1', { headers }), null, `${look}, from Authentik, ${kind} of /login?logged_out=1`);
-    }
-  });
+  for (const [kind, headers] of PAGE_LOADS) {
+    await expectPage(await ana.get('/login?next=%2Fchat', { headers }), '/chat', `signed in, ${kind} of /login?next=/chat`);
+    // Where logged_out=1 lands is Aird's choice: today the files, as Aird signs a person
+    // the edge knows straight back in (LoginHandler.get, Authentik only); without
+    // Authentik, its sign-in form. Either way an Aird page.
+    await expectPage(await ana.get('/login?logged_out=1', { headers }), null, `signed in, ${kind} of /login?logged_out=1`);
+    // Back from Authentik with no Aird session yet.
+    const back = await edgeOnly(playwright, 'ana');
+    await expectPage(await back.get('/login?next=%2Fchat', { headers }), '/chat', `from Authentik, ${kind} of /login?next=/chat`);
+    await expectPage(await back.get('/login?logged_out=1', { headers }), null, `from Authentik, ${kind} of /login?logged_out=1`);
+  }
 });
 
 test('link: /admin/plugins?p= opens the plugin page for adam, the admin', async () => {
-  await pageLoadsInEachLook(fx.adam, 'adam', [['/admin/plugins?p=onedrive', '/admin/plugins']]);
+  await pageLoads(fx.adam, 'adam', [['/admin/plugins?p=onedrive', '/admin/plugins']]);
 });
 
 test('link: /calendar/feed/<token>.ics answers the ICS feed (calendar apps, and opened as a page)', async ({ playwright }) => {
@@ -1211,7 +1145,5 @@ test('link: /calendar/feed/<token>.ics answers the ICS feed (calendar apps, and 
   const calendarApp = await client(playwright);
   await expectFeed(await calendarApp.get(path, { headers: { Accept: 'text/calendar, */*' } }), 'a calendar app');
   for (const [kind, headers] of PAGE_LOADS) await expectFeed(await calendarApp.get(path, { headers }), `signed out, ${kind}`);
-  await inEachLook(['ana'], async (look) => {
-    for (const [kind, headers] of PAGE_LOADS) await expectFeed(await fx.ana.get(path, { headers }), `ana, ${look}, ${kind}`);
-  });
+  for (const [kind, headers] of PAGE_LOADS) await expectFeed(await fx.ana.get(path, { headers }), `ana, ${kind}`);
 });

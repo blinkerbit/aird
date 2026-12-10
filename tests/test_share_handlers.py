@@ -3,12 +3,10 @@ import json
 import pytest
 from unittest.mock import patch, MagicMock, AsyncMock
 from aird.handlers.share_handlers import (
-    ShareFilesHandler,
     ShareCreateHandler,
     ShareRevokeHandler,
     ShareUpdateHandler,
     TokenVerificationHandler,
-    SharedListHandler,
     SharedFileHandler,
     _build_token_update_fields,
     _collect_paths_from_request,
@@ -33,38 +31,11 @@ def _flags_file_share_only(key: str, default: bool = False) -> bool:
     if key == "file_share":
         return True
     return bool(_FEATURE_FLAGS_DEFAULTS.get(key, default))
-class TestShareFilesHandler:
-    def setup_method(self):
-        self.mock_app = MagicMock()
-        self.mock_request = MagicMock()
-        self.mock_app.settings = {"cookie_secret": "test_secret", "services": _default_services()}
 
-    def test_get_share_page(self):
-        handler = prepare_handler(ShareFilesHandler(self.mock_app, self.mock_request))
-        authenticate(handler, role="user")
 
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled",
-            side_effect=_flags_file_share_only,
-        ), patch.object(handler, "render") as mock_render:
-
-            handler.get()
-            mock_render.assert_called_with("share.html", shares={}, chat_enabled=False)
-
-    def test_get_feature_disabled(self):
-        handler = prepare_handler(ShareFilesHandler(self.mock_app, self.mock_request))
-        authenticate(handler, role="user")
-        handler.set_status = MagicMock()
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled", return_value=False
-        ), patch.object(handler, "write") as mock_write:
-
-            handler.get()
-            handler.set_status.assert_called_with(403)
-            mock_write.assert_called_with(
-                "Feature disabled: File sharing is currently disabled by administrator"
-            )
+def _raw_mode(name, default=None):
+    """get_argument for a ?mode=raw request."""
+    return "raw" if name == "mode" else default
 
 
 class TestShareCreateHandler:
@@ -538,88 +509,6 @@ class TestTokenVerificationHandler:
             mock_write.assert_called_with({"error": "Invalid token"})
 
 
-class TestSharedListHandler:
-    def setup_method(self):
-        self.mock_app = MagicMock()
-        self.mock_request = MagicMock()
-        self.mock_app.settings = {
-            "cookie_secret": "test_secret",
-            "db_conn": MagicMock(),
-            "services": _default_services(),
-        }
-
-    def test_get_shared_list_static(self):
-        handler = prepare_handler(SharedListHandler(self.mock_app, self.mock_request))
-
-        share_data = {
-            "paths": ["test.txt"],
-            "share_type": "static",
-            "secret_token": None,
-        }
-        with patch_db_conn(
-            MagicMock(), modules=["aird.handlers.share_handlers"]
-        ), patch(
-            "aird.services.share_service.get_share_by_id", return_value=share_data
-        ), patch(
-            "aird.services.share_service.is_share_expired", return_value=False
-        ), patch(
-            "aird.handlers.share_handlers.filter_files_by_patterns",
-            return_value=["test.txt"],
-        ), patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            handler.get("share1")
-            mock_render.assert_called()
-            assert mock_render.call_args[1]["share_id"] == "share1"
-
-    def test_shared_list_expired(self):
-        handler = prepare_handler(SharedListHandler(self.mock_app, self.mock_request))
-        handler.set_status = MagicMock()
-
-        share_data = {"paths": ["test.txt"], "share_type": "static"}
-        with patch_db_conn(
-            MagicMock(), modules=["aird.handlers.share_handlers"]
-        ), patch(
-            "aird.services.share_service.get_share_by_id", return_value=share_data
-        ), patch(
-            "aird.services.share_service.is_share_expired", return_value=True
-        ), patch.object(
-            handler, "write"
-        ) as mock_write:
-
-            handler.get("share1")
-            handler.set_status.assert_called_with(410)
-            mock_write.assert_called_with(
-                "Share expired: This share is no longer available"
-            )
-
-    def test_shared_list_requires_token_redirects(self):
-        handler = prepare_handler(SharedListHandler(self.mock_app, self.mock_request))
-        handler.redirect = MagicMock()
-        # Ensure get_cookie returns None (not a MagicMock) to simulate missing cookie
-        handler.get_cookie = MagicMock(return_value=None)
-        # Mock request.headers.get to return empty string for Authorization header
-        handler.request.headers = MagicMock()
-        handler.request.headers.get = MagicMock(return_value="")
-
-        share_data = {
-            "paths": ["test.txt"],
-            "share_type": "static",
-            "secret_token": "abc",
-        }
-        with patch_db_conn(
-            MagicMock(), modules=["aird.handlers.share_handlers"]
-        ), patch(
-            "aird.services.share_service.get_share_by_id", return_value=share_data
-        ), patch(
-            "aird.services.share_service.is_share_expired", return_value=False
-        ):
-
-            handler.get("share1")
-            handler.redirect.assert_called_with("/shared/share1/verify")
-
-
 class TestSharedFileHandler:
     def setup_method(self):
         self.mock_app = MagicMock()
@@ -634,6 +523,7 @@ class TestSharedFileHandler:
     async def test_get_shared_file_success(self):
         handler = prepare_handler(SharedFileHandler(self.mock_app, self.mock_request))
         handler.set_status = MagicMock()
+        handler.get_argument = _raw_mode
 
         share_data = {
             "paths": ["test.txt"],
@@ -669,6 +559,7 @@ class TestSharedFileHandler:
     @pytest.mark.asyncio
     async def test_head_shared_file_uses_get(self):
         handler = prepare_handler(SharedFileHandler(self.mock_app, self.mock_request))
+        handler.get_argument = _raw_mode
         share_data = {
             "paths": ["test.txt"],
             "share_type": "static",
@@ -697,6 +588,38 @@ class TestSharedFileHandler:
             mock_main_handler.serve_file = AsyncMock()
             await handler.head("share1", "test.txt")
             mock_main_handler.serve_file.assert_awaited_with(handler, "/root/test.txt")
+
+    @pytest.mark.asyncio
+    async def test_a_shared_file_without_download_or_raw_opens_inline(self):
+        """No page shows one shared file: the browser shows it itself (?mode=raw)."""
+        handler = prepare_handler(SharedFileHandler(self.mock_app, self.mock_request))
+        handler.request.path = "/shared/share1/file/test.txt"
+        share_data = {
+            "paths": ["test.txt"],
+            "share_type": "static",
+            "secret_token": None,
+        }
+        with patch_db_conn(
+            MagicMock(), modules=["aird.handlers.share_handlers"]
+        ), patch(
+            "aird.services.share_service.get_share_by_id", return_value=share_data
+        ), patch(
+            "aird.services.share_service.is_share_expired", return_value=False
+        ), patch(
+            "os.path.abspath", return_value="/root/test.txt"
+        ), patch(
+            "aird.handlers.share_handlers.share_covers_relative_path", return_value=True
+        ), patch(
+            "aird.handlers.share_handlers.is_within_root", return_value=True
+        ), patch(
+            "os.path.isfile", return_value=True
+        ), patch(
+            "aird.handlers.share_handlers.MainHandler"
+        ) as mock_main_handler:
+            mock_main_handler.serve_file = AsyncMock()
+            await handler.get("share1", "test.txt")
+        handler.redirect.assert_called_once_with("/shared/share1/file/test.txt?mode=raw")
+        mock_main_handler.serve_file.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_shared_file_requires_token(self):

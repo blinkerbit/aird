@@ -6,16 +6,13 @@ import asyncio
 import json
 import sqlite3
 import time
-from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-import tornado.template
 
 from aird.core import admin_people
 from aird.core.admin_people import (
-    directory_note,
     directory_people,
     people_from,
     people_rows,
@@ -326,23 +323,6 @@ async def test_directory_uses_the_saved_authentik_settings(conn):
     assert client.base_url == "http://authentik.test"
 
 
-def test_note_says_how_old_the_names_are():
-    assert directory_note(_ok({})) is None
-    assert directory_note({"state": "off"}) is None
-    note = directory_note({"state": "stale", "people": {}, "fetched_at": 1000.0}, now=1000.0 + 5 * 60 + 10)
-    assert note == {
-        "state": "stale",
-        "text": "Authentik did not answer in time, so Name and Email are from 5 minutes ago.",
-    }
-    assert "1 minute ago" in directory_note({"state": "stale", "fetched_at": 0.0}, now=61.0)["text"]
-    assert "2 hours ago" in directory_note({"state": "stale", "fetched_at": 0.0}, now=7300.0)["text"]
-    assert "less than a minute ago" in directory_note({"state": "stale", "fetched_at": 0.0}, now=5.0)["text"]
-    assert directory_note({"state": "unavailable", "people": {}, "fetched_at": None}) == {
-        "state": "unavailable",
-        "text": "Authentik did not answer in time, so Name and Email are not shown.",
-    }
-
-
 # --- The Authentik client's list call ------------------------------------------
 
 
@@ -402,99 +382,3 @@ def test_list_users_raises_when_authentik_refuses():
     http.request = lambda *a, **k: _Response({"detail": "Token invalid"}, status=403)
     with pytest.raises(AuthentikError):
         AuthentikClient("http://authentik.test", "t", session=http).list_users()
-
-
-# --- The page ---------------------------------------------------------------------
-
-
-def _render(**context):
-    templates = Path(__file__).resolve().parents[1] / "aird" / "templates"
-    loader = tornado.template.Loader(str(templates))
-    source = (templates / "admin_users.html").read_text(encoding="utf-8")
-    for include in ("{% include '_theme_early.html' %}", "{% include '_app_nav_header.html' %}"):
-        source = source.replace(include, "")
-    namespace = {
-        "static_url": lambda path: "/static/" + path,
-        "xsrf_form_html": lambda: '<input type="hidden" name="_xsrf" value="x">',
-        "csp_nonce": "n",
-        "ldap_enabled": False,
-        "authentik_password_url": "https://auth.test/password",
-        "aird_invites": [],
-        "invite_error": None,
-        "invite_notice": None,
-        "reset_password_plain": None,
-        "reset_for_username": None,
-    }
-    namespace.update(context)
-    page = tornado.template.Template(source, name="admin_users.html", loader=loader)
-    return page.generate(**namespace).decode()
-
-
-def _cells(page, column):
-    import re
-
-    return [
-        re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", cell)).strip()
-        for cell in re.findall(r'<td[^>]*data-col="%s"[^>]*>(.*?)</td>' % column, page, re.S)
-    ]
-
-
-def test_page_shows_the_new_columns_for_every_user(conn):
-    users = [
-        _user(conn, "test", authentik="vis", email="o'brien&co@example.org"),
-        _user(conn, "local"),
-        _user(conn, "gone", authentik="gone"),
-        _user(conn, "ann", authentik="ann"),
-    ]
-    store.save_mailbox(conn, "test", "vis@aird.test", "acc-1")
-    _enrolled_invite(conn, "ann@example.org", "ann")
-    rows = people_rows(
-        conn,
-        users,
-        _ok(
-            {
-                "vis": {"name": "Tom & Jerry's", "email": "o'brien&co@example.org"},
-                "ann": {"name": "", "email": "other@example.org"},
-            }
-        ),
-    )
-    page = _render(users=rows, people_note=None)
-    for header in ("Name", "Email", "Recovery email", "Mailbox"):
-        assert f">{header}</span></th>" in page
-    assert _cells(page, "name") == ["Tom &amp; Jerry&#x27;s", "Not linked", "Not in Authentik", "—"]
-    assert _cells(page, "email") == ["o&#x27;brien&amp;co@example.org", "—", "—", "other@example.org"]
-    assert _cells(page, "recovery") == [
-        "o&#x27;brien&amp;co@example.org",
-        "Not set",
-        "Not set",
-        "ann@example.org Invite Differs",
-    ]
-    assert _cells(page, "mailbox") == ["vis@aird.test", "No mailbox", "No mailbox", "No mailbox"]
-    # Escaped once, not twice.
-    assert "&amp;amp;" not in page
-    assert 'title="Authentik has other@example.org. Forgot password? sends there, not to this address."' in page
-    assert "Authentik did not answer" not in page
-
-
-def test_page_flags_an_authentik_account_without_email(conn):
-    rows = people_rows(conn, [_user(conn, "bo", authentik="bo")], _ok({"bo": {"name": "Bo", "email": ""}}))
-    page = _render(users=rows, people_note=None)
-    assert _cells(page, "email") == ["Not set"]
-    assert "Forgot password? cannot reach this person" in page
-
-
-def test_page_says_when_authentik_did_not_answer(conn):
-    rows = people_rows(conn, [_user(conn, "cy", authentik="cy")], {"state": "unavailable", "people": {}, "fetched_at": None})
-    note = directory_note({"state": "unavailable"})
-    page = _render(users=rows, people_note=note)
-    assert "Authentik did not answer in time, so Name and Email are not shown." in page
-    assert 'data-people-retry' in page and 'href="/admin/users"' in page
-    assert _cells(page, "name") == ["Unavailable"]
-
-
-def test_page_renders_without_the_new_context():
-    """Other pages that render this template pass plain user rows and no note."""
-    page = _render(users=[{"id": 1, "username": "alice", "role": "user", "active": True, "created_at": "", "last_login": None}])
-    assert _cells(page, "name") == ["—"]
-    assert _cells(page, "recovery") == ["Not set"]
-    assert _cells(page, "mailbox") == ["No mailbox"]

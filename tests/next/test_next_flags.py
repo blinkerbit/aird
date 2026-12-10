@@ -1,4 +1,4 @@
-"""New flags default off; new plugins stay hidden until the shell flag is on."""
+"""New flags default off; the new sections are plugins like the others."""
 
 from __future__ import annotations
 
@@ -12,11 +12,9 @@ def test_every_new_flag_exists_and_is_off():
         assert constants.FEATURE_FLAGS.get(name) is False, name
 
 
-def test_new_plugins_are_hidden_until_the_shell_is_on(monkeypatch):
+def test_new_plugins_are_listed(monkeypatch):
     new_ids = {access.PLUGIN_MAIL, access.PLUGIN_CALENDAR, access.PLUGIN_CONTACTS, access.PLUGIN_BOOKING}
     monkeypatch.setattr(flags, "enabled", lambda name: False)
-    assert not new_ids & {item["id"] for item in access.catalog()}
-    monkeypatch.setattr(flags, "enabled", lambda name: name == flags.NEXT_SHELL)
     shown = {item["id"]: item for item in access.catalog()}
     assert new_ids <= set(shown)
     assert shown["mail"]["flag"] == flags.MAIL_CLIENT

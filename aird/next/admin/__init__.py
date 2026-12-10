@@ -3,9 +3,8 @@
 Hooks for ``aird.next.register``:
 
 ``routes()``
-    ``/api/admin/*``. Every route answers ``404 disabled`` while the
-    ``next_shell`` flag is off, and ``403 forbidden`` / ``admin_only`` to anyone
-    who isn't an admin (see :class:`aird.next.admin.base.AdminJsonHandler`).
+    ``/api/admin/*``. Every route answers ``403 forbidden`` / ``admin_only`` to
+    anyone who isn't an admin (see :class:`aird.next.admin.base.AdminJsonHandler`).
 """
 
 from __future__ import annotations

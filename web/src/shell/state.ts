@@ -1,8 +1,8 @@
 // What the shell knows: the page it was served with, who is signed in, which
-// sections exist and which of them run here, and where things are.
+// sections exist and which of them the person may use, and where things are.
 import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import type { RouteDef, SectionManifest } from '@contracts/section';
+import type { SectionManifest } from '@contracts/section';
 import type { Me } from '@contracts/wire.generated';
 import type { Http } from '@engine';
 import { sections as allSections } from './sections.generated';
@@ -10,7 +10,7 @@ import { sections as allSections } from './sections.generated';
 /**
  * What the server put on the shell page:
  *   <div id="app" data-user="ana" data-worker="/static/app/worker-HASH.js" data-build="…"
- *        data-workers='{"mail-io":"/static/app/worker-mail-io-HASH.js"}' data-scope="next,mail">
+ *        data-workers='{"mail-io":"/static/app/worker-mail-io-HASH.js"}'>
  *   <html data-staging>  (staging servers only)
  */
 export interface Boot {
@@ -21,8 +21,6 @@ export interface Boot {
   readonly workers: ReadonlyMap<string, string>;
   readonly build: string;
   readonly staging: boolean;
-  /** First URL segments the server shows this person from the new app, for until /api/me loads. */
-  readonly scope: readonly string[];
 }
 
 /** data-workers: a JSON object of name → URL. Anything else counts as none. */
@@ -45,14 +43,10 @@ export function readBoot(root: HTMLElement | null = document.getElementById('app
     workers: readWorkers(data.workers),
     build: data.build ?? '',
     staging: document.documentElement.hasAttribute('data-staging'),
-    scope: (data.scope ?? '')
-      .split(',')
-      .map((part) => part.trim())
-      .filter(Boolean),
   };
 }
 
-export const boot = signal<Boot>({ user: null, workerUrl: null, workers: new Map(), build: '', staging: false, scope: [] });
+export const boot = signal<Boot>({ user: null, workerUrl: null, workers: new Map(), build: '', staging: false });
 
 /** Who is signed in (GET /api/me); null until it has loaded. */
 export const me = signal<Me | null>(null);
@@ -94,14 +88,6 @@ export async function usableSection(id: string): Promise<SectionManifest | undef
   return sections.value.find((section) => section.id === id && mayUse(section, who));
 }
 
-/** Whether the section's new screens are switched on for this person (the old page serves it otherwise). */
-export function runsHere(section: SectionManifest, who: Me | null = me.value): boolean {
-  if (section.staging) return true;
-  // Until /api/me loads: what the server said it shows from here (it served this page).
-  if (!who) return segments(section).some((part) => boot.value.scope.includes(part));
-  return who.uiNext[section.id] === 1;
-}
-
 /** First path segments a section's routes use: '/mail/:id' → 'mail'. */
 function segments(section: SectionManifest): string[] {
   return [...new Set(section.routes.map((route) => route.path.split('/')[1] ?? '').filter((part) => part && !part.startsWith(':') && part !== '*'))];
@@ -109,16 +95,10 @@ function segments(section: SectionManifest): string[] {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The shell's own screens (not sections); the server serves them to everyone signed in. */
-export const SHELL_ROUTES: readonly RouteDef[] = [{ path: '/next', load: () => import('./screens/new-look') }];
-
 /** Paths this app shows itself; links elsewhere load the page from the server. */
 export const routerScope = computed(() => {
-  const parts = [
-    ...SHELL_ROUTES.map((route) => route.path.split('/')[1] ?? ''),
-    ...sections.value.filter((section) => mayUse(section) && runsHere(section)).flatMap(segments),
-  ];
-  // Matches nothing when no section runs here.
+  const parts = sections.value.filter((section) => mayUse(section)).flatMap(segments);
+  // Matches nothing when the person may use no section.
   return parts.length ? new RegExp(`^/(?:${parts.map(escape).join('|')})(?:[/?#]|$)`) : /^(?!)/;
 });
 

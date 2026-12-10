@@ -1,10 +1,10 @@
 """What every admin JSON endpoint shares: the admin check and the audit log.
 
 :class:`AdminJsonHandler` is :class:`~aird.next.core.http.NextJsonHandler` for
-admins only. On top of what that base guarantees (401 signed out, 404 while the
-``next_shell`` flag is off, XSRF on writes, JSON error bodies), people who are
-not admins get ``403 {"error": "forbidden", "detail": "admin_only"}``, the same
-rule as the old pages' ``require_admin`` (the role, then the ABAC engine's
+admins only. On top of what that base guarantees (401 signed out, XSRF on
+writes, JSON error bodies), people who are not admins get
+``403 {"error": "forbidden", "detail": "admin_only"}``, the same rule as the
+old pages' ``require_admin`` (the role, then the ABAC engine's
 ``admin.access`` decision when that engine is on).
 """
 
@@ -13,7 +13,6 @@ from __future__ import annotations
 import logging
 from typing import Any, ClassVar
 
-from aird.next import flags
 from aird.next.core.http import ApiError, NextJsonHandler
 
 logger = logging.getLogger(__name__)
@@ -22,7 +21,6 @@ logger = logging.getLogger(__name__)
 class AdminJsonHandler(NextJsonHandler):
     """A JSON endpoint for admins (see the module docstring)."""
 
-    flag: ClassVar[str | None] = flags.NEXT_SHELL
     max_body_bytes: ClassVar[int] = 128 * 1024
 
     def prepare(self) -> None:

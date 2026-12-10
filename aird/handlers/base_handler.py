@@ -1115,16 +1115,16 @@ class BaseHandler(tornado.web.RequestHandler):
 
         self._maybe_redirect_mandatory_password()
         if self.request.method == "GET" and not self._finished:
-            # People who switched this section to the new web app get its page.
+            # A page load of a section's URL gets the web app's page.
             from aird.next.shell import maybe_serve
 
             maybe_serve(self)
 
     def shell_eligible(self) -> bool:
-        """Whether this GET may be answered with the new web app's page (aird/next/shell.py).
+        """Whether this GET may be answered with the web app's page (aird/next/shell.py).
 
-        Only asked for browser page loads of URLs a switched-on section answers.
-        Handlers whose URL also serves files or data override this.
+        Only asked for browser page loads of URLs a section answers. Handlers
+        whose URL also serves files or data override this.
         """
         return True
 
@@ -1199,34 +1199,9 @@ class BaseHandler(tornado.web.RequestHandler):
         namespace.update(template_assets())
         namespace["csp_nonce"] = self.get_csp_nonce()
         namespace["is_feature_enabled"] = is_feature_enabled
-        from aird.core.nav import nav_active_for_path
-        from aird.plugins.access import bind_template_plugin_checks
-
-        username = get_username_string_for_db(self)
-        namespace.update(bind_template_plugin_checks(username, getattr(self, "db_conn", None)))
         namespace["json_encode_for_script"] = json_encode_for_script
-        from aird.next.shell import template_helpers
-
-        namespace.update(template_helpers(self))
-        # _app_nav_header.html expects these; missing keys raise when Super Search link renders.
-        namespace.setdefault("nav_search_path", "")
-        namespace.setdefault("nav_title", "")
-        namespace.setdefault("ldap_enabled", self.settings.get("ldap_server") is not None)
+        # login.html and admin_login.html; their handlers pass it when it is on.
         namespace.setdefault("sso_only", False)
-        namespace["is_admin_user"] = self.is_admin_user()
-        from aird.core.authentik_sso import password_change_url
-
-        try:
-            namespace["authentik_password_url"] = password_change_url(
-                getattr(self, "db_conn", None)
-            )
-        except Exception:
-            namespace["authentik_password_url"] = ""
-        try:
-            req_path = getattr(self.request, "path", "") or ""
-        except Exception:
-            req_path = ""
-        namespace["nav_active"] = nav_active_for_path(req_path)
         return namespace
 
     def get_current_user(self):

@@ -1,8 +1,8 @@
-"""Hooks that let a section's package answer for an old handler (aird/next/hooks.py).
+"""aird/next/hooks.py, and the handlers that hand a request to a section's package.
 
-Until the section's branch is merged its package isn't there, and the old
-behaviour must stay in place: share guest pages, the P2P page and signaling,
-and bus frames routed to the package.
+Until a section's branch is merged its package isn't there, and the caller's
+own behaviour must stay in place: the P2P page and signaling, and bus frames
+routed to the package. The share guest pages are Share's.
 """
 
 import sys
@@ -26,12 +26,6 @@ def fake_module():
     sys.modules.pop(FAKE, None)
 
 
-class _Handler:
-    def __init__(self):
-        self._headers_written = False
-        self._write_buffer = []
-
-
 def test_optional_is_none_until_the_section_package_is_there(fake_module):
     assert hooks.optional(MISSING, "serve_list") is None
     assert hooks.optional(FAKE, "serve_list") is None
@@ -48,25 +42,6 @@ def test_optional_tells_a_missing_section_from_a_broken_one():
     with patch("aird.next.hooks.importlib.import_module", side_effect=dependency_missing):
         with pytest.raises(ModuleNotFoundError):
             hooks.optional("aird.next.share.guest", "serve_list")
-
-
-def test_served_by_asks_the_hook(fake_module):
-    handler = _Handler()
-    assert hooks.served_by(MISSING, "serve_list", handler, "sid1") is False
-    fake_module.serve_list = MagicMock(return_value=True)
-    assert hooks.served_by(FAKE, "serve_list", handler, "sid1") is True
-    fake_module.serve_list.assert_called_once_with(handler, "sid1")
-    fake_module.serve_list.return_value = False
-    assert hooks.served_by(FAKE, "serve_list", handler, "sid1") is False
-
-
-def test_a_failing_hook_leaves_the_old_page_unless_it_already_wrote(fake_module):
-    fake_module.serve_list = MagicMock(side_effect=RuntimeError("bug"))
-    handler = _Handler()
-    assert hooks.served_by(FAKE, "serve_list", handler, "sid1") is False
-    handler._write_buffer = [b"<html>"]
-    with pytest.raises(RuntimeError):
-        hooks.served_by(FAKE, "serve_list", handler, "sid1")
 
 
 def test_bus_frames_for_a_package_reach_it(fake_module, monkeypatch):
@@ -91,27 +66,30 @@ def _share_handler(cls):
     return prepare_handler(cls(app, MagicMock()))
 
 
-@pytest.mark.parametrize(
-    ("handler_name", "hook"),
-    [("SharedListHandler", "serve_list"), ("TokenVerificationHandler", "serve_verify")],
-)
-def test_share_guest_pages_let_share_answer_first(handler_name, hook):
+def test_a_share_page_is_shares():
     import aird.handlers.share_handlers as share_handlers
 
-    handler = _share_handler(getattr(share_handlers, handler_name))
+    handler = _share_handler(share_handlers.SharedListHandler)
+    with patch_db_conn(MagicMock(), modules=["aird.handlers.share_handlers"]), patch(
+        "aird.next.share.guest.serve_list"
+    ) as serve:
+        handler.get("sid1")
+    serve.assert_called_once_with(handler, "sid1")
+
+
+@pytest.mark.parametrize("served", [True, False])
+def test_the_access_code_page_is_shares_while_the_build_has_it(served):
+    import aird.handlers.share_handlers as share_handlers
+
+    handler = _share_handler(share_handlers.TokenVerificationHandler)
     lookup = MagicMock(return_value=None)
     with patch_db_conn(MagicMock(), modules=["aird.handlers.share_handlers"]), patch(
-        "aird.handlers.share_handlers.served_by", return_value=True
-    ) as served, patch("aird.services.share_service.get_share_by_id", lookup):
+        "aird.next.share.guest.serve_verify", return_value=served
+    ) as serve, patch("aird.services.share_service.get_share_by_id", lookup), patch.object(handler, "write"):
         handler.get("sid1")
-    served.assert_called_once_with("aird.next.share.guest", hook, handler, "sid1")
-    lookup.assert_not_called()
-    # When Share declines (or isn't merged), the old page looks the share up.
-    with patch_db_conn(MagicMock(), modules=["aird.handlers.share_handlers"]), patch(
-        "aird.handlers.share_handlers.served_by", return_value=False
-    ), patch("aird.services.share_service.get_share_by_id", lookup), patch.object(handler, "write"):
-        handler.get("sid1")
-    lookup.assert_called_once()
+    serve.assert_called_once_with(handler, "sid1")
+    # Without the build's guest entry, the handler's own page looks the share up.
+    assert lookup.called is not served
 
 
 def test_p2p_signaling_is_shares_once_merged():

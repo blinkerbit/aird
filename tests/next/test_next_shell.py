@@ -1,4 +1,4 @@
-"""aird/next/shell.py: which URLs get the new web app's page, for whom, and the page."""
+"""aird/next/shell.py: which URLs get the web app's page, for whom, and the page."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from aird.db import init_db
 from aird.db.users import create_user
 from aird.handlers.base_handler import BaseHandler
 from aird.next import flags, shell
+from aird.next.core import staging
 
 TEMPLATES = os.path.join(os.path.dirname(shell.__file__), "..", "templates")
 
@@ -105,42 +106,16 @@ def test_missing_manifest_means_no_build(tmp_path):
     shell.use_manifest(tmp_path / "nope.json")
     try:
         assert shell.current_build() is None
-        assert [r[0] for r in shell.routes()] == [r"/next(?:/.*)?"]
+        assert shell.routes() == []
     finally:
         shell.use_manifest(None)
 
 
-@pytest.fixture
-def db():
-    conn = sqlite3.connect(":memory:")
-    init_db(conn)
-    shell.ensure_schema(conn)
-    yield conn
-    conn.close()
-
-
-def test_switches_follow_default_then_own_choice(db):
-    with mock.patch.object(flags, "enabled", lambda name: True):
-        assert shell.switches_for(db, "ana", ["mail", "chat"]) == {"mail": 0, "chat": 0}
-        shell.set_policy(db, "mail", default=1, opt_in=False, by="admin")
-        assert shell.switches_for(db, "ana", ["mail"]) == {"mail": 1}
-        shell.set_own_choice(db, "ana", "mail", 0, by="ana")
-        assert shell.switches_for(db, "ana", ["mail"]) == {"mail": 0}
-        shell.set_own_choice(db, "ana", "mail", None, by="ana")
-        assert shell.switches_for(db, "ana", ["mail"]) == {"mail": 1}
-        assert shell.may_switch(db, "mail", is_admin=False) is False
-        assert shell.may_switch(db, "mail", is_admin=True) is True
-    with mock.patch.object(flags, "enabled", lambda name: False):
-        assert shell.switches_for(db, "ana", ["mail"]) == {"mail": 0}
-
-
-def test_bad_switch_values_are_refused(db):
-    with pytest.raises(ValueError):
-        shell.set_own_choice(db, "ana", "Mail!", 1, by="ana")
-    with pytest.raises(ValueError):
-        shell.set_own_choice(db, "ana", "mail", 2, by="ana")
-    with pytest.raises(ValueError):
-        shell.set_policy(db, "mail", default=True, opt_in=True, by="x")  # bool is not a mode
+def test_staging_only_sections_exist_on_staging_servers(build):
+    with mock.patch.object(staging, "is_staging", return_value=False):
+        assert build.section_for("/dev/kit") is None
+    with mock.patch.object(staging, "is_staging", return_value=True):
+        assert build.section_for("/dev/kit").id == "devkit"
 
 
 class _TestAuth:
@@ -151,37 +126,38 @@ class _TestAuth:
         return {"username": name, "role": self.request.headers.get("X-Test-Role", "user"), "must_change_password": False}
 
 
-class OldChat(_TestAuth, BaseHandler):
+class ChatHandler(_TestAuth, BaseHandler):
+    """Stands in for a URL's own handler: it answers whatever the page gate leaves it."""
+
     def get(self):
-        self.write("old chat")
+        self.write("chat handler")
 
 
-class OldFiles(_TestAuth, BaseHandler):
+class FilesHandler(_TestAuth, BaseHandler):
     def shell_eligible(self):
         return self.get_query_argument("download", None) is None
 
     def get(self, path):
-        self.write(f"old files {path}")
+        self.write(f"files handler {path}")
 
 
-class OldAdmin(_TestAuth, BaseHandler):
+class AdminStandIn(_TestAuth, BaseHandler):
     def get(self, rest):
-        self.write(f"old admin {rest}")
+        self.write(f"admin handler {rest}")
 
 
-class OldAdminForm(_TestAuth, BaseHandler):
-    """An old form handler under a section's URLs: posts only (as /profile/app-passwords)."""
+class AdminForm(_TestAuth, BaseHandler):
+    """A form handler under a section's URLs: posts only (as POST /edit)."""
 
     def post(self):
         self.write("saved")
 
 
-class NavProbe(_TestAuth, BaseHandler):
-    """What the old pages' nav (_app_nav_header.html) is told."""
+class ServesPage(_TestAuth, BaseHandler):
+    """A handler that answers with the app's page itself (as /chat does for the Android app)."""
 
     def get(self):
-        namespace = self.get_template_namespace()
-        self.write({"mail": namespace["next_mail_in_app"](), "offered": namespace["next_new_look_offered"]()})
+        shell.serve_page(self)
 
 
 NAV = {"Sec-Fetch-Dest": "document", "Accept": "text/html"}
@@ -191,16 +167,15 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
     def get_app(self):
         self.conn = sqlite3.connect(":memory:")
         init_db(self.conn)
-        shell.ensure_schema(self.conn)
         create_user(self.conn, "ana", "pw-123456789")
         page = type("TestShellPage", (_TestAuth, shell.page_handler()), {})
         return tornado.web.Application(
             [
-                (r"/chat", OldChat),
-                (r"/files/(.*)", OldFiles),
-                (r"/admin/invite-send", OldAdminForm),
-                (r"/admin/(.*)", OldAdmin),
-                (r"/probe", NavProbe),
+                (r"/chat", ChatHandler),
+                (r"/files/(.*)", FilesHandler),
+                (r"/admin/invite-send", AdminForm),
+                (r"/admin/(.*)", AdminStandIn),
+                (r"/served", ServesPage),
                 *[(pattern, page) for pattern, _ in shell.routes()],
             ],
             cookie_secret="test-secret",
@@ -214,13 +189,12 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         self.tmp = __import__("tempfile").mkdtemp()
         write_manifest(__import__("pathlib").Path(self.tmp), SECTIONS)
         super().setUp()
-        self.flags_on = {flags.NEXT_SHELL, flags.MAIL_CLIENT}
+        self.flags_on = {flags.MAIL_CLIENT}
         self.plugin_flags = {"direct_messages", "mail"}
         for patcher in (
             mock.patch.object(flags, "enabled", lambda name: name in self.flags_on),
             mock.patch("aird.utils.util.is_feature_enabled", lambda name, default=False: name in self.plugin_flags or name in self.flags_on),
             mock.patch("aird.plugins.access.chat_library_available", return_value=True),
-            mock.patch("aird.core.authentik_sso.password_change_url", return_value=""),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -236,72 +210,72 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
             all_headers["X-Test-User"] = user
         return self.fetch(path, headers=all_headers, follow_redirects=False, raise_error=False)
 
-    def switch(self, section, mode):
-        shell.set_own_choice(self.conn, "ana", section, mode, by="test")
+    def no_build(self):
+        shell.use_manifest(__import__("pathlib").Path(self.tmp) / "gone.json")
 
-    def test_old_page_until_switched_on(self):
-        assert self.get("/chat").body == b"old chat"
-        self.switch("chat", 1)
+    def test_a_page_load_gets_the_page(self):
         response = self.get("/chat")
         body = response.body.decode()
+        assert response.code == 200
         assert 'id="app"' in body and 'data-user="ana"' in body
         assert 'data-worker="/static/app/worker-Y.js"' in body and 'data-build="b123"' in body
         # workerUrl() in '@shell' reads the section workers from here (JSON, escaped for the attribute).
         assert 'data-workers="{&quot;mail-io&quot;:&quot;/static/app/worker-mail-io-Z.js&quot;}"' in body
         assert 'window.__AIRD_CHAT_USER__ = "ana";' in body  # the Android app reads this line
         assert 'data-aird-live="1"' in body
-        assert response.headers["X-Aird-Shell"] == "1" and response.headers["X-Aird-Shell-Scope"] == "next,chat"
-        # The app reads the same from the page, for until /api/me loads.
-        assert 'data-scope="next,chat"' in body
+        # sw.js keeps a copy of the page for these first segments: the sections ana may use.
+        assert response.headers["X-Aird-Shell"] == "1"
+        assert response.headers["X-Aird-Shell-Scope"] == "chat,files,mail,admin"
+        assert "data-scope" not in body and "ui=old" not in body
         # On Android the keyboard shrinks the page instead of pushing it around.
         assert "interactive-widget=resizes-content" in body
         assert "_xsrf=" in response.headers.get("Set-Cookie", "")
         assert "no-store" in response.headers["Cache-Control"]
         assert "nonce-" in response.headers["Content-Security-Policy"]
 
-    def test_only_browser_page_loads_get_the_new_page(self):
-        self.switch("chat", 1)
-        assert self.get("/chat", headers={"Sec-Fetch-Dest": "empty"}).body == b"old chat"
-        assert self.get("/chat", headers={"Accept": "application/json"}).body == b"old chat"
-        assert self.get("/chat", headers={"Sec-Fetch-Dest": "iframe"}).body == b"old chat"
-        assert self.get("/chat?ui=old").body == b"old chat"
+    def test_only_browser_page_loads_get_the_page(self):
+        assert self.get("/chat", headers={"Sec-Fetch-Dest": "empty"}).body == b"chat handler"
+        assert self.get("/chat", headers={"Accept": "application/json"}).body == b"chat handler"
+        assert self.get("/chat", headers={"Sec-Fetch-Dest": "iframe"}).body == b"chat handler"
         assert b'id="app"' in self.get("/chat", headers={"Accept": "text/html"}).body
+        # ?ui=old means nothing any more.
+        assert b'id="app"' in self.get("/chat?ui=old").body
 
     def test_page_loads_through_the_service_worker_count(self):
         # sw.js loads pages with fetch(), which browsers send as Sec-Fetch-Dest: empty;
-        # it marks them, so a reload or a notification click still gets the new app.
+        # it marks them, so a reload or a notification click still gets the app.
         marked = {"Sec-Fetch-Dest": "empty", "X-Aird-Navigation": "1", "Accept": "text/html"}
-        self.switch("chat", 1)
         response = self.get("/chat", headers=marked)
         assert b'id="app"' in response.body
         assert "X-Aird-Navigation" in response.headers["Vary"]
         assert b'id="app"' in self.get("/chat", headers={"X-Aird-Navigation": "1"}).body  # no Fetch Metadata
-        assert self.get("/chat", headers={**marked, "Sec-Fetch-Dest": "iframe"}).body == b"old chat"
-        assert self.get("/chat", headers={**marked, "X-Aird-Navigation": "0"}).body == b"old chat"
-        self.switch("mail", 1)
+        assert self.get("/chat", headers={**marked, "Sec-Fetch-Dest": "iframe"}).body == b"chat handler"
+        assert self.get("/chat", headers={**marked, "X-Aird-Navigation": "0"}).body == b"chat handler"
         assert b'id="app"' in self.get("/mail", headers=marked).body
         assert self.get("/mail", headers={"Sec-Fetch-Dest": "empty"}).code == 404
 
-    def test_flag_plugin_and_handler_all_have_a_say(self):
-        self.switch("chat", 1)
-        self.switch("files", 1)
+    def test_the_handler_keeps_what_is_its_own(self):
         assert b'id="app"' in self.get("/files/docs").body
-        assert self.get("/files/a.pdf?download=1").body == b"old files a.pdf"
+        assert self.get("/files/a.pdf?download=1").body == b"files handler a.pdf"
+
+    def test_a_section_whose_plugin_is_off_gets_the_page_with_403(self):
         self.plugin_flags.discard("direct_messages")
-        assert self.get("/chat").body == b"old chat"
-        self.flags_on.discard(flags.NEXT_SHELL)
-        assert self.get("/files/docs").body == b"old files docs"
+        response = self.get("/chat")
+        assert response.code == 403
+        body = response.body.decode()
+        # The app shows that the section isn't theirs; chat's own globals stay out.
+        assert 'id="app"' in body and "__AIRD_CHAT_USER__" not in body
+        assert response.headers["X-Aird-Shell-Scope"] == "files,mail,admin"
+        self.flags_on.discard(flags.MAIL_CLIENT)  # the mail plugin's flag
+        assert self.get("/mail").code == 403
+        assert self.get("/files/docs").code == 200
 
     def test_api_urls_stay_data_but_a_folder_named_api_is_a_folder(self):
-        self.switch("account", 1)
-        self.switch("files", 1)
         assert b'id="app"' in self.get("/admin/users").body
-        assert self.get("/admin/api/feature-flags").body == b"old admin api/feature-flags"
+        assert self.get("/admin/api/feature-flags").body == b"admin handler api/feature-flags"
         assert b'id="app"' in self.get("/files/api/notes").body
 
     def test_the_page_preloads_the_screen_it_opens_on(self):
-        self.switch("mail", 1)
-        self.switch("chat", 1)
         body = self.get("/mail").body.decode()
         assert '<link rel="modulepreload" href="/static/app/chunks/MailScreen-1.js" />' in body
         assert '<link rel="modulepreload" href="/static/app/chunks/c-9.js" />' in body
@@ -309,64 +283,47 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         assert "MailScreen-1.js" not in self.get("/chat").body.decode()
         assert "MailScreen-1.js" not in self.get("/mail/abc").body.decode()  # another screen
 
-    def test_signed_out_people_get_the_old_page(self):
-        self.switch("chat", 1)
-        assert self.get("/chat", user=None).body == b"old chat"
+    def test_signed_out_people_get_the_handler(self):
+        assert self.get("/chat", user=None).body == b"chat handler"
 
-    def test_old_nav_follows_the_switches(self):
-        def probe(role="user"):
-            return json.loads(self.get("/probe", headers={**NAV, "X-Test-Role": role}).body)
-
-        assert probe() == {"mail": False, "offered": False}
-        assert probe(role="admin")["offered"] is True
-        shell.set_policy(self.conn, "chat", default=0, opt_in=True, by="test")
-        assert probe()["offered"] is True
-        self.switch("mail", 1)
-        assert probe()["mail"] is True
-        self.flags_on.discard(flags.MAIL_CLIENT)  # the mail plugin's flag
-        assert probe()["mail"] is False
-        self.flags_on.discard(flags.NEXT_SHELL)
-        assert probe() == {"mail": False, "offered": False}
-
-    def test_new_only_urls(self):
-        response = self.get("/mail")
-        assert response.code == 302 and response.headers["Location"] == "/webmail"
-        self.switch("mail", 1)
+    def test_urls_only_the_app_serves(self):
+        assert b'id="app"' in self.get("/mail").body
         assert b'id="app"' in self.get("/mail/thread-1").body
         assert self.get("/mail", headers={"Sec-Fetch-Dest": "empty"}).code == 404
         signed_out = self.get("/mail", user=None)
         assert signed_out.code == 302 and signed_out.headers["Location"].startswith("/login?next=")
-        assert b'id="app"' in self.get("/next").body
+        assert self.get("/next").code == 404  # the old new-look switches are gone
         assert self.get("/dev/kit").code == 404  # staging-only section, not a staging server
 
+    def test_a_handler_can_answer_with_the_page(self):
+        # As /chat does for the Android app: not a page load, still the page.
+        response = self.get("/served", headers={"Accept": "application/json"})
+        assert response.code == 200
+        assert 'window.__AIRD_CHAT_USER__ = "ana";' in response.body.decode()
 
-    def test_a_page_load_of_a_url_only_an_old_form_takes(self):
+    def test_without_a_build_the_pages_answer_503(self):
+        self.no_build()
+        for path in ("/mail", "/served"):
+            response = self.get(path)
+            assert response.code == 503, path
+            assert shell.NO_BUILD.encode() in response.body.replace(b"&#x27;", b"'"), path
+        # Its handler still answers what is its own; not a page load of a new-only URL is a 404.
+        assert self.get("/chat").body == b"chat handler"
+        assert self.get("/mail", headers={"Sec-Fetch-Dest": "empty"}).code == 404
+
+    def test_a_page_load_of_a_url_only_a_form_takes(self):
         # No Aird session yet (Authentik let them in; /login's header sign-in hasn't
         # run): sign in and come back, as @authenticated does, not Tornado's 405.
         signed_out = self.get("/admin/invite-send", user=None)
         assert signed_out.code == 302
         assert signed_out.headers["Location"] == "/login?next=%2Fadmin%2Finvite-send"
-        self.switch("account", 1)
         assert b'id="app"' in self.get("/admin/invite-send").body
-        # With the section off: its old page when it has one, else the 405 as before.
-        self.switch("account", 0)
-        assert self.get("/admin/invite-send").code == 405
-        with mock.patch.dict(shell.OFF_URLS, {"account": "/admin"}):
-            off = self.get("/admin/invite-send")
-            assert off.code == 302 and off.headers["Location"] == "/admin"
-        # Not a page load, or the new app off: unchanged.
+        # Not a page load: unchanged.
         assert self.get("/admin/invite-send", user=None, headers={"Sec-Fetch-Dest": "empty"}).code == 405
-        self.flags_on.discard(flags.NEXT_SHELL)
-        assert self.get("/admin/invite-send", user=None).code == 405
-
-    def test_an_off_url_never_sends_a_page_to_itself(self):
-        with mock.patch.dict(shell.OFF_URLS, {"mail": "/mail"}):
-            assert self.get("/mail").code == 404
-        assert shell.OFF_URLS["profile"] == "/profile" and shell.OFF_URLS["admin"] == "/admin"
 
 
-def test_old_pages_that_send_files_data_or_sign_in_forms_keep_them():
-    """Their URLs may fall under a section's pattern; the old response must win."""
+def test_handlers_that_send_files_data_or_sign_in_forms_keep_them():
+    """Their URLs may fall under a section's pattern; their own response must win."""
     from aird.handlers.admin_handlers import AdminAuditHandler, WebSocketStatsHandler
     from aird.handlers.api_handlers import ShareListAPIHandler
     from aird.handlers.auth_handlers import AdminLoginHandler

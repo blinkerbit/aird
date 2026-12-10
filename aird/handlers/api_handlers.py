@@ -572,22 +572,6 @@ class FileListAPIHandler(BaseHandler):
             self.write("Internal server error")
 
 
-class SuperSearchHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_feature_flag(
-        "super_search",
-        body="Feature disabled: Super Search is currently disabled by administrator",
-    )
-    def get(self):
-        # Get the current path from query parameter
-        current_path = self.get_argument("path", "").strip()
-        # Ensure path is safe and normalized
-        if current_path:
-            current_path = current_path.strip("/")
-
-        self.render("super_search.html", current_path=current_path)
-
-
 #: The Search screen stops at this many matches too (web/src/apps/search/data/run.ts).
 SEARCH_MAX_MATCHES = 5000
 #: A longer matching line is cut to this many characters around the first match.

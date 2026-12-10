@@ -14,7 +14,7 @@ import { readCookie, readRaw, readStored, removeStored, writeRaw, writeStored } 
 import { closeCommandBar, matchScore, openCommandBar } from '@shell/command-bar';
 import { App } from '@shell/main';
 import { getSetting, loadSettings, registerSettings, setSetting } from '@shell/settings';
-import { bindRouter, boot, linkTarget, loadMe, manifests, mayUse, me, movedTo, navigate, readBoot, routerScope, setBadge, usableSection } from '@shell/state';
+import { bindRouter, linkTarget, loadMe, manifests, mayUse, me, movedTo, navigate, routerScope, setBadge, usableSection } from '@shell/state';
 
 const view = (name: string) => () => Promise.resolve({ default: () => <p>{name} screen</p> });
 
@@ -53,7 +53,6 @@ const ME: Me = {
   plugins: { mail: true, chat: true, secret: false },
   flags: {},
   mail: { primary: 'ana@example.com', shared: [] },
-  uiNext: { mail: 1, files: 1, chat: 0 },
   build: 'test',
 };
 
@@ -71,12 +70,12 @@ afterEach(() => {
 });
 
 describe('sections', () => {
-  it('routes only sections that run here, and follows old URLs', () => {
+  it('routes the sections the person may use, and follows old URLs', () => {
     const scope = routerScope.value;
     expect(scope.test('/mail/123')).toBe(true);
     expect(scope.test('/files/a/b')).toBe(true);
-    expect(scope.test('/chat')).toBe(false); // switched off: the old page
-    expect(scope.test('/secret')).toBe(false); // not allowed
+    expect(scope.test('/chat')).toBe(true);
+    expect(scope.test('/secret')).toBe(false); // not allowed: the server's page says so
     expect(scope.test('/mailbox')).toBe(false);
     expect(movedTo('/webmail')).toBe('/mail');
     expect(movedTo('/webmail/#inbox')).toBe('/mail');
@@ -92,9 +91,9 @@ describe('sections', () => {
     expect(mayUse({ ...SEARCH, plugin: 'secret' }, { ...ME, flags: { super_search: true } })).toBe(false);
 
     manifests.value = [MAIL, CHAT, FILES, SECRET, SEARCH];
-    me.value = { ...ME, flags: { super_search: false }, uiNext: { ...ME.uiNext, search: 1 } };
+    me.value = { ...ME, flags: { super_search: false } };
     expect(routerScope.value.test('/search')).toBe(false);
-    me.value = { ...ME, flags: { super_search: true }, uiNext: { ...ME.uiNext, search: 1 } };
+    me.value = { ...ME, flags: { super_search: true } };
     expect(routerScope.value.test('/search')).toBe(true);
   });
 
@@ -188,29 +187,22 @@ describe('routing', () => {
     expect(target({ href: '/mail/t1' }, { ctrlKey: true })).toBeNull();
     expect(target({ href: '/mail/t1' }, { button: 1 })).toBeNull();
     expect(target({ href: 'https://example.com/mail' })).toBeNull();
-    expect(target({ href: '/chat' })).toBeNull(); // switched off: the old page
+    expect(target({ href: '/secret' })).toBeNull(); // not allowed: the server's page
     expect(target({ href: '#top' })).toBeNull();
     expect(target({})).toBeNull();
   });
 
-  it('shows the sections the server named, before /api/me loads', () => {
-    expect(readBoot(document.createElement('div')).scope).toEqual([]);
-    const page = document.createElement('div');
-    page.dataset.scope = 'next,mail';
-    expect(readBoot(page).scope).toEqual(['next', 'mail']);
+  it('routes every section until /api/me says what the person may use', () => {
     me.value = null;
-    const before = boot.value;
-    boot.value = { ...before, scope: ['next', 'mail'] };
     const route = vi.fn();
     try {
       expect(routerScope.value.test('/mail/1')).toBe(true);
-      expect(routerScope.value.test('/files/a')).toBe(false);
+      expect(routerScope.value.test('/secret')).toBe(true);
       bindRouter(route);
       navigate('/mail?view=starred');
       expect(route).toHaveBeenCalledWith('/mail?view=starred', undefined);
     } finally {
       bindRouter(null);
-      boot.value = before;
     }
   });
 });
@@ -312,38 +304,6 @@ describe('settings', () => {
     await setSetting('mail.signature', 'Lost');
     expect(getSetting('mail.signature')).toBe('Bye');
     expect(toasts.value).toEqual([expect.objectContaining({ tone: 'error' })]);
-  });
-});
-
-describe('new look', () => {
-  it('switches a section and keeps /api/me in step, with undo', async () => {
-    const { server } = startTestEngine();
-    const row = (id: string, mode: 0 | 1, own: 0 | 1 | null, maySwitch: boolean) => ({ id, mode, own, default: 0, optIn: maySwitch, maySwitch, mayUse: true });
-    let chat = row('chat', 0, null, true);
-    const puts: unknown[] = [];
-    server.route('GET', '/api/ui-next', () => ({ sections: [chat, row('mail', 1, 1, false)], isAdmin: false }));
-    server.route('PUT', '/api/ui-next/chat', ({ body }) => {
-      puts.push(body);
-      const mode = (body as { mode: 0 | 1 | null }).mode;
-      chat = row('chat', mode ?? 0, mode, true);
-      return { sections: [chat, row('mail', 1, 1, false)], isAdmin: false };
-    });
-    history.replaceState(null, '', '/next');
-    render(<App />);
-    const chatSwitch = await screen.findByRole('switch', { name: /shelltest\.chat/ });
-    expect(screen.getByRole('switch', { name: /shelltest\.mail/ })).toHaveProperty('disabled', true);
-    expect(routerScope.value.test('/chat')).toBe(false);
-    fireEvent.click(chatSwitch);
-    await waitFor(() => expect(me.value?.uiNext.chat).toBe(1));
-    expect(puts).toEqual([{ mode: 1 }]);
-    expect(routerScope.value.test('/chat')).toBe(true);
-    const undo = toasts.value.at(-1)?.undo;
-    expect(undo).toBeTypeOf('function');
-    await act(async () => {
-      await undo?.();
-    });
-    expect(puts).toEqual([{ mode: 1 }, { mode: null }]);
-    await waitFor(() => expect(me.value?.uiNext.chat).toBe(0));
   });
 });
 

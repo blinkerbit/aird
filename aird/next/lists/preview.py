@@ -6,9 +6,9 @@ The page is a small guest app (``web/src/public/lists``): it reads
 ``/api/next/lists/<id>/preview`` and shows the list (or the item and what is
 under it), or asks the person to sign in, or says they have no access.
 
-The old route's handler (``aird.plugins.lists.handlers.ListPreviewHandler``)
-calls :func:`render_page`; it falls back to the old template while the web
-build has no ``lists`` guest entry.
+The route's handler (``aird.plugins.lists.handlers.ListPreviewHandler``)
+calls :func:`render_page`, which answers 503 while the web build has no
+``lists`` guest entry.
 """
 
 from __future__ import annotations
@@ -25,33 +25,14 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 NOSCRIPT = "This list preview needs JavaScript. Turn it on, or open the list in Aird."
 
 
-def available() -> bool:
-    """Whether this build has the guest preview page."""
-    try:
-        from aird.next.shell import current_build
-
-        build = current_build()
-        return bool(build is not None and build.public_entry(ENTRY) is not None)
-    except Exception:
-        logger.exception("lists preview: build lookup failed")
-        return False
-
-
-def _assets(handler: Any) -> str:
+def render_page(handler: Any, list_id: str, item_id: str = "") -> None:
+    """Answer *handler*'s GET with the guest preview page (503 when the build has none)."""
     from aird.next.core.assets import public_entry_tags
+    from aird.next.shell import no_build
 
-    try:
-        return str(public_entry_tags(handler, ENTRY))
-    except Exception:
-        logger.exception("lists preview: asset helper failed")
-        return ""
-
-
-def render_page(handler: Any, list_id: str, item_id: str = "") -> bool:
-    """Answer *handler*'s GET with the guest preview page; False (nothing written) when the build has none."""
-    assets = _assets(handler)
+    assets = str(public_entry_tags(handler, ENTRY))
     if not assets:
-        return False
+        raise no_build()
     list_id = list_id if _ID_RE.match(list_id or "") else ""
     item_id = item_id if _ID_RE.match(item_id or "") else ""
     handler.set_status(200)
@@ -71,4 +52,3 @@ def render_page(handler: Any, list_id: str, item_id: str = "") -> bool:
         f'<body><div id="app" data-section="lists-preview"{attrs}></div>'
         f"<noscript>{html.escape(NOSCRIPT)}</noscript></body></html>"
     )
-    return True
