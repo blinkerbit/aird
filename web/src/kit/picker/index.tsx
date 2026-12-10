@@ -63,6 +63,13 @@ interface SearchState {
 /** Ask every provider, showing each group as it answers. */
 function useProviderSearch(providers: readonly SearchProvider[], text: string, enabled: boolean, limit: number, parse?: (text: string) => QueryNode | null): SearchState {
   const [state, setState] = useState<SearchState>({ groups: [], text: null });
+  // Callers pass a new array, often of new providers, on every render
+  // (providers={[people]}), so a search follows the providers' ids: keyed on
+  // the array, a parent busy re-rendering (data arriving) would abort every
+  // search before it answered. A search that starts uses the latest of each.
+  const latest = useRef({ providers, parse, limit });
+  latest.current = { providers, parse, limit };
+  const ids = providers.map((provider) => provider.id).join('\n');
   useEffect(() => {
     if (!enabled) {
       setState({ groups: [], text: null });
@@ -71,18 +78,19 @@ function useProviderSearch(providers: readonly SearchProvider[], text: string, e
     const controller = new AbortController();
     const settle = (group: Group) => {
       if (controller.signal.aborted) return;
-      setState((now) => ({ ...now, groups: now.groups.map((item) => (item.provider === group.provider ? group : item)) }));
+      setState((now) => ({ ...now, groups: now.groups.map((item) => (item.provider.id === group.provider.id ? group : item)) }));
     };
     const timer = setTimeout(() => {
-      const query = parse?.(text) ?? null;
-      setState({ text, groups: providers.map((provider) => ({ provider, hits: [], status: 'loading' })) });
-      for (const provider of providers) void searchOne(provider, query, text, limit, controller.signal).then(settle);
+      const { providers: asked, parse: parseNow, limit: limitNow } = latest.current;
+      const query = parseNow?.(text) ?? null;
+      setState({ text, groups: asked.map((provider) => ({ provider, hits: [], status: 'loading' })) });
+      for (const provider of asked) void searchOne(provider, query, text, limitNow, controller.signal).then(settle);
     }, DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [text, enabled, providers]);
+  }, [text, enabled, ids]);
   return state;
 }
 
@@ -274,11 +282,15 @@ export function Picker(props: Readonly<PickerProps>) {
       // Results for an earlier text would pick the wrong thing.
       if ((stale || loading) && text.trim()) {
         resolveLater(text.trim());
-        return;
+      } else {
+        const hit = options[active];
+        if (!showList || !hit) return false;
+        pick(hit);
       }
-      const hit = options[active];
-      if (!showList || !hit) return false;
-      pick(hit);
+      // Shut until asked for again (typing, an arrow key, a click): suggestions
+      // for the emptied box, or a late pick, would otherwise reopen it over
+      // what's below, such as a dialog's Save button.
+      setOpen(false);
     },
     Escape: (event) => {
       if (!showList && !text) return false;
@@ -322,6 +334,8 @@ export function Picker(props: Readonly<PickerProps>) {
           aria-describedby={describedBy(id, hint, error)}
           aria-invalid={error ? 'true' : undefined}
           onFocus={() => setOpen(true)}
+          // Already focused, a press is the way to ask for the list again.
+          onClick={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onInput={(event) => {
             setText(event.currentTarget.value);
