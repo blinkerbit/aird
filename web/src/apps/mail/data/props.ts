@@ -35,9 +35,11 @@ export const HEADER_PROPS = [
   'header:X-Priority:asText',
   'header:Disposition-Notification-To:asAddresses',
   'header:Delivered-To:asAddresses:all',
-  'header:Received:asText:all',
+  // Raw: RFC 8621 allows no other form for Received and Return-Path, and
+  // Stalwart rejects the whole Email/get over one such property.
+  'header:Received:all',
   'header:X-Original-To:asAddresses',
-  'header:Return-Path:asAddresses',
+  'header:Return-Path',
   'header:BIMI-Indicator:asText',
 ] as const;
 
