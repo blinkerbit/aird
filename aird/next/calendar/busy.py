@@ -134,15 +134,27 @@ def busy_state(props: Mapping[str, Any], addresses: frozenset[str]) -> tuple[boo
     return True, str(props.get("status") or "").lower() == "tentative" or answer in ("needs-action", "tentative")
 
 
-def counts_for(event: Mapping[str, Any], calendars: Mapping[str, str], addresses: frozenset[str]) -> bool:
-    """Whether the event's calendars put it into the person's availability at all."""
+def availability_mode(event: Mapping[str, Any], calendars: Mapping[str, str]) -> str:
+    """How the event's calendars count it: "all", "attending" or "none" (the most inclusive wins).
+
+    A calendar not looked up yet counts as "all", Stalwart's default.
+    """
     ids = [cid for cid, on in (event.get("calendarIds") or {}).items() if on] if isinstance(event.get("calendarIds"), Mapping) else []
-    modes = [calendars.get(cid, "all") for cid in ids] or ["all"]
-    if "all" in modes:
-        return True
-    if "attending" in modes:
-        return participation(event, addresses) in (None, "accepted", "tentative")
-    return False
+    modes = {calendars.get(cid, "all") for cid in ids} or {"all"}
+    return "all" if "all" in modes else "attending" if "attending" in modes else "none"
+
+
+def attends(props: Mapping[str, Any], addresses: frozenset[str]) -> bool:
+    """For an "attending" calendar: the person's own event (no participants), or one they accepted or might attend.
+
+    JMAP Calendars: "events the user is a confirmed or tentative participant of".
+    An invitation not answered yet, or someone else's meeting, does not count.
+    """
+    answer = participation(props, addresses)
+    if answer is None:
+        participants = props.get("participants")
+        return not (isinstance(participants, Mapping) and participants)
+    return answer in ("accepted", "tentative")
 
 
 def calendar_zone(event: Mapping[str, Any], zones: Mapping[str, str]) -> str | None:
@@ -171,9 +183,12 @@ def busy_from(
     mine = frozenset(_plain(a) for a in addresses if a)
     out: list[BusyTime] = []
     for event in events:
-        if not counts_for(event, calendars or {}, mine):
+        mode = availability_mode(event, calendars or {})
+        if mode == "none":
             continue
         for instance in recurrence.instances(event, start, end, zone=calendar_zone(event, zones or {}) or zone):
+            if mode == "attending" and not attends(instance.props, mine):  # per instance: one may be accepted
+                continue
             busy, tentative = busy_state(instance.props, mine)
             if busy and instance.end > instance.start:
                 uid = event.get("uid") if isinstance(event.get("uid"), str) else None

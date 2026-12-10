@@ -93,10 +93,25 @@ def test_calendars_count_as_their_include_in_availability_says():
         single(12, calendarIds={"shared": True}, participants={"x": me("needs-action")}),
         single(13, calendarIds={"feed": True, "work": True}),
         single(14, calendarIds={"new": True}),
-    ]
+        single(15, calendarIds={"shared": True}, participants={"o": {"calendarAddress": "mailto:bo@aird.example",
+                                                                     "roles": {"owner": True}}}),  # someone else's
+        single(16, calendarIds={"shared": True}, participants={"x": me("tentative")}),
+    ]  # fmt: skip
     calendars = {"work": "all", "feed": "none", "shared": "attending"}
     found = busy_from(events, DAY, DAY + timedelta(days=1), calendars=calendars, addresses=[ADDRESS])
-    assert [b.start.hour for b in found] == [8, 10, 11, 13, 14]
+    assert [b.start.hour for b in found] == [8, 10, 11, 13, 14, 16]
+
+
+def test_attending_calendars_decide_instance_by_instance():
+    series = {
+        "uid": "s", "calendarIds": {"shared": True}, "start": "2026-12-07T09:00:00", "timeZone": "Etc/UTC", "duration": "PT1H",
+        "recurrenceRule": {"frequency": "daily", "count": 5}, "participants": {"x": me("needs-action")},
+        "recurrenceOverrides": {"2026-12-10T09:00:00": {"participants/x/participationStatus": "accepted"}},
+    }  # fmt: skip
+    found = busy_from([series], at(0, day=7), at(0, day=12), calendars={"shared": "attending"}, addresses=[ADDRESS])
+    assert spans(found) == [(at(9), at(10), False)]
+    found = busy_from([series], at(0, day=7), at(0, day=12), calendars={"shared": "all"}, addresses=[ADDRESS])
+    assert len(found) == 5 and [b.tentative for b in found] == [True, True, True, False, True]  # unanswered: tentative
 
 
 def test_floating_and_all_day_events_use_the_zone_given():
