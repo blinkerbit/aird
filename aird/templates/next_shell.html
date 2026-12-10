@@ -3,7 +3,8 @@
 <html lang="en" data-aird-live="1"{% if staging %} data-staging{% end %}>
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  {# resizes-content: on Android the keyboard shrinks the page (100dvh), so the composer stays above it and the header stays put (the old nav pinned the chat page with a script). #}
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   {% include "_theme_early.html" %}
   <title>Aird</title>
   <link rel="icon" href="{{ static_url('favicon.png') }}" type="image/png" />
