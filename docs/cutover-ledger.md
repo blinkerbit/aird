@@ -72,13 +72,72 @@ also names the client update it needs. Those updates are a human follow-up.
   an admin can send a section back to its old pages (for everyone). Then the
   old/new switch goes with it: `?ui=old`, the `/next` screen where people
   chose, the per-person choices and the section policies. Old addresses open
-  the new pages.
+  the new pages; `?ui=old` links open the new pages too. The account menu's
+  "New look" entry and the admin overview's "New web app pages" switch and
+  Sections group are gone; `/api/ui-next*` and `/next` answer 404. The chat
+  dock and the Mail part of Profile › Notifications show for everyone the
+  plugin allows, and Mail's live updates (new-mail notices) run for everyone
+  Mail is on for, not only people who had the new Mail (more live mail
+  connections on the server: watch the mail bridge after the deploy).
 - **Who is affected:** people who chose the old look for a section; admins
   who set section policies.
 - **Data:** the choices (`next_ui_user`) are cleared at the switch. Both
   tables (`next_ui_user`, `next_ui_section`) are dropped one release after the
-  old UI is deleted.
+  old UI is deleted, with the unread `next_shell` row in `feature_flags`
+  (still listed by `/api/me` and `/api/features` until then).
 - **To port by hand:** nothing.
+
+### Old page addresses answer page loads only
+- **What changes:** `/admin/*`, `/profile`, `/tags`, `/tagged/*`, `/search`,
+  `/share`, `/edit/*`, `/meet`, `/lists`, `/polls`, `/gitlab` and `/next` give
+  the web app's page to a browser page load and 404 to other requests (they
+  used to return the old HTML to any GET). A section whose plugin is off
+  answers a page load with 403 and the web app's not-available view, instead
+  of the old page's own refusal. If the web app's build is missing, page
+  loads answer 503 (if the server started without it, its routes appear only
+  after a restart). `/library` opens Share's Received list
+  (`/share?view=received`); its tag saves keep working. `/invite/<token>`
+  shows the standard error page with 410. Signed out, `/help` shows a small
+  help page.
+- **Who is affected:** scripts that fetched the old HTML, people without a
+  section's plugin, operators (every deploy must ship `aird/static/app`). The
+  Android app, aird-cli and the service worker are covered by the contract
+  probes.
+- **Data:** none.
+- **To port by hand:** nothing.
+
+### The old admin and profile forms are gone
+- **What changes:** the form posts and JSON only the old pages used answer 404:
+  `POST /admin`, `/admin/users/*` (including `/admin/users/delete` and
+  `/admin/users/invite`), `/admin/invites`, `/admin/mailboxes`,
+  `/admin/plugins`, `/admin/network-shares*`, `/admin/paths*`,
+  `/admin/ldap/*`, `/admin/api/feature-flags`, `/admin/api/authentik-sso`,
+  `/admin/api/onedrive/device-*`, and `POST /profile`, `/profile/mail`,
+  `/profile/recovery-email`, `/profile/app-passwords`. The web app uses
+  `/api/admin/*` and `/api/account/*` for all of these.
+- **Who is affected:** scripts posting these forms; none are known.
+- **Data:** the same tables as before.
+- **To port by hand:** nothing.
+
+### A shared file's link opens the file itself
+- **What changes:** `/shared/<id>/file/<path>` showed a viewer page. It now
+  redirects to `?mode=raw`, which the browser shows inline (or downloads, for
+  a type it can't show). The share's own page still lists and previews its
+  files.
+- **Who is affected:** guests and recipients opening one shared file by its
+  link.
+- **Data:** unchanged.
+- **To port by hand:** nothing; a single-file view in the guest page would
+  bring the viewer back.
+
+### Chat key backup loses the classic-page fallback for OneDrive
+- **What changes:** when OneDrive couldn't load, the key backup dialog offered
+  the classic chat page. It now says OneDrive couldn't load; downloading the
+  key file and restoring from a file still work.
+- **Who is affected:** people backing their chat key up to OneDrive when
+  OneDrive fails to load.
+- **Data:** keys and existing backups are untouched.
+- **To port by hand:** nothing; fix the OneDrive setup if it keeps failing.
 
 ### Bulwark webmail is retired
 - **What changes:** `/webmail` redirects to `/mail` on myaird.com and
