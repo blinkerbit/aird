@@ -75,15 +75,19 @@ export function useMailAccounts(): { readonly accounts: readonly MailAccount[]; 
   return { accounts, primary: accounts.find((account) => account.isPrimary) ?? accounts[0] ?? null, session };
 }
 
-let asked: Promise<unknown> | null = null;
+// The request in flight or done, for the engine that made it (a new engine, as
+// after signing in again, asks again).
+let asked: { readonly engine: object; readonly done: Promise<unknown> } | null = null;
 
 /** Make sure the session is loaded (the engine fetches it on first use). */
 export function loadSession(): Promise<unknown> {
-  asked ??= getEngine()
-    .jmapSession()
-    .catch((error: unknown) => {
-      asked = null;
+  const engine = getEngine();
+  if (asked?.engine !== engine) {
+    const done = engine.jmapSession().catch((error: unknown) => {
+      if (asked?.done === done) asked = null;
       throw error;
     });
-  return asked;
+    asked = { engine, done };
+  }
+  return asked.done;
 }

@@ -34,38 +34,61 @@ export interface ScheduledItem {
 /** Ignore holds this short: that is undo send, not a schedule. */
 const UNDO_WINDOW_MS = 60_000;
 
-export async function loadScheduled(accounts: readonly MailAccount[]): Promise<ScheduledItem[]> {
-  const engine = getEngine();
-  const out: Omit<ScheduledItem, 'subject' | 'to'>[] = [];
-  const now = Date.now();
-  for (const account of accounts.filter((item) => item.canSubmit)) {
-    const [, got] = await engine.jmap([
-      ['EmailSubmission/query', { accountId: account.id, filter: { undoStatus: 'pending' } }],
-      ['EmailSubmission/get', { accountId: account.id, '#ids': { resultOf: 0, path: '/ids' }, properties: ['id', 'emailId', 'identityId', 'sendAt', 'undoStatus'] }],
-    ]);
-    for (const submission of (got?.list as readonly { id: string; emailId: string; identityId: string; sendAt?: string; undoStatus?: string }[] | undefined) ?? []) {
-      const sendAt = Date.parse(submission.sendAt ?? '');
-      if (submission.undoStatus === 'pending' && sendAt - now > UNDO_WINDOW_MS) out.push({ account: account.id, emailId: submission.emailId, identityId: submission.identityId, sendAt, submissionId: submission.id, timerId: null });
-    }
-  }
-  const timers = await engine.http.get<{ items: Timer[] }>('/api/timers', { query: { kind: 'mail.send_later' } }).catch(() => ({ items: [] as Timer[] }));
+type Pending = Omit<ScheduledItem, 'subject' | 'to'>;
+
+/** Sends the mail server holds for later (not the short hold that is undo send). */
+async function heldSubmissions(account: string, now: number): Promise<Pending[]> {
+  const [, got] = await getEngine().jmap([
+    ['EmailSubmission/query', { accountId: account, filter: { undoStatus: 'pending' } }],
+    ['EmailSubmission/get', { accountId: account, '#ids': { resultOf: 0, path: '/ids' }, properties: ['id', 'emailId', 'identityId', 'sendAt', 'undoStatus'] }],
+  ]);
+  const list = (got?.list as readonly { id: string; emailId: string; identityId: string; sendAt?: string; undoStatus?: string }[] | undefined) ?? [];
+  return list
+    .map((submission) => ({ submission, sendAt: Date.parse(submission.sendAt ?? '') }))
+    .filter(({ submission, sendAt }) => submission.undoStatus === 'pending' && sendAt - now > UNDO_WINDOW_MS)
+    .map(({ submission, sendAt }) => ({ account, emailId: submission.emailId, identityId: submission.identityId, sendAt, submissionId: submission.id, timerId: null }));
+}
+
+/** Sends Aird's timers will make later (for sends further out than the mail server holds them). */
+async function timedSends(accounts: readonly MailAccount[]): Promise<Pending[]> {
+  const timers = await getEngine()
+    .http.get<{ items: Timer[] }>('/api/timers', { query: { kind: 'mail.send_later' } })
+    .catch(() => ({ items: [] as Timer[] }));
+  const out: Pending[] = [];
   for (const timer of timers.items) {
-    if (timer.state !== 'pending') continue;
     const payload = timer.payload as { accountId?: string; emailId?: string; identityId?: string };
-    if (!payload.accountId || !payload.emailId || !accounts.some((item) => item.id === payload.accountId)) continue;
-    out.push({ account: payload.accountId, emailId: payload.emailId, identityId: payload.identityId ?? '', sendAt: Date.parse(timer.dueAt), submissionId: null, timerId: timer.id });
+    const known = accounts.some((item) => item.id === payload.accountId);
+    if (timer.state === 'pending' && payload.accountId && payload.emailId && known) out.push({ account: payload.accountId, emailId: payload.emailId, identityId: payload.identityId ?? '', sendAt: Date.parse(timer.dueAt), submissionId: null, timerId: timer.id });
   }
+  return out;
+}
+
+type Details = { subject: string; to: readonly EmailAddress[] };
+
+/** Subject and everyone it goes to, by "account\nemail id". */
+async function detailsFor(items: readonly Pending[]): Promise<Map<string, Details>> {
   const byAccount = new Map<string, string[]>();
-  for (const item of out) byAccount.set(item.account, [...(byAccount.get(item.account) ?? []), item.emailId]);
-  const details = new Map<string, { subject: string; to: readonly EmailAddress[] }>();
+  for (const item of items) byAccount.set(item.account, [...(byAccount.get(item.account) ?? []), item.emailId]);
+  const details = new Map<string, Details>();
   for (const [account, ids] of byAccount) {
-    const [result] = await engine.jmap([['Email/get', { accountId: account, ids, properties: ['subject', 'to', 'cc', 'bcc'] }]]);
+    const [result] = await getEngine().jmap([['Email/get', { accountId: account, ids, properties: ['subject', 'to', 'cc', 'bcc'] }]]);
     for (const email of (result?.list as readonly { id: string; subject?: string | null; to?: EmailAddress[] | null; cc?: EmailAddress[] | null; bcc?: EmailAddress[] | null }[] | undefined) ?? []) {
       details.set(`${account}\n${email.id}`, { subject: email.subject ?? '', to: [...(email.to ?? []), ...(email.cc ?? []), ...(email.bcc ?? [])] });
     }
   }
-  return out
-    .map((item) => ({ ...item, subject: details.get(`${item.account}\n${item.emailId}`)?.subject ?? '', to: details.get(`${item.account}\n${item.emailId}`)?.to ?? [] }))
+  return details;
+}
+
+export async function loadScheduled(accounts: readonly MailAccount[]): Promise<ScheduledItem[]> {
+  const now = Date.now();
+  const held = await Promise.all(accounts.filter((item) => item.canSubmit).map((account) => heldSubmissions(account.id, now)));
+  const pending = [...held.flat(), ...(await timedSends(accounts))];
+  const details = await detailsFor(pending);
+  return pending
+    .map((item) => {
+      const found = details.get(`${item.account}\n${item.emailId}`);
+      return { ...item, subject: found?.subject ?? '', to: found?.to ?? [] };
+    })
     .sort((a, b) => a.sendAt - b.sendAt);
 }
 

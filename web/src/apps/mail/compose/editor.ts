@@ -104,7 +104,7 @@ export function createEditor(options: EditorOptions): MailEditor {
         return true;
       },
       handleDrop: (_view, event) => {
-        const files = [...((event as DragEvent).dataTransfer?.files ?? [])];
+        const files = [...(event.dataTransfer?.files ?? [])];
         if (!files.length) return false;
         const images = files.filter((file) => file.type.startsWith('image/'));
         const others = files.filter((file) => !file.type.startsWith('image/'));

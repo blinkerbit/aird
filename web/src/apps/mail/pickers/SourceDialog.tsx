@@ -75,7 +75,7 @@ export function SourceDialog({ account, blobId, name, onDone }: Readonly<{ accou
               </pre>
             </>
           ) : null}
-          {cut ? <p class="text-sm opacity-75">{t('mail.source.cut')}</p> : null}
+          {cut ? <p class="text-sm text-fg-muted">{t('mail.source.cut')}</p> : null}
         </div>
       ) : null}
     </Dialog>

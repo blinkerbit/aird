@@ -33,7 +33,11 @@ export interface Cleaned {
 /** The cid: an inline image without a Content-ID gets in the assembled body. */
 export const inlineCid = (index: number): string => `cid:aird-inline-${index}`;
 
-const TRACKER_HOSTS = /(?:^|\.)(?:list-manage\.com|mailchimp\.com|sendgrid\.net|mandrillapp\.com|mailgun\.org|hubspotemail\.net|hs-analytics\.net|exacttarget\.com|mktoresp\.com|sparkpostmail\.com|customer\.io|klclick\.com|pixel\.[a-z.]+|track\.[a-z.]+|open\.[a-z.]+)$/i;
+/** Mailing services' tracking hosts. */
+const TRACKER_SERVICES = /(?:^|\.)(?:list-manage\.com|mailchimp\.com|sendgrid\.net|mandrillapp\.com|mailgun\.org|hubspotemail\.net|hs-analytics\.net|exacttarget\.com|mktoresp\.com|sparkpostmail\.com|customer\.io|klclick\.com)$/i;
+/** Hosts named for tracking: pixel.…, track.…, open.… */
+const TRACKER_LABELS = /(?:^|\.)(?:pixel|track|open)\.[a-z.]+$/i;
+const isTrackerHost = (host: string) => TRACKER_SERVICES.test(host) || TRACKER_LABELS.test(host);
 const TRACKER_PATH = /\/(?:open|track|pixel|beacon|wf\/open)(?:[./?]|$)/i;
 const MAX_REMOTE = 200;
 /** Attributes that would let a message take focus or keys, or be edited in place. */
@@ -49,7 +53,7 @@ function hostOf(url: string): string {
 
 /** An open-tracking URL from a known mailing service. */
 export function isTrackerUrl(url: string): boolean {
-  return TRACKER_PATH.test(url) && TRACKER_HOSTS.test(hostOf(url));
+  return TRACKER_PATH.test(url) && isTrackerHost(hostOf(url));
 }
 
 function tinyNumber(value: string | null): boolean {

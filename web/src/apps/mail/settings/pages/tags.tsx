@@ -57,9 +57,13 @@ export function TagsPage({ accounts }: Readonly<{ accounts: readonly MailAccount
   const save = (next: readonly MailTagDef[]) => saveSetting('mail.tags', next.map((tag, order) => ({ ...tag, order })));
   const update = (keyword: string, patch: Partial<MailTagDef>) => save(list.map((tag) => (tag.keyword === keyword ? { ...tag, ...patch } : tag)));
   const nameTaken = (name: string, except?: string) => list.some((tag) => tag.keyword !== except && tag.name.toLowerCase() === name.trim().toLowerCase());
+  const nameProblem = (text: string, except?: string): string | null => {
+    if (!text.trim()) return t('mail.tags.nameNeeded');
+    return nameTaken(text, except) ? t('mail.tags.nameTaken') : null;
+  };
 
   const add = async () => {
-    const name = await promptDialog({ title: t('mail.tags.newTitle'), label: t('mail.tags.name'), confirmLabel: t('mail.tags.create'), validate: (text) => (!text.trim() ? t('mail.tags.nameNeeded') : nameTaken(text) ? t('mail.tags.nameTaken') : null) });
+    const name = await promptDialog({ title: t('mail.tags.newTitle'), label: t('mail.tags.name'), confirmLabel: t('mail.tags.create'), validate: (text) => nameProblem(text) });
     if (!name) return;
     let keyword = keywordFor(name.trim());
     while (list.some((tag) => tag.keyword === keyword)) keyword = `${keyword}_`;
@@ -68,7 +72,7 @@ export function TagsPage({ accounts }: Readonly<{ accounts: readonly MailAccount
   };
 
   const rename = async (tag: MailTagDef) => {
-    const name = await promptDialog({ title: t('mail.tags.renameTitle'), label: t('mail.tags.name'), value: tag.name, confirmLabel: t('mail.tags.rename'), validate: (text) => (!text.trim() ? t('mail.tags.nameNeeded') : nameTaken(text, tag.keyword) ? t('mail.tags.nameTaken') : null) });
+    const name = await promptDialog({ title: t('mail.tags.renameTitle'), label: t('mail.tags.name'), value: tag.name, confirmLabel: t('mail.tags.rename'), validate: (text) => nameProblem(text, tag.keyword) });
     if (name && name.trim() !== tag.name) await update(tag.keyword, { name: name.trim() });
   };
 

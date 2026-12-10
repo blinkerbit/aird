@@ -115,6 +115,32 @@ export interface RunScope {
   readonly trash: string | null;
 }
 
+/** Where a rule puts mail: the folder it moves to (Trash for Delete), and the folders it copies to. */
+interface Placement {
+  readonly target: string | null;
+  readonly copyTo: readonly string[];
+}
+
+/**
+ * The folder change for one message. Moving sets all its folders at once (the
+ * target and the copies), unless it is only in the target already; copying
+ * alone adds the folders it is not in yet.
+ */
+function folderPatch({ target, copyTo }: Placement, email: Email): Record<string, unknown> {
+  if (!target) return Object.fromEntries(copyTo.filter((box) => !has(email.mailboxIds, box)).map((box) => [`mailboxIds/${box}`, true]));
+  const boxes = Object.keys(email.mailboxIds ?? {});
+  if (boxes.length === 1 && boxes[0] === target) return {};
+  return { mailboxIds: Object.fromEntries([target, ...copyTo].map((box) => [box, true])) };
+}
+
+/** The change a rule makes to one message, leaving out what is so already. */
+function rulePatch(actions: RuleActions, place: Placement, email: Email): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const keyword of Object.keys(actions.addKeywords)) if (!has(email.keywords, keyword)) patch[`keywords/${keyword}`] = true;
+  for (const keyword of Object.keys(actions.removeKeywords)) if (has(email.keywords, keyword)) patch[`keywords/${keyword}`] = null;
+  return Object.assign(patch, folderPatch(place, email));
+}
+
 /**
  * Do what a rule does to mail already here: move, copy, tags, read and
  * starred, delete (to Trash). Forwarding, replies and rejections only happen
@@ -126,24 +152,13 @@ export async function runOnExisting(account: string, rule: MailRule, scope: RunS
   const where: JmapFilter = scope.folder ? { inMailbox: scope.folder } : { inMailboxOtherThan: [...scope.skip] };
   const ids = await allIds(account, { operator: 'AND', conditions: [filter, where] });
   if (!ids.length) return { matched: 0, changed: 0, done: null };
-  const actions: RuleActions = rule.actions;
+  const { actions } = rule;
   const records = await loadRecords<Email>(whereOf(account, 'Email'), ids, MEMBER_PROPS);
+  const place: Placement = { target: actions.discard ? scope.trash : (Object.keys(actions.moveTo)[0] ?? null), copyTo: Object.keys(actions.copyTo) };
   const update = new Map<string, Record<string, unknown>>();
-  const moveTo = Object.keys(actions.moveTo);
-  const copyTo = Object.keys(actions.copyTo);
-  const target = actions.discard ? scope.trash : (moveTo[0] ?? null);
   for (const id of ids) {
     const email = records.get(id);
-    if (!email) continue;
-    const patch: Record<string, unknown> = {};
-    for (const keyword of Object.keys(actions.addKeywords)) if (!has(email.keywords, keyword)) patch[`keywords/${keyword}`] = true;
-    for (const keyword of Object.keys(actions.removeKeywords)) if (has(email.keywords, keyword)) patch[`keywords/${keyword}`] = null;
-    if (target) {
-      const boxes = Object.keys(email.mailboxIds ?? {});
-      if (boxes.length !== 1 || boxes[0] !== target) patch.mailboxIds = Object.fromEntries([target, ...copyTo].map((box) => [box, true]));
-    } else {
-      for (const box of copyTo) if (!has(email.mailboxIds, box)) patch[`mailboxIds/${box}`] = true;
-    }
+    const patch = email ? rulePatch(actions, place, email) : {};
     if (Object.keys(patch).length) update.set(id, patch);
   }
   return { matched: ids.length, changed: update.size, done: update.size ? applyUpdates(account, update, label) : null };
@@ -161,7 +176,10 @@ export async function countMatches(account: string, rules: readonly MailRule[], 
     const chunk = searchable.slice(at, at + 16);
     const calls = chunk.map((rule): [string, Record<string, unknown>] => ['Email/query', { accountId: account, filter: { operator: 'AND', conditions: [ruleFilter(rule.conditions), { inMailboxOtherThan: [...skip] }] }, calculateTotal: true, limit: 0 }]);
     const results = await getEngine().jmap(calls);
-    chunk.forEach((rule, index) => out.set(rule.id, typeof results[index]?.total === 'number' ? (results[index]?.total as number) : null));
+    chunk.forEach((rule, index) => {
+      const total = results[index]?.total;
+      out.set(rule.id, typeof total === 'number' ? total : null);
+    });
   }
   return out;
 }

@@ -109,7 +109,7 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
       <MailLoaders accounts={accounts} />
       <MailDialogs />
       <Panes
-        class="mail-panes"
+        class={noPane && !detail ? 'mail-panes mail-panes-single' : 'mail-panes'}
         aside={sidebar}
         asideLabel={t('mail.sidebar.label')}
         asideOpen={asideOpen}
@@ -117,7 +117,7 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
         list={full ? detail : list}
         detail={full ? null : detail}
         empty={
-          <div class="mail-empty-reader">
+          noPane ? null : <div class="mail-empty-reader">
             <EmptyReader />
             <Button variant="ghost" icon="square-pen" onClick={compose}>
               {t('mail.compose.new')}

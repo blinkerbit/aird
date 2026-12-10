@@ -6,11 +6,11 @@ import { useRef, useState } from 'preact/hooks';
 import { Button, IconButton } from '@kit/button';
 import { confirmDialog, Dialog } from '@kit/dialog';
 import { Check, SearchField, Select, TextField } from '@kit/field';
-import { RichText } from '@kit/rich-text';
 import { EmptyState } from '@kit/states';
 import { toast } from '@kit/toast';
 import { t, useSetting } from '@shell';
 import type { MailAccount } from '../../data/accounts';
+import { htmlToText } from '../../data/bodies';
 import { identitiesByAccount } from '../../data/identities';
 import { ask } from '../../pickers/host';
 import { plural } from '../../i18n';
@@ -169,7 +169,8 @@ export function TemplatesPage(_props: Readonly<{ accounts: readonly MailAccount[
                   {template.category ? <span class="mail-template-category">{template.category}</span> : null}
                 </span>
                 <span class="mail-settings-item-sub">{template.subject || t('mail.templates.noSubject')}</span>
-                <RichText class="mail-template-preview" html={template.html} />
+                {/* Plain text: links inside the button would be invalid HTML. */}
+                <span class="mail-template-preview">{htmlToText(template.html).slice(0, 240)}</span>
               </button>
               <IconButton icon="trash" size="xs" variant="ghost" label={t('mail.templates.deleteNamed', { name: template.name })} onClick={() => remove(template)} />
             </li>

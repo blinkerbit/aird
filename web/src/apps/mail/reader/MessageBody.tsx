@@ -30,12 +30,7 @@ async function inlineImages(account: string, body: Body): Promise<ReadonlyMap<st
     total += part.size;
     try {
       const blob = await getEngine().download(account, part.blobId, part.name ?? 'image', part.type);
-      const url = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error ?? new Error('read failed'));
-        reader.readAsDataURL(blob);
-      });
+      const url = await dataUrlOf(blob);
       if (!url.startsWith('data:image/')) continue;
       if (part.cid) out.set(`cid:${part.cid}`.toLowerCase(), url);
       out.set(inlineCid(index), url);
@@ -65,10 +60,39 @@ function hostOf(url: string): string {
   }
 }
 
+function dataUrlOf(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('read failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+const HOST_CHAR = /[a-z0-9.-]/i;
+
+/**
+ * The site a link's text names when the text starts with one ("example.com/offer",
+ * "https://www.example.com"); null for other text. The last part must have a letter,
+ * so "2.0 release notes" isn't taken for a site.
+ */
+export function siteNamed(text: string): string | null {
+  const rest = text.trim().replace(/^https?:\/\//i, '');
+  let end = 0;
+  while (end < rest.length && HOST_CHAR.test(rest.charAt(end))) end += 1;
+  const labels: string[] = [];
+  for (const label of rest.slice(0, end).toLowerCase().split('.')) {
+    if (!label) break;
+    labels.push(label);
+  }
+  if (labels.length < 2 || !/[a-z]/.test(labels[labels.length - 1] ?? '')) return null;
+  return labels.join('.').replace(/^www\./, '');
+}
+
 /** The link's text claims a different site than the link goes to. */
 export function deceptiveLink(href: string, text: string): string | null {
-  const shown = /([a-z0-9-]+(?:\.[a-z0-9-]+)+)/i.exec(text.trim())?.[1]?.toLowerCase().replace(/^www\./, '');
-  if (!shown || !/^(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(text.trim())) return null;
+  const shown = siteNamed(text);
+  if (!shown) return null;
   const real = hostOf(href);
   if (!real || real === shown || real.endsWith(`.${shown}`) || shown.endsWith(`.${real}`)) return null;
   return real;
@@ -127,7 +151,7 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
     };
   }, [account, emailId, attempt]);
 
-  const source = body ? (plain ? (body.text ? `<div class="aird-plain">${escapeForPlain(body.text)}</div>` : body.html) : body.html) : '';
+  const source = sourceOf(body, plain);
   const first: Cleaned | null = body ? cleanHtml(source, { images: { kind: 'block' }, inline: (ref) => inline.get(ref.toLowerCase()) ?? null }) : null;
 
   useEffect(() => {
@@ -148,27 +172,7 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
 
   return (
     <div class="mail-body">
-      {!showImages && first.blocked > 0 ? (
-        <div class="mail-banner mail-banner-info" role="status">
-          <Icon name="image-off" size={16} />
-          <span class="mail-banner-text">{junk ? t('mail.images.heldJunk') : t('mail.images.held', { count: first.blocked })}</span>
-          <Button size="xs" variant="soft" onClick={props.onShowImages}>
-            {t('mail.images.show')}
-          </Button>
-          {!junk && sender ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => {
-                trustSender(sender);
-                props.onShowImages();
-              }}
-            >
-              {t('mail.images.always', { sender })}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      {!showImages && first.blocked > 0 ? <ImagesHeld count={first.blocked} junk={junk} sender={sender} onShow={props.onShowImages} /> : null}
       {first.trackers > 0 ? (
         <p class="mail-trackers" title={t('mail.images.trackersHint')}>
           <Icon name="shield-check" size={14} /> {t('mail.images.trackers', { count: first.trackers })}
@@ -183,24 +187,68 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
         quoteLabel={t('mail.reader.showQuoted')}
         onHover={props.onHover}
         onDocument={props.onDocument}
-        onLink={(url, text) => {
-          if (url.toLowerCase().startsWith('mailto:')) {
-            const view = mailView.peek();
-            go(view?.route ?? readRoute({}), { compose: composeValue({ mode: 'mailto', account: null, emailId: null, mailto: url }) });
-            return true;
-          }
-          if (url.startsWith(location.origin)) {
-            navigate(url);
-            return true;
-          }
-          if (!/^https?:/i.test(url)) return false;
-          if (deceptiveLink(url, text) || (getSetting<boolean>('mail.link_check') && junk)) {
-            void checkAndOpen(url, text);
-            return true;
-          }
-          return false;
-        }}
+        onLink={(url, text) => openLink(url, text, junk)}
       />
+    </div>
+  );
+}
+
+/** What the frame shows: the HTML, or the plain text when the reader asked for plain text and there is some. */
+function sourceOf(body: Body | null, plain: boolean): string {
+  if (!body) return '';
+  if (plain && body.text) return `<div class="aird-plain">${escapeForPlain(body.text)}</div>`;
+  return body.html;
+}
+
+/**
+ * A click on a link in a message. Mail links open the composer, Aird links open here,
+ * and links that look like a trick (or any link in junk, when link checks are on) get
+ * a check first. Returns true when handled; false lets the browser open it in a new tab.
+ */
+function openLink(url: string, text: string, junk: boolean): boolean {
+  if (url.toLowerCase().startsWith('mailto:')) {
+    const view = mailView.peek();
+    go(view?.route ?? readRoute({}), { compose: composeValue({ mode: 'mailto', account: null, emailId: null, mailto: url }) });
+    return true;
+  }
+  if (url.startsWith(location.origin)) {
+    navigate(url);
+    return true;
+  }
+  if (!/^https?:/i.test(url)) return false;
+  const check = deceptiveLink(url, text) !== null || (junk && getSetting<boolean>('mail.link_check') === true);
+  if (check) void checkAndOpen(url, text);
+  return check;
+}
+
+interface ImagesHeldProps {
+  readonly count: number;
+  readonly junk: boolean;
+  readonly sender: string | null | undefined;
+  readonly onShow: () => void;
+}
+
+/** "Pictures from this sender are hidden" with Show, and Always show for this sender. */
+function ImagesHeld({ count, junk, sender, onShow }: ImagesHeldProps) {
+  return (
+    <div class="mail-banner mail-banner-info" role="status">
+      <Icon name="image-off" size={16} />
+      <span class="mail-banner-text">{junk ? t('mail.images.heldJunk') : t('mail.images.held', { count })}</span>
+      <Button size="xs" variant="soft" onClick={onShow}>
+        {t('mail.images.show')}
+      </Button>
+      {!junk && sender ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            trustSender(sender);
+            onShow();
+          }}
+        >
+          {t('mail.images.always', { sender })}
+        </Button>
+      ) : null}
     </div>
   );
 }

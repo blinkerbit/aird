@@ -7,10 +7,14 @@ import { publishMailboxes } from '../state/context';
 import type { MailAccount } from './accounts';
 import { IdentityLoader } from './identities';
 import { useMailboxes } from './mailboxes';
+import type { Mailbox } from './types';
+
+/** What about a folder shows anywhere: a change in it re-publishes the set. */
+const describe = (box: Mailbox) => [box.id, box.name, box.parentId, box.role, box.unreadEmails, box.totalEmails, box.unreadThreads, box.sortOrder, box.isSubscribed].join(':');
 
 function MailboxLoader({ account }: Readonly<{ account: string }>) {
   const set = useMailboxes(account);
-  const fingerprint = `${set.status}|${set.stale}|${set.list.map((box) => `${box.id}:${box.name}:${box.parentId}:${box.role}:${box.unreadEmails}:${box.totalEmails}:${box.unreadThreads}:${box.sortOrder}:${box.isSubscribed}`).join(',')}`;
+  const fingerprint = [set.status, set.stale, set.list.map(describe).join(',')].join('|');
   useEffect(() => publishMailboxes(set), [fingerprint]);
   return null;
 }

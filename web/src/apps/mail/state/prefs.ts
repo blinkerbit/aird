@@ -10,6 +10,7 @@ import type {
   ArchiveMode,
   DeleteMode,
   Density,
+  HoverStyle,
   ListAction,
   MailTagDef,
   MarkRead,
@@ -20,17 +21,26 @@ import type {
   SortChoice,
   SortLevel,
 } from '../settings/defs';
+import { MAIL_SETTINGS } from '../settings/defs';
+
+const DEFAULTS: ReadonlyMap<string, unknown> = new Map(MAIL_SETTINGS.map((def) => [def.key, def.default]));
+
+/** A Mail setting, or its declared default before the shell has registered Mail's settings. */
+function setting<T>(key: string): T {
+  const value = getSetting<T | undefined>(key);
+  return value === undefined ? (DEFAULTS.get(key) as T) : value;
+}
 
 export function listSettings(): ListSettings {
   return {
-    conversations: getSetting<boolean>('mail.conversations'),
-    sort: getSetting<SortChoice>('mail.sort'),
-    sortLevels: getSetting<readonly SortLevel[]>('mail.sort_levels') ?? [],
-    sortEverywhere: getSetting<boolean>('mail.sort_everywhere'),
-    unreadFirst: getSetting<boolean>('mail.unread_first'),
-    pinnedOnTop: getSetting<boolean>('mail.pinned_on_top'),
-    savedSearches: getSetting<readonly SavedSearch[]>('mail.saved_searches') ?? [],
-    tags: getSetting<readonly MailTagDef[]>('mail.tags') ?? [],
+    conversations: setting<boolean>('mail.conversations'),
+    sort: setting<SortChoice>('mail.sort'),
+    sortLevels: setting<readonly SortLevel[]>('mail.sort_levels') ?? [],
+    sortEverywhere: setting<boolean>('mail.sort_everywhere'),
+    unreadFirst: setting<boolean>('mail.unread_first'),
+    pinnedOnTop: setting<boolean>('mail.pinned_on_top'),
+    savedSearches: setting<readonly SavedSearch[]>('mail.saved_searches') ?? [],
+    tags: setting<readonly MailTagDef[]>('mail.tags') ?? [],
   };
 }
 
@@ -40,6 +50,7 @@ export interface LookPrefs {
   readonly preview: boolean;
   readonly tagTint: boolean;
   readonly hoverActions: readonly ListAction[];
+  readonly hoverStyle: HoverStyle;
   readonly swipeStart: ListAction;
   readonly swipeEnd: ListAction;
   readonly groupByDate: boolean;
@@ -48,15 +59,16 @@ export interface LookPrefs {
 
 export function lookPrefs(): LookPrefs {
   return {
-    density: getSetting<Density>('mail.density'),
-    shape: getSetting<RowShape>('mail.row_shape'),
-    preview: getSetting<boolean>('mail.preview_text'),
-    tagTint: getSetting<boolean>('mail.tag_tint'),
-    hoverActions: getSetting<readonly ListAction[]>('mail.hover_actions') ?? [],
-    swipeStart: getSetting<ListAction>('mail.swipe_start'),
-    swipeEnd: getSetting<ListAction>('mail.swipe_end'),
-    groupByDate: getSetting<boolean>('mail.group_by_date'),
-    panes: getSetting<PaneLayout>('mail.panes'),
+    density: setting<Density>('mail.density'),
+    shape: setting<RowShape>('mail.row_shape'),
+    preview: setting<boolean>('mail.preview_text'),
+    tagTint: setting<boolean>('mail.tag_tint'),
+    hoverActions: setting<readonly ListAction[]>('mail.hover_actions') ?? [],
+    hoverStyle: setting<HoverStyle>('mail.hover_style') === 'floating' ? 'floating' : 'inline',
+    swipeStart: setting<ListAction>('mail.swipe_start'),
+    swipeEnd: setting<ListAction>('mail.swipe_end'),
+    groupByDate: setting<boolean>('mail.group_by_date'),
+    panes: setting<PaneLayout>('mail.panes'),
   };
 }
 
@@ -71,12 +83,12 @@ export interface ActPrefs {
 
 export function actPrefs(): ActPrefs {
   return {
-    markRead: getSetting<MarkRead>('mail.mark_read'),
-    after: getSetting<AfterAction>('mail.after_action'),
-    deleteMode: getSetting<DeleteMode>('mail.delete_mode'),
-    archiveMode: getSetting<ArchiveMode>('mail.archive_mode'),
-    remoteImages: getSetting<RemoteImages>('mail.remote_images'),
-    undoSendS: getSetting<number>('mail.undo_send') ?? 10,
+    markRead: setting<MarkRead>('mail.mark_read'),
+    after: setting<AfterAction>('mail.after_action'),
+    deleteMode: setting<DeleteMode>('mail.delete_mode'),
+    archiveMode: setting<ArchiveMode>('mail.archive_mode'),
+    remoteImages: setting<RemoteImages>('mail.remote_images'),
+    undoSendS: setting<number>('mail.undo_send') ?? 10,
   };
 }
 

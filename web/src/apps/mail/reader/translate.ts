@@ -72,8 +72,9 @@ export async function translateDocument(doc: Document, target = currentLanguage(
     for (const node of nodes) {
       const text = node.textContent ?? '';
       saved.set(node, text);
-      const lead = /^\s*/.exec(text)?.[0] ?? '';
-      const tail = /\s*$/.exec(text)?.[0] ?? '';
+      // The spaces around the text stay as they were.
+      const lead = text.slice(0, text.length - text.trimStart().length);
+      const tail = text.slice(text.trimEnd().length);
       node.textContent = `${lead}${await translator.translate(text.trim())}${tail}`;
     }
   } finally {

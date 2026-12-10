@@ -38,6 +38,14 @@ function recentMatches(text: string): Suggestion[] {
     .map((item) => ({ ...item, source: 'recent' }));
 }
 
+/** Recent people first, then matches from people search; nobody twice, nobody already added. */
+function mergeSuggestions(recent: readonly Suggestion[], contacts: readonly Suggestion[], chosen: readonly Recipient[]): Suggestion[] {
+  const lower = (item: { email: string }) => item.email.toLowerCase();
+  const added = new Set(chosen.map(lower));
+  const seen = new Set([...recent.map(lower), ...added]);
+  return [...recent.filter((item) => !added.has(lower(item))), ...contacts.filter((item) => !seen.has(lower(item)))].slice(0, LIMIT);
+}
+
 export interface RecipientsProps {
   readonly label: string;
   readonly value: readonly Recipient[];
@@ -71,9 +79,7 @@ export function Recipients({ label, value, onChange, ownDomains, autoFocus, trai
       const recent = recentMatches(query);
       setSuggestions(recent);
       void peopleMatches(query, controller.signal).then((contacts) => {
-        if (controller.signal.aborted) return;
-        const seen = new Set([...recent.map((item) => item.email.toLowerCase()), ...value.map((item) => item.email.toLowerCase())]);
-        setSuggestions([...recent.filter((item) => !value.some((chosen) => chosen.email.toLowerCase() === item.email.toLowerCase())), ...contacts.filter((item) => !seen.has(item.email.toLowerCase()))].slice(0, LIMIT));
+        if (!controller.signal.aborted) setSuggestions(mergeSuggestions(recent, contacts, value));
       });
     }, 120);
     return () => {

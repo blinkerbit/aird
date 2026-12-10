@@ -55,10 +55,27 @@ export function frameCsp(origin: string): string {
   ].join('; ');
 }
 
+const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+const SYSTEM_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+/** The font the reader forces on the message, if any: fixed width, or the app's own. */
+function forcedFont(look: FrameLook): string | null {
+  if (look.mono) return MONO_FONT;
+  return look.myFont ? SYSTEM_FONT : null;
+}
+
+/** Whether the app around the message uses a dark theme. */
+function pageIsDark(): boolean {
+  return typeof document !== 'undefined' && getComputedStyle(document.documentElement).colorScheme.includes('dark');
+}
+
 function baseCss(look: FrameLook): string {
-  const text = cssToken('--color-base-content') || 'CanvasText';
-  const link = cssToken('--color-primary') || 'LinkText';
-  const font = look.myFont || look.mono ? (look.mono ? 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' : 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif') : null;
+  // A light message in a dark app keeps the light page's own colours: the
+  // theme's light text would be unreadable on it.
+  const themed = look.dark || !pageIsDark();
+  const text = (themed && cssToken('--color-base-content')) || 'CanvasText';
+  const link = (themed && cssToken('--color-primary')) || 'LinkText';
+  const font = forcedFont(look);
   return `
 html { color-scheme: light; ${look.textSize !== 100 ? `font-size: ${look.textSize}%;` : ''} }
 body { margin: 0; padding: 4px 2px 12px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; line-height: 1.5; color: ${text}; overflow-wrap: anywhere; word-break: normal; }
@@ -153,23 +170,35 @@ export function recolour(doc: Document, win: Window): void {
     const el = all[index];
     if (!el || el.tagName === 'IMG') continue;
     const style = win.getComputedStyle(el);
-    const bg = parseRgb(style.backgroundColor);
-    if (bg && bg[3] > 0.05) {
-      const [h, s, l] = toHsl(bg[0], bg[1], bg[2]);
-      if (l > 0.45) el.style.setProperty('background-color', hsl(h, s * 0.6, 0.1 + (1 - l) * 0.35, bg[3]), 'important');
-    }
-    if (el.getAttribute('bgcolor')) el.removeAttribute('bgcolor');
-    const fg = parseRgb(style.color);
-    if (fg) {
-      const [h, s, l] = toHsl(fg[0], fg[1], fg[2]);
-      if (l < 0.6) el.style.setProperty('color', hsl(h, Math.min(s, 0.8), 0.92 - l * 0.35, fg[3]), 'important');
-    }
-    const border = parseRgb(style.borderTopColor);
-    if (border && style.borderTopStyle !== 'none') {
-      const [h, s, l] = toHsl(border[0], border[1], border[2]);
-      if (l > 0.6) el.style.setProperty('border-color', hsl(h, s * 0.5, 0.3, border[3]), 'important');
-    }
+    darkBackground(el, style.backgroundColor);
+    el.removeAttribute('bgcolor');
+    lightText(el, style.color);
+    dimBorder(el, style);
   }
+}
+
+/** Light backgrounds go dark. */
+function darkBackground(el: HTMLElement, value: string): void {
+  const bg = parseRgb(value);
+  if (!bg || bg[3] <= 0.05) return;
+  const [h, s, l] = toHsl(bg[0], bg[1], bg[2]);
+  if (l > 0.45) el.style.setProperty('background-color', hsl(h, s * 0.6, 0.1 + (1 - l) * 0.35, bg[3]), 'important');
+}
+
+/** Dark text goes light. */
+function lightText(el: HTMLElement, value: string): void {
+  const fg = parseRgb(value);
+  if (!fg) return;
+  const [h, s, l] = toHsl(fg[0], fg[1], fg[2]);
+  if (l < 0.6) el.style.setProperty('color', hsl(h, Math.min(s, 0.8), 0.92 - l * 0.35, fg[3]), 'important');
+}
+
+/** Light borders go dim. */
+function dimBorder(el: HTMLElement, style: CSSStyleDeclaration): void {
+  const border = parseRgb(style.borderTopColor);
+  if (!border || style.borderTopStyle === 'none') return;
+  const [h, s, l] = toHsl(border[0], border[1], border[2]);
+  if (l > 0.6) el.style.setProperty('border-color', hsl(h, s * 0.5, 0.3, border[3]), 'important');
 }
 
 function anchorOf(target: EventTarget | null): HTMLAnchorElement | null {
@@ -200,7 +229,9 @@ export function MessageFrame(props: Readonly<FrameProps>) {
         const room = el.clientWidth;
         if (wide > room + 4 && room > 0) doc.documentElement.style.zoom = String(Math.max(0.45, room / wide));
       }
-      el.style.height = `${Math.ceil(doc.documentElement.scrollHeight) + 2}px`;
+      // The html element's own box: the content's height (margins and zoom
+      // included), not the frame's viewport, so the frame can also shrink.
+      el.style.height = `${Math.ceil(doc.documentElement.getBoundingClientRect().height)}px`;
     };
     const onLoad = () => {
       const doc = el.contentDocument;
@@ -209,8 +240,9 @@ export function MessageFrame(props: Readonly<FrameProps>) {
       if (latest.current.look.dark) recolour(doc, win);
       el.style.visibility = 'visible';
       size();
+      // Watch the content, never the frame itself: sizing the frame would call this again.
       observer = new ResizeObserver(() => size());
-      observer.observe(el);
+      observer.observe(doc.documentElement);
       if (doc.body) observer.observe(doc.body);
       doc.addEventListener('toggle', size, true);
       doc.querySelectorAll('img').forEach((img) => img.addEventListener('load', size, { once: true }));

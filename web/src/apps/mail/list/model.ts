@@ -146,7 +146,9 @@ export function buildItems(slots: readonly Slot[], options: BuildOptions): ListI
     pushHoles(builder.items, -1, rows.length, holes);
     return builder.items;
   }
-  const sectioned = slots.some((slot) => slot.section && slot.section !== 'rest');
+  // Section headers only when a Pinned or Unread section has mail: on its own,
+  // "Everything else" is just the list.
+  const sectioned = slots.some((slot) => slot.section && slot.section !== 'rest' && (slot.total ?? slot.ids.length) > 0);
   slots.forEach((slot, index) => {
     const { rows, holes } = loadedPrefix(slot, index);
     let sectionKey: string | null = null;
@@ -182,5 +184,7 @@ export function findCode(subject: string, preview: string, receivedAt: number | 
     if (value.length === 4 && /^(?:19|20)\d\d$/.test(value)) continue;
     candidates.push(value);
   }
-  return candidates.sort((a, b) => Math.abs(a.length - 6) - Math.abs(b.length - 6))[0] ?? null;
+  // The one nearest six digits long wins; of equals, the first (the sort is stable).
+  candidates.sort((a, b) => Math.abs(a.length - 6) - Math.abs(b.length - 6));
+  return candidates[0] ?? null;
 }

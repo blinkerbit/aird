@@ -10,6 +10,7 @@ import { Dialog } from '@kit/dialog';
 import { Check, Select } from '@kit/field';
 import { toast } from '@kit/toast';
 import { formatInstant } from '@lib/time';
+import { readStored, removeStored, writeStored } from '@lib/storage';
 import { getSetting, t, workerUrl } from '@shell';
 import type { MailAccount } from '../../data/accounts';
 import { allIds } from '../../data/folders';
@@ -57,21 +58,20 @@ async function ioJob<T>(message: Record<string, unknown>, transfer: Transferable
 
 const fileKey = (file: File) => `${PROGRESS_KEY}${file.name}:${file.size}:${file.lastModified}`;
 
+/** How far an earlier import of this file got (0: from the start). Private windows can't remember: it starts over. */
 function readProgress(file: File): number {
-  try {
-    return Number(localStorage.getItem(fileKey(file)) ?? 0) || 0;
-  } catch {
-    return 0;
-  }
+  return readStored<number>(fileKey(file)) ?? 0;
 }
 
 function writeProgress(file: File, done: number | null): void {
-  try {
-    if (done === null) localStorage.removeItem(fileKey(file));
-    else localStorage.setItem(fileKey(file), String(done));
-  } catch {
-    // Private windows: the import still runs, it just can't resume.
-  }
+  if (done === null) removeStored(fileKey(file));
+  else writeStored(fileKey(file), done);
+}
+
+function progressLine(progress: Progress): string {
+  if (progress.waitingUntil) return t('mail.io.waiting', { time: formatInstant(progress.waitingUntil, { timeStyle: 'short' }) });
+  if (progress.total) return t('mail.io.progress', { done: progress.done, total: progress.total, name: progress.label });
+  return progress.label;
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -114,41 +114,58 @@ async function folderFor(account: string, set: MailboxSet | undefined, path: str
   return parent ?? fallback;
 }
 
-async function importMessages(account: string, set: MailboxSet | undefined, file: File, messages: readonly MailFileMessage[], target: string, keepFlags: boolean, signal: AbortSignal, onProgress: (progress: Progress) => void): Promise<number> {
-  const engine = getEngine();
-  const made = new Map<string, string>();
-  let done = readProgress(file);
-  const total = messages.length;
-  while (done < total) {
-    const batch = messages.slice(done, done + IMPORT_BATCH);
-    const emails: Record<string, Record<string, unknown>> = {};
-    for (const [index, message] of batch.entries()) {
-      signal.throwIfAborted();
-      let uploaded: { blobId: string } | null = null;
-      while (!uploaded) {
-        try {
-          uploaded = await engine.upload(account, new Blob([message.bytes as BlobPart], { type: 'message/rfc822' }), { signal });
-        } catch (error) {
-          if (!isEngineError(error) || error.code !== 'rate_limited') throw error;
-          // The server's hourly upload limit: wait it out, then carry on.
-          const wait = Math.max(30_000, (error.retryAfter ?? 60) * 1000);
-          onProgress({ label: file.name, done: done + index, total, waitingUntil: Date.now() + wait });
-          await sleep(wait, signal);
-        }
-      }
-      const keywords = Object.fromEntries([IMPORTED, ...(keepFlags ? message.keywords : ['$seen'])].map((keyword) => [keyword, true]));
-      const box = await folderFor(account, set, message.folder, target, made);
-      emails[String(index)] = { blobId: uploaded.blobId, mailboxIds: { [box]: true }, keywords };
-      onProgress({ label: file.name, done: done + index + 1, total });
+/** Upload one message, waiting out the server's hourly upload limit when it's reached. */
+async function uploadMessage(account: string, bytes: MailFileMessage['bytes'], signal: AbortSignal, onWait: (until: number) => void): Promise<string> {
+  for (;;) {
+    try {
+      return (await getEngine().upload(account, new Blob([bytes as BlobPart], { type: 'message/rfc822' }), { signal })).blobId;
+    } catch (error) {
+      if (!isEngineError(error) || error.code !== 'rate_limited') throw error;
+      const wait = Math.max(30_000, (error.retryAfter ?? 60) * 1000);
+      onWait(Date.now() + wait);
+      await sleep(wait, signal);
     }
-    const [result] = await engine.jmap([['Email/import', { accountId: account, emails }]]);
-    const failed = Object.keys((result?.notCreated as Record<string, unknown> | undefined) ?? {}).length;
-    if (failed === batch.length) throw new Error('refused');
-    done += batch.length;
-    writeProgress(file, done);
+  }
+}
+
+interface ImportRun {
+  readonly account: string;
+  readonly set: MailboxSet | undefined;
+  readonly file: File;
+  readonly target: string;
+  readonly keepFlags: boolean;
+  readonly signal: AbortSignal;
+  readonly total: number;
+  /** Folders made for this file so far, by lower-case path. */
+  readonly made: Map<string, string>;
+  readonly onProgress: (progress: Progress) => void;
+}
+
+/** Upload one batch and import it; `before` is how many messages came ahead of it. */
+async function importBatch(run: ImportRun, batch: readonly MailFileMessage[], before: number): Promise<void> {
+  const emails: Record<string, Record<string, unknown>> = {};
+  for (const [index, message] of batch.entries()) {
+    run.signal.throwIfAborted();
+    const blobId = await uploadMessage(run.account, message.bytes, run.signal, (until) => run.onProgress({ label: run.file.name, done: before + index, total: run.total, waitingUntil: until }));
+    const keywords = Object.fromEntries([IMPORTED, ...(run.keepFlags ? message.keywords : ['$seen'])].map((keyword) => [keyword, true]));
+    const box = await folderFor(run.account, run.set, message.folder, run.target, run.made);
+    emails[String(index)] = { blobId, mailboxIds: { [box]: true }, keywords };
+    run.onProgress({ label: run.file.name, done: before + index + 1, total: run.total });
+  }
+  const [result] = await getEngine().jmap([['Email/import', { accountId: run.account, emails }]]);
+  const failed = Object.keys((result?.notCreated as Record<string, unknown> | undefined) ?? {}).length;
+  if (failed === batch.length) throw new Error('refused');
+}
+
+/** Import a file's messages in batches. It remembers how far it got, so a stopped import carries on from there. */
+async function importMessages(account: string, set: MailboxSet | undefined, file: File, messages: readonly MailFileMessage[], target: string, keepFlags: boolean, signal: AbortSignal, onProgress: (progress: Progress) => void): Promise<number> {
+  const run: ImportRun = { account, set, file, target, keepFlags, signal, onProgress, total: messages.length, made: new Map() };
+  for (let done = readProgress(file); done < run.total; done += IMPORT_BATCH) {
+    await importBatch(run, messages.slice(done, done + IMPORT_BATCH), done);
+    writeProgress(file, Math.min(done + IMPORT_BATCH, run.total));
   }
   writeProgress(file, null);
-  return total;
+  return run.total;
 }
 
 function OpenedMessage({ account, id, title, onDone }: Readonly<{ account: string; id: string; title: string; onDone: (value: null) => void }>) {
@@ -236,7 +253,7 @@ function ImportGroup({ account, set }: Readonly<{ account: string; set: MailboxS
       {progress ? (
         <div class="mail-io-progress" role="status" aria-live="polite">
           <progress max={progress.total || undefined} value={progress.total ? progress.done : undefined} aria-label={progress.label} />
-          <span>{progress.waitingUntil ? t('mail.io.waiting', { time: formatInstant(progress.waitingUntil, { timeStyle: 'short' }) }) : progress.total ? t('mail.io.progress', { done: progress.done, total: progress.total, name: progress.label }) : progress.label}</span>
+          <span>{progressLine(progress)}</span>
           <Button size="sm" variant="ghost" onClick={() => abort.current?.abort()}>
             {t('mail.io.stop')}
           </Button>

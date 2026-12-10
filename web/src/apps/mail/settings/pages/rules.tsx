@@ -17,7 +17,7 @@ import type { MailAccount } from '../../data/accounts';
 import { mailboxName, mailboxPath, type MailboxSet } from '../../data/mailboxes';
 import { activeClientScript, countMatches, deleteRules, readRules, reorderRules, rulesByAccount, runOnExisting, saveRule, scriptText, type ClientScript } from '../../data/rules';
 import { importSieve } from '../../data/sieve';
-import { compileRule, ruleText, type MailRule, type RuleActions } from '../../query/rules';
+import { compileRule, EMPTY_ACTIONS, EMPTY_CONDITIONS, ruleText, type MailRule, type RuleActions } from '../../query/rules';
 import { ask } from '../../pickers/host';
 import { mailboxSets } from '../../state/context';
 import { plural } from '../../i18n';
@@ -25,6 +25,19 @@ import type { MailTagDef } from '../defs';
 import { keywordFor } from '../../pickers/TagPicker';
 import { blankRule, folderChoices, RuleEditor, ruleContext, type EditorResult, type RuleInput, type Suggestion } from '../RuleEditor';
 import { SettingsGroup } from '../rows';
+
+/** "Mark as read", "Star" or "Tag Bills". */
+function keywordAction(keyword: string, tags: readonly MailTagDef[]): string {
+  if (keyword === '$seen') return t('mail.rules.does.read');
+  if (keyword === '$flagged') return t('mail.rules.does.star');
+  return t('mail.rules.does.tag', { tag: tags.find((tag) => tag.keyword === keyword)?.name ?? keyword });
+}
+
+function forwardAction(redirect: RuleActions['redirect']): string | null {
+  const to = Object.keys(redirect?.addresses ?? {});
+  if (!to.length) return null;
+  return t(redirect?.keepCopy ? 'mail.rules.does.forwardCopy' : 'mail.rules.does.forward', { to: to.join(', ') });
+}
 
 /** What a rule does, in a few words each. */
 export function describeActions(actions: RuleActions, set: MailboxSet | undefined): string[] {
@@ -34,14 +47,10 @@ export function describeActions(actions: RuleActions, set: MailboxSet | undefine
   const trash = set?.byRole.get('trash')?.id;
   for (const id of Object.keys(actions.moveTo)) out.push(id === trash ? t('mail.rules.does.trash') : t('mail.rules.does.move', { folder: folder(id) }));
   for (const id of Object.keys(actions.copyTo)) out.push(t('mail.rules.does.copy', { folder: folder(id) }));
-  for (const keyword of Object.keys(actions.addKeywords)) {
-    if (keyword === '$seen') out.push(t('mail.rules.does.read'));
-    else if (keyword === '$flagged') out.push(t('mail.rules.does.star'));
-    else out.push(t('mail.rules.does.tag', { tag: tags.find((tag) => tag.keyword === keyword)?.name ?? keyword }));
-  }
+  for (const keyword of Object.keys(actions.addKeywords)) out.push(keywordAction(keyword, tags));
   if (actions.setImportance) out.push(t(`mail.rules.does.importance.${actions.setImportance}`));
-  const forward = Object.keys(actions.redirect?.addresses ?? {});
-  if (forward.length) out.push(t(actions.redirect?.keepCopy ? 'mail.rules.does.forwardCopy' : 'mail.rules.does.forward', { to: forward.join(', ') }));
+  const forward = forwardAction(actions.redirect);
+  if (forward) out.push(forward);
   if (actions.reply) out.push(t('mail.rules.does.reply'));
   if (actions.discard) out.push(t('mail.rules.does.discard'));
   if (actions.reject) out.push(t('mail.rules.does.reject'));
@@ -94,6 +103,16 @@ interface ExportFile {
   readonly rules: readonly (Omit<MailRule, 'id' | 'position'> & { readonly folders: Readonly<Record<string, string>> })[];
 }
 
+/** A saved rule as something to save again (a new rule: the server gives it a new id). */
+const inputOf = (rule: MailRule): RuleInput => ({ name: rule.name, isEnabled: rule.isEnabled, position: rule.position, conditions: rule.conditions, actions: rule.actions });
+
+/** The id in a List-Id header: "Weekly news <news.example.com>" gives "news.example.com". */
+function listIdOf(header: string): string {
+  const open = header.lastIndexOf('<');
+  const close = header.indexOf('>', open + 1);
+  return open >= 0 && close > open + 1 ? header.slice(open + 1, close) : header;
+}
+
 function exportRules(rules: readonly MailRule[], set: MailboxSet | undefined): void {
   const pathOf = (id: string) => {
     const box = set?.byId.get(id);
@@ -115,10 +134,20 @@ function exportRules(rules: readonly MailRule[], set: MailboxSet | undefined): v
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+type FileRule = ExportFile['rules'][number];
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The rules in an export file. The file comes from anywhere: entries that aren't rules are left out. */
+function fileRules(text: string): FileRule[] {
+  const file: unknown = JSON.parse(text);
+  if (!isObject(file) || file.kind !== 'aird.mail.rules' || !Array.isArray(file.rules)) throw new Error('format');
+  return (file.rules as unknown[]).filter((rule): rule is FileRule => isObject(rule) && isObject(rule.conditions) && isObject(rule.actions));
+}
+
 /** Rules from an export file, with folders matched by path in this account; unknown folders are dropped. */
 function rulesFromFile(text: string, set: MailboxSet | undefined, start: number): { rules: RuleInput[]; missing: string[] } {
-  const file = JSON.parse(text) as Partial<ExportFile>;
-  if (file.kind !== 'aird.mail.rules' || !Array.isArray(file.rules)) throw new Error('format');
+  const entries = fileRules(text);
   const byPath = new Map((set?.list ?? []).map((box) => [mailboxPath(box, set?.byId ?? new Map()).toLowerCase(), box.id]));
   const missing: string[] = [];
   const mapBoxes = (boxes: Readonly<Record<string, true>>, folders: Readonly<Record<string, string>>) => {
@@ -131,13 +160,17 @@ function rulesFromFile(text: string, set: MailboxSet | undefined, start: number)
     }
     return out;
   };
-  const rules = file.rules.map((rule, index): RuleInput => ({
-    name: String(rule.name ?? ''),
-    isEnabled: rule.isEnabled !== false,
-    position: start + index,
-    conditions: rule.conditions,
-    actions: { ...rule.actions, moveTo: mapBoxes(rule.actions.moveTo ?? {}, rule.folders ?? {}), copyTo: mapBoxes(rule.actions.copyTo ?? {}, rule.folders ?? {}) },
-  }));
+  const rules = entries.map((rule, index): RuleInput => {
+    const folders = isObject(rule.folders) ? rule.folders : {};
+    const actions: RuleActions = { ...EMPTY_ACTIONS, ...rule.actions };
+    return {
+      name: typeof rule.name === 'string' ? rule.name : '',
+      isEnabled: rule.isEnabled !== false,
+      position: start + index,
+      conditions: { ...EMPTY_CONDITIONS, ...rule.conditions },
+      actions: { ...actions, moveTo: mapBoxes(actions.moveTo, folders), copyTo: mapBoxes(actions.copyTo, folders) },
+    };
+  });
   return { rules, missing };
 }
 
@@ -248,6 +281,12 @@ function RunDialog({ rule, set, onDone }: Readonly<{ rule: MailRule; set: Mailbo
   );
 }
 
+/** A rule's match count for the list: nothing yet, unknown (it can't be searched for), or the number. */
+function countLabel(count: number | null | undefined): string {
+  if (count === undefined) return '';
+  return count === null ? t('mail.rules.countUnknown') : plural('mail.rules.matchCountShort', count);
+}
+
 function announceRun(result: { matched: number; changed: number; done: { undo: () => void } | null }, name: string): void {
   if (!result.changed) {
     toast({ message: result.matched ? t('mail.rules.ranNothingToDo', { name }) : t('mail.rules.ranNoMatch', { name }), tone: 'info' });
@@ -275,11 +314,23 @@ async function quickSuggestions(like: string): Promise<{ account: string; sugges
   }
   const list = email['header:List-Id:asText']?.trim();
   if (list) {
-    const id2 = /<([^>]+)>/.exec(list)?.[1] ?? list;
+    const id2 = listIdOf(list);
     out.push({ label: t('mail.rules.likeList', { list: id2 }), query: `list:"${id2}"`, name: t('mail.rules.likeListName', { list: id2 }) });
   }
   if (email.subject?.trim()) out.push({ label: t('mail.rules.likeSubject', { subject: email.subject.trim() }), query: `subject:"${email.subject.trim().replaceAll('"', '')}"`, name: email.subject.trim() });
   return { account, suggestions: out };
+}
+
+/** A rule row's classes: dragged, switched off, or where a dragged rule would land (before or after it). */
+function ruleRowClass(rule: MailRule, index: number, rules: readonly MailRule[], dragging: string | null, over: string | null): string {
+  const classes = ['mail-rule-row'];
+  if (dragging === rule.id) classes.push('is-dragging');
+  if (!rule.isEnabled) classes.push('is-off');
+  if (dragging && over === rule.id && dragging !== rule.id) {
+    const from = rules.findIndex((item) => item.id === dragging);
+    classes.push(from > index ? 'is-drop-before' : 'is-drop-after');
+  }
+  return classes.join(' ');
 }
 
 export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly MailAccount[]; query: Readonly<Record<string, string>> }>) {
@@ -289,6 +340,7 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
   const [script, setScript] = useState<ClientScript | null>(null);
   const [counts, setCounts] = useState<ReadonlyMap<string, number | null>>(new Map());
   const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const rules = rulesByAccount.value.get(account) ?? [];
   const set = mailboxSets.value.get(account);
@@ -353,8 +405,7 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
         message: t('mail.rules.deleted', { name: rule.name }),
         tone: 'success',
         undo: () => {
-          const { id: _id, ...rest } = rule;
-          void saveRule(account, rest).then(() => recount(rulesByAccount.peek().get(account) ?? []));
+          void saveRule(account, inputOf(rule)).then(() => recount(rulesByAccount.peek().get(account) ?? []));
         },
       });
     } catch {
@@ -503,20 +554,29 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
               return (
                 <li
                   key={rule.id}
-                  class={`mail-rule-row${dragging === rule.id ? ' is-dragging' : ''}${rule.isEnabled ? '' : ' is-off'}`}
+                  class={ruleRowClass(rule, index, rules, dragging, over)}
                   draggable={!readOnly}
                   onDragStart={(event) => {
                     setDragging(rule.id);
                     event.dataTransfer?.setData('text/plain', rule.id);
                   }}
-                  onDragEnd={() => setDragging(null)}
+                  onDragEnd={() => {
+                    setDragging(null);
+                    setOver(null);
+                  }}
                   onDragOver={(event) => {
-                    if (dragging) event.preventDefault();
+                    if (!dragging) return;
+                    event.preventDefault();
+                    if (over !== rule.id) setOver(rule.id);
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now === rule.id ? null : now));
                   }}
                   onDrop={(event) => {
                     event.preventDefault();
                     const from = rules.findIndex((item) => item.id === dragging);
                     setDragging(null);
+                    setOver(null);
                     void move(from, index);
                   }}
                 >
@@ -532,7 +592,7 @@ export function RulesPage({ accounts, query }: Readonly<{ accounts: readonly Mai
                     <span class="mail-rule-does">{describeActions(rule.actions, set).join(' · ')}</span>
                   </button>
                   <span class="mail-rule-count" title={t('mail.rules.countHint')}>
-                    {count === undefined ? '' : count === null ? t('mail.rules.countUnknown') : plural('mail.rules.matchCountShort', count)}
+                    {countLabel(count)}
                   </span>
                   <span class="mail-rule-move">
                     <IconButton icon="chevron-up" label={t('mail.rules.moveUp', { name: rule.name })} size="xs" variant="ghost" disabled={readOnly || index === 0} onClick={() => move(index, index - 1)} />

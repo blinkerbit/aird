@@ -22,7 +22,6 @@ import { go, place, readRoute, routeUrl, type MailRoute } from './state/route';
 import { composeValue, type ComposeMode } from './state/compose-route';
 import { actPrefs } from './state/prefs';
 import { membersOf } from './list/threads';
-import { addressLabel } from './list/MailRow';
 import { ask } from './pickers/host';
 import { FolderPicker } from './pickers/FolderPicker';
 import { TagPicker, type TriState } from './pickers/TagPicker';
@@ -312,7 +311,7 @@ async function tag(ctx: ActionContext): Promise<ActionResult | void> {
   const start = new Map<string, TriState>();
   for (const item of tags) {
     const on = list.filter((ref) => shownEmails(ref).some((email) => has(email.keywords, item.keyword))).length;
-    start.set(item.keyword, on === 0 ? 'off' : on === list.length ? 'on' : 'some');
+    start.set(item.keyword, triState(on, list.length));
   }
   const changes = await ask<Readonly<Record<string, boolean>>>((done) => <TagPicker start={start} onDone={done} />);
   if (!changes || !Object.keys(changes).length) return undefined;
@@ -340,6 +339,48 @@ async function cancelTimers(ids: readonly string[]): Promise<void> {
   await Promise.all(ids.map((id) => getEngine().http.del(`/api/timers/${encodeURIComponent(id)}`).catch(() => undefined)));
 }
 
+/** How many of the chosen messages carry something: none, all or some. */
+function triState(on: number, total: number): TriState {
+  if (on === 0) return 'off';
+  return on === total ? 'on' : 'some';
+}
+
+interface SnoozeScope {
+  readonly account: string;
+  readonly snoozed: string;
+  readonly from: string | null;
+  readonly ids: readonly string[];
+}
+
+/** Move one scope's mail to Snoozed (and out of where it was); returns what was done. */
+async function snoozeScope(scope: Scope, label: string, dones: Done[]): Promise<SnoozeScope> {
+  const set = setFor(scope.account);
+  const inbox = set.byRole.get('inbox')?.id ?? null;
+  const snoozed = await special(set, 'snoozed');
+  const from = scope.folder && scope.folder !== snoozed ? scope.folder : inbox;
+  const emails = await messagesFor(scope, scope.folder ? 'folder' : 'all');
+  const update = new Map<string, Record<string, unknown>>();
+  for (const email of emails) {
+    const patch: Record<string, unknown> = { [`mailboxIds/${snoozed}`]: true, 'keywords/$snoozed': true };
+    if (from && from !== snoozed && has(email.mailboxIds, from)) patch[`mailboxIds/${from}`] = null;
+    update.set(email.id, patch);
+  }
+  dones.push(applyUpdates(scope.account, update, label));
+  return { account: scope.account, snoozed, from, ids: emails.map((email) => email.id) };
+}
+
+/** The server's timers that bring snoozed mail back, in batches. */
+async function snoozeTimers(moved: SnoozeScope, at: number, timers: string[]): Promise<void> {
+  for (let start = 0; start < moved.ids.length; start += SNOOZE_BATCH) {
+    const timer = await getEngine().http.post<{ id: string }>('/api/timers', {
+      kind: 'mail.snooze',
+      dueAt: new Date(at).toISOString(),
+      payload: { accountId: moved.account, emailIds: moved.ids.slice(start, start + SNOOZE_BATCH), snoozedMailboxId: moved.snoozed, ...(moved.from ? { returnMailboxId: moved.from } : {}), markUnread: getSetting<boolean>('mail.snooze_unread') ?? true },
+    });
+    timers.push(timer.id);
+  }
+}
+
 async function snooze(ctx: ActionContext): Promise<ActionResult | void> {
   const at = await ask<number>((done) => <WhenPicker title={t('mail.action.snooze')} presets={snoozePresets()} onDone={done} />);
   if (at === null) return undefined;
@@ -349,27 +390,8 @@ async function snooze(ctx: ActionContext): Promise<ActionResult | void> {
   const timers: string[] = [];
   try {
     for (const scope of scopesFor(refs(ctx), view)) {
-      const set = setFor(scope.account);
-      const inbox = set.byRole.get('inbox')?.id ?? null;
-      const snoozed = await special(set, 'snoozed');
-      const from = scope.folder && scope.folder !== snoozed ? scope.folder : inbox;
-      const emails = await messagesFor(scope, scope.folder ? 'folder' : 'all');
-      const update = new Map<string, Record<string, unknown>>();
-      for (const email of emails) {
-        const patch: Record<string, unknown> = { [`mailboxIds/${snoozed}`]: true, 'keywords/$snoozed': true };
-        if (from && from !== snoozed && has(email.mailboxIds, from)) patch[`mailboxIds/${from}`] = null;
-        update.set(email.id, patch);
-      }
-      dones.push(applyUpdates(scope.account, update, label));
-      const ids = emails.map((email) => email.id);
-      for (let start = 0; start < ids.length; start += SNOOZE_BATCH) {
-        const timer = await getEngine().http.post<{ id: string }>('/api/timers', {
-          kind: 'mail.snooze',
-          dueAt: new Date(at).toISOString(),
-          payload: { accountId: scope.account, emailIds: ids.slice(start, start + SNOOZE_BATCH), snoozedMailboxId: snoozed, ...(from ? { returnMailboxId: from } : {}), markUnread: getSetting<boolean>('mail.snooze_unread') ?? true },
-        });
-        timers.push(timer.id);
-      }
+      const moved = await snoozeScope(scope, label, dones);
+      await snoozeTimers(moved, at, timers);
     }
   } catch (error) {
     await combine(dones).undo();
@@ -643,7 +665,10 @@ function roleBox(route: MailRoute, role: string): Partial<MailRoute> | null {
 
 export const MAIL_ACTIONS: readonly ActionDef[] = [
   // Writing
-  { id: 'mail.compose', label: 'mail.action.compose', icon: 'square-pen', shortcut: 'c', group: 'write', when: inMail, run: () => Promise.resolve(openCompose('new', null, null)) },
+  { id: 'mail.compose', label: 'mail.action.compose', icon: 'square-pen', shortcut: 'c', group: 'write', when: inMail, run: () => {
+      openCompose('new', null, null);
+      return Promise.resolve();
+    } },
   { id: 'mail.reply', label: 'mail.action.reply', icon: 'reply', shortcut: 'r', group: 'write', when: oneMail, run: (ctx) => composeFor(ctx, 'reply') },
   { id: 'mail.replyAll', label: 'mail.action.replyAll', icon: 'reply-all', shortcut: 'a', group: 'write', when: oneMail, run: (ctx) => composeFor(ctx, 'replyAll') },
   { id: 'mail.forward', label: 'mail.action.forward', icon: 'forward', shortcut: 'f', group: 'write', when: oneMail, run: (ctx) => composeFor(ctx, 'forward') },

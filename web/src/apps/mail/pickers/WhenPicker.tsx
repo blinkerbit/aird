@@ -72,7 +72,7 @@ export function WhenPicker({ title, presets, onDone }: Readonly<{ title: string;
               <button type="button" class="mail-picker-item w-full" onClick={() => onDone(preset.at)}>
                 <Icon name="clock" size={16} />
                 <span class="flex-1 text-start">{preset.label}</span>
-                <span class="opacity-70 text-sm">{formatInstant(preset.at, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+                <span class="text-sm text-fg-muted">{formatInstant(preset.at, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
               </button>
             </li>
           ))}

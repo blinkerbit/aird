@@ -151,6 +151,19 @@ export interface SidebarProps {
   readonly onPicked?: () => void;
 }
 
+/** Ask for a name and make a top-level folder. */
+async function newFolder(account: string): Promise<void> {
+  const value = await promptDialog({ title: t('mail.folder.new'), label: t('mail.folder.name'), confirmLabel: t('mail.folder.create') });
+  const name = value?.trim();
+  if (!name) return;
+  try {
+    await createFolder(account, name, null, t('mail.folder.created', { name })).done;
+    toast({ message: t('mail.folder.created', { name }), tone: 'success' });
+  } catch {
+    toast({ message: t('mail.folder.createFailed', { name }), tone: 'error' });
+  }
+}
+
 export function Sidebar({ route, accounts, sets, onCompose, onPicked }: Readonly<SidebarProps>) {
   const prefs = sidebarPrefs();
   const settings = listSettings();
@@ -415,13 +428,7 @@ export function Sidebar({ route, accounts, sets, onCompose, onPicked }: Readonly
           <button
             type="button"
             class="mail-nav-link mail-nav-quiet"
-            onClick={async () => {
-              const value = await promptDialog({ title: t('mail.folder.new'), label: t('mail.folder.name'), confirmLabel: t('mail.folder.create') });
-              if (!value?.trim()) return;
-              const done = createFolder(current ?? primary.id, value.trim(), null, t('mail.folder.created', { name: value.trim() }));
-              await done.done;
-              toast({ message: t('mail.folder.created', { name: value.trim() }), tone: 'success' });
-            }}
+            onClick={() => void newFolder(current ?? primary.id)}
           >
             <Icon name="folder-plus" size={18} />
             <span class="mail-nav-label">{t('mail.folder.new')}</span>
