@@ -50,6 +50,9 @@ def write_manifest(tmp_path, sections):
         "entries": {
             "app": {"js": "app-X.js", "preload": ["chunks/c-1.js"], "css": "app-1.css"},
             "worker": {"js": "worker-Y.js", "preload": []},
+            "worker-mail-io": {"js": "worker-mail-io-Z.js", "preload": ["chunks/c-1.js"]},
+            "worker-Not a name": {"js": "worker-x.js", "preload": []},
+            "worker-calendar-ics": {"preload": []},
         },
         "sections": sections,
         "files": [],
@@ -78,6 +81,8 @@ def build(tmp_path):
 def test_build_is_read_from_the_manifest(build):
     assert build.id == "b123"
     assert build.app_js == "app-X.js" and build.worker_js == "worker-Y.js"
+    # Section workers: well-formed names with a file only.
+    assert build.workers == (("mail-io", "worker-mail-io-Z.js"),)
     assert build.section_for("/mail/abc").id == "mail"
     assert build.section_for("/files/docs/a.txt").id == "files"
     assert build.section_for("/nothing") is None
@@ -215,6 +220,8 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         body = response.body.decode()
         assert 'id="app"' in body and 'data-user="ana"' in body
         assert 'data-worker="/static/app/worker-Y.js"' in body and 'data-build="b123"' in body
+        # workerUrl() in '@shell' reads the section workers from here (JSON, escaped for the attribute).
+        assert 'data-workers="{&quot;mail-io&quot;:&quot;/static/app/worker-mail-io-Z.js&quot;}"' in body
         assert 'window.__AIRD_CHAT_USER__ = "ana";' in body  # the Android app reads this line
         assert 'data-aird-live="1"' in body
         assert response.headers["X-Aird-Shell"] == "1" and response.headers["X-Aird-Shell-Scope"] == "next,chat"

@@ -20,16 +20,18 @@ const view = (name: string) => () => Promise.resolve({ default: () => <p>{name} 
 const provider: SearchProvider = {
   id: 'mail.search',
   section: 'mail',
-  label: 'mail.searchLabel',
+  label: 'shelltest.searchLabel',
   search: (_query, text) => Promise.resolve(text.includes('plan') ? [{ ref: { kind: 'mail.thread', id: 't1', url: '/mail/t1' }, title: 'Quarterly plan' }] : []),
 };
 
 const archive = vi.fn(() => Promise.resolve());
-const ARCHIVE: ActionDef = { id: 'mail.archive', label: 'mail.archive', shortcut: 'e', when: (ctx) => ctx.section === 'mail', run: archive };
+const ARCHIVE: ActionDef = { id: 'mail.archive', label: 'shelltest.archive', shortcut: 'e', when: (ctx) => ctx.section === 'mail', run: archive };
 
+// Fake sections. Their titles use a namespace no real section has, so the test
+// reads the same however many real sections (and catalogs) the build holds.
 const MAIL: SectionManifest = {
   id: 'mail',
-  title: 'mail.title',
+  title: 'shelltest.mail',
   icon: 'mail',
   plugin: 'mail',
   nav: { order: 10, path: '/mail', badge: 'mail' },
@@ -41,9 +43,9 @@ const MAIL: SectionManifest = {
   search: () => Promise.resolve(provider),
   actions: () => Promise.resolve([ARCHIVE]),
 };
-const CHAT: SectionManifest = { id: 'chat', title: 'chat.title', icon: 'message', plugin: 'chat', nav: { order: 5, path: '/chat' }, routes: [{ path: '/chat', load: view('Chat') }] };
-const FILES: SectionManifest = { id: 'files', title: 'files.title', icon: 'folder', plugin: null, nav: { order: 20, path: '/files' }, routes: [{ path: '/files/*', load: view('Files') }] };
-const SECRET: SectionManifest = { id: 'secret', title: 'secret.title', icon: 'lock', plugin: 'secret', nav: { order: 30, path: '/secret' }, routes: [{ path: '/secret', load: view('Secret') }] };
+const CHAT: SectionManifest = { id: 'chat', title: 'shelltest.chat', icon: 'message', plugin: 'chat', nav: { order: 5, path: '/chat' }, routes: [{ path: '/chat', load: view('Chat') }] };
+const FILES: SectionManifest = { id: 'files', title: 'shelltest.files', icon: 'folder', plugin: null, nav: { order: 20, path: '/files' }, routes: [{ path: '/files/*', load: view('Files') }] };
+const SECRET: SectionManifest = { id: 'secret', title: 'shelltest.secret', icon: 'lock', plugin: 'secret', nav: { order: 30, path: '/secret' }, routes: [{ path: '/secret', load: view('Secret') }] };
 
 const ME: Me = {
   user: { username: 'ana', displayName: 'Ana Silva', avatarUrl: '', isAdmin: false },
@@ -97,9 +99,9 @@ describe('frame', () => {
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     const links = [...nav.querySelectorAll('a')].map((link) => link.getAttribute('href'));
     expect(links).toEqual(['/chat', '/mail', '/files']);
-    expect(screen.getByRole('link', { name: 'mail.title' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'shelltest.mail' }).getAttribute('aria-current')).toBe('page');
     act(() => setBadge('mail', 3));
-    expect(screen.getByRole('link', { name: 'mail.title, 3' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'shelltest.mail, 3' })).toBeTruthy();
   });
 
   it('changes the theme from the account menu', async () => {
@@ -126,8 +128,8 @@ describe('command bar', () => {
     await screen.findByText('Mail screen');
     fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
     const box = await screen.findByRole('combobox', { name: 'Search and commands' });
-    expect(await screen.findByRole('option', { name: /mail\.archive/ })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Go to files.title' })).toBeTruthy();
+    expect(await screen.findByRole('option', { name: /shelltest\.archive/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Go to shelltest.files' })).toBeTruthy();
 
     fireEvent.input(box, { target: { value: 'arch' } });
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -147,7 +149,7 @@ describe('command bar', () => {
     await screen.findByText('Mail screen');
     // Actions load with the command bar (or the section); make sure they are in.
     act(() => openCommandBar());
-    await screen.findByRole('option', { name: /mail\.archive/ });
+    await screen.findByRole('option', { name: /shelltest\.archive/ });
     act(() => closeCommandBar());
     await waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull());
     fireEvent.keyDown(document.body, { key: 'e' });
@@ -201,8 +203,8 @@ describe('new look', () => {
     });
     history.replaceState(null, '', '/next');
     render(<App />);
-    const chatSwitch = await screen.findByRole('switch', { name: /chat\.title/ });
-    expect(screen.getByRole('switch', { name: /mail\.title/ })).toHaveProperty('disabled', true);
+    const chatSwitch = await screen.findByRole('switch', { name: /shelltest\.chat/ });
+    expect(screen.getByRole('switch', { name: /shelltest\.mail/ })).toHaveProperty('disabled', true);
     expect(routerScope.value.test('/chat')).toBe(false);
     fireEvent.click(chatSwitch);
     await waitFor(() => expect(me.value?.uiNext.chat).toBe(1));

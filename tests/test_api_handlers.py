@@ -279,7 +279,43 @@ class TestUserSearchAPIHandler:
             return_value=[{"username": "alice"}],
         ):
             handler.get()
-            handler.write.assert_called_with({"users": [{"username": "alice"}]})
+            handler.write.assert_called_with(
+                {"users": [{"username": "alice", "display_name": "alice"}]}
+            )
+
+    def test_search_adds_mailbox_addresses(self):
+        import sqlite3
+
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE mailboxes (username TEXT PRIMARY KEY, address TEXT NOT NULL)")
+        conn.execute("INSERT INTO mailboxes VALUES ('alice', 'alice@myaird.test')")
+        handler = make_request_handler(UserSearchAPIHandler)
+        handler.get_argument = MagicMock(return_value="al")
+        with patch_db_conn(conn, modules=["aird.handlers.api_handlers"]), patch(
+            "aird.services.user_service.search_users",
+            return_value=[{"username": "alice", "display_name": "Alice"}, {"username": "alan"}],
+        ):
+            handler.get()
+        handler.write.assert_called_with(
+            {
+                "users": [
+                    {"username": "alice", "display_name": "Alice", "email": "alice@myaird.test"},
+                    {"username": "alan", "display_name": "alan"},
+                ]
+            }
+        )
+
+    def test_search_without_mail_tables(self):
+        import sqlite3
+
+        handler = make_request_handler(UserSearchAPIHandler)
+        handler.get_argument = MagicMock(return_value="al")
+        with patch_db_conn(sqlite3.connect(":memory:"), modules=["aird.handlers.api_handlers"]), patch(
+            "aird.services.user_service.search_users",
+            return_value=[{"username": "alan"}],
+        ):
+            handler.get()
+        handler.write.assert_called_with({"users": [{"username": "alan", "display_name": "alan"}]})
 
 
 class TestShareDetailsAPIHandler:
