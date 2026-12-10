@@ -1056,6 +1056,10 @@ class LoginHandler(BaseHandler):
 
 
 class AdminLoginHandler(BaseHandler):
+    def shell_eligible(self) -> bool:
+        """The admin sign-in form stays this page."""
+        return False
+
     def get_template_namespace(self):
         return _sso_only_namespace(self, super().get_template_namespace())
 

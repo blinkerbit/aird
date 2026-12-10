@@ -64,7 +64,8 @@ def test_reports_collect_every_package_and_isolate_failures(monkeypatch):
 
     fake_packages(
         monkeypatch,
-        module("core"),
+        # core's health is a submodule (aird/next/core/health.py), not a hook.
+        module("core", health=types.ModuleType("aird.next.core.health")),
         module("mail", health=lambda conn: mail_report()),
         module("booking", health=broken),
     )

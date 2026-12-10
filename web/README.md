@@ -86,7 +86,8 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
    the golden tests recorded from `main` must keep passing.
 8. **Browser storage names change only with a ledger entry** (people's keys and
    unsent edits live there, so a renamed or dropped key loses them; write the loss
-   in `docs/cutover-ledger.md` first, or migrate the data). The names in use:
+   in your area's `docs/cutover-ledger/<area>.md` first, or migrate the data). The
+   names in use:
    IndexedDB `aird-chat-e2e`, `aird-enhanced-media`, `aird-list-blocks`,
    `aird-onedrive-fe`, `aird-transfer`; localStorage `aird.chat.*`, `aird.call.*`,
    `aird.gitlab.token.<host>`, `aird.gitlab.bridge`, `aird.onedriveFe.*`,

@@ -1232,6 +1232,10 @@ def _attach_share_capabilities(handler: BaseHandler, share: dict) -> dict:
 
 
 class ShareListAPIHandler(BaseHandler):
+    def shell_eligible(self) -> bool:
+        """JSON (aird-cli reads it): never the new web app's page."""
+        return False
+
     @tornado.web.authenticated
     @require_feature_flag("file_share", body={"error": FILESHARE_DISABLED_MSG})
     def get(self):

@@ -9,10 +9,12 @@ the new app's page instead of the old one when
 * the section's plugin is on for them (flag and assignment),
 * their switch for the section is on (staging-only sections: on staging servers),
 * and the old handler agrees (``BaseHandler.shell_eligible``; Files: folders and
-  file views only, never downloads or raw files).
+  file views only, never downloads or raw files; never shared files, exports,
+  JSON or sign-in pages).
 
-Everything else keeps the old response: API calls, downloads, ranged requests,
-HEAD, frames, other clients (the Android app, aird-cli), and ``?ui=old``.
+Everything else keeps the old response: API calls (``/api/…``, ``/admin/api/…``),
+downloads, ranged requests, HEAD, frames, other clients (the Android app,
+aird-cli), and ``?ui=old``.
 URLs no old page serves (``/mail``, ``/next``) are answered by the handler from
 :func:`page_handler`, added after every old route.
 
@@ -384,6 +386,10 @@ def section_on(section: Section, username: str, conn: sqlite3.Connection | None)
 #: loads with this header, so a reload or a notification click still counts.
 NAVIGATION_HEADER = "X-Aird-Navigation"
 
+#: URLs that answer with data, never a page, even when a section's pattern
+#: would match them (an admin opening /admin/api/… in a tab gets the JSON).
+DATA_PREFIXES = ("/api/", "/admin/api/")
+
 
 def is_navigation(request: Any) -> bool:
     """A top-level page load in a browser (not fetch, a frame, or another client)."""
@@ -410,6 +416,8 @@ def wanted(handler: Any) -> Section | str | None:
     """What *handler*'s request should get from the new app: a section, a shell path, or None (old page)."""
     request = handler.request
     if request.method != "GET" or not is_navigation(request):
+        return None
+    if request.path.startswith(DATA_PREFIXES):
         return None
     if handler.get_query_argument("ui", "") == "old" or not flags.enabled(flags.NEXT_SHELL):
         return None

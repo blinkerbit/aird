@@ -32,11 +32,13 @@ def reports(conn: sqlite3.Connection | None) -> list[tuple[str, dict[str, Any]]]
     """``(package, report)`` for every package with a ``health`` hook."""
     out: list[tuple[str, dict[str, Any]]] = []
     for module in register.discover():
-        if not hasattr(module, "health"):
+        # Not a package's submodule that happens to be called health (core's is this file).
+        hook = getattr(module, "health", None)
+        if not callable(hook):
             continue
         name = register.package_name(module)
         try:
-            data = module.health(conn)
+            data = hook(conn)
         except Exception:
             logger.exception("aird.next.%s: health() failed", name)
             data = {"error": "health() failed; see the server log"}
