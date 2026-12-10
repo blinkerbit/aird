@@ -42,7 +42,12 @@ Sign in as a seeded person by opening
      `AIRD_BIND_ADDRESS`, because it would listen on every interface. That covers
      `main` today and branches cut before aird-next `60e5053`: merge aird-next first.
    - It has its own HOME, data and root under the state folder.
-   - LiveKit, Klipy and Brevo keys are blank, so `/api/chat/call-ring` answers 503.
+   - Klipy and Brevo keys are blank. So is LiveKit, which makes calls answer 503,
+     unless `up.sh` ran with `AIRD_STAGING_FAKE_LIVEKIT=1` (see **Calls** below).
+   - The launcher logs every try Aird makes to reach past loopback (see
+     [No outbound mail or connections](#no-outbound-mail-or-connections)).
+   - A running Aird is restarted when its launcher or environment changed, such
+     as another LiveKit choice.
 4. **Fake Authentik outpost** on edge+2. It signs in any seeded person and
    refuses `eve`, who is not in the `aird` group. Like the live provider's
    "Unauthenticated Paths", it lets anyone through on public paths, with no
@@ -75,8 +80,8 @@ All of them take an optional checkout path (default: this checkout).
 | `down.sh … --purge` | Also delete the state folder, the mail accounts, the domain and the slot. |
 | `seed.sh [<checkout>] [--reset]` | Seed a running kit. With `--reset`, it stops Aird, wipes its data and mail accounts, starts it again and seeds. |
 | `kit.sh status [<checkout>]` | Show what is running, as JSON. |
-| `kit.sh info [<checkout>]` | Show ports, people and URLs, as JSON. This is the same as `info.json`, with no secrets. |
-| `kit.sh prove-no-outbound` | Send test mail and show it cannot leave (see below). |
+| `kit.sh info [<checkout>]` | Show ports, people, URLs and the LiveKit choice (`"livekit": "fake"` or `"off"`), as JSON. This is the same as `info.json`, with no secrets. |
+| `kit.sh prove-no-outbound` | Send test mail and show it cannot leave, then show Aird reached nothing past loopback (see below). |
 | `kit.sh record-jmap-fixtures <checkout> [--out DIR]` | Record `web/tests/fixtures/jmap/` (see below). |
 | `stalwart-up.sh [--recreate]` | Start the shared Stalwart. `--recreate` rebuilds the container with this script's ports and keeps the data. It causes a 10 s outage for every worktree, so coordinate first. |
 | `stalwart-down.sh [--purge]` | Stop the shared Stalwart. **`--purge` deletes everyone's staging mail;** ask before using it. |
@@ -89,6 +94,21 @@ of the production-like defaults in `seed.py`, and the variable is also passed to
 Aird's environment. A plain `up.sh` after the first seed keeps whatever flags the
 database already has. Booking and the mail gateway are off by default; booking
 then answers 404 `{"error":"disabled"}`.
+
+**Calls.** `AIRD_STAGING_FAKE_LIVEKIT=1 scripts/staging/up.sh` gives Aird a fake
+LiveKit, so chat calls ring and their `call_*` signals flow:
+
+- Aird signs call tokens itself, with key `staging` and the fixed dummy secret
+  `FAKE_LIVEKIT_API_SECRET` in `kit.py` (staging only, not a secret). It never
+  contacts LiveKit.
+- The LiveKit URL is the slot's dead-end port, `ws://127.0.0.1:<edge+9>`. A
+  browser that tries to join is refused there, so no media flows.
+- The choice lasts until the next `up.sh`, which restarts Aird when it changes.
+  `seed.sh --reset` keeps it.
+- Meet's join then gets a token too, instead of 503 "LiveKit not configured".
+- With calls on, Aird's CSP lets pages fetch Krisp's noise-filter models from
+  `https://integrations.livekit.io`. The kit cannot stop a browser from going
+  there; a spec that starts calls can block it with `page.route`.
 
 ## Ports
 
@@ -104,7 +124,7 @@ recorded in `~/.cache/aird-next/staging/slots.json` and kept until `down.sh --pu
 | edge+3 | TLS edge with HTTP/2 (`base_url_tls`). It uses Caddy's internal CA, made fresh with each container, so clients must skip the certificate check. |
 | edge+7 | DevTools port of the speed bench while it runs. |
 | edge+8 | Caddy's pinned default HTTP port. Nothing listens on it; it is pinned so Caddy can never fall back to :80 or :443 next to the live edge. |
-| edge+9 | Dead end. Nothing listens; Aird's invite relay points here. |
+| edge+9 | Dead end. Nothing listens; Aird's invite relay and the fake LiveKit point here. |
 
 The shared Stalwart answers on `127.0.0.1`:
 
@@ -155,8 +175,8 @@ Playwright helpers live in `e2e/staging/`:
 - **`reseed.ts`:** `reseed({ reset })` runs `seed.sh` for this checkout.
 - **`smoke.spec.ts`:** checks that `/files/` and `/chat` load, mail can be read
   through Aird (when the gateway flag is on), forged identity headers are
-  ignored, outsiders are refused, and guests reach booking's pages and public
-  API but not its owner API.
+  ignored, outsiders are refused, guests reach booking's pages and public
+  API but not its owner API, and calls are on only with the fake LiveKit.
 
 ```bash
 nice -n 10 ionice -c3 npx playwright test -c e2e/playwright.config.ts staging/smoke.spec.ts
@@ -192,7 +212,7 @@ Nothing here prints a secret. They live in files with mode 600:
 
 The production Stalwart's token (`/opt/aird-home/mail.env`) is never used.
 
-## No outbound mail
+## No outbound mail or connections
 
 Mail can't leave the server, for these reasons:
 
@@ -200,15 +220,30 @@ Mail can't leave the server, for these reasons:
   named `nowhere` at `127.0.0.1:9`. Nothing listens there, so delivery only queues
   and fails.
 - **Aird.** Its invite relay points at the slot's dead-end port, its SMTP settings
-  are unset, and the Brevo key is blank.
+  are unset, and the Brevo key is blank. LiveKit is blank, or fake at the dead end.
 
-To check it, run `kit.sh prove-no-outbound`. It sends probes through JMAP (`EmailSubmission`)
-and through submission when 28465 is published. It also tries to relay through port 25.
-- It passes only if each probe fails with `connection refused` at `127.0.0.1` and
-  the port-25 relay is refused.
-- It cleans up its probes afterwards.
-- Last result: proven. The JMAP probes failed with `Connection refused`, and port 25
-  answered `550 5.7.1 Relay not allowed`.
+**Aird's own connections are logged.** The launcher (`aird_launch.py`) adds a
+Python audit hook to Aird:
+
+- It sees every socket connect, send-to and name lookup that Aird's Python code
+  makes, in every worker, whichever library makes it.
+- Those that reach past loopback go to `<state>/run/outbound.log`, one JSON line
+  each, with the Aird file and line that asked. Names in `/etc/hosts` count as local.
+- The log starts empty with each Aird start. Programs that Aird starts are not seen.
+
+To check all of it, run `kit.sh prove-no-outbound`.
+
+- **Mail.** It sends probes through JMAP (`EmailSubmission`) and through submission
+  when 28465 is published. It also tries to relay through port 25. This part passes
+  only if each probe fails with `connection refused` at `127.0.0.1` and the
+  port-25 relay is refused. It cleans up its probes afterwards.
+- **Aird.** With the fake LiveKit, it first places a call through the edge: ana
+  calls ben in their chat and ben declines, which leaves no missed-call note.
+  Aird must send ana's browser to the dead end and sign the token with the dummy
+  key. This part passes only if Aird's outbound log is empty.
+- **Last result:** proven. The JMAP probes failed with `Connection refused`, port
+  25 answered `550 5.7.1 Relay not allowed`, and Aird logged nothing past loopback,
+  a call included.
 
 ## JMAP fixtures
 
@@ -264,8 +299,8 @@ Only esbuild is copied, because `npm ci` fails on `main` today: its
 - **Protocol.** Production's TLS ends at Cloudflare, so Aird always sees
   `X-Forwarded-Proto: https`. Here it is whatever the browser used.
 - **Compression.** gzip stands in for Cloudflare's compression.
-- **Not staged.** `/livekit` and `/webmail` (Bulwark) answer 404, and
-  `/api/chat/call-ring` answers 503.
+- **Not staged.** `/livekit` and `/webmail` (Bulwark) answer 404. Calls answer
+  503 unless LiveKit is fake, and even then nobody can join.
 - **Fake outpost.** It has no Authentik flows, MFA or enrollment. It signs in seeded people only.
 - **Unauthenticated paths.** The kit's list comes from the repo and the booking
   plan, not from the live provider, which was never read.
@@ -276,6 +311,7 @@ Only esbuild is copied, because `npm ci` fails on `main` today: its
 
 - **Logs.**
   - `<state>/run/aird.log` and `<state>/run/fakeauth.log`;
+  - `<state>/run/outbound.log`: Aird's tries to reach past loopback (empty is good);
   - `sudo -n docker logs aird-staging-caddy-<checkout>`.
 - **Clean up a worktree:** run `down.sh <checkout> --purge`, then `git worktree remove <checkout>`.
 - **Docker.** Only `sudo -n docker`, and only on containers named `aird-staging-*`.
