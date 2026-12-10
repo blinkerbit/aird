@@ -186,7 +186,24 @@ function writeManifest(metafile, cssName, sections) {
     const preload = [...closure(metafile, file)].filter((f) => f !== file && f.endsWith('.js')).map(strip);
     entries[name] = { js: strip(file), preload, ...(name === 'app' && cssName ? { css: cssName } : {}) };
   }
-  const manifest = { build: buildId, entries, sections, files: files.sort() };
+  // Each route's screen chunk and what it imports, beyond the app's own: the
+  // page preloads them for the screen it opens on, so they load alongside the
+  // app instead of after it (aird/next/shell.py).
+  const initial = entryOutputs.app ? closure(metafile, entryOutputs.app) : new Set();
+  const chunkOf = new Map(
+    Object.entries(metafile.outputs)
+      .filter(([file, info]) => info.entryPoint && file.endsWith('.js'))
+      .map(([file, info]) => [info.entryPoint, file]),
+  );
+  const described = sections.map(({ screens, ...section }) => {
+    const preload = {};
+    for (const [pattern, source] of Object.entries(screens ?? {})) {
+      const chunk = chunkOf.get(source);
+      if (chunk) preload[pattern] = [...closure(metafile, chunk)].filter((f) => f.endsWith('.js') && !initial.has(f)).map(strip);
+    }
+    return { ...section, preload };
+  });
+  const manifest = { build: buildId, entries, sections: described, files: files.sort() };
   mkdirSync(path.join(outdir, 'manifests'), { recursive: true });
   writeFileSync(path.join(outdir, 'manifests', `${buildId}.json`), JSON.stringify(manifest, null, 2));
   writeFileSync(path.join(outdir, 'manifest.json'), JSON.stringify(manifest, null, 2));

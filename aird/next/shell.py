@@ -64,9 +64,15 @@ class Section:
     staging: bool
     routes: tuple[str, ...]
     nav: str | None
+    #: (route pattern, the files its screen needs beyond the app's own), from the build.
+    preload: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def answers(self, path: str) -> bool:
         return any(route_matches(pattern, path) for pattern in self.routes)
+
+    def preload_for(self, path: str) -> tuple[str, ...]:
+        """The files the screen *path* opens on needs, for the page to preload (none when unknown)."""
+        return next((files for pattern, files in self.preload if route_matches(pattern, path)), ())
 
 
 @dataclass(frozen=True)
@@ -151,13 +157,20 @@ def _parse_build(data: dict[str, Any]) -> Build | None:
         sid = str(item.get("id") or "")
         if not SECTION_ID_RE.match(sid):
             continue
+        routes = tuple(str(p) for p in item.get("routes") or () if isinstance(p, str))
+        screens = item.get("preload") if isinstance(item.get("preload"), dict) else {}
         sections.append(
             Section(
                 id=sid,
                 plugin=item.get("plugin") or None,
                 staging=bool(item.get("staging")),
-                routes=tuple(str(p) for p in item.get("routes") or () if isinstance(p, str)),
+                routes=routes,
                 nav=item.get("nav") or None,
+                preload=tuple(
+                    (pattern, tuple(f for f in files if isinstance(f, str)))
+                    for pattern, files in screens.items()
+                    if pattern in routes and isinstance(files, list)
+                ),
             )
         )
     return Build(
@@ -450,7 +463,7 @@ def maybe_serve(handler: Any) -> bool:
         return False
     if target is None:
         return False
-    render_page(handler)
+    render_page(handler, target if isinstance(target, Section) else None)
     return True
 
 
@@ -467,7 +480,7 @@ def scope_for(build: Build, username: str, conn: sqlite3.Connection | None) -> l
     return scope
 
 
-def render_page(handler: Any) -> None:
+def render_page(handler: Any, section: Section | None = None) -> None:
     from aird.plugins.access import PLUGIN_CALLS, PLUGIN_CHAT
 
     build = current_build()
@@ -495,6 +508,8 @@ def render_page(handler: Any) -> None:
         chat_user=username if chat else "",
         calls_enabled=chat and plugin_on(PLUGIN_CALLS, username, conn),
         staging=staging.is_staging(),
+        # The screen this page opens on: its code loads alongside the app's.
+        screen_preload=section.preload_for(handler.request.path) if section else (),
     )
 
 

@@ -7,7 +7,7 @@
 // left out (they are never called here) and imported. A manifest whose own
 // imports touch the DOM fails the build, which is the point: manifests stay tiny.
 import { build } from 'esbuild';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -19,7 +19,20 @@ function firstSegment(pattern) {
   return pattern.split('/').find(Boolean) ?? '';
 }
 
-function describe(id, manifest) {
+/**
+ * The file a route's load() imports ('web/src/apps/mail/MailScreen.tsx'), from
+ * the function's source (its import stays a plain import(), see the plugin
+ * below), or null when that can't be read. The build preloads its chunks.
+ */
+function screenOf(root, id, route) {
+  const found = /import\(\s*["'`](\.[^"'`]+)["'`]\s*\)/.exec(String(route.load ?? ''));
+  if (!found) return null;
+  const base = path.resolve(root, 'web/src/apps', id, found[1]);
+  const file = ['', '.tsx', '.ts', '/index.tsx', '/index.ts'].map((ending) => base + ending).find((name) => existsSync(name) && statSync(name).isFile());
+  return file ? path.relative(root, file).split(path.sep).join('/') : null;
+}
+
+function describe(root, id, manifest) {
   const where = `web/src/apps/${id}/manifest.ts`;
   if (!manifest || manifest.id !== id) throw new Error(`${where}: its id must be '${id}'`);
   const routes = (manifest.routes ?? []).map((route) => route.path);
@@ -30,16 +43,20 @@ function describe(id, manifest) {
     }
     if (RESERVED.has(first)) throw new Error(`${where}: route '${pattern}' uses the reserved segment '/${first}'`);
   }
+  const screens = Object.fromEntries(
+    (manifest.routes ?? []).map((route) => [route.path, screenOf(root, id, route)]).filter(([, file]) => file),
+  );
   return {
     id,
     plugin: manifest.plugin ?? null,
     staging: Boolean(manifest.staging),
     routes,
     nav: manifest.nav?.path ?? null,
+    screens,
   };
 }
 
-/** Every section, in id order: { id, plugin, staging, routes, nav }. */
+/** Every section, in id order: { id, plugin, staging, routes, nav, screens: { pattern: source file } }. */
 export async function readSections(root) {
   const appsDir = path.join(root, 'web/src/apps');
   if (!existsSync(appsDir)) return [];
@@ -79,7 +96,7 @@ export async function readSections(root) {
     const out = [];
     for (const id of ids) {
       const url = `${pathToFileURL(path.join(tmp, `${id}.mjs`)).href}?t=${Date.now()}`;
-      out.push(describe(id, (await import(url)).default));
+      out.push(describe(root, id, (await import(url)).default));
     }
     return out;
   } finally {
