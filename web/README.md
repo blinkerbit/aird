@@ -1,10 +1,9 @@
 # Aird's new web app
 
 This folder is the rebuilt Aird frontend: Preact, Signals and strict TypeScript,
-built with esbuild and styled with the same Tailwind v4 and daisyUI themes as the
-old UI. It replaces every section (Chat, Files, Lists, Meet, Polls, Share, Tags,
-Search, Profile, Admin, Help) and adds Mail, Calendar, Contacts and Booking, which
-replace Bulwark at `/webmail`.
+built with esbuild and styled with Tailwind v4 and daisyUI themes. It is Aird's
+only UI: Chat, Files, Lists, Meet, Polls, Share, Tags, Search, Profile, Admin and
+Help, plus Mail, Calendar, Contacts and Booking, which replaced Bulwark.
 
 It is the only UI: the old server-rendered pages are gone. Without a build
 (`npm run web:build`) the server answers the app's pages with a 503.
