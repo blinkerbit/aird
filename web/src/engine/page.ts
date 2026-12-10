@@ -153,6 +153,11 @@ export class Engine {
   #worker: Worker | null = null;
   #stopped = false;
   #statusRev = -1;
+  /** The port events come on, and how many have come (see Outcome.events). */
+  #eventsPort: MessagePort | null = null;
+  #received = 0;
+  /** Calls answered before the events posted ahead of their answer arrived. */
+  #behind: { readonly upTo: number; readonly resume: () => void }[] = [];
 
   /** A new engine; startEngine() keeps the page's one. */
   static create(options: StartOptions): Engine {
@@ -212,7 +217,19 @@ export class Engine {
 
   async #init(remote: Remote<CoreApi>, options: StartOptions): Promise<void> {
     const events = new MessageChannel();
-    events.port1.onmessage = (event: MessageEvent<CoreEvent>) => this.#onEvent(event.data);
+    this.#eventsPort?.close();
+    this.#eventsPort = events.port1;
+    this.#received = 0;
+    events.port1.onmessage = (event: MessageEvent<CoreEvent>) => {
+      if (this.#eventsPort !== events.port1) return;
+      // Counted even if handling it throws, so no call waits for it forever.
+      this.#received += 1;
+      try {
+        this.#onEvent(event.data);
+      } finally {
+        this.#catchUp();
+      }
+    };
     this.#cleanup.push(() => events.port1.close());
     const config = {
       user: options.user,
@@ -373,6 +390,10 @@ export class Engine {
     this.#local?.stop();
     this.#local = null;
     for (const clean of this.#cleanup.splice(0)) clean();
+    this.#eventsPort = null;
+    // Calls still waiting for their events never settle, like calls in flight
+    // when the ports close: whoever made them is done with this engine.
+    this.#behind = [];
     // Ending the worker ends its engine (and frees its locks).
     this.#worker?.terminate();
     this.#worker = null;
@@ -421,7 +442,17 @@ export class Engine {
     if (!this.#remote) throw stoppedError();
     const result = await work(this.#remote);
     if (!result.ok) throw EngineError.fromInfo(result.error);
+    const upTo = result.events ?? 0;
+    if (upTo > this.#received && !this.#stopped) await new Promise<void>((resume) => this.#behind.push({ upTo, resume }));
     return result.value;
+  }
+
+  /** Settle the calls whose events have all arrived. */
+  #catchUp(): void {
+    if (!this.#behind.length) return;
+    const ready = this.#behind.filter((call) => call.upTo <= this.#received);
+    this.#behind = this.#behind.filter((call) => call.upTo > this.#received);
+    for (const call of ready) call.resume();
   }
 
   async #transfer<T>(options: TransferOptions, work: (remote: Remote<CoreApi>, op: string) => Promise<Outcome<T>>): Promise<T> {

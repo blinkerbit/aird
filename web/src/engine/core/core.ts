@@ -466,6 +466,11 @@ export class EngineCore {
     queueMicrotask(() => this.#flush());
   }
 
+  /** Post now what a flush would post next (before an answer, so the answer comes after it). */
+  flushNow(): void {
+    if (this.#flushQueued) this.#flush();
+  }
+
   #settle(event: CoreEvent): void {
     this.#settled.push(event);
     this.#queueFlush();

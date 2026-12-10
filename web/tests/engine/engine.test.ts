@@ -112,6 +112,23 @@ describe('engine', () => {
     await vi.waitFor(() => expect(engine.status.value.pending).toBe(0));
   });
 
+  it('shows a change by the time it is queued, and takes it back by the time undo answers', async () => {
+    // Answers and events cross on different ports. A screen that closes on
+    // `queued` and reads the record must see the change (Calendar's settings
+    // dialog, opened again at once, showed the old shares).
+    const server = seeded();
+    const { engine } = startTestEngine({ server });
+    await openInbox(engine);
+    const record = engine.record(EMAIL, 'e1');
+    const change = engine.change({ ...EMAIL, update: { e1: { 'keywords/$flagged': true, subject: 'Hello again' } }, holdMs: 60_000, label: 'Flag' });
+    await change.queued;
+    expect(record.value).toMatchObject({ subject: 'Hello again', keywords: { $flagged: true } });
+    await change.undo();
+    expect(record.value).toMatchObject({ subject: 'Hello', keywords: {} });
+    await expect(change.done).rejects.toMatchObject({ code: 'aborted' });
+    expect(sets(server)).toBe(0);
+  });
+
   it('cancels a held change on undo without sending it', async () => {
     const server = seeded();
     const { engine } = startTestEngine({ server });
