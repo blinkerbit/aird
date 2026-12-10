@@ -244,3 +244,11 @@ async def test_a_feed_round_trip(host, monkeypatch):
         made["calendars"].remove(sub["calendarId"])
     finally:
         feeds.use()
+
+
+def test_principal_ids_are_the_mail_servers_account_ids(host):
+    """principals.py lists mailboxes.stalwart_id (the management API's account id) as the JMAP principal id."""
+    _jmap, session, _made = host
+    url, auth = staging_kit.admin()
+    accounts = {str(a.get("emailAddress") or "").lower(): str(a.get("id")) for a in staging_kit._get(url, auth, "Account", ["id", "emailAddress"])}
+    assert accounts[f"host@{staging_kit.DOMAIN}"] == session.account_id == session.principal_id
