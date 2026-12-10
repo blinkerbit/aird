@@ -37,6 +37,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-plugin-sonarjs": "^4.2.2",
+    "fake-indexeddb": "^6.2.8",
     "fflate": "^0.8.2",
     "globals": "^17",
     "happy-dom": "^20.14.6",
