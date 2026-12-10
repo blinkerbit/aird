@@ -66,7 +66,15 @@ def write_manifest(tmp_path, sections):
 SECTIONS = [
     {"id": "chat", "plugin": "direct_messages", "staging": False, "routes": ["/chat"], "nav": "/chat"},
     {"id": "files", "plugin": None, "staging": False, "routes": ["/files/*"], "nav": "/files/"},
-    {"id": "mail", "plugin": "mail", "staging": False, "routes": ["/mail", "/mail/:id*"], "nav": "/mail"},
+    {
+        "id": "mail",
+        "plugin": "mail",
+        "staging": False,
+        "routes": ["/mail", "/mail/:id*"],
+        "nav": "/mail",
+        # The build lists each screen's chunks beyond the app's; patterns it doesn't answer are ignored.
+        "preload": {"/mail": ["chunks/MailScreen-1.js", "chunks/c-9.js"], "/elsewhere": ["chunks/x.js"]},
+    },
     {"id": "devkit", "plugin": None, "staging": True, "routes": ["/dev/kit"], "nav": None},
     {"id": "account", "plugin": None, "staging": False, "routes": ["/admin/*"], "nav": "/admin"},
 ]
@@ -88,6 +96,9 @@ def test_build_is_read_from_the_manifest(build):
     assert build.section_for("/files/docs/a.txt").id == "files"
     assert build.section_for("/nothing") is None
     assert build.prefixes() == ["chat", "files", "mail", "dev", "admin"]
+    assert build.section("mail").preload_for("/mail") == ("chunks/MailScreen-1.js", "chunks/c-9.js")
+    assert build.section("mail").preload_for("/mail/abc") == ()
+    assert build.section("chat").preload_for("/chat") == ()
 
 
 def test_missing_manifest_means_no_build(tmp_path):
@@ -279,6 +290,16 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         assert b'id="app"' in self.get("/admin/users").body
         assert self.get("/admin/api/feature-flags").body == b"old admin api/feature-flags"
         assert b'id="app"' in self.get("/files/api/notes").body
+
+    def test_the_page_preloads_the_screen_it_opens_on(self):
+        self.switch("mail", 1)
+        self.switch("chat", 1)
+        body = self.get("/mail").body.decode()
+        assert '<link rel="modulepreload" href="/static/app/chunks/MailScreen-1.js" />' in body
+        assert '<link rel="modulepreload" href="/static/app/chunks/c-9.js" />' in body
+        assert "chunks/x.js" not in body
+        assert "MailScreen-1.js" not in self.get("/chat").body.decode()
+        assert "MailScreen-1.js" not in self.get("/mail/abc").body.decode()  # another screen
 
     def test_signed_out_people_get_the_old_page(self):
         self.switch("chat", 1)
