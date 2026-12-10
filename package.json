@@ -71,6 +71,7 @@
     "globals": "^17",
     "happy-dom": "^20.14.6",
     "idb": "^8.0.4",
+    "jsdom": "^31.0.1",
     "json-schema-to-typescript": "^16.0.0",
     "livekit-client": "^2.23.0",
     "lucide": "^1.79.0",

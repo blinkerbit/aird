@@ -60,8 +60,12 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
    import `@engine/testing`.
 2. **Network and storage.** Only `engine/` uses `fetch`, WebSocket, IndexedDB and
    cookies; only `lib/storage` uses localStorage. Sections ask the engine.
-3. **HTML.** No `innerHTML` or `dangerouslySetInnerHTML`. Mail HTML is cleaned with
-   DOMPurify in `lib/sanitize` and shown in a sandboxed frame without scripts.
+3. **HTML.** No `innerHTML` or `dangerouslySetInnerHTML`. Other people's HTML goes
+   through `@lib/sanitize`: mail through `createFrameSanitizer({ url })`, into the
+   `srcdoc` of a frame sandboxed without scripts, its `url()` deciding every link,
+   image and font (an image proxy, an attachment); short rich text (invites,
+   notes) through `RichText` from `@kit/rich-text`, which loads nothing. Each
+   sanitizer has its own DOMPurify instance, so sections never share hooks.
 4. **Look and feel.** Theme tokens only, no hex colours. Text colours come from
    `--fg-muted`, `--fg-accent`, `--fg-error`, … (`text-fg-*` classes), never from
    opacity or a raw theme colour: they keep 4.5:1 contrast in all ten themes
