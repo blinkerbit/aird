@@ -3,9 +3,13 @@
 // and what the page looks like at phone width.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from '../staging/auth';
 
+// The gallery is a section of the app, so it needs a signed-in person; the
+// edge sends anyone else to sign in (where an h1 "Sign in" would pass for it).
 async function openGallery(page: Page): Promise<void> {
-  await page.goto('/dev/kit');
+  await signIn(page, 'ana', '/dev/kit');
+  await expect(page).toHaveURL(/\/dev\/kit$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
 
