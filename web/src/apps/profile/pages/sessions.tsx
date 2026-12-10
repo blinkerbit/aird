@@ -1,13 +1,12 @@
 // Where you're signed in: each browser and the Android app, with a way to
 // sign any of them out, or all but this one.
 import { useEffect, useState } from 'preact/hooks';
-import { getEngine, readXsrfCookie } from '@engine';
 import { Button } from '@kit/button';
 import { confirmDialog } from '@kit/dialog';
 import { Icon } from '@kit/icons';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
-import { t } from '@shell';
+import { signOut, t } from '@shell';
 import { markSaved, SettingsGroup } from '@shell/parts/settings';
 import { endOtherSessions, endSession, loadSessions, type AccountSession } from '../api';
 import type { ProfilePageProps } from '../ProfileScreen';
@@ -45,29 +44,6 @@ function deviceIcon(session: AccountSession): string {
   return session.client === 'android' || /Android|iPhone|iPad|Mobile/.test(session.device) ? 'smartphone' : 'laptop';
 }
 
-// Signing this device out does what the account menu's Sign out does
-// (shell/frame.tsx, which sections can't call): forget this person's local data
-// and cached pages, then POST /logout, which also ends the Aird account session.
-async function signOutHere(): Promise<void> {
-  try {
-    await getEngine().wipe();
-  } catch {
-    // No engine on this page, or nothing stored: there is nothing to forget.
-  }
-  navigator.serviceWorker?.controller?.postMessage({ type: 'aird-clear-pages' });
-  const form = document.createElement('form');
-  form.method = 'post';
-  form.action = '/logout';
-  form.hidden = true;
-  const xsrf = document.createElement('input');
-  xsrf.type = 'hidden';
-  xsrf.name = '_xsrf';
-  xsrf.value = readXsrfCookie();
-  form.append(xsrf);
-  document.body.append(form);
-  form.submit();
-}
-
 export function SessionsPage({ account }: Readonly<ProfilePageProps>) {
   const [items, setItems] = useState<readonly AccountSession[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -90,13 +66,14 @@ export function SessionsPage({ account }: Readonly<ProfilePageProps>) {
         danger: true,
       });
       if (!ok) return;
-      await signOutHere();
+      // Like the account menu's Sign out: this device keeps nothing afterwards.
+      await signOut();
       return;
     }
     const result = await endSession(session.handle);
     if (result.signedOut) {
       // The list was stale and that was this device after all.
-      await signOutHere();
+      await signOut();
       return;
     }
     setItems((list) => (list ?? []).filter((other) => other.handle !== session.handle));

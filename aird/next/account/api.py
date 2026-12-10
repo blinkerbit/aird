@@ -2,7 +2,8 @@
 
 The old profile page did all of this with form posts that re-rendered the
 page. Each endpoint here calls the same functions in ``aird/core``,
-``aird/mail`` and ``aird/db`` and answers JSON (``aird/next/account/wire.json``).
+``aird/mail`` and ``aird/db`` and answers JSON in the shared formats
+(``aird/next/contracts/wire.schema.json``: Account*, AppPassword*, ...).
 Errors are ``ApiError`` bodies whose ``detail`` is a stable code from
 :mod:`aird.next.account.errors`.
 
@@ -374,6 +375,17 @@ class RecoveryPendingHandler(AccountHandler):
 # App passwords (mail apps)
 
 
+def _shared_mailboxes(conn: Any, username: str, shared_for_user: Any) -> list[dict[str, str]]:
+    # The feed link must answer even when the mail tables can't be read (the
+    # contract probes take the feed token from this reply).
+    try:
+        rows = shared_for_user(conn, username)
+    except Exception:
+        logger.warning("shared mailboxes for %s could not be read", username, exc_info=True)
+        return []
+    return [{"address": str(row["address"]), "name": str(row.get("name") or "")} for row in rows]
+
+
 def _mail_login(handler: AccountHandler, username: str) -> str | None:
     try:
         from aird.mail.identity import own_address
@@ -509,10 +521,7 @@ class MailSettingsHandler(AccountHandler):
                 "hasMailbox": app_passwords.has_mailbox(self.conn, username),
                 "quotaBytes": MAIL_QUOTA_BYTES,
                 "sendPerDay": OUTBOUND_PER_DAY,
-                "shared": [
-                    {"address": str(row["address"]), "name": str(row.get("name") or "")}
-                    for row in shared_for_user(self.conn, username)
-                ],
+                "shared": _shared_mailboxes(self.conn, username, shared_for_user),
                 "feedUrl": feed,
                 "webcalUrl": webcal,
                 "calendarCopies": copies,

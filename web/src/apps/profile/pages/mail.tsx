@@ -11,7 +11,7 @@ import { formatSize } from '@lib/files';
 import { navigate, t } from '@shell';
 import { markSaved, SettingsGroup } from '@shell/parts/settings';
 import { addCalendarCopy, loadMail, removeCalendarCopy, type AccountMail } from '../api';
-import { CopyRow, Outcome, problem, useSubmitButton } from './common';
+import { CopyRow, Outcome, problem, useHoldReloads, useSubmitButton } from './common';
 
 export function MailPage() {
   const [data, setData] = useState<AccountMail | null>(null);
@@ -31,7 +31,7 @@ export function MailPage() {
         <div class="settings-row profile-link-row">
           <Icon name="key-round" size={18} />
           <span>{t('profile.mail.appsNote')}</span>
-          <Button size="sm" variant="ghost" iconRight="chevron-right" onClick={() => navigate('/profile/mail-apps')}>
+          <Button size="sm" variant="ghost" iconRight="chevron-right" onClick={() => navigate('/profile/app-passwords')}>
             {t('profile.mail.appsLink')}
           </Button>
         </div>
@@ -71,6 +71,7 @@ function CopiesGroup({ data, onChange }: Readonly<{ data: AccountMail; onChange:
   const [url, setUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  useHoldReloads(Boolean(label || url || username || password));
   const [error, setError] = useState<string | null>(null);
   const submit = useSubmitButton();
 

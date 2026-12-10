@@ -1,94 +1,26 @@
-// Profile's server calls. /api/account/* is new (aird/next/account/api.py, its
-// formats in aird/next/account/wire.json, which the server tests check); the
+// Profile's server calls. /api/account/* is new (aird/next/account/api.py); its
+// reply formats are shared definitions in aird/next/contracts/wire.schema.json,
+// generated into @contracts/wire.generated and checked by the server tests. The
 // photo, passkey and push calls reuse the endpoints the old page used.
+import type {
+  AccountMail,
+  AccountNomination,
+  AccountOverview,
+  AccountPasswordChanged,
+  AccountSessions,
+  AppPasswordList,
+  AppPasswordMade,
+  CalendarCopy,
+  RecoveryEmailState,
+} from '@contracts/wire.generated';
 import { EngineError, getEngine } from '@engine';
 
-export type PasswordKind = 'local' | 'authentik' | 'ldap' | 'none';
+export type { AccountMail, AccountOverview, AppPasswordList, AppPasswordMade, CalendarCopy, RecoveryEmailState };
 
-export interface RecoveryEmailState {
-  readonly email: string | null;
-  /** The new address waiting for its code. */
-  readonly pending: string | null;
-  /** Aird mail's own domain: a recovery email must be outside it. */
-  readonly domain: string;
-}
+export type AvatarState = NonNullable<AccountOverview['avatar']>;
+export type AccountSession = AccountSessions['items'][number];
 
-export interface AvatarState {
-  readonly url: string;
-  readonly hasPhoto: boolean;
-  readonly color: number;
-  readonly colors: readonly string[];
-}
-
-export interface AccountOverview {
-  readonly username: string;
-  readonly displayName: string;
-  readonly role: 'admin' | 'user';
-  /** Signed in with an access token: there is no account to manage. */
-  readonly token: boolean;
-  readonly createdAt: string | null;
-  readonly lastLogin: string | null;
-  readonly password: { readonly kind: PasswordKind; readonly url: string | null };
-  readonly recovery: RecoveryEmailState | null;
-  readonly storage: { readonly usedBytes: number; readonly quotaBytes: number } | null;
-  readonly avatar: AvatarState | null;
-  /** Aird's own passkeys are on for this server. */
-  readonly passkeys: boolean;
-  /** Aird mail is on. */
-  readonly mail: boolean;
-}
-
-export interface AppPassword {
-  readonly id: string;
-  readonly label: string;
-  readonly createdAt: string | null;
-}
-
-export interface AppPasswordList {
-  readonly hasMailbox: boolean;
-  /** False when the mail server did not answer (the list may be missing some). */
-  readonly reachable: boolean;
-  readonly login: string | null;
-  readonly items: readonly AppPassword[];
-}
-
-export interface AppPasswordMade {
-  readonly label: string;
-  readonly secret: string;
-  readonly login: string | null;
-}
-
-export interface CalendarCopy {
-  readonly id: number;
-  readonly label: string;
-  readonly host: string;
-}
-
-export interface AccountMail {
-  readonly address: string | null;
-  readonly hasMailbox: boolean;
-  /** The mailbox's size limit and how many messages it may send a day (server settings). */
-  readonly quotaBytes: number;
-  readonly sendPerDay: number;
-  readonly shared: readonly { readonly address: string; readonly name: string }[];
-  readonly feedUrl: string;
-  readonly webcalUrl: string;
-  readonly calendarCopies: readonly CalendarCopy[];
-}
-
-export interface AccountSession {
-  /** Names the session for signing it out; can't be used to sign in. */
-  readonly handle: string;
-  readonly client: 'web' | 'android';
-  /** The browser's user agent. */
-  readonly device: string;
-  readonly ip: string | null;
-  readonly createdAt: string | null;
-  readonly lastActiveAt: string | null;
-  readonly expiresAt: string | null;
-  readonly current: boolean;
-}
-
+/** A passkey, as the old /api/webauthn/credentials endpoint lists it. */
 export interface Passkey {
   readonly id: number;
   readonly credentialId: string;
@@ -102,7 +34,7 @@ const http = () => getEngine().http;
 export const loadOverview = () => http().get<AccountOverview>('/api/account');
 
 export const changePassword = (current: string, next: string) =>
-  http().post<{ readonly signedOutOthers: number }>('/api/account/password', { current, new: next });
+  http().post<AccountPasswordChanged>('/api/account/password', { current, new: next });
 
 export const sendRecoveryCode = (email: string) => http().post<RecoveryEmailState>('/api/account/recovery-email', { email });
 export const confirmRecoveryCode = (code: string) => http().post<RecoveryEmailState>('/api/account/recovery-email/confirm', { code });
@@ -117,11 +49,11 @@ export const addCalendarCopy = (copy: { label: string; url: string; username: st
   http().post<CalendarCopy>('/api/account/calendar-copies', copy);
 export const removeCalendarCopy = (id: number) => http().del<void>(`/api/account/calendar-copies/${id}`, { expect: 'none' });
 
-export const loadSessions = () => http().get<{ readonly items: readonly AccountSession[] }>('/api/account/sessions');
+export const loadSessions = () => http().get<AccountSessions>('/api/account/sessions');
 export const endSession = (handle: string) => http().del<{ readonly signedOut: boolean }>(`/api/account/sessions/${handle}`);
 export const endOtherSessions = () => http().post<{ readonly signedOut: number }>('/api/account/sessions/sign-out-others');
 
-export const nominate = (email: string) => http().post<{ readonly email: string }>('/api/account/nominations', { email });
+export const nominate = (email: string) => http().post<AccountNomination>('/api/account/nominations', { email });
 
 /** The photo: a square crop of the picture, as fractions of its width and height. */
 export interface Crop {

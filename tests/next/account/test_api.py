@@ -193,6 +193,19 @@ class MailSettingsTests(AccountApiTest):
         self.assertEqual(self.call(f"/api/account/calendar-copies/{data['id']}", "DELETE")[0], 204)
         self.assertEqual(self.call(f"/api/account/calendar-copies/{data['id']}", "DELETE")[0], 404)
 
+    def test_feed_without_a_mailbox(self):
+        # The contract probes read the feed token here (feedUrl): it must not need a
+        # mailbox, and only the aird_mail flag turns it off, as on the old page.
+        code, mail = self.call("/api/account/mail")
+        self.assertEqual(code, 200)
+        self.check("AccountMail", mail)
+        self.assertFalse(mail["hasMailbox"])
+        self.assertRegex(mail["feedUrl"], r"^https?://[^/]+/calendar/feed/[\w-]+\.ics$")
+        again = self.call("/api/account/mail")[1]
+        self.assertEqual(again["feedUrl"], mail["feedUrl"])
+        with mock.patch("aird.utils.util.is_feature_enabled", side_effect=lambda name, default=False: False if name == "aird_mail" else default):
+            self.assertEqual(self.call("/api/account/mail"), (404, {"error": "not_found", "detail": "mail_off"}))
+
     def test_copy_needs_https(self):
         self.assertEqual(
             self.call("/api/account/calendar-copies", "POST", {"url": "http://x.test/", "username": "a", "password": "b"}),
