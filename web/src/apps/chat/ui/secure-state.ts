@@ -120,7 +120,12 @@ async function engine() {
 export async function startSecure(peer: string): Promise<void> {
   const e = await engine();
   opening = { peer, until: Date.now() + OPEN_WAIT_MS, page: currentPage() };
-  await e.start(peer);
+  try {
+    await e.start(peer);
+  } catch (failure) {
+    opening = null;
+    throw failure;
+  }
   mirror();
   // A new room: the server names it in a moment, and it opens then.
   if (waitingFor(peer)) toast({ message: t('chat.secure.invited', { name: peer }), tone: 'info' });
