@@ -69,13 +69,24 @@ Refreshes run on the timer queue, so `next_timers` must be on too.
 | `POST /api/calendar/import-url` | `CalendarImportUrlRequest` | `CalendarImportUrlResult` |
 
 Wire definitions proposed for `wire.schema.json` are in
-`tests/next/calendar/wire_calendar.json`. Errors are `ApiError` bodies; `detail`
-says which check failed (`bad_url`, `bad_scheme`, `bad_port`, `userinfo`,
-`blocked_address`, `name_required`, `name_too_long`, `bad_color`,
-`bad_refresh_minutes`, `bad_calendar`, `unknown_calendar`, `calendar_read_only`,
-`already_subscribed`, `too_many_subscriptions`, `no_mailbox`,
-`calendar_unavailable`, `not_icalendar`, `http_<status>`, `feed_too_large`,
-`bad_account`, `unknown_account`, `bad_keep_events`).
+`tests/next/calendar/wire_calendar.json`. Errors are `ApiError` bodies, and
+`detail` says which check failed:
+
+* 400 `bad_request`: `bad_url`, `noncanonical_ip`, `bad_scheme`, `bad_port`,
+  `userinfo`, `blocked_address`, `too_many_redirects`, `not_icalendar`,
+  `http_4xx`, `name_required`, `name_too_long`, `bad_color`,
+  `bad_refresh_minutes`, `bad_calendar`, `unknown_calendar`, `bad_account`,
+  `unknown_account`, `bad_keep_events`
+* 403 `forbidden`: `calendar_read_only`
+* 404 `not_found`: no such subscription (or not the person's)
+* 409 `conflict`: `already_subscribed`, `too_many_subscriptions`, `no_mailbox`
+* 413 `too_large`: `feed_too_large`
+* 429 `rate_limited`, with `retryAfter` (seconds) and `Retry-After`
+* 502 `unavailable`, the feed could not be fetched: `dns`, `network`,
+  `timeout`, `http_5xx`
+* 503 `unavailable`: `calendar_unavailable`
+
+How a feed works:
 
 * A subscription makes its own calendar (`includeInAvailability: "none"`, so
   feed events never block booking slots), or fills one the person names
