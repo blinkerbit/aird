@@ -7,6 +7,10 @@
 //
 // Output: hashed entry and chunk files, one CSS file, and manifest.json naming
 // them and listing each section's URLs for the server (scripts/web-sections.mjs).
+// Entries: the shell (app), the engine worker (worker), guest pages
+// (public-<id>, web/src/public/<id>/main.tsx) and section workers (worker-<name>,
+// web/src/apps/<id>/workers/<name>.worker.ts, where <name> is <id> or <id>-<job>);
+// the shell page hands section workers' URLs to workerUrl() in '@shell'.
 // Files from the previous builds stay (open tabs still load them); only files
 // that none of the last KEEP_BUILDS manifests mention are removed.
 import { build, context } from 'esbuild';
@@ -45,7 +49,32 @@ function entryPoints() {
   if (existsSync(publicDir)) {
     for (const id of readdirSync(publicDir).sort()) add(`public-${id}`, `web/src/public/${id}/main.tsx`);
   }
+  for (const [name, file] of Object.entries(sectionWorkers())) entries[`worker-${name}`] = file;
   return entries;
+}
+
+const WORKER_FILE = /^([a-z][a-z0-9-]*)\.worker\.ts$/;
+
+/** Section workers by name: web/src/apps/<id>/workers/<name>.worker.ts, <name> being <id> or <id>-<job>. */
+function sectionWorkers() {
+  const found = {};
+  const appsDir = path.join(root, 'web/src/apps');
+  if (!existsSync(appsDir)) return found;
+  for (const id of readdirSync(appsDir).sort()) {
+    const dir = path.join(appsDir, id, 'workers');
+    if (!existsSync(dir)) continue;
+    for (const file of readdirSync(dir).sort()) {
+      if (!file.endsWith('.worker.ts')) continue;
+      const where = `web/src/apps/${id}/workers/${file}`;
+      const name = WORKER_FILE.exec(file)?.[1];
+      if (!name || (name !== id && !name.startsWith(`${id}-`))) {
+        throw new Error(`${where}: name a section worker ${id}-<job>.worker.ts (lower case letters, digits, hyphens)`);
+      }
+      if (found[name]) throw new Error(`${where}: another section worker is also named ${name}`);
+      found[name] = path.join(dir, file);
+    }
+  }
+  return found;
 }
 
 const esbuildOptions = (entries) => ({
@@ -125,11 +154,13 @@ function checkBudgets(metafile, entryOutputs) {
   if (entryOutputs.worker) measure('engine worker', closure(metafile, entryOutputs.worker), budgets.worker);
   for (const [name, file] of Object.entries(entryOutputs)) {
     if (name.startsWith('public-')) measure(name, closure(metafile, file), budgets.public);
+    else if (name.startsWith('worker-')) measure(`section ${name}`, closure(metafile, file), budgets.worker);
   }
   for (const [file, info] of Object.entries(metafile.outputs)) {
     const match = /^web\/src\/apps\/([^/]+)\//.exec(info.entryPoint ?? '');
     if (!match || !file.endsWith('.js')) continue;
     if (/\/i18n\/[^/]+\.json$/.test(info.entryPoint)) continue; // translations, tiny
+    if (/\/workers\/[^/]+\.worker\.ts$/.test(info.entryPoint)) continue; // section workers, measured above
     const own = [...closure(metafile, file)].filter((f) => !initial.has(f));
     measure(`section ${match[1]} (${path.basename(info.entryPoint)})`, own, budgets.section);
   }

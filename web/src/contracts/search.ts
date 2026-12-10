@@ -2,7 +2,7 @@
 // the person page) through one of these.
 import type { QueryNode } from './query';
 import type { IconName, MessageKey } from './ui';
-import type { EntityRef } from './wire.generated';
+import type { EntityRef, PersonRef } from './wire.generated';
 
 export interface SearchHit {
   ref: EntityRef;
@@ -14,6 +14,8 @@ export interface SearchHit {
   at?: number;
   /** Higher is better; providers scale to 0..1. */
   score?: number;
+  /** For hits that are people (ref.kind 'person'): their address, Aird username, name and picture, as known. */
+  person?: PersonRef;
 }
 
 export interface SearchProvider {

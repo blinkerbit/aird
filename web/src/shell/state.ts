@@ -9,14 +9,30 @@ import { sections as allSections } from './sections.generated';
 
 /**
  * What the server put on the shell page:
- *   <div id="app" data-user="ana" data-worker="/static/app/worker-HASH.js" data-build="…">
+ *   <div id="app" data-user="ana" data-worker="/static/app/worker-HASH.js" data-build="…"
+ *        data-workers='{"mail-io":"/static/app/worker-mail-io-HASH.js"}'>
  *   <html data-staging>  (staging servers only)
  */
 export interface Boot {
   readonly user: string | null;
+  /** The engine worker. */
   readonly workerUrl: string | null;
+  /** Section workers by name (web/src/apps/<id>/workers/<name>.worker.ts); see workerUrl() in '@shell'. */
+  readonly workers: ReadonlyMap<string, string>;
   readonly build: string;
   readonly staging: boolean;
+}
+
+/** data-workers: a JSON object of name → URL. Anything else counts as none. */
+function readWorkers(json: string | undefined): ReadonlyMap<string, string> {
+  if (!json) return new Map();
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Map();
+    return new Map(Object.entries(parsed).filter((pair): pair is [string, string] => typeof pair[1] === 'string' && pair[1].startsWith('/')));
+  } catch {
+    return new Map();
+  }
 }
 
 export function readBoot(root: HTMLElement | null = document.getElementById('app')): Boot {
@@ -24,12 +40,13 @@ export function readBoot(root: HTMLElement | null = document.getElementById('app
   return {
     user: data.user || null,
     workerUrl: data.worker || null,
+    workers: readWorkers(data.workers),
     build: data.build ?? '',
     staging: document.documentElement.hasAttribute('data-staging'),
   };
 }
 
-export const boot = signal<Boot>({ user: null, workerUrl: null, build: '', staging: false });
+export const boot = signal<Boot>({ user: null, workerUrl: null, workers: new Map(), build: '', staging: false });
 
 /** Who is signed in (GET /api/me); null until it has loaded. */
 export const me = signal<Me | null>(null);
