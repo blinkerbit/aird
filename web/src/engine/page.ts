@@ -450,10 +450,8 @@ export class Engine {
     this.#views.delete(sub);
     this.#watches.delete(sub);
     this.#queryWhere.delete(sub);
-    const keys = this.#subKeys.get(sub);
     this.#subKeys.delete(sub);
     this.#fire((remote) => remote.close(sub));
-    if (keys) this.#release([...keys]);
   }
 
   #onView(sub: number, view: QueryView): void {
@@ -462,15 +460,19 @@ export class Engine {
     if (!target || !where) return;
     const keys = new Set<string>();
     for (const id of view.ids) if (id) keys.add(recordKey(where, id));
-    const before = this.#subKeys.get(sub);
     this.#subKeys.set(sub, keys);
     target.value = view;
-    if (before) this.#release([...before].filter((key) => !keys.has(key)));
   }
 
-  /** Let go of record mirrors nothing open shows any more. */
-  #release(keys: readonly string[]): void {
+  /**
+   * Let go of record mirrors the core no longer counts as shown (it sends them
+   * again if anything shows them later). Not on close: a query opened in the
+   * same render may list them, and the core, counting it already, wouldn't
+   * send them again.
+   */
+  #dropped(keys: readonly string[]): void {
     for (const key of keys) {
+      // A watch opened since, that the core hasn't heard of yet.
       if (![...this.#subKeys.values()].some((shown) => shown.has(key))) this.#records.delete(key);
     }
   }
@@ -487,6 +489,9 @@ export class Engine {
         return;
       case 'view':
         this.#onView(event.sub, event.view);
+        return;
+      case 'dropped':
+        this.#dropped(event.keys);
         return;
       case 'watch': {
         const state = this.#watches.get(event.sub);

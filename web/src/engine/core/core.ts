@@ -139,6 +139,8 @@ export class EngineCore {
   #accounts: [source: string, account: string][] = [];
   #dirtyKeys = new Set<string>();
   #dirtyViews = new Set<number>();
+  /** Records nothing shows any more, for the page to let go of. */
+  #droppedKeys = new Set<string>();
   #outboxDirty = false;
   /** change-done / change-failed, sent after what they changed. */
   #settled: CoreEvent[] = [];
@@ -212,6 +214,7 @@ export class EngineCore {
       overlay: (key, base) => this.#outbox.overlay(key, base),
       pinned: (key) => this.#outbox.touches(key),
       touched: (keys) => this.#touched(keys),
+      dropped: (keys) => this.#dropped(keys),
       sawState: (where, state) => void this.#sync.noteState(where, state).catch((error: unknown) => this.#report(error, 'sync')),
     });
     this.#outbox = new Outbox(ctx, this.#store, {
@@ -452,6 +455,11 @@ export class EngineCore {
     this.#queueFlush();
   }
 
+  #dropped(keys: readonly string[]): void {
+    for (const key of keys) this.#droppedKeys.add(key);
+    this.#queueFlush();
+  }
+
   #queueFlush(): void {
     if (this.#flushQueued) return;
     this.#flushQueued = true;
@@ -465,7 +473,11 @@ export class EngineCore {
 
   /**
    * Records first, then views (a view never shows records the page hasn't got),
-   * the outbox, and last how changes ended (so a page awaiting one sees its result).
+   * then records nothing shows any more, the outbox, and last how changes ended
+   * (so a page awaiting one sees its result).
+   *
+   * The page lets go of a record only when told here, so it never drops one this
+   * core still counts as shown: a record shown again later is sent again.
    */
   #flush(): void {
     this.#flushQueued = false;
@@ -483,6 +495,10 @@ export class EngineCore {
       if (view) this.#emit({ type: 'view', sub, view });
     }
     this.#dirtyViews = new Set();
+    // Shown again since (in this same tick)? Then it was sent above instead.
+    const dropped = [...this.#droppedKeys].filter((key) => (this.#store.peek(key)?.interest ?? 0) === 0);
+    this.#droppedKeys = new Set();
+    if (dropped.length) this.#emit({ type: 'dropped', keys: dropped });
     if (this.#outboxDirty) {
       this.#outboxDirty = false;
       this.#emit({ type: 'outbox', items: this.#outbox.items() });

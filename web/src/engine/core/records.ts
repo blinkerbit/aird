@@ -26,6 +26,8 @@ export interface StoreHooks {
   pinned(key: string): boolean;
   /** These records changed (base or overlay): pages and queries showing them need telling. */
   touched(keys: readonly string[]): void;
+  /** No page shows these records any more (their interest fell to 0). */
+  dropped(keys: readonly string[]): void;
   /** A source answered with this state for the type. */
   sawState(where: Where, state: string): void;
 }
@@ -75,17 +77,21 @@ export class RecordStore {
   /** Pages started (+1) or stopped (-1) showing these records. */
   interest(keys: Iterable<string>, delta: 1 | -1): void {
     const fresh: string[] = [];
+    const dropped: string[] = [];
     for (const key of keys) {
       let slot = this.#slots.get(key);
       if (!slot) {
         const { where, id } = parseRecordKey(key);
         slot = this.slot(where, id);
       }
+      const before = slot.interest;
       slot.interest = Math.max(0, slot.interest + delta);
       if (delta === 1 && slot.interest === 1 && slot.base !== undefined) fresh.push(key);
+      if (before > 0 && slot.interest === 0) dropped.push(key);
       if (slot.interest === 0 && !this.hooks.pinned(key)) this.#slots.delete(key);
     }
     if (fresh.length) this.hooks.touched(fresh);
+    if (dropped.length) this.hooks.dropped(dropped);
   }
 
   /** Let memory go of these records if no page shows them and no queued change touches them. */
