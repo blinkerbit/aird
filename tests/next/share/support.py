@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sqlite3
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 try:
@@ -32,24 +31,14 @@ def prepare_database(path: str) -> None:
 
 
 @lru_cache(maxsize=None)
-def _definitions() -> tuple[str, dict[str, Any]]:
+def _validator(name: str):
     from aird.next import contracts
 
-    shared = contracts.wire_schema()
-    proposed = json.loads(Path(__file__).with_name("wire_share.json").read_text(encoding="utf-8"))
-    return shared["$schema"], {**proposed["definitions"], **shared["definitions"]}
-
-
-@lru_cache(maxsize=None)
-def _validator(name: str):
-    schema_uri, definitions = _definitions()
-    if name not in definitions:
-        raise KeyError(f"no wire definition {name}")
-    return fastjsonschema.compile({"$schema": schema_uri, "definitions": definitions, "$ref": f"#/definitions/{name}"})
+    return fastjsonschema.compile(contracts.definition(name))
 
 
 def check_wire(name: str, data: Any) -> Any:
-    """Validate *data* as wire definition *name* (shared, or proposed in wire_share.json); returns it."""
+    """Validate *data* as wire definition *name* in aird/next/contracts/wire.schema.json; returns it."""
     if fastjsonschema is not None:
         _validator(name)(data)
     return data

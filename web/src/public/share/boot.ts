@@ -4,30 +4,20 @@
 //   <script id="files-json">["path", …]</script>     (list; aird-cli reads it too)
 //   <script id="share-json">{v:1, id, kind, …}</script>  (list)
 
+import type { ShareGuestData, ShareGuestFile } from '@contracts/wire.generated';
+
 export type GuestView = 'list' | 'verify' | 'missing' | 'expired' | 'people' | 'refused' | 'p2p';
-export type ShareKind = 'static' | 'dynamic' | 'tag';
+export type ShareKind = ShareGuestData['kind'];
 
-export interface GuestFile {
-  readonly path: string;
-  /** Null when the file is gone (moved or deleted since it was shared). */
-  readonly size: number | null;
-  /** Seconds since 1970, or null. */
-  readonly modified: number | null;
-}
+/** One shared file (ShareGuestFile): size and change time are null when it is gone (moved or deleted since). */
+export type GuestFile = Readonly<ShareGuestFile>;
 
-export interface ShareInfo {
-  readonly id: string;
-  readonly kind: ShareKind;
-  readonly tag: string;
-  /** ISO date-time the link stops working, or ''. */
-  readonly expires: string;
-  /** The viewer may change which files are in it (signed in, an editor). */
-  readonly canEdit: boolean;
-  readonly signedIn: boolean;
-  /** Who shared it (only for signed-in viewers), or ''. */
-  readonly owner: string;
-  readonly files: readonly GuestFile[];
-}
+/**
+ * share-json (ShareGuestData) without its version: `expires` is the ISO time
+ * the link stops working or ''; `canEdit` says the viewer may change its files;
+ * `owner` is '' for guests.
+ */
+export type ShareInfo = Readonly<Omit<ShareGuestData, 'v' | 'files'>> & { readonly files: readonly GuestFile[] };
 
 export interface GuestBoot {
   readonly view: GuestView;
