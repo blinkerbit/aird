@@ -753,7 +753,9 @@ class PolicyDecisionsWebSocket(ManagedWebSocketMixin, tornado.websocket.WebSocke
         user = self.get_current_user()
         is_admin = isinstance(user, dict) and user.get("role") == "admin"
         if not is_admin:
-            self.close(code=4401, reason="admin only")
+            # 1008, as every browser socket refuses: the new app's sockets stop
+            # reconnecting on it (web/src/engine/socket.ts).
+            self.close(code=1008, reason="admin only")
             return
         if not self.register_connection():
             return
