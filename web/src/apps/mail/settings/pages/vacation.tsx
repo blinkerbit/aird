@@ -12,7 +12,7 @@ import { MenuButton, type MenuEntry } from '@kit/menu';
 import { ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { formatInstant, localTimeZone, todayIn, toInstant, zonedParts, type PlainDate, type PlainTime } from '@lib/time';
-import { t, useMe, useSetting } from '@shell';
+import { SettingsGroup, t, useMe, useSetting } from '@shell';
 import { isAddress } from '../../compose/model';
 import type { MailAccount } from '../../data/accounts';
 import { activeClientScript } from '../../data/rules';
@@ -20,7 +20,6 @@ import { AWAY_SETTING, domainOf, type Audience, type AwayPlan, type AwayPlans } 
 import { applyAway, awayDraft, calendarAccount, OtherScriptError, type AwayDraft } from '../away';
 import type { Template } from '../defs';
 import { RichField } from '../RichField';
-import { SettingsGroup } from '../rows';
 import { useVacation, type Vacation } from '../vacation-data';
 
 type Parts = { date: PlainDate; time: PlainTime };
@@ -162,7 +161,7 @@ function DateRows({ draft, patch, rangeError }: Readonly<{ draft: Draft; patch: 
   const today = todayIn();
   const nine = { hour: 9, minute: 0 } as PlainTime;
   return (
-    <div class="mail-settings-row mail-vacation-dates">
+    <div class="settings-row mail-vacation-dates">
       <Check label={t('mail.vacation.fromOn')} checked={!!draft.from} onChange={(on) => patch({ from: on ? { date: today, time: nine } : null })} />
       {draft.from ? (
         <div class="mail-rule-grid">
@@ -184,7 +183,7 @@ function DateRows({ draft, patch, rangeError }: Readonly<{ draft: Draft; patch: 
 function AudienceRow({ value, domain, blocked, onChange }: Readonly<{ value: Audience; domain: string; blocked: boolean; onChange: (audience: Audience) => void }>) {
   const off = !domain || blocked;
   return (
-    <div class="mail-settings-row">
+    <div class="settings-row">
       <RadioGroup<Audience>
         label={t('mail.away.audience')}
         value={value}
@@ -195,7 +194,7 @@ function AudienceRow({ value, domain, blocked, onChange }: Readonly<{ value: Aud
           { value: 'external', label: domain ? t('mail.away.external', { domain }) : t('mail.away.externalNoDomain'), disabled: off },
         ]}
       />
-      {value === 'everyone' ? null : <p class="mail-settings-hint">{t('mail.away.scopedHint')}</p>}
+      {value === 'everyone' ? null : <p class="settings-hint">{t('mail.away.scopedHint')}</p>}
     </div>
   );
 }
@@ -203,7 +202,7 @@ function AudienceRow({ value, domain, blocked, onChange }: Readonly<{ value: Aud
 function CalendarRow({ draft, patch }: Readonly<{ draft: Draft; patch: Patch }>) {
   const datesSet = !!draft.from && !!draft.until;
   return (
-    <div class="mail-settings-row">
+    <div class="settings-row">
       <Check
         label={t('mail.away.blockCalendar')}
         description={datesSet ? t('mail.away.blockCalendarHint') : t('mail.away.blockNeedsDates')}
@@ -283,23 +282,23 @@ export function VacationPage({ accounts }: Readonly<{ accounts: readonly MailAcc
         </MenuButton>
       }
     >
-      <div class="mail-settings-row">
+      <div class="settings-row">
         <Check variant="switch" label={t('mail.vacation.on')} description={t('mail.vacation.onHint')} checked={draft.isEnabled} onChange={(isEnabled) => patch({ isEnabled })} />
       </div>
       <DateRows draft={draft} patch={patch} rangeError={rangeError} />
       <AudienceRow value={draft.audience} domain={domain} blocked={!!other} onChange={(audience) => patch({ audience })} />
-      <div class="mail-settings-row">
+      <div class="settings-row">
         <TextField label={t('mail.vacation.subject')} placeholder={t('mail.vacation.subjectPlaceholder')} value={draft.subject} onValue={(subject) => patch({ subject })} />
       </div>
-      <div class="mail-settings-row">
+      <div class="settings-row">
         <RichField key={editorKey} label={t('mail.vacation.message')} html={draft.html || (draft.text ? `<p>${escapeHtml(draft.text).replaceAll('\n', '<br>')}</p>` : '')} placeholder={t('mail.vacation.messagePlaceholder')} onChange={(html, text) => patch({ html: text.trim() ? html : '', text })} />
         {emptyError ? (
-          <p class="mail-settings-error" role="alert">
+          <p class="settings-error" role="alert">
             {emptyError}
           </p>
         ) : null}
       </div>
-      <div class="mail-settings-row">
+      <div class="settings-row">
         <TextField
           type="email"
           label={t('mail.away.deputy')}
@@ -312,12 +311,12 @@ export function VacationPage({ accounts }: Readonly<{ accounts: readonly MailAcc
         />
       </div>
       {other ? (
-        <p class="mail-settings-warning" role="status">
+        <p class="settings-warning" role="status">
           {t('mail.away.otherApp', { name: other })}
         </p>
       ) : null}
       {hasCalendar ? <CalendarRow draft={draft} patch={patch} /> : null}
-      <div class="mail-settings-row-actions">
+      <div class="settings-row-actions">
         <Button variant="ghost" size="sm" disabled={!touched} onClick={reset}>
           {t('mail.settings.revert')}
         </Button>

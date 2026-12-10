@@ -1,14 +1,11 @@
-// Mail settings at /mail/settings/<page>: the pages listed on the left and the
-// open one beside them; on phones the list first, then the page with a way
-// back. Every change saves at once (see rows.tsx).
+// Mail settings at /mail/settings/<page>, in the shell's settings frame (the
+// pages listed on the left, the open one beside them; on phones the list
+// first). Every change saves at once (see settings-ui.tsx in the shell).
 import type { ComponentType } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { RouteProps } from '@contracts/section';
-import { Button, IconButton } from '@kit/button';
-import { Icon } from '@kit/icons';
-import { useBreakpoint } from '@kit/layout';
 import { ErrorState, Skeleton } from '@kit/states';
-import { navigate, t } from '@shell';
+import { SettingsFrame, t } from '@shell';
 import { loadSession, useMailAccounts, type MailAccount } from '../data/accounts';
 import { MailLoaders } from '../data/loaders';
 import { MailDialogs } from '../pickers/host';
@@ -21,7 +18,6 @@ import { MaskedPage, SendersPage } from './pages/senders';
 import { TagsPage } from './pages/tags';
 import { TemplatesPage } from './pages/templates';
 import { VacationPage } from './pages/vacation';
-import { SavedNote } from './rows';
 import { registerMailIcons } from '../icons';
 
 registerMailIcons();
@@ -52,81 +48,36 @@ export const SETTINGS_PAGES: readonly PageDef[] = [
   { id: 'io', icon: 'hard-drive', Page: ImportExportPage },
 ];
 
-const pageUrl = (id: string) => `/mail/settings/${id}`;
-
-function PageLink({ page, current }: Readonly<{ page: PageDef; current: boolean }>) {
-  return (
-    <a
-      href={pageUrl(page.id)}
-      class={`mail-settings-nav-link${current ? ' is-current' : ''}`}
-      aria-current={current ? 'page' : undefined}
-      onClick={(event) => {
-        event.preventDefault();
-        navigate(pageUrl(page.id));
-      }}
-    >
-      <Icon name={page.icon} size={18} />
-      <span>{t(`mail.settings.page.${page.id}`)}</span>
-      <Icon name="chevron-right" size={16} class="mail-settings-nav-chevron" />
-    </a>
-  );
-}
-
 export default function SettingsScreen({ params, query }: Readonly<RouteProps>) {
-  const size = useBreakpoint();
   const { accounts } = useMailAccounts();
   const [failed, setFailed] = useState(false);
-  const phone = size === 'phone';
-  const chosen = SETTINGS_PAGES.find((page) => page.id === params.page) ?? null;
-  const current = chosen ?? (phone ? null : SETTINGS_PAGES[0]);
 
   useEffect(() => {
     loadSession().catch(() => setFailed(true));
   }, []);
-  useEffect(() => {
-    const title = t('mail.settings.title');
-    document.title = current ? [t(`mail.settings.page.${current.id}`), title].join(' · ') : title;
-  }, [current?.id]);
 
-  const nav = (
-    <nav class="mail-settings-nav" aria-label={t('mail.settings.pages')}>
-      {SETTINGS_PAGES.map((page) => (
-        <PageLink key={page.id} page={page} current={page.id === current?.id} />
-      ))}
-    </nav>
-  );
-
-  let body;
-  if (failed) body = <ErrorState title={t('mail.error.sessionFailed')} onRetry={() => location.reload()} />;
-  else if (!accounts.length) body = <Skeleton lines={8} />;
-  else if (current) body = <current.Page accounts={accounts} query={query} />;
+  const render = (id: string) => {
+    const page = SETTINGS_PAGES.find((item) => item.id === id);
+    if (failed) return <ErrorState title={t('mail.error.sessionFailed')} onRetry={() => location.reload()} />;
+    if (!accounts.length || !page) return <Skeleton lines={8} />;
+    return <page.Page accounts={accounts} query={query} />;
+  };
 
   return (
-    <div class="mail-settings">
-      <MailLoaders accounts={accounts} />
-      <MailDialogs />
-      <header class="mail-settings-head">
-        {phone && chosen ? (
-          <IconButton icon="arrow-left" label={t('mail.settings.allPages')} variant="ghost" onClick={() => navigate('/mail/settings')} />
-        ) : (
-          <IconButton icon="arrow-left" label={t('mail.settings.backToMail')} variant="ghost" onClick={() => navigate('/mail')} />
-        )}
-        <h1 class="mail-settings-title">{current ? t(`mail.settings.page.${current.id}`) : t('mail.settings.title')}</h1>
-        <SavedNote />
-        {phone ? null : (
-          <Button size="sm" variant="ghost" icon="mail" class="mail-settings-back" onClick={() => navigate('/mail')}>
-            {t('mail.settings.backToMail')}
-          </Button>
-        )}
-      </header>
-      <div class={`mail-settings-body${phone ? ' is-phone' : ''}`}>
-        {phone && chosen ? null : nav}
-        {current ? (
-          <section class="mail-settings-page" aria-label={t(`mail.settings.page.${current.id}`)}>
-            {body}
-          </section>
-        ) : null}
-      </div>
-    </div>
+    <SettingsFrame
+      title={t('mail.settings.title')}
+      base="/mail/settings"
+      pages={SETTINGS_PAGES.map((page) => ({ id: page.id, icon: page.icon, label: t(`mail.settings.page.${page.id}`) }))}
+      page={params.page ?? null}
+      render={render}
+      exit={{ url: '/mail', label: t('mail.settings.backToMail'), icon: 'mail' }}
+      class="mail-settings"
+      extra={
+        <>
+          <MailLoaders accounts={accounts} />
+          <MailDialogs />
+        </>
+      }
+    />
   );
 }

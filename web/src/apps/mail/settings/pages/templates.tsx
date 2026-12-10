@@ -8,7 +8,7 @@ import { confirmDialog, Dialog } from '@kit/dialog';
 import { Check, SearchField, Select, TextField } from '@kit/field';
 import { EmptyState } from '@kit/states';
 import { toast } from '@kit/toast';
-import { t, useSetting } from '@shell';
+import { saveSetting, SettingsGroup, t, useSetting } from '@shell';
 import type { MailAccount } from '../../data/accounts';
 import { htmlToText } from '../../data/bodies';
 import { identitiesByAccount } from '../../data/identities';
@@ -16,7 +16,6 @@ import { ask } from '../../pickers/host';
 import { plural } from '../../i18n';
 import type { Template } from '../defs';
 import { RichField } from '../RichField';
-import { saveSetting, SettingsGroup } from '../rows';
 
 export const TEMPLATE_FIELDS = ['{{name}}', '{{first_name}}', '{{my_name}}', '{{date}}'] as const;
 
@@ -151,9 +150,9 @@ export function TemplatesPage(_props: Readonly<{ accounts: readonly MailAccount[
     >
       {list.length > 6 ? <SearchField label={t('mail.templates.search')} value={filter} onValue={setFilter} size="sm" /> : null}
       {sorted.length ? (
-        <ul class="mail-settings-list" aria-label={t('mail.templates.title')}>
+        <ul class="settings-list" aria-label={t('mail.templates.title')}>
           {sorted.map((template) => (
-            <li key={template.id} class="mail-settings-item mail-template-item">
+            <li key={template.id} class="settings-item mail-template-item">
               <IconButton
                 icon="star"
                 size="xs"
@@ -163,12 +162,12 @@ export function TemplatesPage(_props: Readonly<{ accounts: readonly MailAccount[
                 label={t(template.favourite ? 'mail.templates.unfavourite' : 'mail.templates.makeFavourite', { name: template.name })}
                 onClick={() => saveSetting('mail.templates', list.map((item) => (item.id === template.id ? { ...item, favourite: !item.favourite } : item)))}
               />
-              <button type="button" class="mail-settings-item-main mail-template-open" onClick={() => void edit(template)}>
+              <button type="button" class="settings-item-main" onClick={() => void edit(template)}>
                 <span class="mail-template-name">
                   {template.name}
                   {template.category ? <span class="mail-template-category">{template.category}</span> : null}
                 </span>
-                <span class="mail-settings-item-sub">{template.subject || t('mail.templates.noSubject')}</span>
+                <span class="settings-item-sub">{template.subject || t('mail.templates.noSubject')}</span>
                 {/* Plain text: links inside the button would be invalid HTML. */}
                 <span class="mail-template-preview">{htmlToText(template.html).slice(0, 240)}</span>
               </button>

@@ -8,9 +8,8 @@ import { Chip } from '@kit/chip';
 import { Dialog } from '@kit/dialog';
 import { Check, Select, TextArea, TextField, type ChoiceOption } from '@kit/field';
 import { QueryInput } from '@query';
-import { getSetting, t } from '@shell';
+import { getSetting, saveSetting, t } from '@shell';
 import { colorFor } from '@kit/tokens';
-import { saveSetting } from './rows';
 import type { MailboxSet } from '../data/mailboxes';
 import { flattenTree, mailboxName } from '../data/mailboxes';
 import { saveRule, runOnExisting, type RunResult } from '../data/rules';
@@ -291,7 +290,7 @@ export function RuleEditor({ account, set, rule, text: typed, suggestions = [], 
       <div class="mail-rule-editor">
         <TextField label={t('mail.rules.name')} value={name} placeholder={text || t('mail.rules.namePlaceholder')} onValue={setName} />
         <div class="mail-rule-query">
-          <span class="mail-settings-label">{t('mail.rules.when')}</span>
+          <span class="settings-label">{t('mail.rules.when')}</span>
           {suggestions.length ? (
             <div class="mail-rule-suggestions" role="group" aria-label={t('mail.rules.suggestions')}>
               {suggestions.map((suggestion) => (
@@ -309,20 +308,20 @@ export function RuleEditor({ account, set, rule, text: typed, suggestions = [], 
           ) : null}
           <QueryInput label={t('mail.rules.queryLabel')} placeholder={t('mail.rules.queryPlaceholder')} value={text} onValue={setText} onSubmit={setText} fields={RULE_FIELD_DEFS} suggest={suggestMailValues} />
           {problems.length ? (
-            <ul class="mail-settings-error" role="alert">
+            <ul class="settings-error" role="alert">
               {problems.map((problem) => (
                 <li key={problem}>{problem}</li>
               ))}
             </ul>
           ) : (
-            <p class="mail-settings-hint" aria-live="polite">
+            <p class="settings-hint" aria-live="polite">
               {countText}
             </p>
           )}
-          <p class="mail-settings-hint mail-rule-query-help">{t('mail.rules.queryHelp')}</p>
+          <p class="settings-hint mail-rule-query-help">{t('mail.rules.queryHelp')}</p>
         </div>
         <fieldset class="mail-rule-actions">
-          <legend class="mail-settings-label">{t('mail.rules.then')}</legend>
+          <legend class="settings-label">{t('mail.rules.then')}</legend>
           <div class="mail-rule-grid">
             <Select label={t('mail.rules.moveTo')} options={folders} value={draft.removal === 'keep' ? draft.moveTo : ''} onChange={(moveTo) => patch({ moveTo, removal: 'keep' })} />
             <Select label={t('mail.rules.copyTo')} options={folders} value={draft.copyTo} onChange={(copyTo) => patch({ copyTo })} />
@@ -334,7 +333,7 @@ export function RuleEditor({ account, set, rule, text: typed, suggestions = [], 
           </div>
           {tags.length ? (
             <fieldset class="mail-rule-tags">
-              <legend class="mail-settings-label">{t('mail.rules.tags')}</legend>
+              <legend class="settings-label">{t('mail.rules.tags')}</legend>
               {tags.map((tag) => (
                 <Check key={tag.keyword} label={tag.name} checked={draft.tags.includes(tag.keyword)} onChange={(on) => patch({ tags: on ? [...draft.tags, tag.keyword] : draft.tags.filter((item) => item !== tag.keyword) })} />
               ))}
@@ -393,7 +392,7 @@ export function RuleEditor({ account, set, rule, text: typed, suggestions = [], 
         </div>
         <Check variant="switch" label={t('mail.rules.enabled')} checked={enabled} onChange={setEnabled} />
         {error ? (
-          <p class="mail-settings-error" role="alert">
+          <p class="settings-error" role="alert">
             {error}
           </p>
         ) : null}

@@ -27,10 +27,10 @@ export function MailtoHandler() {
     else toast({ message: t('mail.settings.mailtoFailed'), tone: 'error' });
   };
   return (
-    <div class="mail-settings-row mail-settings-row-actions">
+    <div class="settings-row settings-row-actions">
       <div>
-        <span class="mail-settings-label">{t('mail.settings.mailto')}</span>
-        <p class="mail-settings-hint">{t('mail.settings.mailtoHint')}</p>
+        <span class="settings-label">{t('mail.settings.mailto')}</span>
+        <p class="settings-hint">{t('mail.settings.mailtoHint')}</p>
       </div>
       <Button size="sm" variant="secondary" icon="mail" onClick={register}>
         {t('mail.settings.mailtoButton')}

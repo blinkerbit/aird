@@ -1,0 +1,44 @@
+# Cutover ledger
+
+Moving everyone to the new web app and deleting the old UI is allowed to break
+things or lose data, as long as every break is written down here first. All
+users know the update is coming. Whatever can't be carried over to the new
+design, a person ports later from these notes. The merge window refuses a
+branch whose breaks aren't recorded, and the whole ledger is reviewed as one
+list before the production deploy.
+
+## Where entries go
+
+Each area writes only its own file, which the ownership check enforces
+(`web/OWNERS.json`). Never edit another area's file or this index:
+
+| Area | File | Owner |
+|---|---|---|
+| Files: browse, view, edit, transfers, GitLab, OneDrive | [cutover-ledger/files.md](cutover-ledger/files.md) | `files` |
+| Share and P2P | [cutover-ledger/share.md](cutover-ledger/share.md) | `files` |
+| Lists, Polls, Tags and Search | [cutover-ledger/lists.md](cutover-ledger/lists.md) | `lists` |
+| Profile, Admin and Help | [cutover-ledger/account.md](cutover-ledger/account.md) | `account` |
+| Everything else: the switch, Bulwark, the old pages, the edge | this file, below | `foundation` |
+
+## Entry format
+
+One entry per break, in this shape:
+
+```markdown
+### <short name of what breaks>
+- **What changes:** what someone could do or had stored before, and what is
+  different now.
+- **Who is affected:** everyone, admins, people who used X, or a client (the
+  Android app, aird-cli, an outside link).
+- **Data:** carried over by <migration, file and how it was tested>, or not
+  carried over.
+- **To port by hand:** what a person would have to do (only when the data is
+  not carried over), or "nothing".
+```
+
+A client contract break (Android, aird-cli, the service worker, a fixed link)
+also names the client update it needs. Those updates are a human follow-up.
+
+## Foundation
+
+Nothing recorded yet.
