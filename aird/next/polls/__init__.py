@@ -1,0 +1,50 @@
+"""Polls for the new web app.
+
+Hooks for ``aird.next.register``:
+
+``routes()``
+    The engine's calls ``/api/next/polls/{get,query,changes,queryChanges,set}``
+    and the app-wide search ``/api/next/polls/search`` (see
+    :mod:`aird.next.polls.handlers`). They
+    answer ``404 disabled`` while the ``polls`` flag is off, and ``403`` for
+    people without the ``polls`` plugin.
+``ensure_schema(conn)``
+    ``next_polls_followers`` (see :mod:`aird.next.polls.live`); the states
+    behind the engine's calls are kept in Lists' ``next_list_states`` under the
+    scope ``polls:<username>`` (see :mod:`aird.next.lists.states`).
+``live_areas()``
+    The topic ``polls``.
+
+Polls keep their tables (``polls``, ``poll_options``, ``poll_votes``,
+``poll_participants``) from :mod:`aird.plugins.collab.polls_db`, which the old
+Polls page and chat still use; this package reads and writes the same rows.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+#: The old Polls page's flag and plugin; the new screen uses the same switches.
+FLAG = "polls"
+PLUGIN = "polls"
+TOPIC = "polls"
+
+
+def routes() -> list[Any]:
+    from aird.next.polls.handlers import routes as polls_routes
+
+    return polls_routes()
+
+
+def ensure_schema(conn: Any) -> None:
+    from aird.next.lists import states
+    from aird.next.polls import live
+
+    states.ensure_schema(conn)
+    live.ensure_schema(conn)
+
+
+def live_areas() -> list[Any]:
+    from aird.next.polls.live import area
+
+    return [area()]

@@ -1,0 +1,624 @@
+# Features owned by "search".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: search
+items:
+  - id: search.page.open
+    title: Super search page
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file; e2e/search/search.spec.ts › ana finds text inside a file and finds the file by
+      name"
+    note: |-
+      /search is the new Search screen. Signed out, the shell sends people to sign in and back. The folder breadcrumb is replaced by an "In <folder>" chip; links are encoded.
+    detail: |-
+      - GET /search renders "Super Search · Aird". The page has the app nav, h1 "Super Search", the lead
+        "Find files by name or scan content across your tree with glob patterns.", a breadcrumb, the
+        search panel, a hidden status line, progress, results and an idle hint
+        (templates/super_search.html:11-135). Scripts: aird-core.js (via the nav),
+        js/pages/super-search.js as a module, theme.js (super_search.html:138-140).
+      - Signed out: Tornado's @authenticated redirects to /login?next=<encoded /search?path=…>, so the
+        folder survives sign-in (handlers/api_handlers.py:554-567; main.py:698).
+      - Breadcrumb: "Home" → /files/, then one link per folder of ?path= (→ /files/<a>/<b>), then
+        "Search" as the current crumb (super_search.html:26-38).
+      - Only the old page exists. aird/next has no search section yet. Once a section claims
+        /search, BaseHandler.prepare → maybe_serve gives it to the new app for people switched on,
+        and ?ui=old keeps the old page (handlers/base_handler.py:1115-1121; next/shell.py:1-20).
+      - A Starlette copy (aird/ms/routers/browse.py:195-209, ms/search_service.py on port 8004)
+        renders the same template. Production runs the Tornado app.
+      - docs/super-search.md describes this page but is out of date (button labels, idle text,
+        match_positions, ABAC). Trust the code over it.
+  - id: search.page.deep-link-path
+    title: Search from a folder (/search?path=)
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file; web/src/apps/search/search.test.tsx › marks what matched, cuts long lines, and
+      round-trips the address"
+    note: |-
+      /search?path=<folder> searches every file under that folder (<folder>/**/*), not just .txt files; × on the chip searches everything. New: ?q=, ?mode=filename and ?pattern= in the address run a search, so it can be bookmarked and Back returns to it.
+    detail: |-
+      - The page reads one query parameter, path. There are no q/pattern/mode parameters. The server
+        strips whitespace and slashes and passes the value on unchecked (api_handlers.py:560-567).
+      - The value goes into <body data-search-base-path>, the breadcrumb and the nav's own Search
+        link (super_search.html:14,17,26-38).
+      - On load the script turns it into the default pattern "<path>/**/*.txt" (Windows browsers:
+        "<path>\**\*.txt"). Without a path the default is "**/*.txt" (Windows "**\*.txt"), so out of
+        the box only .txt files are searched (pages/super-search.js:53-79).
+      - The pattern is the only scope. The server still walks the whole personal root, and a pattern
+        edited to e.g. *.py searches everywhere (api_handlers.py:838-880).
+      - Browse sets nav_search_path to the open folder, so its nav Search link carries
+        ?path=<folder> (templates/browse.html:18; _app_nav_header.html:19,77).
+      - Contract probe: e2e/contracts/contracts.spec.ts:1129 "link: /search?path= opens search".
+  - id: search.entry.links
+    title: Ways into Super search
+    from: App nav
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › offers the command bar a search inside files and by
+      name"
+    note: |-
+      Search is in the shell's nav; the command bar offers "Search inside files for …" and "Find files named …" for what is typed, and Search in files. Hiding the nav entry when the flag is off needs a flag field on section manifests (asked).
+    detail: |-
+      - App nav has two links to /search. One is the Files/Search/Chat switch icon
+        (data-switch="to-search", which sets the view-transition direction). The other is the
+        "Search" button (its label is hidden below 640px). Both are marked current on /search
+        (_app_nav_header.html:18-22,76-81,420-433; core/nav.py:20-21).
+      - They carry ?path= from Browse (the open folder) and from GitLab (initial_path). Every other
+        page sends no path (templates/*.html set nav_search_path = "").
+      - Both are rendered only when the super_search flag is on. They carry
+        data-aird-feature="super_search", so feature-flags-live.js hides or shows them live when an
+        admin flips the flag (feature-flags-live.js:11-24).
+      - The command palette (Cmd/Ctrl+K or the ⌘K nav button) has "Open: Super search" → /search,
+        without a path (static/js/common/command-palette.js:19-27).
+      - Nothing else opens search: no folder context-menu item, no "search here" button in Browse.
+  - id: search.access.feature-flag
+    title: Admin switch for Super search
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › says so when the admin has switched search off"
+    note: |-
+      With super_search off, the Search nav entry, its actions and its command-bar search hide (the manifest's flag); /search says "Search is off" and opens no socket, and /search/ws itself refuses ("Super Search is turned off.", close 1008).
+    detail: |-
+      - The flag is super_search, on by default (constants/__init__.py:37). Admins toggle it with
+        "Super search" in Admin → Feature flags (templates/admin.html:47-50,86-87;
+        admin_handlers.py:111).
+      - When it is off, GET /search answers 403 with the plain text "Feature disabled: Super Search
+        is currently disabled by administrator" (api_handlers.py:556-559;
+        base_handler.py:935-943), and the nav links disappear.
+      - The flag is global: it is not a per-person plugin assignment.
+  - id: search.form.pattern
+    title: File pattern field and hint
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › checks the text and the pattern before searching"
+    note: |-
+      "Which files" (monospace) with a hint that matches what the server does (** any folders, * any part of a name, ? one character). The pattern is checked before searching with the server's rules.
+    detail: |-
+      - "File pattern" text input (#pattern, monospace, no autocomplete or spellcheck), pre-filled as
+        in search.page.deep-link-path. Its placeholder is "e.g., *.py, **/*.txt, src/**/*.js", with
+        backslashes on Windows (super_search.html:41-47; pages/super-search.js:53-88).
+      - Under it is a static "Wildcard reference" card: "* any characters (except /)", "** across
+        directories", "? single character", "[abc] / {a,b} character sets". The script adds "Path
+        separator: / (or \). Searches from your root directory." (super_search.html:48-57;
+        pages/super-search.js:80-86).
+      - A live hint (aria-live polite) is recomputed on input and on quick-pattern clicks
+        (pages/super-search.js:140-167; src/super-search-page.css:72-92):
+        - empty → "Enter a glob pattern to match files."
+        - contains // → red "Invalid pattern — check for empty segments or double slashes."
+        - contains * ? or [ → green "Wildcard pattern ready."
+        - anything else → amber "Literal name match (no wildcards)."
+      - The hint never blocks a search; only empty fields do. The value is trimmed before sending.
+  - id: search.form.quick-patterns
+    title: Quick pattern buttons
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › checks the text and the pattern before searching"
+    note: |-
+      Redesigned: All files, .txt, .md, CSV, .log, Python, JavaScript; each a single pattern the server can match (the old *.js,*.ts, !node_modules and {md,txt,log} never matched). Inside a folder they stay inside it.
+    detail: |-
+      - Five buttons under "Quick patterns": *.py, "*.js / *.ts" (sets *.js,*.ts), **/*.java,
+        !node_modules and *.{md,txt,log} (super_search.html:60-69).
+      - A click replaces the pattern, focuses the field and refreshes the hint
+        (pages/super-search.js:103-113).
+  - id: search.form.mode
+    title: Content or Filenames mode
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › finds files by name"
+    note: |-
+      Inside files / File names, as toggle buttons with visible focus; the label, placeholder and hint follow the mode.
+    detail: |-
+      - "Mode" is a two-option segmented radio group (role=radiogroup): Content (default, value
+        content) and Filenames (value filename) (super_search.html:72-85).
+      - Switching relabels the text field (pages/super-search.js:124-138):
+        - Filenames: label "Filename to Search:", placeholder "Enter filename or part of filename to
+          search for", help "Search for files by name. Use wildcards like * and ? for pattern
+          matching.", description "Search for files by filename within the specified pattern".
+        - Content: label "Search Text:", placeholder "Text to search for in matching files", help
+          "Case-sensitive text search within matching files", description "Search for text within
+          file contents".
+      - The mode is sent as search_mode with each search. Changing it mid-search does not affect the
+        running search.
+  - id: search.form.search-text
+    title: Search text field
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › checks the text and the pattern before searching"
+    detail: |-
+      - #searchText is a text input (super_search.html:88-94). Its value is trimmed, so leading or
+        trailing spaces can't be searched for (pages/super-search.js:171).
+      - Both fields are required. If either is empty, a red status "Please enter both file pattern
+        and search text." shows and nothing is sent (pages/super-search.js:174-177).
+      - Content mode is an exact, case-sensitive substring match. There is no regex, whole-word or
+        case option. For Filenames mode see search.match.filename.
+      - Server caps: pattern 4096 characters and text 131072, but the whole frame must fit in 64 KiB
+        (constants/input_limits.py:72-73; constants/__init__.py:327).
+    note: A search box (trimmed, up to 4096 characters); empty says "Type something to find."
+  - id: search.form.run
+    title: Start a search (button or Enter)
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file"
+    note: |-
+      Enter or Search starts it. Each search is one socket (openSocket, no retry), closed when it ends, is stopped, or another starts, so no stale socket can reopen the form.
+    detail: |-
+      - The Search button (#searchBtn), or Enter (keypress) in either field while no search is
+        running, starts a search (pages/super-search.js:91-101).
+      - Starting clears the previous results, disables Search and both text fields, and enables
+        Cancel (pages/super-search.js:179-183,480-485). The mode radios and quick-pattern buttons
+        stay active.
+      - Every search opens a new WebSocket to ws(s)://<host>/search/ws and sends the query once it
+        is open (pages/super-search.js:185-198).
+  - id: search.form.cancel
+    title: Cancel a running search
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › stops a search with Stop or Escape and keeps what it
+      found"
+    detail: |-
+      - Cancel (#cancelBtn, enabled only while searching) closes the socket. The protocol has no
+        cancel message (pages/super-search.js:451-461).
+      - The page then shows "Search cancelled." in red, hides the progress, re-enables the form and
+        keeps the hits found so far.
+      - On the server, on_close sets stop_event, and the walk stops at its next check: per directory,
+        per file and per line read (api_handlers.py:987-990,851-861,758-759).
+      - There is no Escape shortcut.
+    note: 'Stop (or Escape) closes the socket and keeps the hits so far: "Stopped. N matches so far."'
+  - id: search.form.clear
+    title: Clear results
+    from: Super search page
+    sources:
+      - A
+    status: dropped
+    test:
+    detail: |-
+      - "Clear results" (#clearBtn) empties the results, stats and progress and shows the idle hint
+        again. The status line stays as it was (pages/super-search.js:463-478).
+      - The button stays enabled during a search, so later hits fill a fresh list. Every new search
+        also clears first.
+    note: 'No Clear button: a new search replaces the results, and the address (?q=) holds the search.
+      Ledger: "Search page changes".'
+  - id: search.match.glob
+    title: How the file pattern matches
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › checks the text and the pattern before searching"
+    note: |-
+      Server rules unchanged (foundation's api_handlers.py); the screen only offers patterns that work and checks the refused ones before sending.
+    detail: |-
+      - Backslashes become /. Then both the file's path relative to the personal root and its bare
+        file name are tested, and either one matching counts (api_handlers.py:715-721,947).
+      - Without **, matching is fnmatch.fnmatch (core/file_operations.py:84-101):
+        - * also crosses /, so src/*.py matches src/a/b.py.
+        - ?, [abc] and [!abc] work.
+        - It is case-sensitive on the Linux server.
+      - With **, matching uses Aird's own regex (core/file_operations.py:42-81):
+        - ** matches anything, including /.
+        - **/ means optional leading folders, so **/*.txt also matches a root-level x.txt.
+        - * and ? stay within one segment.
+        - dir/** also matches dir itself.
+      - Not supported: {a,b} braces, comma-separated lists, ! negation, several patterns, excludes.
+      - Rejected before searching, each with an error frame (core/input_validation.py:72-90):
+        - NUL → "pattern contains invalid characters"
+        - blank → "pattern is empty"
+        - leading // → "pattern must not be an absolute or UNC-style path"
+        - X: → "patterns with a drive letter are not allowed"
+        - any .. segment → "pattern must not contain '..' path segments"
+      - A single leading / is accepted but never matches.
+  - id: search.match.content
+    title: Content search rules
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › marks what matched, cuts long lines, and round-trips
+      the address"
+    note: |-
+      Server rules unchanged. Long lines are cut to about 320 characters around the first hit, so a one-line file can't flood the page; The server skips binary files (a NUL byte in the first 8 KB) and cuts lines to 400 characters around the first match.
+    detail: |-
+      - Each file that matches the pattern is handled like this (api_handlers.py:742-763;
+        constants/__init__.py:328):
+        - Files over 50 MB (MAX_READABLE_FILE_SIZE) are skipped but still counted as searched.
+        - Other files are read line by line as UTF-8, with decoding errors ignored.
+      - A line is a hit when search_text in line (a case-sensitive substring). Each hit line sends
+        one match frame with its 1-based line number and the line with surrounding whitespace
+        stripped. A line with several hits still sends one frame.
+      - Binary files are not detected: they are scanned and can hit with garbage text.
+      - There are no context lines, no per-file or total cap and no line-length cap.
+      - Unreadable files (OSError, decode errors) are skipped silently and still count as searched
+        (api_handlers.py:811-817).
+  - id: search.match.filename
+    title: Filename search rules
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › finds files by name"
+    detail: |-
+      - No file is opened, and the 50 MB cap does not apply (api_handlers.py:799-808).
+      - Text without * ? [ ] is a case-insensitive substring of the file name or of its relative
+        path, so a folder name hits every file under that folder (api_handlers.py:765-775).
+      - Text with * ? [ or ] uses case-insensitive fnmatchcase against the whole file name or the
+        whole relative path. For example rep* hits report.txt and *port does not.
+      - Each hit file sends one match frame with line_number 0 and line_content set to the relative
+        path. Only files are listed, never folders.
+    note: Server rules unchanged; the screen lists each file once with its folder.
+  - id: search.scope.tree
+    title: What gets searched
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file"
+    note: |-
+      The server walks your own files and, while the policy engine is on, checks file.read for each one; denied files are skipped without a word.
+    detail: |-
+      - The root is get_user_root (base_handler.py:76-100; api_handlers.py:948):
+        - multi-user: ROOT_DIR/<username>/data
+        - single-user, and the server access token (token_user/admin_token): all of ROOT_DIR
+      - The walk is os.walk top-down with followlinks=False, in filesystem order (unsorted)
+        (api_handlers.py:851-870). It skips:
+        - folders named .aird
+        - symlinked folders and files
+        - anything whose real path leaves the root
+      - Dot-files and upload temp files (.aird_up_* …) are searched; Browse hides the temp files.
+      - Not searched:
+        - admin path mounts and @owner/… tag-shared folders, which Browse shows
+        - the account's .aird-shares and .aird-chats, which sit beside data
+        - cloud providers and other people's shares
+      - There is no ABAC check. Browse and the file view ask check_access for file.list and
+        file.read; search never does, and sends the paths and line text of any file under the root
+        (view_handlers.py:341-345,483-488).
+  - id: search.socket.connect
+    title: Search socket address, sign-in and connection limit
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › says when nothing matched, when the server refuses, and
+      when you are signed out"
+    detail: |-
+      - The URL is ws://<host>/search/ws, or wss:// on https, same origin
+        (pages/super-search.js:186-189; main.py:413).
+      - The Origin header is required and must match the request's host and scheme
+        (is_valid_websocket_origin). Otherwise the handshake is refused with 403
+        (api_handlers.py:992-993; core/security.py:369-392). The Starlette copy closes with 1008
+        "Invalid origin" (ms/ws_super_search.py:76-77).
+      - Sign-in uses either of (base_handler.py:446-588):
+        - the aird_session cookie (a server-side session)
+        - Authorization: Bearer with a session id from POST /api/auth/login, or the server access
+          token
+      - Sign-in is checked on open, on every frame, before starting, at search start and during the
+        walk (api_handlers.py:607-625,631-639,673-681,920-930,878). Each check touches the session
+        (sliding expiry; base_handler.py:474,548).
+      - Not signed in on open, the server sends {"type":"auth_required","message":"Authentication
+        required. Please log in.","redirect":"/login?next=%2Fsearch%2Fws"}, then closes with 1008
+        "Authentication required" (api_handlers.py:589-619).
+      - The connection limit is search_max_connections, default 100 per worker process. Over it, the
+        server sends {"type":"error","message":"Connection limit exceeded. Please try again later."}
+        and closes with 1013 (base_handler.py:350-363; constants/__init__.py:86).
+      - Tornado pings every 20 s and drops the socket after 40 s without a pong
+        (main.py:702-703).
+      - deploy/edge-caddy-aird-websockets.caddy:7 sends /search/ws past Authentik forward_auth;
+        Aird checks the session itself. The live edge was not checked.
+    note: Same address through the engine's openSocket (same origin); 1008 shows "You're signed out"
+      with Sign in again (back to the same search).
+  - id: search.socket.request
+    title: Search socket query message
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file"
+    note: |-
+      One frame {pattern, search_text, search_mode} once open, as before.
+    detail: |-
+      - The client sends one JSON text frame right after open (pages/super-search.js:191-197):
+        {"pattern": "<glob>", "search_text": "<text>", "search_mode": "content" | "filename"}.
+      - pattern and search_text are required and must be non-empty; otherwise the server replies
+        with error "Both pattern and search_text are required". Non-strings are converted with str()
+        (api_handlers.py:648-666).
+      - search_mode defaults to "content". Any value other than "filename" searches content, but
+        search_start echoes the raw value back (api_handlers.py:683).
+      - Frames over 64 KiB (UTF-8) get error "Message too large" and are ignored
+        (base_handler.py:368-380).
+      - A frame that is not JSON gets error "Invalid JSON format"; the socket stays open for another
+        try (api_handlers.py:641-647).
+      - The client sends nothing else: no cancel, ping or paging frames. To cancel, close the socket.
+  - id: search.socket.stream
+    title: Search socket streamed replies
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file"
+    note: |-
+      Reads search_start, scanning, match, search_complete, no_files, error and auth_required. Hits are added in batches every 100 ms; the files-looked-at counter never goes down.
+    detail: |-
+      - Every reply is a JSON text frame with a "type". They come in this order:
+        - search_start: {"type":"search_start","pattern":…,"search_text":…,"search_mode":…}. Sent
+          after validation, before the walk (api_handlers.py:934-944).
+        - scanning: {"type":"scanning","file_path":"<relative path>","files_searched":N}
+          (api_handlers.py:723-740,819-836).
+          - It is sent before each file that matches the pattern; N is the number of files searched,
+            including this one.
+          - It is also sent as a liveness tick for skipped files, on the 1st visited file and every
+            40th; N is then the number of files visited.
+        - match: {"type":"match","file_path":"<relative path, / separators>","line_number":N,
+          "line_content":"<stripped line>","search_text":"<query>"}. In filename mode line_number is
+          0 and line_content is the relative path. One frame per hit, in walk order, not batched
+          (api_handlers.py:972-985).
+        - search_complete: {"type":"search_complete","matches":M,"files_searched":N}, when the
+          search found at least one hit (api_handlers.py:895-916).
+        - no_files: {"type":"no_files","message":"No matches found in N files.","files_searched":N},
+          when it found none. The type name is historical: it means no matches.
+        - cancelled: {"type":"cancelled"}, when a newer query on the same socket stopped this search.
+          After a close it cannot be delivered (api_handlers.py:957-962).
+        - error: {"type":"error","message":…}; see search.socket.errors.
+        - auth_required: {"type":"auth_required","message":…,"redirect":…}, followed by close 1008;
+          see search.socket.connect.
+      - files_searched counts files whose path matched the pattern, including skipped files over
+        50 MB and unreadable ones.
+      - After search_complete or no_files the socket stays open. The server closes it only for
+        sign-in, the connection limit or the idle sweep.
+  - id: search.socket.cancel-restart
+    title: Cancel or re-query on the search socket
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › stops a search with Stop or Escape and keeps what it
+      found"
+    note: |-
+      Never re-queries on a socket: a new search closes the old socket first, avoiding the server's shared stop flag.
+    detail: |-
+      - Closing the socket cancels: on_close sets stop_event, and the walk raises CancelledError at
+        its next check (api_handlers.py:987-990,851-861).
+      - A new query frame while a search runs stops the old one, which ends with "cancelled". The new
+        search starts once the old one has finished (api_handlers.py:685-712).
+      - The old page never re-queries: it opens one socket per search and cancels by closing it.
+  - id: search.socket.errors
+    title: Search socket errors and close codes
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › says when nothing matched, when the server refuses, and
+      when you are signed out"
+    note: |-
+      The server's refusals show as "The search was refused: …"; "Search failed: <exception>" shows a plain "Something went wrong" (no raw exception text); a dropped socket says the connection was lost.
+    detail: |-
+      - These error frames leave the socket open; the page shows "Error: <message>" and stops
+        (api_handlers.py:627-672):
+        - "Invalid JSON format"
+        - "Both pattern and search_text are required"
+        - "Search parameters too long"
+        - the five pattern messages in search.match.glob
+        - "Message too large"
+      - "Search failed: <exception text>" is sent when the walk raises unexpectedly
+        (api_handlers.py:963-969).
+      - Close codes:
+        - 1008, reason "Authentication required": no session on open.
+        - 1008, reason "Your session has expired. Please log in again.": the session expired on a
+          frame, before start or during the walk. The auth_required frame before it carries that
+          text, or "Your session expired during search. Please log in again.", with redirect
+          "/login?next=/search" (api_handlers.py:631-639,673-681,882-893; handlers/constants.py:1-3).
+        - 1013 "Connection limit exceeded".
+        - 1000 "Idle timeout", from the connection manager's sweep (utils/util.py:233-252).
+        - A bad Origin is refused at the handshake with 403.
+  - id: search.results.grouped
+    title: Results grouped by file
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file"
+    note: |-
+      One card per file in arrival order, keyed by its path (a-b.txt and a_b.txt no longer share a card), with "N matches in F files". Long results come in pages (200 files, 20 hits per file at first), and a search stops itself at 5,000 matches.
+    detail: |-
+      - The "Results" panel appears with the first hit. Its header shows "<M> match(es) ·
+        <F> file(s)" with correct singular and plural (super_search.html:124-130;
+        pages/super-search.js:446-449).
+      - There is one card per file, in the order each file's first hit arrives (walk order,
+        unsorted). The card header has a folder icon, the folder path (dimmed, a link), "/", the file
+        name (bold, a link) and a chevron button (pages/super-search.js:338-382).
+      - Hits stream into their file's card as they arrive, keyed by file_path, so earlier cards keep
+        growing.
+  - id: search.results.match-rows
+    title: Match rows
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file; web/src/apps/search/search.test.tsx › marks what matched, cuts long lines, and
+      round-trips the address"
+    note: |-
+      Line number, then the line with every match marked (worked out in the browser, since the server sends no positions).
+    detail: |-
+      - A content hit shows the line number in a narrow right-aligned gutter, then the stripped line
+        in monospace, wrapping (pre-wrap, break-word) (pages/super-search.js:396-403;
+        src/super-search-page.css:204-243).
+      - A filename hit shows "file" in the gutter and the relative path in the primary colour
+        (pages/super-search.js:391-395).
+      - There are no context lines before or after, and no hit count per line.
+      - Rows get a hover background and a left accent bar, but they are not clickable.
+  - id: search.results.open
+    title: Open a hit's file or folder
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › finds files by name"
+    note: |-
+      The name opens /files/<path> and the folder /files/<folder>/, each part encoded and as text (no markup from names). They open in the same tab; Back returns to the results.
+    detail: |-
+      - The file name link goes to /files/<relative path> (the Browse viewer, or the media view or
+        download for that type) in a new tab, target=_blank rel="noopener noreferrer"
+        (pages/super-search.js:350-359).
+      - The folder link goes to /files/<encodeURIComponent(folder)> in a new tab. Slashes become %2F,
+        which Tornado decodes back. Root-level files link to /files/ (pages/super-search.js:346-350).
+      - Clicking elsewhere on the card header collapses the card. Clicking a match row does nothing.
+      - There is no jump to a line. The old file viewer has no line anchor or ?line= parameter
+        (templates/file.html), so line numbers are display-only.
+      - The folder link is hidden below 640px (hidden sm:inline).
+  - id: search.results.collapse
+    title: Collapse a file's hits
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file"
+    note: |-
+      A chevron per file with aria-expanded and a label that follows it, plus Hide all / Show all matches.
+    detail: |-
+      - Clicking a card header outside its links, or its chevron button, hides or shows that file's
+        rows. The chevron turns -90° when collapsed (pages/super-search.js:366-369,426-440).
+      - The state is per file and lasts for this search only. There is no collapse-all or
+        expand-all.
+  - id: search.states.status
+    title: Status line, idle hint and sign-in redirect
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › says when nothing matched, when the server refuses, and
+      when you are signed out; web/src/apps/search/search.test.tsx › runs the search in the address,
+      and shows it again on the way back"
+    note: |-
+      A status line (role=status) for starting, searching, done, no matches, stopped, capped, refused, lost and signed out, with correct plurals; an idle hint before the first search. Signing in keeps the search (?next= is the whole address).
+    detail: |-
+      - Idle: a dashed hint reads "Choose a mode, set a file pattern and search text, then press
+        Enter or Search." The first result card hides it; Clear and a new search show it again
+        (super_search.html:132-135).
+      - The status alert (#status) is hidden until the first message. Info and searching are blue
+        with a spinning icon, success green with a check, error red with a cross
+        (pages/super-search.js:487-521).
+      - During a run it shows, in order (pages/super-search.js:183,192,263-300):
+        - "Connecting to search service..."
+        - "Connected. Starting search..."
+        - 'Searching for "<text>" in files matching "<pattern>"...', or for filenames
+          'Searching for filenames matching "<text>" in pattern "<pattern>"...'
+        - "Search completed — <M> matches in <F> files.", or the server's "No matches found in <N>
+          files."
+      - Other messages (pages/super-search.js:174-176,200-244,302-318):
+        - "Please enter both file pattern and search text."
+        - "Search cancelled."
+        - "Error: <message>"
+        - "Connection error. Please try again."
+        - "Received a malformed message from the search service."
+        - "Error while processing search results."
+        - "Search completed - no matches found." (the socket closed after scanning with no hits)
+      - Signed out: an auth_required frame or close 1008 shows "Authentication required.
+        Redirecting to login...". After 1.5 s the page goes to the frame's redirect, or to
+        /login?next=<current pathname> (pages/super-search.js:224-230,249-261).
+  - id: search.states.progress
+    title: Progress while searching
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › searches inside the files of a folder and groups the
+      hits by file"
+    note: |-
+      While searching: a spinner, matches so far, files looked at (never going down) and the file being looked at. No bar: the server can't say how far along it is.
+    detail: |-
+      - From search_start the page shows a progress bar, a counter "<N> files scanned" and a ticker
+        with the path being looked at, truncated (super_search.html:116-122;
+        pages/super-search.js:269-277).
+      - No total is known, so the bar stays empty while searching. On completion it fills green and
+        shows "Done". It is hidden on no matches, cancel and error (pages/super-search.js:283-308).
+  - id: search.layout.mobile
+    title: Phone layout
+    from: Super search page
+    sources:
+      - A
+    status: done
+    test: "e2e/search/search.spec.ts › ana finds text inside a file and finds the file by name"
+    detail: |-
+      - The page uses the wide app shell (super_search.html:15). Below 640px the panel's padding
+        shrinks, the Content/Filenames switch stacks vertically and the wildcard reference becomes
+        one column. Below 768px the mode and the search text stack. Action buttons wrap
+        (src/super-search-page.css:273-281; super_search.html:50,71,97).
+      - Result cards hide the folder part below 640px, so only the file name shows. Long lines wrap
+        and the ticker truncates (pages/super-search.js:355-357).
+      - At 767px and below the nav collapses into the burger menu, and the Files/Search/Chat switch
+        stays in the bar (_app_nav_header.html:14-30,186-260).
+      - There is nothing else phone-specific: no sticky search bar and no gestures.
+    note: The form wraps on phones (mode, box and button, then the pattern), file cards keep the name
+      and wrap the folder, and long lines wrap.
+  - id: search.limits.server
+    title: Limits and timeouts
+    from: Super search socket
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/search/search.test.tsx › marks what matched, cuts long lines, and round-trips
+      the address; web/src/apps/search/search.test.tsx › says so when the server stopped at its cap"
+    note: |-
+      The server stops at 5,000 matches (search_complete says capped, and the screen says where it stopped) and counts every frame as activity, so the idle timeout no longer cuts long searches. The screen keeps at most 5,000 matches, cuts long lines and closes its socket when done.
+    detail: |-
+      - Admin → WebSocket connections → Search sets two limits (constants/__init__.py:86-87;
+        admin_handlers.py:189-194; templates/admin.html:352-365):
+        - search_max_connections: default 100, range 1–1000, per worker process
+        - search_idle_timeout: default 180 s, range 30–7200
+      - The admin stats JSON lists search sockets under "super_search"
+        (WebSocketStatsHandler, admin_handlers.py:689-704).
+      - A sweep every 60 s closes sockets inactive for longer than the timeout, with 1000 "Idle
+        timeout". The search socket never records activity, so the clock runs from connect, even
+        mid-search (utils/util.py:180-252).
+      - There is no search timeout, result cap, per-file cap, rate limit or line-length cap.
+        Content files over 50 MB are skipped. Browser frames must be at most 64 KiB; patterns at most
+        4096 characters.
+      - os.walk, stat and realpath run on the event loop between yields. The sign-in check, a DB read
+        and write, runs after a folder whenever the visited count is a multiple of 20
+        (api_handlers.py:851-880).

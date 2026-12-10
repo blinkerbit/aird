@@ -1,0 +1,604 @@
+"""Reading and writing polls for the new web app's engine (see :mod:`aird.next.polls.records`).
+
+One type, ``Poll``, in account ``me``. ``set`` takes:
+
+create
+    ``{question, options: [label | {id?, label}], multi?, visibility?, people?,
+    tagIds?, closesAt?, slug?}``. Options keep the order given; an option's id
+    may be chosen by the page (6-64 of ``A-Za-z0-9_-``) so it can vote before
+    the answer arrives.
+update
+    ``{myVotes: [optionId…]}`` votes (an empty list takes the vote back);
+    single-choice polls take one option, and closed polls none. The organizer
+    may also change ``question``, ``options`` (an option keeps its votes while
+    its id stays; options left out lose theirs), ``multi`` (switching to one
+    choice clears the votes of people who picked more), ``visibility``,
+    ``people``, ``tagIds``, ``closesAt`` (null reopens; a past time closes it
+    now) and ``slug``.
+destroy
+    The organizer deletes the poll with its votes, people, chat pins and tag
+    links.
+
+Refusals are JMAP SetErrors: ``notFound`` (missing, or not shown to the
+reader), ``forbidden`` (not the organizer; ``description: "closed"`` for a
+vote on a closed poll) and ``invalidProperties`` with ``properties``.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from aird.next.lists import states
+from aird.next.polls import records
+from aird.next.polls.records import ME, TYPE_POLL
+
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
+QUESTION_MAX = 500
+LABEL_MAX = 200
+MIN_OPTIONS = 2
+MAX_OPTIONS = 50
+MAX_SET = 100
+EDIT_FIELDS = frozenset({"question", "options", "multi", "visibility", "people", "tagIds", "closesAt", "slug"})
+POLL_FIELDS = EDIT_FIELDS | {"myVotes"}
+
+
+class StoreError(Exception):
+    """An answer for the whole call: (HTTP status, ApiError code, detail)."""
+
+    def __init__(self, status: int, code: str, detail: str = "") -> None:
+        super().__init__(detail or code)
+        self.status = status
+        self.code = code
+        self.detail = detail
+
+
+@dataclass
+class Ctx:
+    #: The polls database (aird.plugins.collab.schema.collab_conn).
+    conn: sqlite3.Connection
+    #: Aird's main database (users, tags); None in some tests.
+    main: sqlite3.Connection | None
+    username: str
+    #: Polls changed by this call (for live updates).
+    touched: set[str] = field(default_factory=set)
+    #: People who could see a changed poll before the change (told even if they no longer can).
+    also_tell: set[str] = field(default_factory=set)
+    #: Polls deleted by this call (already announced to old pages).
+    deleted: set[str] = field(default_factory=set)
+
+
+# --------------------------------------------------------------------------- reading
+
+
+def _check(type_: str, account: str) -> None:
+    if type_ not in records.TYPES:
+        raise StoreError(400, "bad_request", "unknown_type")
+    if account != ME:
+        raise StoreError(404, "not_found", "unknown_account")
+
+
+def scope(ctx: Ctx) -> str:
+    return f"polls:{ctx.username.casefold()}"
+
+
+def _current(ctx: Ctx) -> tuple[list[dict[str, Any]], str]:
+    found = records.polls(ctx.conn, ctx.main, ctx.username)
+    return found, states.remember(ctx.conn, scope(ctx), states.snapshot_of(found))
+
+
+def _pick(found: list[dict[str, Any]], properties: Any) -> list[dict[str, Any]]:
+    if not isinstance(properties, list) or not properties:
+        return found
+    wanted = {str(name) for name in properties} | {"id"}
+    return [{key: value for key, value in record.items() if key in wanted} for record in found]
+
+
+def get(ctx: Ctx, type_: str, account: str, ids: Any, properties: Any = None) -> dict[str, Any]:
+    _check(type_, account)
+    found, state = _current(ctx)
+    if ids is None:
+        return {"list": _pick(found, properties), "notFound": [], "state": state}
+    if not isinstance(ids, list):
+        raise StoreError(400, "bad_request", "ids")
+    by_id = {record["id"]: record for record in found}
+    wanted = [str(poll_id) for poll_id in ids][:2000]
+    return {
+        "list": _pick([by_id[poll_id] for poll_id in wanted if poll_id in by_id], properties),
+        "notFound": [poll_id for poll_id in wanted if poll_id not in by_id],
+        "state": state,
+    }
+
+
+def query(ctx: Ctx, type_: str, account: str, *, position: int, limit: int, with_records: bool, properties: Any = None) -> dict[str, Any]:
+    _check(type_, account)
+    found, state = _current(ctx)
+    position = max(0, int(position or 0))
+    limit = max(1, min(2000, int(limit or 500)))
+    page = found[position : position + limit]
+    reply: dict[str, Any] = {
+        "ids": [record["id"] for record in page],
+        "position": position,
+        "total": len(found),
+        "queryState": state,
+        "canCalculateChanges": True,
+    }
+    if with_records:
+        reply["records"] = {"list": _pick(page, properties), "notFound": [], "state": state}
+    return reply
+
+
+def changes(ctx: Ctx, type_: str, account: str, since: str) -> dict[str, Any]:
+    _check(type_, account)
+    found, state = _current(ctx)
+    if since == state:
+        return {"oldState": since, "newState": state, "hasMoreChanges": False, "created": [], "updated": [], "destroyed": []}
+    old = states.recall(ctx.conn, scope(ctx), str(since or ""))
+    if old is None:
+        return {"cannotCalculateChanges": True, "newState": state}
+    diff = states.changes_between(old, states.snapshot_of(found))
+    return {
+        "oldState": since,
+        "newState": state,
+        "hasMoreChanges": False,
+        "created": diff.created,
+        "updated": diff.updated,
+        "destroyed": diff.destroyed,
+    }
+
+
+def query_changes(ctx: Ctx, type_: str, account: str, since: str) -> dict[str, Any]:
+    _check(type_, account)
+    found, state = _current(ctx)
+    if since == state:
+        return {"oldQueryState": since, "newQueryState": state, "total": len(found), "removed": [], "added": []}
+    old = states.recall(ctx.conn, scope(ctx), str(since or ""))
+    if old is None:
+        return {"cannotCalculateChanges": True, "newQueryState": state}
+    diff = states.order_changes(old.order, [record["id"] for record in found])
+    return {
+        "oldQueryState": since,
+        "newQueryState": state,
+        "total": len(found),
+        "removed": diff.removed,
+        "added": [{"id": poll_id, "index": index} for poll_id, index in diff.added],
+    }
+
+
+def search(ctx: Ctx, text: str, limit: int = 20) -> list[dict[str, Any]]:
+    """Polls whose question, short name or an option contains *text* (ignoring case)."""
+    needle = " ".join(str(text or "").split()).casefold()
+    if len(needle) < 2:
+        return []
+    hits: list[dict[str, Any]] = []
+    for record in records.polls(ctx.conn, ctx.main, ctx.username):
+        haystack = [record["question"], record["slug"], *(option["label"] for option in record["options"])]
+        if any(needle in str(value).casefold() for value in haystack):
+            hits.append(
+                {
+                    "id": record["id"],
+                    "question": record["question"][:200],
+                    "slug": record["slug"],
+                    "organizer": record["organizer"],
+                    "closesAt": record["closesAt"],
+                    "updatedAt": record["updatedAt"],
+                }
+            )
+            if len(hits) >= max(1, min(50, int(limit))):
+                break
+    return hits
+
+
+# --------------------------------------------------------------------------- writing
+
+
+@dataclass
+class SetResult:
+    created: dict[str, dict[str, Any]] = field(default_factory=dict)
+    updated: dict[str, dict[str, Any] | None] = field(default_factory=dict)
+    destroyed: list[str] = field(default_factory=list)
+    not_created: dict[str, dict[str, Any]] = field(default_factory=dict)
+    not_updated: dict[str, dict[str, Any]] = field(default_factory=dict)
+    not_destroyed: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+class _Refused(Exception):
+    def __init__(self, kind: str, description: str = "", properties: list[str] | None = None) -> None:
+        super().__init__(description or kind)
+        self.error: dict[str, Any] = {"type": kind}
+        if description:
+            self.error["description"] = description
+        if properties:
+            self.error["properties"] = properties
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _new_id() -> str:
+    return secrets.token_urlsafe(12)
+
+
+def _question(value: Any) -> str | None:
+    text = " ".join(str(value).split()) if isinstance(value, str) else ""
+    return text if 0 < len(text) <= QUESTION_MAX else None
+
+
+@dataclass(frozen=True)
+class _Option:
+    id: str
+    label: str
+
+
+def _options(value: Any) -> list[_Option] | None:
+    """The options asked for, each with an id (a new one when none was given); None when they don't make a poll."""
+    if not isinstance(value, list) or not MIN_OPTIONS <= len(value) <= MAX_OPTIONS:
+        return None
+    out: list[_Option] = []
+    labels: set[str] = set()
+    ids: set[str] = set()
+    for raw in value:
+        if isinstance(raw, str):
+            raw = {"label": raw}
+        if not isinstance(raw, Mapping):
+            return None
+        label = " ".join(str(raw.get("label") or "").split())
+        option_id = str(raw.get("id") or "") or _new_id()
+        if not label or len(label) > LABEL_MAX or label.casefold() in labels:
+            return None
+        if not ID_RE.match(option_id) or option_id in ids:
+            return None
+        labels.add(label.casefold())
+        ids.add(option_id)
+        out.append(_Option(option_id, label))
+    return out
+
+
+def _closes_at(value: Any) -> tuple[bool, str | None]:
+    """(valid, stored text) for a deadline: null, or an ISO 8601 time."""
+    if value is None:
+        return True, None
+    if not isinstance(value, str):
+        return False, None
+    stamp = records.iso(value)
+    return (stamp is not None), stamp
+
+
+def _usernames(ctx: Ctx, value: Any) -> list[str] | None:
+    """Real, active accounts named in *value*, as stored (ignoring case); None when *value* is bad."""
+    if not isinstance(value, list):
+        return None
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw in value[:200]:
+        name = str(raw or "").strip()
+        if not name or name.casefold() in seen:
+            continue
+        row = None
+        if ctx.main is not None:
+            try:
+                row = ctx.main.execute("SELECT username, active FROM users WHERE username = ? COLLATE NOCASE", (name,)).fetchone()
+            except sqlite3.Error:
+                row = None
+            if row is None or not row[1]:
+                return None
+        stored = str(row[0]) if row is not None else name
+        seen.add(stored.casefold())
+        names.append(stored)
+    return names
+
+
+def _tag_ids(value: Any) -> list[int] | None:
+    if not isinstance(value, list):
+        return None
+    out: list[int] = []
+    for raw in value:
+        if isinstance(raw, bool):
+            return None
+        try:
+            number = int(raw)
+        except (TypeError, ValueError):
+            return None
+        if number > 0 and number not in out:
+            out.append(number)
+    return out
+
+
+@dataclass
+class _Edit:
+    """A checked set of changes to a poll (create or update)."""
+
+    question: str | None = None
+    options: list[_Option] | None = None
+    multi: bool | None = None
+    visibility: str | None = None
+    people: list[str] | None = None
+    tag_ids: list[int] | None = None
+    closes: tuple[bool, str | None] = (False, None)
+    slug: str | None = None
+    votes: list[str] | None = None
+
+
+def _checked(ctx: Ctx, props: Mapping[str, Any], *, creating: bool) -> _Edit:
+    bad = sorted(str(name) for name in props if name not in (EDIT_FIELDS if creating else POLL_FIELDS))
+    edit = _Edit()
+    if "question" in props or creating:
+        edit.question = _question(props.get("question"))
+        if edit.question is None:
+            bad.append("question")
+    if "options" in props or creating:
+        edit.options = _options(props.get("options"))
+        if edit.options is None:
+            bad.append("options")
+    if "multi" in props:
+        if isinstance(props["multi"], bool):
+            edit.multi = props["multi"]
+        else:
+            bad.append("multi")
+    if "visibility" in props:
+        if props["visibility"] in ("public", "private"):
+            edit.visibility = str(props["visibility"])
+        else:
+            bad.append("visibility")
+    if "people" in props:
+        edit.people = _usernames(ctx, props["people"])
+        if edit.people is None:
+            bad.append("people")
+    if "tagIds" in props:
+        edit.tag_ids = _tag_ids(props["tagIds"])
+        if edit.tag_ids is None:
+            bad.append("tagIds")
+    if "closesAt" in props:
+        valid, stamp = _closes_at(props["closesAt"])
+        if valid:
+            edit.closes = (True, stamp)
+        else:
+            bad.append("closesAt")
+    if "slug" in props:
+        if isinstance(props["slug"], str) and len(props["slug"]) <= 80:
+            edit.slug = props["slug"]
+        else:
+            bad.append("slug")
+    if "myVotes" in props:
+        votes = props["myVotes"]
+        if isinstance(votes, list) and all(isinstance(v, str) for v in votes) and len(votes) <= MAX_OPTIONS:
+            edit.votes = list(dict.fromkeys(votes))
+        else:
+            bad.append("myVotes")
+    if bad:
+        raise _Refused("invalidProperties", "", sorted(set(bad)))
+    return edit
+
+
+def _taken_option_ids(conn: sqlite3.Connection, poll_id: str, options: list[_Option]) -> list[str]:
+    """Ids among *options* that belong to another poll's option."""
+    ids = [option.id for option in options]
+    marks = ",".join("?" * len(ids))
+    rows = conn.execute(f"SELECT id FROM poll_options WHERE id IN ({marks}) AND poll_id != ?", (*ids, poll_id)).fetchall()
+    return [str(row[0]) for row in rows]
+
+
+def _write_options(conn: sqlite3.Connection, poll_id: str, options: list[_Option]) -> None:
+    """Make the poll's options exactly *options*: kept ids keep their votes, dropped ones lose them."""
+    keep = [option.id for option in options]
+    marks = ",".join("?" * len(keep))
+    conn.execute(f"DELETE FROM poll_votes WHERE poll_id = ? AND option_id NOT IN ({marks})", (poll_id, *keep))
+    conn.execute(f"DELETE FROM poll_options WHERE poll_id = ? AND id NOT IN ({marks})", (poll_id, *keep))
+    for index, option in enumerate(options):
+        conn.execute(
+            "INSERT INTO poll_options (id, poll_id, label, sort_order) VALUES (?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET label = excluded.label, sort_order = excluded.sort_order",
+            (option.id, poll_id, option.label, index),
+        )
+
+
+def _write_people(conn: sqlite3.Connection, poll_id: str, organizer: str, private: bool, people: list[str] | None) -> set[str]:
+    """Store who is on a private poll (the organizer too); returns the people it no longer has."""
+    before = records.participants(conn, poll_id)
+    if not private:
+        conn.execute("DELETE FROM poll_participants WHERE poll_id = ?", (poll_id,))
+        return set()
+    names = {organizer, *(people if people is not None else before)}
+    conn.execute("DELETE FROM poll_participants WHERE poll_id = ?", (poll_id,))
+    for name in sorted(names):
+        conn.execute("INSERT OR IGNORE INTO poll_participants (poll_id, username) VALUES (?,?)", (poll_id, name))
+    return before - names
+
+
+def _write_tags(ctx: Ctx, poll_id: str, tag_ids: list[int] | None) -> None:
+    if ctx.main is None or tag_ids is None:
+        return
+    from aird.db import user_tags as user_tags_db
+    from aird.db.user_tag_collab import replace_artifact_tag_links
+
+    replace_artifact_tag_links(ctx.main, owner_username=ctx.username, kind=user_tags_db.KIND_POLL, resource_key=poll_id, tag_ids=tag_ids)
+
+
+def _tell(conn: sqlite3.Connection, poll_id: str, actor: str, preview: str, recipients: set[str]) -> None:
+    """A chat notification (and web push) through the collab notifier, as the old Polls page sends."""
+    if not recipients:
+        return
+    from aird.plugins.collab.live import notify_event
+
+    notify_event(conn, kind="poll", artifact_id=poll_id, actor=actor, preview=preview, recipients=recipients)
+
+
+def _create(ctx: Ctx, props: Mapping[str, Any]) -> str:
+    edit = _checked(ctx, props, creating=True)
+    assert edit.question is not None and edit.options is not None
+    conn = ctx.conn
+    poll_id = _new_id()
+    if _taken_option_ids(conn, poll_id, edit.options):
+        raise _Refused("invalidProperties", "option ids in use", ["options"])
+    if edit.closes[0] and edit.closes[1] is not None and records.iso(_now()) >= edit.closes[1]:
+        raise _Refused("invalidProperties", "already closed", ["closesAt"])
+    private = edit.visibility == "private"
+    now = _now()
+    with conn:
+        conn.execute(
+            "INSERT INTO polls (id, organizer, question, visibility, allow_multi, closes_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            (poll_id, ctx.username, edit.question, "private" if private else "public", 1 if edit.multi else 0, edit.closes[1], now, now),
+        )
+        _write_options(conn, poll_id, edit.options)
+        _write_people(conn, poll_id, ctx.username, private, edit.people or [])
+        from aird.plugins.collab.slugs import assign_slug
+
+        assign_slug(conn, "polls", poll_id, edit.question, edit.slug)
+    _write_tags(ctx, poll_id, edit.tag_ids)
+    ctx.touched.add(poll_id)
+    if private:
+        _tell(conn, poll_id, ctx.username, "Shared with you", {name for name in edit.people or [] if name != ctx.username})
+    return poll_id
+
+
+def _edit(ctx: Ctx, row: sqlite3.Row, edit: _Edit) -> None:
+    conn = ctx.conn
+    poll_id = str(row["id"])
+    if edit.options is not None and _taken_option_ids(conn, poll_id, edit.options):
+        raise _Refused("invalidProperties", "option ids in use", ["options"])
+    private = records.is_private(row) if edit.visibility is None else edit.visibility == "private"
+    multi = bool(row["allow_multi"]) if edit.multi is None else edit.multi
+    before_people = records.participants(conn, poll_id) if private else set()
+    with conn:
+        conn.execute(
+            "UPDATE polls SET question = ?, visibility = ?, allow_multi = ?, closes_at = ?, updated_at = ? WHERE id = ?",
+            (
+                edit.question or str(row["question"] or ""),
+                "private" if private else "public",
+                1 if multi else 0,
+                edit.closes[1] if edit.closes[0] else row["closes_at"],
+                _now(),
+                poll_id,
+            ),
+        )
+        if edit.options is not None:
+            _write_options(conn, poll_id, edit.options)
+        if bool(row["allow_multi"]) and not multi:
+            # One choice now: whoever picked more chooses again.
+            conn.execute(
+                "DELETE FROM poll_votes WHERE poll_id = ? AND username IN ("
+                "SELECT username FROM poll_votes WHERE poll_id = ? GROUP BY username HAVING COUNT(*) > 1)",
+                (poll_id, poll_id),
+            )
+        if edit.visibility is not None or edit.people is not None:
+            _write_people(conn, poll_id, ctx.username, private, edit.people)
+        if edit.slug is not None:
+            from aird.plugins.collab.slugs import assign_slug
+
+            assign_slug(conn, "polls", poll_id, edit.question or str(row["question"] or ""), edit.slug)
+    _write_tags(ctx, poll_id, edit.tag_ids)
+    if private and edit.people is not None:
+        added = set(edit.people) - before_people - {ctx.username}
+        _tell(conn, poll_id, ctx.username, "Shared with you", added)
+
+
+def _vote(ctx: Ctx, row: sqlite3.Row, picks: list[str]) -> None:
+    conn = ctx.conn
+    poll_id = str(row["id"])
+    if not records.is_open(row):
+        raise _Refused("forbidden", "closed")
+    valid = {str(r[0]) for r in conn.execute("SELECT id FROM poll_options WHERE poll_id = ?", (poll_id,)).fetchall()}
+    if any(pick not in valid for pick in picks) or (len(picks) > 1 and not row["allow_multi"]):
+        raise _Refused("invalidProperties", "", ["myVotes"])
+    before = {str(r[0]) for r in conn.execute("SELECT option_id FROM poll_votes WHERE poll_id = ? AND username = ?", (poll_id, ctx.username)).fetchall()}
+    if before == set(picks):
+        return
+    now = _now()
+    with conn:
+        conn.execute("DELETE FROM poll_votes WHERE poll_id = ? AND username = ?", (poll_id, ctx.username))
+        for pick in picks:
+            conn.execute(
+                "INSERT OR IGNORE INTO poll_votes (poll_id, option_id, username, created_at) VALUES (?,?,?,?)",
+                (poll_id, pick, ctx.username, now),
+            )
+        conn.execute("UPDATE polls SET updated_at = ? WHERE id = ?", (now, poll_id))
+    organizer = str(row["organizer"] or "")
+    if picks and organizer != ctx.username:
+        _tell(conn, poll_id, ctx.username, "Voted", {organizer})
+
+
+def _update(ctx: Ctx, poll_id: str, props: Mapping[str, Any]) -> None:
+    row = records.poll_row(ctx.conn, poll_id)
+    if not records.may_view(ctx.conn, row, ctx.username):
+        raise _Refused("notFound")
+    assert row is not None
+    edit = _checked(ctx, props, creating=False)
+    if set(props) & EDIT_FIELDS:
+        if str(row["organizer"] or "") != ctx.username:
+            raise _Refused("forbidden", "Only the organizer changes a poll.")
+        from aird.next.polls import live
+
+        ctx.also_tell |= live.audience(ctx.conn, poll_id)
+        _edit(ctx, row, edit)
+        row = records.poll_row(ctx.conn, poll_id)
+        assert row is not None
+    if edit.votes is not None:
+        _vote(ctx, row, edit.votes)
+    ctx.touched.add(poll_id)
+
+
+def _destroy(ctx: Ctx, poll_id: str) -> None:
+    row = records.poll_row(ctx.conn, poll_id)
+    if not records.may_view(ctx.conn, row, ctx.username):
+        raise _Refused("notFound")
+    assert row is not None
+    if str(row["organizer"] or "") != ctx.username:
+        raise _Refused("forbidden", "Only the organizer deletes a poll.")
+    from aird.next.polls import live
+    from aird.plugins.collab import polls_db
+
+    ctx.also_tell |= live.audience(ctx.conn, poll_id)
+    # Old pages and chat cards hear about it while the poll can still be found.
+    live.fan_out(ctx.conn, poll_id)
+    polls_db.delete_poll(ctx.conn, poll_id, ctx.username)
+    ctx.deleted.add(poll_id)
+
+
+def set_(ctx: Ctx, type_: str, account: str, create: Any, update: Any, destroy: Any) -> dict[str, Any]:
+    _check(type_, account)
+    create = create if isinstance(create, dict) else {}
+    update = update if isinstance(update, dict) else {}
+    destroy = destroy if isinstance(destroy, list) else []
+    if len(create) + len(update) + len(destroy) > MAX_SET:
+        raise StoreError(413, "too_large", "too_many_changes")
+    _before, old_state = _current(ctx)
+    result = SetResult()
+    for creation_id, raw in create.items():
+        try:
+            result.created[str(creation_id)] = {"id": _create(ctx, raw if isinstance(raw, Mapping) else {})}
+        except _Refused as refused:
+            result.not_created[str(creation_id)] = refused.error
+    for poll_id, raw in update.items():
+        try:
+            _update(ctx, str(poll_id), raw if isinstance(raw, Mapping) else {})
+            result.updated[str(poll_id)] = None
+        except _Refused as refused:
+            result.not_updated[str(poll_id)] = refused.error
+    for poll_id in (str(value) for value in destroy):
+        try:
+            _destroy(ctx, poll_id)
+            result.destroyed.append(poll_id)
+        except _Refused as refused:
+            result.not_destroyed[poll_id] = refused.error
+    after, new_state = _current(ctx)
+    by_id = {record["id"]: record for record in after}
+    for creation_id, made in list(result.created.items()):
+        result.created[creation_id] = by_id.get(made["id"], made)
+    for poll_id in list(result.updated):
+        result.updated[poll_id] = by_id.get(poll_id)
+    return {
+        "oldState": old_state,
+        "newState": new_state,
+        "created": result.created,
+        "updated": result.updated,
+        "destroyed": result.destroyed,
+        "notCreated": result.not_created,
+        "notUpdated": result.not_updated,
+        "notDestroyed": result.not_destroyed,
+    }

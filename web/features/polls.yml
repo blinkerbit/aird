@@ -1,0 +1,489 @@
+# Features owned by "polls".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: polls
+items:
+  - id: polls.hub.page
+    title: Polls page
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › lists your polls and filters the ones waiting for your
+      vote; e2e/polls/polls.spec.ts › ana makes a poll, ben votes, and ana sees the vote"
+    detail: |-
+      - /polls: page "Polls · Aird", heading "Polls", a "New poll" button, a list pane (aria-label
+        "Your polls") and a detail pane that starts with "Create or select a poll."
+        (templates/polls/index.html:11-29).
+      - The nav shows "Polls" when the flag is on and Polls is assigned to you; it is active on
+        /polls… (templates/_app_nav_header.html:101-106; core/nav.py:32-33).
+      - Routes: /polls, /api/polls, /api/polls/<id>, /api/polls/<id>/vote, /api/polls/<id>/share
+        (plugins/polls/__init__.py:12-30).
+    note: "/polls is the new Polls screen: your polls in a rail, the open one (?id=) beside it, New poll
+      in the header."
+  - id: polls.access.flag
+    title: Polls flag and assignment
+    from: Polls API
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_signed_out_flag_off_and_plugin_off"
+    note: >-
+      The polls flag and plugin gate /api/next/polls (JSON errors), and the shell shows the section
+      only to people with the plugin; no raw JSON page.
+    detail: |-
+      - Flag "polls", off by default (constants/__init__.py:56; plugins/polls/__init__.py:5-9);
+        admins switch it on the admin page (handlers/admin_handlers.py:160).
+      - Plugin access: the admin assigns none, all or named users; all by default
+        (plugins/access.py:22, 38, 101-107, 236-250).
+      - Every route, the page included, answers 404 {"error":"Polls disabled"} when the flag is off
+        and 403 {"error":"Forbidden"} when Polls isn't assigned to you
+        (plugins/polls/handlers.py:16-26).
+      - Chat's poll links and suggestions check the flag too
+        (plugins/chat/collab_refs_http.py:17-27).
+  - id: polls.access.permissions
+    title: Who can see, vote, edit and delete
+    from: Polls API
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_refusals; tests/next/polls/test_api.py ›
+      test_private_polls_people_and_tags"
+    detail: |-
+      - See: the organizer; anyone signed in, for a public poll; the people list, for a private
+        one; people on the organizer's tags that are on the poll (plugins/collab/polls_db.py:89-98;
+        services/user_tag_access.py:31-62).
+      - Vote: the same people, while the poll is open (polls_db.py:101-114, 297-298).
+      - Edit: the organizer. People on its tags may change only the question, the options and
+        multiple choice, and only through the API (polls_db.py:210-220). The page shows Edit and
+        Delete to the organizer only (collab-ui.js:391-396).
+      - Delete: the organizer only (polls_db.py:326-329).
+      - Add to chat: anyone who can see it; for a private poll, only the organizer
+        (plugins/collab/refs.py:160-166).
+    note: 'Anyone who can see a poll votes; only its organizer edits, closes, reopens or deletes it
+      (people on a tag on the poll can no longer edit it). Ledger: "Who can edit a poll".'
+  - id: polls.hub.list
+    title: The polls list
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › lists your polls and filters the ones waiting for your
+      vote; tests/next/polls/test_api.py › test_create_query_and_changes"
+    note: >-
+      The rail lists every poll you can see, newest activity first, with filters All, To vote (n),
+      Mine and Closed and a search box. Who can see what is filtered in SQL, so older polls no
+      longer drop out after 200.
+    detail: |-
+      - GET /api/polls → {"polls":[{id, organizer, question, visibility, allow_multi, closes_at,
+        created_at, updated_at, slug, total_votes, active}]} (plugins/polls/handlers.py:38-53;
+        polls_db.py:58-72, 349-360).
+      - Every poll you may see, everyone's public polls included, most recently changed first; a
+        vote counts as a change (polls_db.py:60, 321).
+      - Each row: the question, $$<slug> and Public or Private; the open poll is highlighted
+        (pages/polls.js:16-31).
+  - id: polls.hub.empty-states
+    title: Empty and error states
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › lists your polls and filters the ones waiting for your
+      vote"
+    note: >-
+      "No polls yet", "Nothing matches", "Pick a poll", a gone or forbidden ?id= says so, and
+      refused creates, edits and votes say why in a toast.
+    detail: |-
+      - No polls: "No polls yet. Create one to start collecting votes." (pages/polls.js:18).
+      - Nothing open: "Create or select a poll." (templates/polls/index.html:28;
+        pages/polls.js:44).
+      - If the list can't load, the error text shows in the detail pane (pages/polls.js:70).
+  - id: polls.hub.select
+    title: Open a poll
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › moves a single vote at once and takes it back"
+    detail: |-
+      - Clicking a row loads GET /api/polls/<id>, sets the URL to /polls?id=<id>, reloads the list
+        and shows the poll (pages/polls.js:33-48).
+      - The server answers 403 {"error":"Forbidden"} when the poll is missing or you can't see it
+        (plugins/polls/handlers.py:105-131).
+    note: A row opens the poll (?id=); on phones the poll takes the screen and Back returns.
+  - id: polls.hub.deep-links
+    title: Links to a poll
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › lists your polls and filters the ones waiting for your
+      vote"
+    note: >-
+      /polls?id= opens a poll, and /polls#<id> (chat cards, old links) is rewritten to it (manifest
+      legacyUrls).
+    detail: |-
+      - /polls?id=<id> opens that poll (pages/polls.js:8, 53). The contract probe "link: /polls?id=
+        opens the poll" pins it (e2e/contracts/contracts.spec.ts:1125-1127).
+      - /polls#<id> is what chat cards ("Open full page", pages/chat.js:2135) and the tagged page
+        (db/user_tag_collab.py:216-217) link to.
+      - Notifications link to plain /polls (plugins/collab/live.py:19, 130-153).
+  - id: polls.hub.shortcut
+    title: Keyboard shortcut for a new poll
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › creates a poll from a pasted list, then opens it"
+    detail: |-
+      - Pressing n while nothing has focus opens New poll (pages/polls.js:64-68).
+    note: C makes a poll while in Polls; the command bar has New poll and finds polls by question, short
+      name or option.
+  - id: polls.create.dialog
+    title: New poll dialog
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › creates a poll from a pasted list, then opens it"
+    note: >-
+      The dialog waits for the server: a refused create stays open with the reason; a made poll
+      opens.
+    detail: |-
+      - "New poll" with "Create poll", Cancel and ✕; focus starts in Question
+        (collab-ui.js:35-61, 63-140, 198-235).
+      - Checks, shown in the dialog: "Add a question." and "Add at least two options."
+        (collab-ui.js:222-223).
+      - POST /api/polls {question, slug, options, allow_multi, visibility, participants, tag_ids}
+        answers the poll row (id, organizer, question, visibility, allow_multi, closes_at,
+        created_at, updated_at, slug) plus tag_ids, without options; the page then reloads and
+        opens it (plugins/polls/handlers.py:55-102; pages/polls.js:56-62).
+      - 400 {"error":"Question and at least two options required"}
+        (plugins/polls/handlers.py:63-68).
+      - There is no deadline and no anonymity setting (see polls.closed, polls.vote.anonymous).
+  - id: polls.create.options
+    title: Options
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › creates a poll from a pasted list, then opens it;
+      tests/next/polls/test_api.py › test_refusals"
+    note: >-
+      2 to 50 options, unique (ignoring case), each up to 200 characters; Enter adds the next,
+      pasting a list makes one option per line, × removes. Blank options are refused, not counted.
+    detail: |-
+      - Two empty rows to start; "Add option" adds a row and focuses it; × removes a row, never
+        below two (collab-ui.js:77-92, 142-157, 209-212).
+      - Empty rows are dropped before sending (collab-ui.js:221).
+      - The server keeps the order and skips blank labels; it keeps duplicates on create and drops
+        them on edit (polls_db.py:136-143, 231-235).
+  - id: polls.create.multi
+    title: Multiple choice
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › sends several picks together, and someone else’s poll has
+      no Edit"
+    detail: |-
+      - "Allow more than one choice" sets allow_multi (collab-ui.js:213, 228).
+      - For a single-choice poll the server keeps only the first option sent
+        (polls_db.py:309-310).
+    note: A switch for multiple choice.
+  - id: polls.create.short-name
+    title: Short name
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_create_query_and_changes"
+    detail: |-
+      - "Short name", filled from the question and the date (where-to-eat-dec10) until you edit
+        it; hint "In chat, type $$name to mention this poll." (collab-ui.js:101-110, 159-171,
+        208).
+      - The server keeps a-z, 0-9 and "-", at most 40 characters, and adds a random 4-hex suffix;
+        an unchanged short name is kept on edit (plugins/collab/slugs.py:19-42;
+        polls_db.py:154, 280-281).
+      - Its chat token is $$<slug> (plugins/collab/refs.py:194-201).
+    note: An optional short name (suggested from the question) for $$name in chat; Copy $$name in the
+      poll menu.
+  - id: polls.create.visibility
+    title: Who can open it
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_private_polls_people_and_tags"
+    detail: |-
+      - "Who can open the link": "Anyone signed in" (public) or "Only people you invite"
+        (private) (collab-ui.js:180-189). Anything but "private" is stored as public
+        (plugins/collab/acl.py:9-11).
+      - Making a poll public drops its people list (polls_db.py:265-279).
+    note: Anyone signed in (default) or only people you add.
+  - id: polls.create.people
+    title: People who can open it
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_private_polls_people_and_tags"
+    detail: |-
+      - "People who can open this": usernames, comma separated, shown only for private polls
+        (collab-ui.js:94-100, 173-178, 191-196).
+      - Stored for private polls only, with the organizer added; usernames aren't checked
+        (polls_db.py:144-153).
+      - Edit shows the list without the organizer (collab-ui.js:215).
+    note: People for a private poll, picked from Aird accounts; they hear "Shared with you".
+  - id: polls.create.tags
+    title: Tags on a poll
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_private_polls_people_and_tags"
+    note: >-
+      The shell's tag field; a typed new tag is made only when the poll is saved.
+    detail: |-
+      - A picker of your tags; typing a new name creates it (POST /api/user-tags {name,
+        access:"none", color}; on 409 it uses the existing tag) (collab-tags.js:6-84).
+      - Sent as tag_ids; the server replaces the links between your own tags and the poll
+        (plugins/polls/handlers.py:85-99, 162-173; db/user_tag_collab.py:48-86).
+      - People on those tags can see the poll and vote (polls.access.permissions). Only the
+        organizer gets tag_ids back (db/user_tag_collab.py:377-394).
+  - id: polls.detail.summary
+    title: Poll summary
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › moves a single vote at once and takes it back"
+    note: >-
+      Question, who made it, how many people voted (voters, not picks), the deadline or Closed, who
+      can see it, and its tags.
+    detail: |-
+      - The question, then chips: Public or Private, "N votes", "Closed" when closed and "Multiple
+        choice" (collab-ui.js:398-405).
+      - GET /api/polls/<id> → the row fields plus options [{id, label, votes, mine}], participants
+        (for private polls: usernames, organizer included), total_votes, active, and tag_ids for
+        the organizer (polls_db.py:159-194).
+  - id: polls.detail.results
+    title: Results
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/data/model.test.ts › counts others plus the reader, and shares of voters"
+    detail: |-
+      - Each option is a button with a bar filled relative to the leading option (votes ÷ the
+        most votes), its label and its count; your picks are highlighted (collab-ui.js:372-382).
+      - Everyone who can open the poll sees the counts, before and after voting.
+    note: Each option shows its votes and share with a bar; the leader is marked, and your picks are
+      marked.
+  - id: polls.vote.single
+    title: Vote in a single-choice poll
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › moves a single vote at once and takes it back;
+      e2e/polls/polls.spec.ts › ana makes a poll, ben votes, and ana sees the vote"
+    detail: |-
+      - Hint "Choose one option." Clicking an option votes at once (POST /api/polls/<id>/vote
+        {option_ids:[id]}) and the poll reloads (collab-ui.js:397, 416-426; pages/polls.js:40).
+      - Clicking another option moves your vote.
+    note: Click an option to vote; click it again, or Take back my vote, to remove it.
+  - id: polls.vote.multi
+    title: Vote in a multiple-choice poll
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › sends several picks together, and someone else’s poll has
+      no Edit"
+    detail: |-
+      - Hint "Select any options, then vote." Clicks toggle options; "Save vote" sends them all
+        and replaces your earlier picks (collab-ui.js:397, 409, 418-431; polls_db.py:311-320).
+    note: Picks are sent together a moment after the last click.
+  - id: polls.vote.api
+    title: Vote rules
+    from: Polls API
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_votes_counts_and_taking_back;
+      tests/next/polls/test_api.py › test_multi_choice_and_closing"
+    note: >-
+      A vote replaces your picks; an empty list takes it back (the old API refused it). Closed polls
+      refuse votes; single choice takes one pick.
+    detail: |-
+      - POST /api/polls/<id>/vote {option_ids:[…]} (a single option_id string also works) answers
+        the whole poll (plugins/polls/handlers.py:205-245).
+      - 400 {"error":"option_ids required"} for a missing or empty list; 403 {"error":"Forbidden"}
+        when you can't see or vote, the poll is closed, or none of the ids is one of its options
+        (polls_db.py:286-310).
+      - Unknown ids are ignored; a vote updates the poll's updated_at (polls_db.py:306, 321).
+  - id: polls.vote.anonymous
+    title: Votes are anonymous
+    from: Polls API
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_votes_counts_and_taking_back"
+    detail: |-
+      - The server never says who voted: options carry their count and "mine" only
+        (polls_db.py:166-190). The organizer can't see voters either, and there is no setting
+        for it.
+    note: "Counts only: nobody sees who picked what."
+  - id: polls.vote.notify
+    title: Tell the organizer about votes
+    from: Polls API
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_who_hears_about_a_vote"
+    note: >-
+      The organizer hears about votes as before; its link opens the poll (/polls?id=<id>).
+    detail: |-
+      - When someone else votes, the organizer gets chat_notify {kind:"collab", conversation_id
+        (the newest chat it is linked to, or ""), sender, preview "Voted · <question>", title,
+        url "/polls", collab_kind "poll", collab_id} and a web push tagged aird-poll-<id>
+        (plugins/polls/handlers.py:233-242; plugins/collab/live.py:130-208).
+      - Clicking the toast opens the linked chat in the dock, else goes to /polls
+        (chat-notify.js:51-66, 228).
+  - id: polls.edit
+    title: Edit a poll
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › edits options keeping the ids of the ones it keeps;
+      tests/next/polls/test_api.py › test_edits_keep_votes_where_they_can"
+    note: >-
+      Redesigned: edits keep the votes on options that stay (even renamed), the question can change,
+      and switching to single choice clears only the votes of people who picked more than one; the
+      dialog warns about what changes. Ledger: "Poll edits keep votes".
+    detail: |-
+      - The organizer's "Edit" opens "Edit poll", filled in, with the warning "Changing the
+        question or the options clears every vote."; "Save poll" sends PATCH /api/polls/<id> with
+        the whole form (collab-ui.js:198-235, 432-437).
+      - PATCH takes any of {question, options, visibility, allow_multi, participants, slug,
+        tag_ids}. A new question, different option labels or a change to multiple choice deletes
+        all votes; options need two distinct labels; otherwise 400 {"error":"Could not update
+        poll"} (plugins/polls/handlers.py:133-180; polls_db.py:197-283).
+      - Changing any label replaces all options, with new ids.
+  - id: polls.delete
+    title: Delete a poll
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_delete"
+    note: >-
+      Delete after a confirm (organizer only); the live update is sent only once it is deleted.
+    detail: |-
+      - The organizer's "Delete" asks "Delete this poll? This cannot be undone.", then DELETE
+        /api/polls/<id> → {"ok":true}; the page clears the selection, goes back to /polls and
+        reloads the list (collab-ui.js:384-388, 438-440; pages/polls.js:41-46). Errors show in an
+        alert.
+      - The server removes the votes, options, people, chat links and tag links; others get 403
+        (polls_db.py:326-346).
+      - Chat cards of a deleted poll then say "Forbidden" (collab-ui.js:677-679).
+  - id: polls.closed
+    title: Closed polls
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › shows a closed poll without voting;
+      tests/next/polls/test_api.py › test_multi_choice_and_closing"
+    note: >-
+      New: a deadline in the dialog, Close now and Reopen in the menu; a closed poll shows results
+      only.
+    detail: |-
+      - A poll past its closes_at is closed: active is false, the "Closed" chip shows, the options
+        are disabled, and the hint and "Save vote" are hidden (plugins/collab/status.py:8-34;
+        collab-ui.js:356-365, 397, 409-415).
+      - Votes on a closed poll get 403 (polls_db.py:297-298).
+  - id: polls.share.add-to-chat
+    title: Add to chat
+    from: Polls page
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › lists your polls and filters the ones waiting for your
+      vote"
+    note: >-
+      Add to chat picks a conversation and posts the poll there (POST
+      /api/chat/conversations/<id>/refs {kind:poll}).
+    detail: |-
+      - "Add to chat" (everyone) opens "Add to a chat": a Conversation list from GET
+        /api/chat/conversations (its title, name or the other person) and "Add"
+        (collab-ui.js:326-352, 395, 441).
+      - POST /api/chat/conversations/<cid>/refs {kind:"poll", id} → {ref:{kind, id, slug, title,
+        token "$$slug", visibility, live, active, may_share}} pins the poll to that chat's shelf
+        (plugins/chat/collab_refs_http.py:51-108; plugins/collab/refs.py:58-91, 179-201).
+      - For a private poll, the organizer adding it makes every chat member a participant; others
+        get 403 (refs.py:46-56, 160-166).
+      - "Chat is not available." and "Start a conversation before sharing." show in an alert;
+        server errors show in the dialog.
+  - id: polls.share.card-api
+    title: Post a poll card to a chat
+    from: Polls API
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_create_query_and_changes"
+    note: >-
+      The old card routes stay as they are (aird/plugins/polls, foundation's); the new screen
+      doesn't need them.
+    detail: |-
+      - POST /api/polls/<id>/share {conversation_id} posts a card message and pins the poll:
+        {message} with msg_type "card" and metadata {card:{kind:"poll", id, title (the question),
+        snapshot:{question, total_votes, options (a count)}}} (plugins/polls/handlers.py:248-292;
+        plugins/collab/chat_cards.py:12-57; polls_db.py:363-371).
+      - 503 {"error":"Chat disabled"}; 403 when you aren't in the chat or can't see the poll.
+      - POST /api/chat/conversations/<cid>/cards {kind:"poll", id, title?, snapshot?,
+        reply_to_id?} does the same (plugins/chat/handlers.py:2158-2231).
+  - id: polls.chat.links
+    title: Polls in chat
+    from: Chat
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/polls/polls.test.tsx › lists your polls and filters the ones waiting for your
+      vote"
+    note: >-
+      Chat links /polls#<id> and /polls?id= both open the poll.
+    detail: |-
+      - Chat cards show "N votes" and "Open full page" → /polls#<id> (chat.message.collab-card;
+        pages/chat.js:2125-2141); $$slug and $$poll:slug become live previews
+        (chat.message.collab-tokens; pages/chat.js:1797-1814); the shelf shows open polls
+        (chat.thread.collab-shelf).
+      - The $$ popup lists polls you may share: GET /api/chat/collab-suggest?kind=poll&q= →
+        {items:[ref…]}, at most 8, exact short name first (chat.composer.collab-suggest;
+        plugins/collab/refs.py:129-157).
+      - The old chat voted inside cards and its dialog; the chat rebuild dropped that
+        (chat.thread.collab-vote, chat.thread.collab-dialog) and opens the poll's page, so voting,
+        editing and Add to chat must work from /polls?id= and /polls#id.
+      - Chat previews say "Poll: <question>" (plugins/chat/service.py:357-366).
+  - id: polls.live.updates
+    title: Live updates
+    from: Polls API
+    sources:
+      - A
+    status: done
+    test: "tests/next/polls/test_api.py › test_who_hears_about_a_vote; e2e/polls/polls.spec.ts › ana
+      makes a poll, ben votes, and ana sees the vote"
+    note: >-
+      New: votes, edits and new polls reach everyone who can see them live (topic polls); changes
+      through the old page or chat reach the same people through changed_elsewhere, which
+      notify_changed calls.
+    detail: |-
+      - After a vote, an edit, a delete, or linking it to or from a chat, the server sends on
+        /ws/chat {type:"collab_update", kind:"poll", id} to everyone connected who may see the poll
+        (everyone online, for a public poll), and {type:"collab_update", kind:"poll", id,
+        conversation_ids:[…]} to the organizer, participants, members of linked chats and people on
+        its tags (plugins/collab/live.py:11-15, 25-105, 281-326).
+      - The old chat then reloads cards, the open dialog and the shelf, waiting while you type
+        (pages/chat.js:3422-3430; collab-ui.js:609-644).

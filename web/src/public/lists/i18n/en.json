@@ -1,0 +1,21 @@
+{
+  "eyebrow": "List",
+  "untitled": "Untitled list",
+  "loading": "Loading the list…",
+  "lines": "Lines",
+  "done": "Done",
+  "notDone": "Not done",
+  "empty": "Nothing here yet.",
+  "more": "{count, plural, one {and # more line} other {and # more lines}}",
+  "open": "Open in Aird",
+  "retry": "Try again",
+  "docTitle": "{title} · Aird",
+  "docTitleBare": "List · Aird",
+  "signin.title": "Sign in to see this list",
+  "signin.body": "This list is in Aird. Sign in, and it opens right after.",
+  "signin.action": "Sign in",
+  "denied.title": "You can't open this list",
+  "denied.body": "It was deleted, or it isn't shared with you. Ask the person who sent the link to share it with you.",
+  "failed.title": "The list didn't load",
+  "failed.body": "Check your connection and try again."
+}
