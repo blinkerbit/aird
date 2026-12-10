@@ -1303,3 +1303,25 @@ class BaseHandler(tornado.web.RequestHandler):
     def can_manage_share_secrets(self, share: dict) -> bool:
         """True for share owners: tokens, ACL, revoke, and full settings."""
         return self.is_share_owner(share)
+
+
+class _WebSocketPEP(BaseHandler):
+    """BaseHandler.check_access for a WebSocket handler's user."""
+
+    def __init__(self, ws_handler):
+        super().__init__(ws_handler.application, ws_handler.request)
+        self._ws_handler = ws_handler
+
+    def get_current_user(self):
+        return self._ws_handler.get_current_user()
+
+
+def ws_access_denied(handler, action: str, resource_path: str | None = None) -> bool:
+    """Whether the access policy denies *action* on *resource_path* to a WebSocket
+    handler's user. A failing check counts as allowed, as for HTTP handlers."""
+    try:
+        decision = _WebSocketPEP(handler).check_access(action, resource_path=resource_path)
+        return decision is not None and decision.is_deny
+    except Exception:
+        logger.debug("WS ABAC check failed", exc_info=True)
+        return False

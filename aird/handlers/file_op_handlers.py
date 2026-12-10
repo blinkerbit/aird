@@ -14,6 +14,7 @@ from typing import Protocol, Callable, Any
 from aird.handlers.base_handler import (
     BaseHandler,
     XSRFTokenMixin,
+    _check_and_deny_action,
     require_action,
     require_feature_flag,
     require_modify_access,
@@ -129,6 +130,12 @@ def _strip_tag_owner_prefix(rel: str) -> str:
     if first.startswith("@") and len(first) > 1:
         return rest
     return rel
+
+
+def _is_a_root(abspath: str, confine: str) -> bool:
+    """A person's home folder, or a mount's or tag owner's top folder: never deleted,
+    renamed or moved away, however the path is spelled ("", "/", "a/..", "@owner")."""
+    return os.path.normpath(abspath) == os.path.normpath(confine)
 
 
 def _deny_write_rel(handler, *rels, as_target: bool = False) -> bool:
@@ -1006,7 +1013,12 @@ class DeleteHandler(BaseHandler):
         if _deny_write_rel(self, path, as_target=True):
             return
         abspath, confine = resolve_handler_rel(self, path)
-        if not abspath or not confine or not is_within_root(abspath, confine):
+        if (
+            not abspath
+            or not confine
+            or not is_within_root(abspath, confine)
+            or _is_a_root(abspath, confine)
+        ):
             self.set_status(403)
             self.write(ACCESS_DENIED)
             return
@@ -1066,6 +1078,7 @@ class RenameHandler(BaseHandler):
             or not new_confine
             or not is_within_root(abspath, confine)
             or not is_within_root(new_abspath, new_confine)
+            or _is_a_root(abspath, confine)
         ):
             self.set_status(403)
             self.write(ACCESS_DENIED)
@@ -1088,8 +1101,14 @@ class RenameHandler(BaseHandler):
         self.respond_mutation(FILES_URL_STRING + parent if parent else FILES_URL_STRING)
 
 
-def _resolve_copy_move_paths(handler, path: str, dest: str) -> tuple[str, str] | None:
-    """Validate copy/move path pair; write error response and return None on failure."""
+def _resolve_copy_move_paths(
+    handler, path: str, dest: str, *, source_may_be_root: bool = True
+) -> tuple[str, str] | None:
+    """Validate copy/move path pair; write error response and return None on failure.
+
+    A move passes source_may_be_root=False: a home or mount's top folder can be
+    copied, never moved away.
+    """
     if not path or not dest:
         handler.set_status(400)
         handler.write(INVALID_REQUEST_PATH_DEST)
@@ -1105,6 +1124,7 @@ def _resolve_copy_move_paths(handler, path: str, dest: str) -> tuple[str, str] |
         or not dest_confine
         or not is_within_root(src_abs, src_confine)
         or not is_within_root(dest_abs, dest_confine)
+        or (not source_may_be_root and _is_a_root(src_abs, src_confine))
     ):
         handler.set_status(403)
         handler.write(ACCESS_DENIED_SHORT)
@@ -1180,7 +1200,7 @@ class MoveHandler(BaseHandler):
     def post(self):
         path = self.get_argument("path", "").strip()
         dest = self.get_argument("dest", "").strip()
-        resolved = _resolve_copy_move_paths(self, path, dest)
+        resolved = _resolve_copy_move_paths(self, path, dest, source_may_be_root=False)
         if resolved is None:
             return
         src_abs, dest_abs = resolved
@@ -1261,8 +1281,14 @@ class DownloadZipHandler(XSRFTokenMixin, BaseHandler):
             self.write("Failed to create zip archive")
 
 
-def _validate_bulk_path(path, root: str, mounts=None) -> tuple[str | None, str | None]:
-    """Return (abspath, error) — error is non-None if path is invalid."""
+def _validate_bulk_path(
+    path, root: str, mounts=None, *, as_target: bool = False
+) -> tuple[str | None, str | None]:
+    """Return (abspath, error) — error is non-None if path is invalid.
+
+    *as_target*: the action changes the path itself (delete), so it must not be
+    a home or mount's top folder, nor inside a read-only mount, as for /delete.
+    """
     from aird.core.browse_paths import resolve_rel
 
     if not isinstance(path, str):
@@ -1270,6 +1296,10 @@ def _validate_bulk_path(path, root: str, mounts=None) -> tuple[str | None, str |
     path = path.strip().strip("/")
     abspath, confine = resolve_rel(root, path, mounts or [])
     if not abspath or not confine or not is_within_root(abspath, confine):
+        return None, ACCESS_DENIED_LOWER
+    if as_target and (
+        _is_a_root(abspath, confine) or write_blocked_reason(path, mounts or [], as_target=True)
+    ):
         return None, ACCESS_DENIED_LOWER
     if not os.path.exists(abspath):
         return None, NOT_FOUND_LOWER
@@ -1285,7 +1315,7 @@ def _run_bulk_path_action(
     mounts,
     remote_ip: str,
 ) -> dict:
-    abspath, path_err = _validate_bulk_path(path, root, mounts)
+    abspath, path_err = _validate_bulk_path(path, root, mounts, as_target=action == "delete")
     display_path = path.strip().strip("/") if isinstance(path, str) else path
     if path_err:
         return {"path": display_path, "ok": False, "error": path_err}
@@ -1326,6 +1356,9 @@ class BulkHandler(BaseHandler):
             self.write(INVALID_JSON)
             return
         action = (data.get("action") or "").strip().lower()
+        # Deleting is its own permission, as on /delete (this route checks file.write).
+        if action == "delete" and _check_and_deny_action(self, "file.delete", None):
+            return
         paths = data.get("paths")
         if not isinstance(paths, list) or not paths:
             self.set_status(400)

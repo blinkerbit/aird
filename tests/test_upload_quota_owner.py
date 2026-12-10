@@ -148,6 +148,8 @@ def test_delete_gives_the_space_back_to_the_login():
     ), patch(
         "aird.handlers.file_op_handlers.is_feature_enabled", return_value=True
     ), patch("os.path.abspath", return_value="/root/test.txt"), patch(
+        "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/test.txt", "/root")
+    ), patch(
         "aird.handlers.file_op_handlers.is_within_root", return_value=True
     ), patch("os.path.isfile", return_value=True), patch("os.remove"), patch(
         "aird.handlers.file_op_handlers.get_file_size_safe", return_value=7
