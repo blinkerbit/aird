@@ -164,6 +164,42 @@ interface TrafficSummary {
 }
 
 /**
+ * Where a page request was answered, and the network bytes and protocol that
+ * cost. A request the service worker answered is matched to the worker's own
+ * fetch of the same URL that no earlier page request has claimed (`used`).
+ */
+interface Served {
+  source: Source;
+  bytes: number;
+  protocol: string;
+}
+
+function servedBy(req: Req, fetchedByWorker: Map<string, Req[]>, used: Set<Req>): Served {
+  if (req.cached) return { source: 'browserCache', bytes: 0, protocol: '' };
+  if (!req.viaWorker) return { source: 'network', bytes: req.bytes, protocol: req.protocol };
+  const fetched = (fetchedByWorker.get(req.url) ?? []).find((w) => !used.has(w));
+  if (fetched) used.add(fetched);
+  if (fetched && !fetched.cached) return { source: 'worker', bytes: fetched.bytes, protocol: fetched.protocol };
+  return { source: 'workerCache', bytes: 0, protocol: '' };
+}
+
+/** The worker's requests that no page request claimed: cache warming. */
+function backgroundOf(workerRequests: Iterable<Req>, used: Set<Req>): Bytes {
+  const background = noBytes();
+  for (const req of workerRequests) {
+    if (used.has(req)) continue;
+    background.requests += 1;
+    if (req.cached) {
+      background.workerCache += 1;
+    } else {
+      background.worker += 1;
+      background.bytes += req.bytes;
+    }
+  }
+  return background;
+}
+
+/**
  * What one load cost on the network. The page's own requests are counted where
  * they were really fetched: by the page, or by the service worker on its behalf
  * (the page then sees `fromServiceWorker`). Cache hits cost nothing.
@@ -209,44 +245,17 @@ class Traffic {
     const total = noBytes();
     const protocols: Record<string, number> = {};
     for (const req of this.page.values()) {
-      let source: Source;
-      let bytes = 0;
-      let protocol = '';
-      if (req.cached) {
-        source = 'browserCache';
-      } else if (req.viaWorker) {
-        const fetched = (fetchedByWorker.get(req.url) ?? []).find((w) => !used.has(w));
-        if (fetched) used.add(fetched);
-        if (fetched && !fetched.cached) {
-          source = 'worker';
-          bytes = fetched.bytes;
-          protocol = fetched.protocol;
-        } else {
-          source = 'workerCache';
-        }
-      } else {
-        source = 'network';
-        bytes = req.bytes;
-        protocol = req.protocol;
-      }
+      const { source, bytes, protocol } = servedBy(req, fetchedByWorker, used);
       if (bytes > 0) protocols[protocol || '?'] = (protocols[protocol || '?'] ?? 0) + 1;
-      for (const sum of [(kinds[req.kind] ??= noBytes()), total]) {
+      const kind = kinds[req.kind] ?? noBytes();
+      kinds[req.kind] = kind;
+      for (const sum of [kind, total]) {
         sum.requests += 1;
         sum.bytes += bytes;
         sum[source] += 1;
       }
     }
-    const background = noBytes();
-    for (const req of this.worker.values()) {
-      if (used.has(req)) continue;
-      background.requests += 1;
-      if (req.cached) {
-        background.workerCache += 1;
-      } else {
-        background.worker += 1;
-        background.bytes += req.bytes;
-      }
-    }
+    const background = backgroundOf(this.worker.values(), used);
     return { kinds, total, background, protocols };
   }
 }
