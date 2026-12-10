@@ -289,8 +289,8 @@ describe('calendars', () => {
     });
 
     it("says when working hours can't be set on this server", async () => {
-      // FakeJmap's session, like Stalwart's for the engine today, doesn't list x: methods.
-      const server = new FakeJmap();
+      // A server that isn't Stalwart lists no x: methods, so working hours can't be saved.
+      const server = new FakeJmap({ stalwart: false });
       seedCalendar(server);
       startTestEngine({ server });
       await renderScreen(WEEK);
