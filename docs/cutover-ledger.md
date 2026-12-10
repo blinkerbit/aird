@@ -117,3 +117,25 @@ also names the client update it needs. Those updates are a human follow-up.
 - **Who is affected:** self-hosters who started Aird as split services.
 - **Data:** none.
 - **To port by hand:** start Aird with `python -m aird` behind any proxy.
+
+### Mail and Chat features the earlier rebuild dropped
+- **What changes:** Mail and Chat were rebuilt before this ledger existed;
+  their checklists (`web/features/mail.yml`, `web/features/chat.yml`) record
+  what was dropped. Switching everyone makes these real:
+  - Mail, from Bulwark: proofreading (the browser's spellcheck is on
+    instead), searching mail offline, the raw Sieve editor (the rules,
+    away reply and sender lists are edited in Mail's settings; read-only
+    views of the script remain), shared tag names and colours in group
+    mailboxes, a delegates page, and team mailboxes (assignees, done and
+    reopen, notes).
+  - Chat, from the old page: voting in a poll, ticking list items and
+    meeting actions open the item's own page instead of a dialog inside the
+    chat; the quick poll and quick list buttons are gone (make one in Polls
+    or Lists, then Send to chat); one side panel replaces up to three chat
+    windows; there is no live formatting preview while typing (the same
+    marks still format the message); each message keeps its own bubble.
+- **Who is affected:** everyone who used webmail or the old Chat page.
+- **Data:** nothing stored is lost; Sieve scripts move with Bulwark's
+  retirement (see above).
+- **To port by hand:** nothing; each item's checklist note says what a
+  later build would need.
