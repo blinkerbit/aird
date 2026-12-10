@@ -23,7 +23,7 @@ test('ana sees her seeded files', async ({ page }) => {
 test('ana sees her seeded chats', async ({ page }) => {
   await signIn(page, 'ana', '/chat');
   await expect(page).toHaveTitle(/Chat · Aird/);
-  const list = page.getByRole('complementary');
+  const list = page.getByRole('listbox', { name: 'Conversations' });
   for (const name of ['Q3 planning', 'Ben Brooks', 'Cleo Chen', 'Adam Admin']) {
     // The list loads after the page. Under load on this shared server (production,
     // other sessions' tests) the phone profile has needed more than 5 s.
