@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { applyCommentEvent, toCommentEvent } from '../ui/live';
 import { toBoard, toComment, toDashboard, toMergeRequest, toStatus, type Board, type Comment } from './api';
 import { isStale, lanesOf, loadShare } from './board';
-import { checkDraft, ciTone, draftOf, fieldOfServerError, hostLabel, noteUrl, projectFromInput, projectUrl, safeUrl, tokenPageUrl } from './format';
+import { checkDraft, ciTone, draftOf, fieldOfServerError, hostLabel, normalHost, noteUrl, projectFromInput, projectUrl, safeUrl, tokenPageUrl } from './format';
 import { baseName, cleanPath, crumbsOf, filesHref, gitlabHref, mrOf, openOf, tabOf, trimSlashes } from './paths';
 
 describe('paths and URLs', () => {
@@ -65,6 +65,16 @@ describe('the link form', () => {
     expect(checkDraft(draft({ codeProject: 'g/a', boardIid: '2.5' })).errors).toEqual({ boardIid: 'boardNumber' });
     expect(checkDraft(draft({ codeProject: 'g/a b' })).errors).toEqual({ codeProject: 'projectShape' });
     expect(checkDraft(draft({ codeProject: 'g/a', repoPrefix: 'docs/../x' })).errors).toEqual({ repoPrefix: 'prefixShape' });
+  });
+
+  it('takes a host with a port as a host, not as a scheme', () => {
+    const port = checkDraft(draft({ codeProject: 'g/a', host: 'gitlab.example.org:8443' }));
+    expect(port.errors).toEqual({});
+    expect(port.fields.gitlab_host).toBe('https://gitlab.example.org:8443');
+    expect(checkDraft(draft({ codeProject: 'g/a', host: 'localhost:8080/' })).fields.gitlab_host).toBe('https://localhost:8080');
+    expect(normalHost('HTTPS://gitlab.example.org')).toBe('HTTPS://gitlab.example.org');
+    expect(checkDraft(draft({ codeProject: 'g/a', host: 'http://gitlab.example.org:8080' })).errors).toEqual({ host: 'hostHttps' });
+    expect(checkDraft(draft({ codeProject: 'g/a', host: 'javascript:alert(1)' })).errors).toEqual({ host: 'hostShape' });
   });
 
   it('sends what the server stores', () => {

@@ -3,6 +3,7 @@
 // entries with their comment and ticket counts, and the newest pipeline.
 // Answers that depend only on the link (CI, merge requests, the board) are
 // kept by link, so moving between folders under one link reads them once.
+import { signal as createSignal } from '@preact/signals';
 import type { Binding, IssuesByName, Pipeline, Status } from '../data/api';
 import { NAMES_LIMIT, readCommentCounts, readIssuesFor, readLatestPipeline, readStatus } from '../data/api';
 import { readFolder, type Entry } from '../data/folder';
@@ -15,6 +16,21 @@ export interface Generations {
   readonly token: number;
   /** Bumped after "Refresh tickets". */
   readonly tickets: number;
+}
+
+// Module-wide like the answers they key (resource.ts): leaving the page and
+// coming back must not find answers read before a refresh or a token change.
+const generations = createSignal<Generations>({ token: 0, tickets: 0 });
+
+/** The current generations (a component reading them re-renders when one is bumped). */
+export function currentGenerations(): Generations {
+  return generations.value;
+}
+
+/** After a token change or a refresh of the tickets: answers that depend on it are read again. */
+export function bumpGeneration(which: keyof Generations): void {
+  const now = generations.value;
+  generations.value = { ...now, [which]: now[which] + 1 };
 }
 
 export interface FolderModel {
@@ -58,8 +74,11 @@ export function linkKeyOf(binding: Binding | null, generations: Generations): st
 
 const NO_NAMES: readonly string[] = [];
 
-export function useFolder(path: string, generations: Generations): FolderModel {
-  const status = useResource(`status|${path}|t${generations.token}`, (signal) => readStatus(path, signal));
+export function useFolder(path: string): FolderModel {
+  const generations = currentGenerations();
+  // Not keyed by the token: after a token change the status is read again in
+  // place (GitlabPage), so nothing below it unmounts while it reads.
+  const status = useResource(`status|${path}`, (signal) => readStatus(path, signal));
   const entries = useResource(`list|${path}`, (signal) => readFolder(path, signal));
   const names = entries.data?.map((entry) => entry.name) ?? NO_NAMES;
   const namesKey = entries.data ? fingerprint(names) : null;

@@ -121,20 +121,23 @@ export function BindingDialog({ slot, path, binding, folderName, onGoTo }: Reado
     }
   };
 
-  const close = () => {
+  /** Close without saving (asking first when something was changed), then `next`. */
+  const leave = async (next?: () => void) => {
     if (busy) return;
-    if (!dirty) {
-      slot.done(null);
-      return;
+    if (dirty) {
+      const ok = await confirmDialog({
+        title: t('gitlab.link.discard'),
+        confirmLabel: t('gitlab.link.discardYes'),
+        cancelLabel: t('gitlab.link.keepEditing'),
+        danger: true,
+      });
+      if (!ok) return;
     }
-    void confirmDialog({
-      title: t('gitlab.link.discard'),
-      confirmLabel: t('gitlab.link.discardYes'),
-      cancelLabel: t('gitlab.link.keepEditing'),
-      danger: true,
-    }).then((ok) => {
-      if (ok) slot.done(null);
-    });
+    slot.done(null);
+    next?.();
+  };
+  const close = () => {
+    void leave();
   };
 
   return (
@@ -191,8 +194,7 @@ export function BindingDialog({ slot, path, binding, folderName, onGoTo }: Reado
                 size="sm"
                 class="gitlab-note-action"
                 onClick={() => {
-                  slot.done(null);
-                  onGoTo(above.folder);
+                  void leave(() => onGoTo(above.folder));
                 }}
               >
                 {t('gitlab.link.goToOwner', { folder: folderName(above.folder) })}
