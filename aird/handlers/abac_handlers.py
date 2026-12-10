@@ -761,7 +761,18 @@ class PolicyDecisionsWebSocket(ManagedWebSocketMixin, tornado.websocket.WebSocke
             return
         bus = self.event_bus
         if bus is not None:
-            bus.subscribe(PolicyDecisionEvent, self._on_decision)
+            handler = self._on_decision
+            bus.subscribe(PolicyDecisionEvent, handler)
+            self._subscription = (bus, handler)
+
+    def on_close(self) -> None:
+        # The bus would otherwise keep (and call) this closed socket for good.
+        subscription = getattr(self, "_subscription", None)
+        if subscription is not None:
+            self._subscription = None
+            bus, handler = subscription
+            bus.unsubscribe(PolicyDecisionEvent, handler)
+        super().on_close()
 
     def _on_decision(self, event: PolicyDecisionEvent) -> None:
         try:
