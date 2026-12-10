@@ -9,12 +9,15 @@
 //   registerNoticeRenderer('calendar.alert', show) // a notify kind shown your way, not as a toast
 //   <Picker providers={[peopleSearch]} … />        // contacts and Aird users, one hit per address
 //   await pickFiles({…}), await pickFolder({…})  // pick in Files from anywhere (files-pick.tsx)
+//   const stop = registerBusy(() => uploading()) // hold automatic reloads while work runs (lib/busy.ts)
 //
 // Shell parts with weight of their own are imported on their own, so only the
 // sections that use them load them (as kit parts are):
 //   '@shell/parts/settings'  SettingsFrame, SettingsGroup and the setting rows
 //   '@shell/parts/tags'      useUserTags and UserTagField: a person's own tags
 export { currentLanguage, t } from '@lib/i18n';
+export { isBusy, registerBusy } from '@lib/busy';
+export type { BusyCheck } from '@lib/busy';
 export { closeCommandBar, openCommandBar } from './command-state';
 export { registerNoticeRenderer } from './notices';
 export type { NoticeRenderer } from './notices';

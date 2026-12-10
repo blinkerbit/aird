@@ -146,5 +146,12 @@
   "files.noMatch": "Nothing in this folder matches",
   "files.filter": "Filter this folder",
   "files.saveHere": "Save here",
-  "files.pickNamed": "Pick {name}"
+  "files.pickNamed": "Pick {name}",
+  "files.newFolder": "New folder",
+  "files.folderName": "Folder name",
+  "files.createFolder": "Create",
+  "files.folderExists": "There's already something called {name} here.",
+  "files.folderNameInvalid": "A folder name can't contain / or \\, or be . or ..",
+  "files.folderNotAllowed": "You can't make a folder here.",
+  "files.folderFailed": "Couldn't make the folder. Try again."
 }
