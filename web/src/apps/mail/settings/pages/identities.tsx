@@ -8,13 +8,12 @@ import { confirmDialog, promptDialog } from '@kit/dialog';
 import { Check, Select, TextField } from '@kit/field';
 import { EmptyState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
-import { t, useMe, useSetting } from '@shell';
+import { ChoiceSetting, saveSetting, SettingsGroup, SwitchSetting, t, useMe, useSetting } from '@shell';
 import type { MailAccount } from '../../data/accounts';
 import { useIdentities } from '../../data/identities';
 import type { EmailAddress, Identity } from '../../data/types';
 import { whereOf } from '../../data/types';
 import { formatRecipient, isAddress, parseRecipients } from '../../compose/model';
-import { ChoiceSetting, saveSetting, SettingsGroup, SwitchSetting } from '../rows';
 import { RichField } from '../RichField';
 
 /** Addresses a person may have (the server holds the same line). */
@@ -97,23 +96,23 @@ function IdentityCard({ account, identity }: Readonly<{ account: string; identit
   };
 
   return (
-    <article class="mail-settings-card" aria-label={identity.email}>
-      <header class="mail-settings-card-head">
-        <strong class="mail-settings-card-title">{identity.email}</strong>
+    <article class="settings-card" aria-label={identity.email}>
+      <header class="settings-card-head">
+        <strong class="settings-card-title">{identity.email}</strong>
         {identity.mayDelete ? (
           <Button size="xs" variant="ghost" icon="trash" onClick={() => void remove()}>
             {t('mail.settings.delete')}
           </Button>
         ) : null}
       </header>
-      <div class="mail-settings-card-body">
+      <div class="settings-card-body">
         <TextField label={t('mail.settings.identityName')} value={draft.name} onValue={(name) => setDraft({ ...draft, name })} />
         <TextField label={t('mail.settings.identityReplyTo')} hint={t('mail.settings.identityReplyToHint')} value={draft.replyTo} error={replyError} onValue={(replyTo) => setDraft({ ...draft, replyTo })} />
         <TextField label={t('mail.settings.identityBcc')} hint={t('mail.settings.identityBccHint')} value={draft.bcc} error={bccError} onValue={(bcc) => setDraft({ ...draft, bcc })} />
         <ReplyOnly account={account} identity={identity} />
         <RichField key={editorKey} label={t('mail.settings.signature')} html={draft.html || (draft.text ? `<p>${draft.text.replaceAll('<', '&lt;').replaceAll('\n', '<br>')}</p>` : '')} placeholder={t('mail.settings.signaturePlaceholder')} onChange={(html, text) => setDraft((now) => ({ ...now, html: text.trim() ? html : '', text: text.trim() }))} />
       </div>
-      <footer class="mail-settings-card-foot">
+      <footer class="settings-card-foot">
         <Button
           size="sm"
           variant="ghost"
@@ -205,7 +204,7 @@ function SharedSending({ accounts }: Readonly<{ accounts: readonly MailAccount[]
   return (
     <SettingsGroup title={t('mail.settings.group.sharedSending')} hint={t('mail.settings.sharedSendingHint', { me: me?.mail.primary ?? '' })}>
       {shared.map((account) => (
-        <div key={account.id} class="mail-settings-row">
+        <div key={account.id} class="settings-row">
           <Select
             label={account.name}
             options={[
@@ -236,10 +235,10 @@ function CompanyFooter() {
   const value = draft ?? footer ?? NO_FOOTER;
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(footer ?? NO_FOOTER);
   return (
-    <div class="mail-settings-row">
+    <div class="settings-row">
       <RichField label={t('mail.settings.footer')} hint={t('mail.settings.footerHint')} html={value.html} onChange={(html, text) => setDraft({ ...value, html: text.trim() ? html : '', text: text.trim() })} />
       <Check variant="switch" label={t('mail.settings.footerLocked')} description={t('mail.settings.footerLockedHint')} checked={!!value.locked} disabled={!value.text} onChange={(locked) => setDraft({ ...value, locked })} />
-      <div class="mail-settings-row-actions">
+      <div class="settings-row-actions">
         <Button
           size="sm"
           variant="primary"

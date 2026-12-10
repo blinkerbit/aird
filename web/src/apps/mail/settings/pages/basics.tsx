@@ -1,8 +1,7 @@
 // The everyday settings: how the list looks, reading, and writing.
 import { Button } from '@kit/button';
 import { Check } from '@kit/field';
-import { t, useSetting } from '@shell';
-import { ChoiceSetting, NumberChoiceSetting, NumberSetting, saveSetting, SettingsGroup, SwitchSetting, toggleIn } from '../rows';
+import { ChoiceSetting, NumberChoiceSetting, NumberSetting, saveSetting, SettingsGroup, SwitchSetting, t, toggleIn, useSetting } from '@shell';
 import type { ListAction } from '../defs';
 import { plural } from '../../i18n';
 import { ListExtraSettings, ReorganiseArchive } from '../../list/settings';
@@ -35,8 +34,8 @@ export function ListPage() {
         <ChoiceSetting setting="mail.panes" label={t('mail.settings.panes')} options={options('mail.settings.panesChoice', ['split', 'bottom', 'list'] as const)} />
       </SettingsGroup>
       <SettingsGroup title={t('mail.settings.group.quickActions')} hint={t('mail.settings.quickActionsHint')}>
-        <fieldset class="mail-settings-row mail-settings-checks">
-          <legend class="mail-settings-label">{t('mail.settings.hoverActions')}</legend>
+        <fieldset class="settings-row settings-checks">
+          <legend class="settings-label">{t('mail.settings.hoverActions')}</legend>
           {LIST_ACTIONS.map((action) => (
             <Check
               key={action}
@@ -59,12 +58,12 @@ export function ListPage() {
 function TrustedSenders() {
   const [trusted] = useSetting<readonly string[]>('mail.trusted_senders');
   const list = trusted ?? [];
-  if (!list.length) return <p class="mail-settings-hint">{t('mail.settings.trustedNone')}</p>;
+  if (!list.length) return <p class="settings-hint">{t('mail.settings.trustedNone')}</p>;
   return (
-    <ul class="mail-settings-list" aria-label={t('mail.settings.trusted')}>
+    <ul class="settings-list" aria-label={t('mail.settings.trusted')}>
       {list.map((entry) => (
-        <li key={entry} class="mail-settings-item">
-          <span class="mail-settings-item-main">{entry}</span>
+        <li key={entry} class="settings-item">
+          <span class="settings-item-main">{entry}</span>
           <Button size="xs" variant="ghost" icon="x" onClick={() => void saveSetting('mail.trusted_senders', list.filter((item) => item !== entry))}>
             {t('mail.settings.remove')}
           </Button>
@@ -101,9 +100,9 @@ export function ReadingPage() {
         <ChoiceSetting setting="mail.remote_images" label={t('mail.settings.remoteImages')} hint={t('mail.settings.remoteImagesHint')} options={options('mail.settings.remoteImagesChoice', ['ask', 'block', 'allow'] as const)} />
         <SwitchSetting setting="mail.link_check" label={t('mail.settings.linkCheck')} hint={t('mail.settings.linkCheckHint')} />
         <ChoiceSetting setting="mail.receipts" label={t('mail.settings.receipts')} hint={t('mail.settings.receiptsHint')} options={options('mail.settings.receiptsChoice', ['ask', 'always', 'never'] as const)} />
-        <div class="mail-settings-row">
-          <span class="mail-settings-label">{t('mail.settings.trusted')}</span>
-          <p class="mail-settings-hint">{t('mail.settings.trustedHint')}</p>
+        <div class="settings-row">
+          <span class="settings-label">{t('mail.settings.trusted')}</span>
+          <p class="settings-hint">{t('mail.settings.trustedHint')}</p>
           <TrustedSenders />
         </div>
       </SettingsGroup>

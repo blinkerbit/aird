@@ -57,16 +57,16 @@ export function ListExtraSettings() {
   const custom = sort === 'custom' && !!levels?.length;
   return (
     <>
-      <div class="mail-settings-row mail-settings-row-actions">
+      <div class="settings-row settings-row-actions">
         <div>
-          <span class="mail-settings-label">{t('mail.sortLevels.title')}</span>
-          <p class="mail-settings-hint">{custom ? levelsSummary(levels ?? []) : t('mail.sortLevels.off')}</p>
+          <span class="settings-label">{t('mail.sortLevels.title')}</span>
+          <p class="settings-hint">{custom ? levelsSummary(levels ?? []) : t('mail.sortLevels.off')}</p>
         </div>
         <Button size="sm" variant="ghost" icon="arrow-up-down" onClick={() => void openSortDialog()}>
           {t(custom ? 'mail.sortLevels.change' : 'mail.sortLevels.set')}
         </Button>
       </div>
-      <div class="mail-settings-row">
+      <div class="settings-row">
         <Select<InboxLayout>
           label={t('mail.layout.label')}
           hint={t(LAYOUTS.find((item) => item.value === layout)?.hint ?? 'mail.layout.plainHint')}
@@ -75,9 +75,9 @@ export function ListExtraSettings() {
           options={LAYOUTS.map((item) => ({ value: item.value, label: t(item.label) }))}
         />
       </div>
-      <fieldset class="mail-settings-row mail-settings-checks">
-        <legend class="mail-settings-label">{t('mail.combined.label')}</legend>
-        <p class="mail-settings-hint">{t('mail.combined.hint')}</p>
+      <fieldset class="settings-row settings-checks">
+        <legend class="settings-label">{t('mail.combined.label')}</legend>
+        <p class="settings-hint">{t('mail.combined.hint')}</p>
         {COMBINED.map((kind) => (
           <Check
             key={kind}
@@ -119,10 +119,10 @@ export function ReorganiseArchive() {
   let status = t('mail.archiving.hint');
   if (progress) status = progress.total ? t('mail.archiving.progress', { done: progress.done, total: progress.total }) : t('mail.archiving.finding');
   return (
-    <div class="mail-settings-row mail-settings-row-actions">
+    <div class="settings-row settings-row-actions">
       <div>
-        <span class="mail-settings-label">{t('mail.archiving.title')}</span>
-        <p class="mail-settings-hint" aria-live="polite">
+        <span class="settings-label">{t('mail.archiving.title')}</span>
+        <p class="settings-hint" aria-live="polite">
           {status}
         </p>
       </div>
