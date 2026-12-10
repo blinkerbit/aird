@@ -28,13 +28,26 @@ async function seriousProblems(page: Page, where: string, include?: string): Pro
     .map((item) => `${where} ${item.id}: ${item.nodes.map((node) => node.target.join(' ')).join(', ')}`);
 }
 
+/** Two painted frames: layout and placement done. */
+async function settle(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
 async function setTheme(page: Page, theme: string): Promise<void> {
   await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme);
 }
 
 test('shows every block', async ({ page }) => {
   await openGallery(page);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(6);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    'Buttons',
+    'Feedback',
+    'Menus, dialogs, tooltips',
+    'Inputs',
+    'Lists and trees',
+    'People and tags',
+    'Search and layout',
+  ]);
 });
 
 test('has no serious accessibility problems', async ({ page }) => {
@@ -72,6 +85,11 @@ test('menus, dialogs and calendars stay readable in every theme', async ({ page 
     await page.getByRole('button', { name: 'Dialog', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Snooze until' });
     await dialog.getByRole('button', { name: 'Open calendar' }).click();
+    // Measure once the calendar is up and placed: axe reads colours from what
+    // is painted at each day, and a popover still being placed over the modal
+    // dialog read as grey on black in about one run in five.
+    await expect(dialog.getByRole('grid')).toBeVisible();
+    await settle(page);
     problems.push(...(await seriousProblems(page, `${theme} dialog`, 'dialog[open]')));
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
