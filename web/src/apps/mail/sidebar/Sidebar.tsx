@@ -359,11 +359,13 @@ export function Sidebar({ route, accounts, sets, onCompose, onPicked }: Readonly
         ...(combined.includes('inboxes') ? [{ view: 'all:inboxes', icon: 'inbox', label: 'mail.view.inboxes' as MessageKey }] : []),
         { view: 'all:unread', icon: 'mail', label: 'mail.view.unread' },
         { view: 'all:starred', icon: 'star', label: 'mail.view.starred' },
-        ...combined.filter((kind) => kind !== 'inboxes').map((kind) => ({ view: `all:${kind}`, icon: mailboxIcon({ role: kind } as Mailbox), label: `mail.view.${kind}` as MessageKey })),
+        ...combined.filter((kind) => kind !== 'inboxes' && kind !== 'scheduled').map((kind) => ({ view: `all:${kind}`, icon: mailboxIcon({ role: kind } as Mailbox), label: `mail.view.${kind}` as MessageKey })),
+        { view: 'all:scheduled', icon: 'calendar-clock', label: 'mail.view.scheduled' },
       ]
     : [
         { view: 'all:starred', icon: 'star', label: 'mail.view.starred' },
         { view: 'all:unread', icon: 'mail', label: 'mail.view.unread' },
+        { view: 'all:scheduled', icon: 'calendar-clock', label: 'mail.view.scheduled' },
       ];
 
   const favLinks = favourites.flatMap((fav) => {

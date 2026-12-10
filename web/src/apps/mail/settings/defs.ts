@@ -88,6 +88,7 @@ export const MAIL_SETTINGS: readonly SettingDef[] = [
   { key: 'mail.after_action', default: 'next', scope: 'account' },
   { key: 'mail.delete_mode', default: 'trash', scope: 'account' },
   { key: 'mail.archive_mode', default: 'single', scope: 'account' },
+  { key: 'mail.snooze_unread', default: true, scope: 'account' },
   { key: 'mail.remote_images', default: 'ask', scope: 'account' },
   { key: 'mail.trusted_senders', default: [], scope: 'account' },
   { key: 'mail.reader_dark', default: true, scope: 'device' },
@@ -119,6 +120,8 @@ export const MAIL_SETTINGS: readonly SettingDef[] = [
   { key: 'mail.recent_recipients', default: [], scope: 'account' },
   { key: 'mail.compose_window', default: 'docked', scope: 'device' },
   { key: 'mail.large_file_limit', default: 20, scope: 'account' },
+  /** Shared mailboxes: account id → 'as' (send as the mailbox) or 'behalf' (on behalf of it). */
+  { key: 'mail.send_mode', default: {}, scope: 'account' },
   // Notices (read by the server too: MailNotifySettings in the wire schema)
   { key: 'mail.notifications', default: {}, scope: 'account' },
 ];

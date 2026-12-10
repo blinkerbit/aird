@@ -1,0 +1,80 @@
+// Icons only Mail uses, registered when a Mail screen loads (the shared set
+// stays small). Path data: Lucide (ISC licence, https://lucide.dev).
+import {
+  ALargeSmall, AlarmClockOff, AlertCircle, AlignCenter, AlignLeft, AlignRight, BellRing, Bold,
+  ChevronsDown, ChevronsUp, Circle, Code, CopyPlus, CornerUpRight, FileCode, FilePlus, FolderDown,
+  FolderInput, FolderMinus, FolderPlus, HardDrive, Heading, Highlighter, ImageOff, Italic, List,
+  ListOrdered, MailCheck, MailX, Mails, Maximize2, Minimize2, MoreHorizontal, Newspaper,
+  PartyPopper, Pilcrow, Redo2, RefreshCw, RemoveFormatting, SearchX, Settings2, ShieldCheck,
+  SlidersHorizontal, Square, SquareCheck, SquareMinus, SquarePen, StarOff, StickyNote,
+  Strikethrough, Table, TextQuote, Trash2, TriangleAlert, Type, Underline, Undo2, Volume2,
+} from 'lucide';
+import { registerIcons } from '@kit/icons';
+
+let done = false;
+
+/** Call from each Mail screen's module (the package has no side effects, so a bare import would be dropped). */
+export function registerMailIcons(): void {
+  if (done) return;
+  done = true;
+  registerIcons({
+    'a-large-small': ALargeSmall,
+    'alarm-clock-off': AlarmClockOff,
+    'alert-circle': AlertCircle,
+    'align-center': AlignCenter,
+    'align-left': AlignLeft,
+    'align-right': AlignRight,
+    'bell-ring': BellRing,
+    'bold': Bold,
+    'chevrons-down': ChevronsDown,
+    'chevrons-up': ChevronsUp,
+    'circle': Circle,
+    'code': Code,
+    'copy-plus': CopyPlus,
+    'corner-up-right': CornerUpRight,
+    'file-code': FileCode,
+    'file-plus': FilePlus,
+    'folder-down': FolderDown,
+    'folder-input': FolderInput,
+    'folder-minus': FolderMinus,
+    'folder-plus': FolderPlus,
+    'hard-drive': HardDrive,
+    'heading': Heading,
+    'highlighter': Highlighter,
+    'image-off': ImageOff,
+    'italic': Italic,
+    'list': List,
+    'list-ordered': ListOrdered,
+    'mail-check': MailCheck,
+    'mail-x': MailX,
+    'mails': Mails,
+    'maximize-2': Maximize2,
+    'minimize-2': Minimize2,
+    'more-horizontal': MoreHorizontal,
+    'newspaper': Newspaper,
+    'party-popper': PartyPopper,
+    'pilcrow': Pilcrow,
+    'redo-2': Redo2,
+    'refresh-cw': RefreshCw,
+    'remove-formatting': RemoveFormatting,
+    'search-x': SearchX,
+    'settings-2': Settings2,
+    'shield-check': ShieldCheck,
+    'sliders-horizontal': SlidersHorizontal,
+    'square': Square,
+    'square-check': SquareCheck,
+    'square-minus': SquareMinus,
+    'square-pen': SquarePen,
+    'star-off': StarOff,
+    'sticky-note': StickyNote,
+    'strikethrough': Strikethrough,
+    'table': Table,
+    'text-quote': TextQuote,
+    'trash-2': Trash2,
+    'triangle-alert': TriangleAlert,
+    'type': Type,
+    'underline': Underline,
+    'undo-2': Undo2,
+    'volume-2': Volume2,
+  });
+}

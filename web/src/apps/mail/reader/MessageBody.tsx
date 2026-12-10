@@ -11,7 +11,7 @@ import { t, getSetting, navigate, theme } from '@shell';
 import { THEMES } from '@kit/tokens';
 import type { MailLinkCheck } from '@contracts/wire.generated';
 import { loadBody, type Body } from '../data/bodies';
-import { cleanHtml, type Cleaned } from './sanitize';
+import { cleanHtml, inlineCid, type Cleaned } from './sanitize';
 import { MessageFrame, type FrameLook } from './frame';
 import { signImages, trustSender } from './images';
 import { composeValue } from '../state/compose-route';
@@ -38,7 +38,7 @@ async function inlineImages(account: string, body: Body): Promise<ReadonlyMap<st
       });
       if (!url.startsWith('data:image/')) continue;
       if (part.cid) out.set(`cid:${part.cid}`.toLowerCase(), url);
-      out.set(`aird-inline:${index}`, url);
+      out.set(inlineCid(index), url);
     } catch {
       // A missing inline image shows as its alt text.
     }
@@ -128,7 +128,7 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
   }, [account, emailId, attempt]);
 
   const source = body ? (plain ? (body.text ? `<div class="aird-plain">${escapeForPlain(body.text)}</div>` : body.html) : body.html) : '';
-  const first: Cleaned | null = body ? cleanHtml(source, { images: { kind: 'block' }, inline: (ref) => inline.get(ref.toLowerCase()) ?? null, origin: location.origin }) : null;
+  const first: Cleaned | null = body ? cleanHtml(source, { images: { kind: 'block' }, inline: (ref) => inline.get(ref.toLowerCase()) ?? null }) : null;
 
   useEffect(() => {
     if (!first || !showImages || !first.remote.length) return;
@@ -144,7 +144,7 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
 
   if (failed) return <ErrorState title={t('mail.reader.bodyFailed')} onRetry={() => setAttempt((count) => count + 1)} />;
   if (!body || !first) return <Skeleton lines={5} />;
-  const cleaned = showImages && proxied ? cleanHtml(source, { images: { kind: 'proxy', map: proxied }, inline: (ref) => inline.get(ref.toLowerCase()) ?? null, origin: location.origin }) : first;
+  const cleaned = showImages && proxied ? cleanHtml(source, { images: { kind: 'proxy', map: proxied }, inline: (ref) => inline.get(ref.toLowerCase()) ?? null }) : first;
 
   return (
     <div class="mail-body">

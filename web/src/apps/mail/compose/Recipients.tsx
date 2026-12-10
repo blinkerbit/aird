@@ -2,32 +2,28 @@
 // comma, semicolon, Enter or Tab, pasted lists split into chips, and
 // suggestions come from people written to lately and from contacts.
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import { getEngine } from '@engine';
 import { Avatar } from '@kit/avatar';
 import { Icon } from '@kit/icons';
 import { cx } from '@kit/cx';
-import { getSetting, t } from '@shell';
+import { getSetting, peopleSearch, t } from '@shell';
 import { formatRecipient, isAddress, parseRecipients, type Recipient } from './model';
 
 interface Suggestion extends Recipient {
   readonly source: 'recent' | 'contact';
+  readonly avatarUrl?: string;
 }
 
 const LIMIT = 8;
 
-async function contactMatches(account: string | null, text: string, signal: AbortSignal): Promise<Suggestion[]> {
-  if (!account || text.length < 2) return [];
+/** Contacts in every address book, and Aird users whose address is known. */
+async function peopleMatches(text: string, signal: AbortSignal): Promise<Suggestion[]> {
+  if (text.length < 2) return [];
   try {
-    const engine = getEngine();
-    const [query] = await engine.jmap([['ContactCard/query', { accountId: account, filter: { text }, limit: LIMIT }]]);
-    if (signal.aborted) return [];
-    const ids = (query?.ids as readonly string[] | undefined) ?? [];
-    if (!ids.length) return [];
-    const [got] = await engine.jmap([['ContactCard/get', { accountId: account, ids, properties: ['id', 'name', 'emails'] }]]);
-    const cards = (got?.list as readonly { name?: { full?: string; components?: { value: string }[] }; emails?: Record<string, { address: string }> }[] | undefined) ?? [];
-    return cards.flatMap((card) => {
-      const name = card.name?.full || card.name?.components?.map((part) => part.value).join(' ') || '';
-      return Object.values(card.emails ?? {}).map((entry): Suggestion => ({ ...(name ? { name } : {}), email: entry.address, source: 'contact' }));
+    const hits = await peopleSearch.search(null, text, { limit: LIMIT, signal });
+    return hits.flatMap((hit): Suggestion[] => {
+      const person = hit.person;
+      if (!person?.email) return [];
+      return [{ ...(person.name ? { name: person.name } : {}), email: person.email, source: 'contact', ...(person.avatarUrl ? { avatarUrl: person.avatarUrl } : {}) }];
     });
   } catch {
     return [];
@@ -46,15 +42,13 @@ export interface RecipientsProps {
   readonly label: string;
   readonly value: readonly Recipient[];
   readonly onChange: (value: readonly Recipient[]) => void;
-  /** Contacts are searched in this account. */
-  readonly account: string | null;
   /** Mark addresses outside these domains. */
   readonly ownDomains: ReadonlySet<string>;
   readonly autoFocus?: boolean;
   readonly trailing?: preact.ComponentChildren;
 }
 
-export function Recipients({ label, value, onChange, account, ownDomains, autoFocus, trailing }: Readonly<RecipientsProps>) {
+export function Recipients({ label, value, onChange, ownDomains, autoFocus, trailing }: Readonly<RecipientsProps>) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
@@ -76,7 +70,7 @@ export function Recipients({ label, value, onChange, account, ownDomains, autoFo
     const timer = setTimeout(() => {
       const recent = recentMatches(query);
       setSuggestions(recent);
-      void contactMatches(account, query, controller.signal).then((contacts) => {
+      void peopleMatches(query, controller.signal).then((contacts) => {
         if (controller.signal.aborted) return;
         const seen = new Set([...recent.map((item) => item.email.toLowerCase()), ...value.map((item) => item.email.toLowerCase())]);
         setSuggestions([...recent.filter((item) => !value.some((chosen) => chosen.email.toLowerCase() === item.email.toLowerCase())), ...contacts.filter((item) => !seen.has(item.email.toLowerCase()))].slice(0, LIMIT));
@@ -86,7 +80,7 @@ export function Recipients({ label, value, onChange, account, ownDomains, autoFo
       controller.abort();
       clearTimeout(timer);
     };
-  }, [text, account]);
+  }, [text]);
 
   const add = (list: readonly Recipient[]) => {
     const known = new Set(value.map((item) => item.email.toLowerCase()));
@@ -213,7 +207,7 @@ export function Recipients({ label, value, onChange, account, ownDomains, autoFo
               }}
               onMouseEnter={() => setActive(index)}
             >
-              <Avatar person={{ name: item.name, email: item.email }} size={24} />
+              <Avatar person={{ name: item.name, email: item.email, ...(item.avatarUrl ? { avatarUrl: item.avatarUrl } : {}) }} size={24} />
               <span class="mail-suggest-name">{item.name || item.email}</span>
               {item.name ? <span class="mail-suggest-email">{item.email}</span> : null}
               <Icon name={item.source === 'contact' ? 'contact' : 'history'} size={14} />

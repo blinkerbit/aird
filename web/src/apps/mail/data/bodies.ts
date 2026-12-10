@@ -100,8 +100,9 @@ export function assembleBody(
     } else if (type.startsWith('image/') && part.blobId) {
       const cid = part.cid ? part.cid.replace(/^<|>$/g, '') : null;
       inline.push({ blobId: part.blobId, type, size: part.size ?? 0, cid, name: part.name ?? null });
-      // An image that is a part of its own shows where it stands in the message.
-      if (!cid) html.push(`<p><img src="aird-inline:${inline.length - 1}" alt="${escapeHtml(part.name ?? '')}"></p>`);
+      // An image that is a part of its own shows where it stands in the message
+      // (as reader/sanitize's inlineCid(), since it has no Content-ID).
+      if (!cid) html.push(`<p><img src="cid:aird-inline-${inline.length - 1}" alt="${escapeHtml(part.name ?? '')}"></p>`);
     }
   }
   const text: string[] = [];
@@ -137,6 +138,12 @@ async function fetchBody(account: string, id: string): Promise<Body> {
 }
 
 /** The body of a message (fetched once per visit). */
+/** Put a body in the cache under an id of our own (a parsed .eml file, shown without importing it). */
+export function primeBody(account: string, id: string, body: Body): void {
+  cache.set(`${account}\n${id}`, Promise.resolve(body));
+  while (cache.size > KEEP) cache.delete(cache.keys().next().value as string);
+}
+
 export function loadBody(account: string, id: string): Promise<Body> {
   const key = `${account}\n${id}`;
   let pending = cache.get(key);

@@ -1,55 +1,49 @@
-// Sending identities per account (Identity has no /query in JMAP, so the ids
-// come from Identity/get once; the engine then keeps the records current).
+// Sending identities per account. The engine lists them like any other type
+// (Identity/get with ids:null, since JMAP has no Identity/query) and keeps them
+// current; the Mail screen renders one IdentityLoader per account and the rest
+// of Mail reads what it published.
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { getEngine } from '@engine';
+import { getEngine, useQuery } from '@engine';
 import { IDENTITY_PROPS } from './props';
 import { whereOf, type Identity } from './types';
-import { useWatch } from './watch';
 
-const ids = signal<ReadonlyMap<string, readonly string[]>>(new Map());
-const asked = new Map<string, Promise<void>>();
+/** Account → its identities, in the server's order. */
+export const identitiesByAccount = signal<ReadonlyMap<string, readonly Identity[]>>(new Map());
 
-export function refreshIdentities(account: string): Promise<void> {
-  const pending = getEngine()
-    .jmap([['Identity/get', { accountId: account, ids: null, properties: ['id'] }]])
-    .then(([result]) => {
-      const list = ((result?.list as readonly { id: string }[] | undefined) ?? []).map((item) => item.id);
-      ids.value = new Map(ids.value).set(account, list);
-    });
-  asked.set(account, pending);
-  pending.catch(() => asked.delete(account));
-  return pending;
-}
-
-function ensure(account: string): void {
-  if (!asked.has(account)) void refreshIdentities(account).catch(() => undefined);
+/** Renders nothing: keeps one account's identities in identitiesByAccount. */
+export function IdentityLoader({ account }: Readonly<{ account: string }>) {
+  const query = useQuery({ ...whereOf(account, 'Identity'), properties: IDENTITY_PROPS });
+  const engine = getEngine();
+  const list = query.ids
+    .filter((id): id is string => !!id)
+    .map((id) => engine.record<Identity>(whereOf(account, 'Identity'), id).value)
+    .filter((item): item is Identity => !!item);
+  const fingerprint = list.map((item) => `${item.id}:${item.email}:${item.name}:${item.textSignature?.length ?? 0}:${item.htmlSignature?.length ?? 0}:${item.mayDelete}`).join('|');
+  useEffect(() => {
+    identitiesByAccount.value = new Map(identitiesByAccount.value).set(account, list);
+  }, [account, fingerprint]);
+  useEffect(
+    () => () => {
+      const next = new Map(identitiesByAccount.value);
+      next.delete(account);
+      identitiesByAccount.value = next;
+    },
+    [account],
+  );
+  return null;
 }
 
 /** The account's identities (empty until loaded). */
 export function useIdentities(account: string | null): readonly Identity[] {
-  useEffect(() => {
-    if (account) ensure(account);
-  }, [account]);
-  const list = account ? (ids.value.get(account) ?? []) : [];
-  useWatch(account ? whereOf(account, 'Identity') : null, list, IDENTITY_PROPS);
-  const engine = getEngine();
-  return account ? list.map((id) => engine.record<Identity>(whereOf(account, 'Identity'), id).value).filter((item): item is Identity => !!item) : [];
+  return account ? (identitiesByAccount.value.get(account) ?? []) : [];
 }
 
 /** My addresses on every account, lower case ("me" in lists, reply-all). */
 export function myAddresses(): ReadonlySet<string> {
-  const engine = getEngine();
   const out = new Set<string>();
-  for (const [account, list] of ids.value) {
-    for (const id of list) {
-      const email = engine.record<Identity>(whereOf(account, 'Identity'), id).value?.email;
-      if (email) out.add(email.toLowerCase());
-    }
+  for (const list of identitiesByAccount.value.values()) {
+    for (const identity of list) if (identity.email) out.add(identity.email.toLowerCase());
   }
   return out;
-}
-
-export function loadIdentitiesFor(accounts: readonly string[]): void {
-  accounts.forEach(ensure);
 }
