@@ -1,0 +1,5 @@
+/* Styles for the chat section only. Prefer Tailwind/daisyUI classes and kit
+   components; use theme tokens (var(--color-…), var(--motion-…)), never raw colours. */
+.chat-screen {
+  min-height: 100%;
+}

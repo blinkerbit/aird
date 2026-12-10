@@ -1,0 +1,254 @@
+// The one send path, for the chat screen, the dock and the in-call chat (the
+// old dock had its own copy without replies, files, the key wait or retries).
+// Every text is encrypted, as before. It goes over the socket when it is open
+// (chat_send has no reply: the server's chat_message echo settles it) and over
+// HTTP otherwise. A send the echo never settles is checked against the server
+// and then offered for retry.
+import { chatSocket } from '@lib/legacy/chat/socket';
+import {
+  e2eSupported,
+  encryptText,
+  ensureConversationKey,
+  hasConversationKey,
+  initE2E,
+  mentionsIn,
+  requestKeyShare,
+  type Envelope,
+} from '@lib/legacy/chat/e2e';
+import { chatApi, uploadAttachments } from './api';
+import { acceptedMembers, rememberSent } from './decrypt';
+import { bodyText } from './format';
+import {
+  addLocal,
+  catchUp,
+  conversation,
+  dropLocal,
+  me,
+  mergeMessages,
+  thread,
+  updateLocal,
+  type LocalSend,
+} from './store';
+import type { KlipyItem, Message } from './types';
+
+const KEY_WAIT_MS = 12_000;
+const ECHO_CHECK_MS = 8000;
+const ECHO_FAIL_MS = 15_000;
+
+export class SendError extends Error {
+  constructor(
+    message: string,
+    readonly reason: 'no-key' | 'no-crypto' | 'server' | 'offline',
+  ) {
+    super(message);
+    this.name = 'SendError';
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Make sure this conversation's key is here, asking members' devices if needed. */
+export async function ensureKey(convId: string, onWait?: () => void): Promise<void> {
+  if (!e2eSupported()) throw new SendError('This browser cannot encrypt chat messages.', 'no-crypto');
+  await initE2E(me.value);
+  if (hasConversationKey(convId)) return;
+  const members = acceptedMembers(conversation(convId)?.members ?? []);
+  try {
+    if (await ensureConversationKey(convId, members)) return;
+  } catch {
+    /* ask below */
+  }
+  onWait?.();
+  requestKeyShare(convId);
+  const until = Date.now() + KEY_WAIT_MS;
+  while (Date.now() < until) {
+    await sleep(1000);
+    if (hasConversationKey(convId)) return;
+    try {
+      if (await ensureConversationKey(convId, members)) return;
+    } catch {
+      /* keep waiting */
+    }
+  }
+  throw new SendError('Could not encrypt this message.', 'no-key');
+}
+
+async function seal(convId: string, body: string, onWait?: () => void): Promise<{ e2e: Envelope; mentions: string[] }> {
+  await ensureKey(convId, onWait);
+  const members = acceptedMembers(conversation(convId)?.members ?? []);
+  const e2e = await encryptText(convId, body);
+  return { e2e, mentions: mentionsIn(bodyText(body), members) };
+}
+
+function landed(convId: string, message: Message | null | undefined, body?: string): void {
+  if (!message) return;
+  const t = thread(convId);
+  if (body !== undefined) rememberSent(message, body);
+  if (t.status.value === 'ready') t.messages.value = mergeMessages(t.messages.value, [message]).list;
+}
+
+function watchEcho(convId: string, local: LocalSend): void {
+  setTimeout(() => {
+    if (!thread(convId).local.value.some((l) => l.id === local.id)) return;
+    void catchUp(convId);
+  }, ECHO_CHECK_MS);
+  setTimeout(() => {
+    const still = thread(convId).local.value.find((l) => l.id === local.id);
+    if (still?.state === 'sending') updateLocal(convId, local.id, { state: 'failed', error: 'Not sent' });
+  }, ECHO_FAIL_MS);
+}
+
+export interface TextInput {
+  /** Wire body (see format.ts toWireBody). */
+  readonly body: string;
+  readonly replyTo?: string | null;
+}
+
+async function deliverText(convId: string, local: LocalSend): Promise<void> {
+  const { e2e, mentions } = await seal(convId, local.body, () => updateLocal(convId, local.id, { waitingForKey: true }));
+  updateLocal(convId, local.id, { waitingForKey: false });
+  const socket = chatSocket();
+  const frame = {
+    type: 'chat_send',
+    conversation_id: convId,
+    e2e,
+    mentions,
+    ...(local.replyTo ? { reply_to_id: local.replyTo } : {}),
+  };
+  if (socket.isOpen() && socket.send(frame)) {
+    updateLocal(convId, local.id, { via: 'ws' });
+    watchEcho(convId, local);
+    return;
+  }
+  const data = await chatApi.sendText(convId, { e2e, mentions, ...(local.replyTo ? { reply_to_id: local.replyTo } : {}) });
+  landed(convId, data.message, local.body);
+  dropLocal(convId, local.id);
+}
+
+function failLocal(convId: string, id: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  updateLocal(convId, id, { state: 'failed', error: message, waitingForKey: false });
+}
+
+/** Send a text. Resolves once it has left (or failed: the bubble offers Retry). */
+export async function sendText(convId: string, input: TextInput): Promise<void> {
+  const body = input.body.trim() ? input.body : '';
+  if (!body) return;
+  const local = addLocal({ conversationId: convId, kind: 'text', body, replyTo: input.replyTo ?? null });
+  try {
+    await deliverText(convId, local);
+  } catch (error) {
+    failLocal(convId, local.id, error);
+    throw error;
+  }
+}
+
+export async function sendGif(convId: string, item: KlipyItem, replyTo: string | null = null): Promise<void> {
+  const local = addLocal({ conversationId: convId, kind: 'gif', body: item.title ?? 'GIF', replyTo, gifUrl: item.preview || item.url });
+  try {
+    const data = await chatApi.sendGif(convId, item.id, replyTo);
+    landed(convId, data.message);
+    dropLocal(convId, local.id);
+  } catch (error) {
+    failLocal(convId, local.id, error);
+    throw error;
+  }
+}
+
+export interface FilesInput {
+  readonly files?: readonly File[];
+  readonly sourcePaths?: readonly string[];
+  readonly caption?: string;
+  readonly replyTo?: string | null;
+  readonly voice?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/** Send files and/or server paths as one message, with an encrypted caption. */
+export async function sendFiles(convId: string, input: FilesInput): Promise<void> {
+  const files = input.files ?? [];
+  const paths = input.sourcePaths ?? [];
+  if (!files.length && !paths.length) return;
+  const caption = input.caption?.trim() ? input.caption : '';
+  const local = addLocal({
+    conversationId: convId,
+    kind: input.voice ? 'voice' : 'files',
+    body: caption,
+    replyTo: input.replyTo ?? null,
+    files: [
+      ...files.map((f) => ({ name: f.name, size: f.size, type: f.type })),
+      ...paths.map((p) => ({ name: p.split('/').filter(Boolean).pop() ?? p, size: 0, type: '' })),
+    ],
+    progress: 0,
+  });
+  try {
+    // Every message is encrypted, an empty caption too, as on the old page.
+    const { e2e, mentions } = await seal(convId, caption, () => updateLocal(convId, local.id, { waitingForKey: true }));
+    updateLocal(convId, local.id, { waitingForKey: false });
+    const message = await uploadAttachments(convId, {
+      files,
+      sourcePaths: paths,
+      e2e,
+      mentions,
+      replyTo: input.replyTo ?? null,
+      voice: input.voice === true,
+      onProgress: (fraction) => updateLocal(convId, local.id, { progress: fraction }),
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
+    landed(convId, message, caption);
+    dropLocal(convId, local.id);
+    void catchUp(convId);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      dropLocal(convId, local.id);
+      return;
+    }
+    failLocal(convId, local.id, error);
+    throw error;
+  }
+}
+
+/** Try a failed text again (files need to be picked again, as they're not kept). */
+export async function retryLocal(convId: string, localId: string): Promise<void> {
+  const local = thread(convId).local.value.find((l) => l.id === localId);
+  if (!local || local.kind !== 'text') return;
+  updateLocal(convId, localId, { state: 'sending', error: '', sentAt: Date.now() });
+  try {
+    await deliverText(convId, { ...local, state: 'sending' });
+  } catch (error) {
+    failLocal(convId, localId, error);
+    throw error;
+  }
+}
+
+/** Edit my text: encrypted like a send. */
+export async function editText(convId: string, messageId: string, body: string): Promise<void> {
+  const { e2e, mentions } = await seal(convId, body);
+  const data = await chatApi.edit(convId, messageId, { e2e, mentions });
+  landed(convId, data.message, body);
+}
+
+let typingAt = 0;
+let typingConv = '';
+
+/** "Typing…" for the others, at most every 2.5 s. */
+export function sendTyping(convId: string): void {
+  const now = Date.now();
+  if (convId === typingConv && now - typingAt < 2500) return;
+  typingAt = now;
+  typingConv = convId;
+  chatSocket().send({ type: 'chat_typing', conversation_id: convId });
+}
+
+const readSent = new Map<string, string>();
+
+/** Tell the others I've read up to this message (only once it showed decrypted). */
+export function sendRead(convId: string, messageId: string, decrypted: boolean): void {
+  if (!messageId || readSent.get(convId) === messageId) return;
+  readSent.set(convId, messageId);
+  const socket = chatSocket();
+  if (socket.isOpen() && socket.send({ type: 'chat_read', conversation_id: convId, message_id: messageId, decrypted })) return;
+  void chatApi.read(convId, messageId, decrypted).catch(() => readSent.delete(convId));
+}
