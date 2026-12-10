@@ -215,7 +215,9 @@ class ConfigService:
 
         constants.FEATURE_FLAGS[key] = value
         if conn is not None:
-            self.save_feature_flags(conn, constants.FEATURE_FLAGS)
+            # Only this flag: every worker keeps its own copy of the set, so saving the
+            # whole copy would put back flags another worker changed since.
+            self.save_feature_flags(conn, {key: value})
             persisted = self.load_feature_flags(conn)
             if persisted:
                 constants.FEATURE_FLAGS.update(persisted)
