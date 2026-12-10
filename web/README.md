@@ -199,6 +199,14 @@ Ctrl elsewhere), `'g i'` (one key, then the other). Single keys never fire
 while typing. `runAction` asks first when `confirm` is set, shows the action as
 busy, then a toast with Undo, or what went wrong.
 
+Another section's action is the way to hand work to it (Files' "Share…" runs
+Share's `share.create`). `ensureAction('share.create')` loads that section's
+actions if nobody has yet and resolves the definition, or `undefined` when the
+person may not use that section (hide the entry then);
+`runActionById('share.create', { ...actionContext.value, selection: refs })`
+loads and runs it. Since other sections load it, keep an `actions()` module
+light: import a dialog inside `run`, not at the top.
+
 ## Search queries
 
 One language everywhere (`@query`): `from:ana has:attachment -in:trash
