@@ -1,5 +1,5 @@
 // Tests only: a small in-memory stand-in for aird/next/polls (the engine
-// routes get, query, changes, queryChanges, set, plus nudge), the '@shell'
+// routes get, query, changes, queryChanges and set), the '@shell'
 // stand-ins and the screen rendered with the dialog and toast hosts. Test
 // files make the FakeJmap (only *.test.tsx files may import '@engine/testing')
 // and hand it to FakePolls.serve().
@@ -116,7 +116,6 @@ export class FakePolls {
       return { newQueryState: state(), total: rows.length, removed: changed, added: rows.flatMap((row, index) => (moved.has(row.id) ? [{ id: row.id, index }] : [])) };
     });
     server.route('POST', '/api/next/polls/set', ({ body: raw }) => this.#set(body(raw)));
-    server.route('POST', '/api/next/polls/nudge', () => ({ nudged: true }));
   }
 
   #set(request: SetCall) {

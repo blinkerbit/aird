@@ -69,6 +69,12 @@ class ListsHttpTest(tornado.testing.AsyncHTTPTestCase):
         self.published: list[tuple[str, str, dict[str, str], str | None]] = []
         #: (kind, id) of every old-style collab_update fan-out.
         self.fanned: list[tuple[str, str]] = []
+        #: Whether each fan-out asked notify_changed to publish the new topics too.
+        self.fanned_new_topics: list[bool] = []
+
+        def fan(_conn, kind, artifact_id, *, new_topics=True):
+            self.fanned.append((kind, artifact_id))
+            self.fanned_new_topics.append(new_topics)
 
         def publish(username, topic, changed, *, account_id=None):
             self.published.append((username, topic, dict(changed), account_id))
@@ -78,7 +84,7 @@ class ListsHttpTest(tornado.testing.AsyncHTTPTestCase):
             mock.patch.object(constants, "DB_PATH", path),
             mock.patch.object(flags, "enabled", lambda name: name in self.flags_on),
             mock.patch("aird.next.live.publish_state", publish),
-            mock.patch("aird.plugins.collab.live.notify_changed", lambda _conn, kind, artifact_id: self.fanned.append((kind, artifact_id))),
+            mock.patch("aird.plugins.collab.live.notify_changed", fan),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

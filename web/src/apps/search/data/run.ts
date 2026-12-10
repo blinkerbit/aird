@@ -105,7 +105,8 @@ export function startSearch(query: Query): void {
   };
   const finish = (frame: Frame) => {
     state = { ...state, looked: Math.max(state.looked, num(frame['files_searched'])) };
-    end('done');
+    // The server stops at the same cap and says so.
+    end(frame['capped'] === true ? 'capped' : 'done');
   };
   const handle = (frame: unknown) => {
     if (finished || !isFrame(frame)) return;

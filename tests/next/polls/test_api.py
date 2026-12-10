@@ -187,11 +187,24 @@ class LiveTest(PollsHttpTest):
         self.published.clear()
         self.vote(private["id"], private["options"][0]["id"], user="ben")
         assert {name for name, *_rest in self.published} == {"ana", "ben"}
+        # Old pages get the old frame; the new topic went out already, so not a second time.
+        assert self.fanned_new_topics and not any(self.fanned_new_topics)
 
-        # A nudge sends the caller a new state.
-        self.published.clear()
-        assert self.call("/api/next/polls/nudge", "POST", {}, user="cleo")[0] == 200
-        assert [(name, account) for name, _t, _c, account in self.published] == [("cleo", "me")]
+        # A change through the old page or chat (notify_changed calls this) reaches the same people.
+        from aird.plugins.collab.schema import collab_conn
+
+        conn = collab_conn()
+        try:
+            self.published.clear()
+            live.changed_elsewhere(conn, public["id"])
+            assert {name for name, *_rest in self.published} == {"ana", "cleo"}
+            self.published.clear()
+            live.changed_elsewhere(conn, private["id"])
+            live.changed_elsewhere(conn, "no-such-poll")
+            assert {name for name, *_rest in self.published} == {"ana", "ben"}
+        finally:
+            conn.close()
+        assert all(topic == "polls" and account == "me" for _name, topic, _c, account in self.published)
 
 
 class SearchTest(PollsHttpTest):

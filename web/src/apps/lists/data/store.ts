@@ -338,7 +338,7 @@ export function removeGroup(id: string): ChangeHandle {
   return watch(getEngine().change({ ...groupsWhere, destroy: [id], label: t('lists.change.groupDelete') }));
 }
 
-/** Lists changed elsewhere (the old Lists page): ask the server to announce their states. */
+/** Lists changed outside the engine (the old page's edits sent on the first visit): ask the server to announce their states. */
 export async function nudge(ids: readonly string[]): Promise<void> {
   if (!ids.length) return;
   await getEngine().http.post('/api/next/lists/nudge', { ids });

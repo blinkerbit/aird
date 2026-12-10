@@ -7,10 +7,10 @@ Engine calls (POST, JSON, XSRF header; ``lists`` flag and plugin):
 ``/api/next/lists/changes``      ``{type, account, sinceState}``
 ``/api/next/lists/queryChanges`` ``{type, account, sinceQueryState}``
 ``/api/next/lists/set``          ``{type, account, create?, update?, destroy?, sentAt?}``
-``/api/next/lists/nudge``        ``{ids}``: lists changed elsewhere (the old Lists page
-                                 still sends only ``collab_update``); their current
-                                 states come back as live frames to the caller, and
-                                 the engine fetches what changed.
+``/api/next/lists/nudge``        ``{ids}``: lists changed outside the engine (the old
+                                 page's unsent edits, sent on the first visit); their
+                                 current states come back as live frames to the caller,
+                                 and the engine fetches what changed.
 
 Types and accounts are described in :mod:`aird.next.lists.store`. ``changes``
 and ``queryChanges`` answer ``{"cannotCalculateChanges": true}`` when the
@@ -123,7 +123,7 @@ class SetHandler(_ListsHandler):
 
 
 class NudgeHandler(_ListsHandler):
-    """The page heard that lists changed elsewhere (the old page's ``collab_update``): send it their states."""
+    """Lists changed outside the engine (the old page's edits, sent on the first visit): send the caller their states."""
 
     def post(self) -> None:
         ids = self.json_body().get("ids")
