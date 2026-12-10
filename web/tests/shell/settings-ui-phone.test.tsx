@@ -1,7 +1,7 @@
 // The settings frame on a phone: the list of pages first, then one page with a way back.
 import { render, screen } from '@testing-library/preact';
 import { describe, expect, it, vi } from 'vitest';
-import { SettingsFrame } from '@shell/settings-ui';
+import { SettingsFrame } from '@shell/parts/settings';
 
 // A 390px-wide phone. Set before the first breakpoint() call, which is lazy.
 vi.stubGlobal('matchMedia', (query: string) => ({

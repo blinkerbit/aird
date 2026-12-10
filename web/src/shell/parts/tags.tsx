@@ -4,6 +4,7 @@
 // makes the new ones on save, and never clears what is there when the tags
 // couldn't be read.
 //
+//   import { useUserTags, UserTagField } from '@shell/parts/tags';
 //   const tags = useUserTags(item.tagIds ?? []);
 //   <UserTagField tags={tags} hint={t('files.tagsHint')} onChange={markDirty} />
 //   … on save: if (tags.send) body.tag_ids = await tags.ids();
