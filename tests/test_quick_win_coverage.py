@@ -421,6 +421,28 @@ class TestServices:
           constants.FEATURE_FLAGS.clear()
           constants.FEATURE_FLAGS.update(orig_flags)
 
+  def test_apply_feature_flag_keeps_what_another_worker_saved(self, db_conn):
+      import copy
+
+      import aird.constants as constants
+      from aird.db.config import load_feature_flags, save_feature_flags
+
+      orig_flags = copy.deepcopy(constants.FEATURE_FLAGS)
+      try:
+          # This worker still holds the old values; another worker switched folder_delete off.
+          constants.FEATURE_FLAGS["folder_delete"] = True
+          constants.FEATURE_FLAGS["p2p_transfer"] = False
+          save_feature_flags(db_conn, {"folder_delete": False})
+          result = ConfigService().apply_feature_flag(db_conn, "p2p_transfer", True)
+          assert result["ok"] is True
+          saved = load_feature_flags(db_conn)
+          assert saved["p2p_transfer"] is True
+          assert saved["folder_delete"] is False
+          assert constants.FEATURE_FLAGS["folder_delete"] is False
+      finally:
+          constants.FEATURE_FLAGS.clear()
+          constants.FEATURE_FLAGS.update(orig_flags)
+
   def test_network_share_service(self, db_conn):
       svc = NetworkShareService()
       manager = svc.build_manager()
