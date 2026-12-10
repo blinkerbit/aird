@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import lazy, { ErrorBoundary } from 'preact-iso/lazy';
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso/router';
 import type { RouteDef, RouteProps } from '@contracts/section';
-import { actionContext, actionsFor, createShortcuts, loadSectionActions, runAction, setLocation } from '@actions';
+import { actionContext, actionsFor, createShortcuts, loadSectionActions, runAction, setLocation, setSectionLookup } from '@actions';
 import type { Binding } from '@actions';
 import { isEngineError, startEngine } from '@engine';
 import { DialogHost } from '@kit/dialog';
@@ -21,7 +21,7 @@ import { chatSocketTransport } from './live';
 import { startNotices } from './notices';
 import { startServiceWorker } from './pwa';
 import { loadSettings, registerSettings } from './settings';
-import { SHELL_ROUTES, bindRouter, boot, linkTarget, loadMe, mayUse, me, movedTo, navigate, readBoot, sectionAt, sections } from './state';
+import { SHELL_ROUTES, bindRouter, boot, linkTarget, loadMe, mayUse, me, movedTo, navigate, readBoot, sectionAt, sections, usableSection } from './state';
 
 const RELOADED_KEY = 'shell.reloadedFor';
 
@@ -251,6 +251,8 @@ export async function start(root: HTMLElement): Promise<void> {
   const info = readBoot(root);
   boot.value = info;
   registerSettings(sections.value.flatMap((section) => section.settings ?? []));
+  // Another section's action (Files' "Share…") loads that section's actions on demand.
+  setSectionLookup(usableSection);
   await setLanguage(document.documentElement.lang || 'en');
   if (info.user) {
     const engine = startEngine({ user: info.user, workerUrl: info.workerUrl, transport: chatSocketTransport() });
