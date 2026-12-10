@@ -295,6 +295,18 @@ class TestP2PTransferHandler:
         self.mock_app.ui_methods = {}
         # Clear room manager for each test
         room_manager.rooms.clear()
+        # These test the old page's own path: Share's guest page and room table
+        # (aird/next/share, once merged) stay out unless a test lets them in.
+        self._share_out = [
+            patch("aird.handlers.p2p_handlers.served_by", return_value=False),
+            patch("aird.handlers.p2p_handlers.optional", return_value=None),
+        ]
+        for patcher in self._share_out:
+            patcher.start()
+
+    def teardown_method(self):
+        for patcher in self._share_out:
+            patcher.stop()
 
     def _create_handler(self):
         """Create a handler instance for testing."""
