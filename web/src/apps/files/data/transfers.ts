@@ -5,6 +5,7 @@
 import { getEngine } from '@engine';
 import { parentPath } from '@lib/files';
 import { t } from '@lib/i18n';
+import { registerBusy } from '@shell';
 import {
   activeTransfers,
   loadTransfers,
@@ -150,11 +151,13 @@ let pageHooked = false;
 /**
  * Deletes still waiting out their Undo window are sent when the page is
  * hidden (switching apps on a phone may be the last chance), and as beacons
- * when it goes away.
+ * when it goes away. The shell's own reloads and service worker updates wait
+ * while transfers run or a delete can still be undone.
  */
 export function hookPageExit(): void {
   if (pageHooked) return;
   pageHooked = true;
+  registerBusy(() => tracker.hasActiveWork() || deletesPending());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && deletesPending()) commitDeletes();
   });

@@ -2,7 +2,7 @@
 // shortcuts and in the command bar. They act on the selected paths (refs of
 // kind 'files.path') or, with nothing selected, on the folder shown.
 import type { ActionContext, ActionDef } from '@contracts/actions';
-import { actionsFor, ensureAction, runAction } from '@actions';
+import { getAction, runActionById } from '@actions';
 import { chooseFiles } from '@kit/drop';
 import { toast } from '@kit/toast';
 import { parentPath } from '@lib/files';
@@ -111,20 +111,26 @@ function inFolder(ctx: ActionContext): boolean {
   return ctx.section === 'files' && inFiles.value && place.value.file === null;
 }
 
-/** Runs one of the Share section's actions on the selection; false when Share has none that applies. */
-async function runShareAction(id: 'share.create' | 'share.add', ctx: ActionContext): Promise<boolean> {
-  const def = await ensureAction(id);
-  if (!def || !actionsFor(ctx, { section: 'share' }).includes(def)) return false;
-  await runAction(def, ctx);
-  return true;
+type ShareAction = 'share.create' | 'share.add' | 'share.details';
+
+/**
+ * Sharing is the Share section's: its actions take Files' selection (refs of
+ * kind 'files.path', a folder's url ending in '/') as it is. Files offers them
+ * only once Share's code is there (FilesScreen asks for it), so they never
+ * lead nowhere.
+ */
+function mayShare(ctx: ActionContext, id: ShareAction): boolean {
+  return getAction(id) !== undefined && inSection(ctx) && allowed('file_share') && selectedEntries(ctx).every((entry) => isOwnPath(entry.path));
 }
 
-/** "Share…": Share's own dialog when it has one, else the Share page with the paths handed over as the old page did. */
-async function shareEntries(ctx: ActionContext, entries: readonly FileEntry[]): Promise<void> {
-  if (await runShareAction('share.create', ctx)) return;
-  // The keys the Share and Chat pages read, unprefixed, as the old page wrote them.
-  writeRaw('airdShareCreatePrefill', JSON.stringify({ paths: entries.map((entry) => entry.path), created_at: Date.now() }), 'session');
-  navigate('/share');
+/** Runs one of Share's actions; when its dialog closes, the folders are read again, since it may have changed what is shared. */
+async function runShare(id: ShareAction, ctx: ActionContext): Promise<void> {
+  const folders = selectedEntries(ctx).map((entry) => parentPath(entry.path));
+  try {
+    await runActionById(id, ctx);
+  } finally {
+    invalidate(folders);
+  }
 }
 
 /** "Send to chat": Chat picks the items up from where the old page left them. */
@@ -178,8 +184,8 @@ const actions: readonly ActionDef[] = [
     icon: 'share',
     group: 'files',
     bulk: true,
-    when: (ctx) => inSection(ctx) && allowed('file_share') && selectedEntries(ctx).every((entry) => isOwnPath(entry.path)),
-    run: (ctx) => shareEntries(ctx, selectedEntries(ctx)),
+    when: (ctx) => mayShare(ctx, 'share.create'),
+    run: (ctx) => runShare('share.create', ctx),
   },
   {
     id: 'files.share-add',
@@ -187,11 +193,17 @@ const actions: readonly ActionDef[] = [
     icon: 'plus',
     group: 'files',
     bulk: true,
-    when: (ctx) => inSection(ctx) && allowed('file_share') && selectedEntries(ctx).every((entry) => isOwnPath(entry.path)),
-    run: async (ctx) => {
-      // Without Share's picker, its page lists the shares to add to.
-      if (!(await runShareAction('share.add', ctx))) navigate('/share');
-    },
+    when: (ctx) => mayShare(ctx, 'share.add'),
+    run: (ctx) => runShare('share.add', ctx),
+  },
+  {
+    id: 'files.share-details',
+    label: 'files.action.shareDetails',
+    icon: 'link',
+    group: 'files',
+    // One shared item: the links it is in, where one can also be stopped.
+    when: (ctx) => mayShare(ctx, 'share.details') && one(ctx)?.shared === true,
+    run: (ctx) => runShare('share.details', ctx),
   },
   {
     id: 'files.send-chat',

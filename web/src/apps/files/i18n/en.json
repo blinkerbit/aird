@@ -22,6 +22,7 @@
   "action.download": "Download",
   "action.share": "Share…",
   "action.shareAdd": "Add to a share…",
+  "action.shareDetails": "Show links…",
   "action.sendChat": "Send in chat",
   "action.oneDrive": "Copy to OneDrive",
   "action.oneDriveTo": "Copy to a OneDrive folder…",
@@ -118,7 +119,7 @@
   "info.shared": "Shared",
   "info.sharedYes": "Yes, in a share link",
   "info.sharedNo": "No",
-  "info.openShares": "See your shares",
+  "info.openShares": "See its shares",
   "info.tags": "Your tags",
 
   "crumbs.label": "Folder path",

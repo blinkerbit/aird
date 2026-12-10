@@ -252,7 +252,7 @@ function InfoDialog({ slot, entry }: Readonly<{ slot: DialogSlot<true>; entry: F
         {entry.shared ? (
           <dd>
             {t('files.info.sharedYes')}{' '}
-            <a href="/share" onClick={() => slot.done(true)}>
+            <a href={`/share?path=${encodeURIComponent(entry.path)}`} onClick={() => slot.done(true)}>
               {t('files.info.openShares')}
             </a>
           </dd>
