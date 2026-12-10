@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { stopEngine } from '@engine';
 import { FakeJmap, startTestEngine } from '@engine/testing';
-import { useUserTags } from '@shell/user-tags';
+import { useUserTags } from '@shell/parts/tags';
 
 let server: FakeJmap;
 

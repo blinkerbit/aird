@@ -1,8 +1,9 @@
 // Local ESLint rule for the new web app (web/src): who may import whom.
 //
 //   apps/<id>    its own folder, kit, contracts, lib, '@engine', '@actions',
-//                '@query', '@shell'. Never another section, engine or shell
-//                internals, or the kept engines in aird/static/js.
+//                '@query', '@shell' and the shell's parts ('@shell/parts/<name>',
+//                imported on their own like kit parts). Never another section,
+//                engine or shell internals, or the kept engines in aird/static/js.
 //   apps/<id>/source.ts and apps/<id>/source/**  (data sources, run in the
 //                engine worker) only '@engine/source', contracts, lib (not
 //                lib/legacy) and the section's own source files; no Preact.
@@ -58,6 +59,8 @@ function resolveTarget(fromRel, spec) {
 }
 
 const PUBLIC_ENTRY = new Set(['engine/index', 'actions/index', 'query/index', 'shell/api']);
+/** Shell parts sections import on their own, so only those that use one load it. */
+const SHELL_PART = /^shell\/parts\/[^/]+$/;
 
 function stripExt(p) {
   return p.replace(/\.(tsx?|jsx?|json|css)$/, '');
@@ -118,8 +121,8 @@ function check(fromRel, target) {
       if (tArea === 'apps' || tArea === 'public') return 'Sections do not import each other. Share through contracts, actions or search providers.';
       if (['kit', 'contracts', 'lib'].includes(tArea)) return null;
       if (area === 'public') return checkGuest(t, tArea);
-      if (PUBLIC_ENTRY.has(t)) return null;
-      return `Use the public entry ('@engine', '@actions', '@query', '@shell') instead of ${tArea} internals.`;
+      if (PUBLIC_ENTRY.has(t) || SHELL_PART.test(t)) return null;
+      return `Use the public entry ('@engine', '@actions', '@query', '@shell', '@shell/parts/*') instead of ${tArea} internals.`;
     }
     case 'kit':
       return ['kit', 'contracts', 'lib'].includes(tArea) ? null : 'The kit may import only kit, contracts and lib.';
