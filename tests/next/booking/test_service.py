@@ -248,6 +248,9 @@ async def test_the_calendar_is_asked_again_before_booking(world, page):
     await service.slots("ana", "intro", {"from": "2026-12-10", "to": "2026-12-10", "tz": "UTC"}, ip=IP)  # cached: free
     world.calendar.add_busy(fakes.HOST, parse_iso(THU_0900), parse_iso(THU_0930))
     await refused(book(), 409, "conflict", "slot_taken")
+    # Listings may use a copy a few seconds old; the check before holding a time asks now. Both place
+    # the host's floating and all-day events in the page's zone (the guest's zone plays no part).
+    assert world.calendar.asked == [(fakes.HOST, "Asia/Kolkata", False), (fakes.HOST, "Asia/Kolkata", True)]
 
 
 async def test_daily_cap(world, conn):
