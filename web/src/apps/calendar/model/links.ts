@@ -115,3 +115,25 @@ export function linkify(text: string): { text: string; href?: string }[] {
   if (last < text.length) out.push({ text: text.slice(last) });
   return out;
 }
+
+/** Whether an event's description is HTML (Outlook and Google invites send it so). */
+export function isHtmlDescription(event: Pick<CalendarEvent, 'descriptionContentType'>): boolean {
+  return /^\s*text\/html\b/i.test(event.descriptionContentType ?? '');
+}
+
+/**
+ * A description as plain text, for editing and for plain-text copies (.ics,
+ * links): an HTML one keeps its lines and drops its markup. Only text is read
+ * from it; it's shown with RichText from the kit.
+ */
+export function descriptionText(event: Pick<CalendarEvent, 'description' | 'descriptionContentType'>): string {
+  const text = event.description ?? '';
+  if (!text || !isHtmlDescription(event)) return text;
+  // A parsed document runs no scripts and loads nothing.
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  for (const hidden of doc.querySelectorAll('script, style, template, noscript')) hidden.remove();
+  for (const br of doc.querySelectorAll('br')) br.replaceWith('\n');
+  for (const block of doc.querySelectorAll('p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre')) block.append('\n');
+  const lines = (doc.body.textContent ?? '').split('\n').map((line) => line.trimEnd());
+  return lines.join('\n').replaceAll(/\n{3,}/g, '\n\n').trim();
+}

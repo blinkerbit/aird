@@ -512,6 +512,24 @@ describe('calendars', () => {
       expect(chips).toEqual(['Wed, Dec 16, 9:00 AM', 'Wed, Dec 16, 11:00 AM', 'Wed, Dec 16, 11:30 AM', 'Wed, Dec 16, 1:30 PM', 'Wed, Dec 16, 2:00 PM']);
     });
 
+    it("shows a guest the server can't read as not known, never free", async () => {
+      const asked: URL[] = [];
+      await show({ view: 'week', date: '2026-12-16', account: 'a1', event: 'e6' }, (s) => {
+        roadmap(s);
+        s.route('GET', '/api/calendar/freebusy', ({ url }) => {
+          asked.push(url);
+          return { from: url.searchParams.get('from'), to: url.searchParams.get('to'), people: { 'cleo@example.com': { status: 'unavailable', busy: [] } } };
+        });
+      });
+      const grid = await findTime();
+      await waitFor(() => expect(asked).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const cleo = within(grid).getByRole('rowheader', { name: 'Cleo' }).closest('[role=row]') as HTMLElement;
+      expect(within(cleo).getByText('Not known')).toBeTruthy();
+      expect(within(cleo).queryByText('Free')).toBeNull();
+      expect(cleo.querySelector('.cal-fb-busy')).toBeNull();
+    });
+
     it("says it can't tell when the server has no free/busy yet", async () => {
       await show({ account: 'a1', event: 'e6' }, roadmap);
       const grid = await findTime();
@@ -555,6 +573,43 @@ describe('calendars', () => {
       expect(made[0]).toMatchObject({ url: 'https://example.com/team.ics', name: 'Team', refreshMinutes: 60, color: cssColor('teal') });
       await waitFor(() => expect(toasts.value.some((item) => item.message === 'Subscribed. Events appear after the first check.')).toBe(true));
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Subscribe to a calendar' })).toBeNull());
+    });
+
+    it("lists how each feed's last check went, and words the server's refusals", async () => {
+      const feed = { account: 'a1', refreshMinutes: 1440, color: null, lastFetched: null, lastError: null, eventCount: 0, skippedCount: 0, createdCalendar: true };
+      const feeds = [
+        { ...feed, id: 'sub0', url: 'https://example.com/team.ics', name: 'Team', calendarId: 'f0', state: 'ok', lastFetched: '2026-12-15T09:30:00Z', eventCount: 12, skippedCount: 2 },
+        { ...feed, id: 'sub1', url: 'https://example.com/gone.ics', name: 'Gone', calendarId: 'f1', state: 'error', lastError: 'http_404' },
+        { ...feed, id: 'sub2', url: 'https://example.com/new.ics', name: 'New', calendarId: 'f2', state: 'pending' },
+      ];
+      const refuse = (status: number, reply: object): never => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- FakeJmap's way to answer with an error
+        throw new Response(JSON.stringify(reply), { status, headers: { 'Content-Type': 'application/json' } });
+      };
+      let checks = 0;
+      await show(WEEK, (s) => {
+        s.route('GET', '/api/calendar/subscriptions', () => ({ subscriptions: feeds }));
+        s.route('POST', '/api/calendar/subscriptions', () => refuse(409, { error: 'conflict', detail: 'already_subscribed' }));
+        s.route('POST', '/api/calendar/subscriptions/sub0/refresh', () => {
+          checks += 1;
+          return checks > 1 ? refuse(429, { error: 'rate_limited', retryAfter: 40 }) : feeds[0];
+        });
+      });
+      await addMenu('Subscribe to a calendar link');
+      const dialog = await screen.findByRole('dialog', { name: 'Subscribe to a calendar' });
+      const list = (await within(dialog).findByRole('heading', { name: 'Your subscriptions' })).parentElement!;
+      expect(within(list).getByText(/· Events: 12 · Skipped, already in another calendar: 2$/)).toBeTruthy();
+      expect(within(list).getByText('Last check failed: Nothing was found at that link.')).toBeTruthy();
+      expect(within(list).getByText('Not checked yet')).toBeTruthy();
+
+      fireEvent.click(within(list).getByRole('button', { name: 'Check Team now' }));
+      await waitFor(() => expect(toasts.value.some((item) => item.message === 'Checking Team now. Changes show in a moment.')).toBe(true));
+      fireEvent.click(within(list).getByRole('button', { name: 'Check Team now' }));
+      await waitFor(() => expect(toasts.value.some((item) => item.message === 'Team was checked a moment ago. Try again in a minute.')).toBe(true));
+
+      fireEvent.input(within(dialog).getByLabelText(/^Calendar link/), { target: { value: 'https://example.com/team.ics' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Subscribe' }));
+      expect(await within(dialog).findByText('You already subscribe to that link.')).toBeTruthy();
     });
   });
 

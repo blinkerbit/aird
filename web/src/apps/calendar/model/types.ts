@@ -113,6 +113,8 @@ export interface CalendarEvent {
   readonly calendarIds?: Readonly<Record<string, boolean>>;
   readonly title?: string;
   readonly description?: string;
+  /** 'text/html' when the description is HTML (Outlook and Google invites); plain text otherwise. */
+  readonly descriptionContentType?: string;
   readonly start?: LocalDateTime;
   /** IANA zone; absent or null means floating (the same wall-clock time everywhere). */
   readonly timeZone?: string | null;

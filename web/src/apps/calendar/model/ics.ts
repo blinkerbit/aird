@@ -3,6 +3,7 @@
 import { applyPatch } from '@engine';
 import { instanceEvent, rulesOf, stripRecurrence } from './recur';
 import { instantOf, parseDuration, parseLocal, validZone } from './time';
+import { descriptionText } from './links';
 import type { Alert, CalendarEvent, LocalDateTime, NDay, Participant, RecurrenceRule } from './types';
 
 const encoder = new TextEncoder();
@@ -133,7 +134,8 @@ function whenLines(event: CalendarEvent, zone: string | null, allDay: boolean, r
 function textLines(event: CalendarEvent): string[] {
   const lines: string[] = [];
   if (event.title) lines.push(`SUMMARY:${escapeText(event.title)}`);
-  if (event.description) lines.push(`DESCRIPTION:${escapeText(event.description)}`);
+  const notes = descriptionText(event);
+  if (notes) lines.push(`DESCRIPTION:${escapeText(notes)}`);
   const place = Object.values(event.locations ?? {})[0]?.name;
   if (place) lines.push(`LOCATION:${escapeText(place)}`);
   const online = Object.values(event.virtualLocations ?? {})[0]?.uri;
@@ -254,7 +256,7 @@ export function icsName(title: string): string {
 export function googleLink(event: CalendarEvent, start: number, end: number): string {
   const stamp = (ms: number) => utcStamp(ms);
   const params = new URLSearchParams({ action: 'TEMPLATE', text: event.title ?? '', dates: `${stamp(start)}/${stamp(end)}` });
-  if (event.description) params.set('details', event.description);
+  if (event.description) params.set('details', descriptionText(event));
   const place = Object.values(event.locations ?? {})[0]?.name;
   if (place) params.set('location', place);
   return `https://calendar.google.com/calendar/render?${params.toString()}`;

@@ -12,8 +12,7 @@ import { switchOn } from './switch-on';
 const baseURL = stagingBaseURL();
 const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
-// See calendar.spec.ts: the service worker turns reloads of new-UI pages into 404s for now.
-test.use({ timezoneId: 'UTC', locale: 'en-US', serviceWorkers: 'block' });
+test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 test.beforeAll(async ({ playwright }) => switchOn(playwright, ['calendar', 'contacts', 'booking']));
 

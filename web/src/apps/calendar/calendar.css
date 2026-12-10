@@ -1194,6 +1194,10 @@
   flex-direction: column;
   gap: 0.25rem;
 }
+/* HTML descriptions (RichText) flow as HTML; plain ones keep their lines. */
+.cal-rich.cal-rich {
+  white-space: normal;
+}
 .cal-card-description {
   max-height: 12rem;
   overflow-y: auto;
