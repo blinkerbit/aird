@@ -473,11 +473,14 @@ def render_page(handler: Any) -> None:
     # The service worker keeps one copy of this page for offline starts, used
     # for URLs under these first segments (aird/static/js/sw.js).
     handler.set_header("X-Aird-Shell", "1")
-    handler.set_header("X-Aird-Shell-Scope", ",".join(scope_for(build, username, conn)))
+    scope = ",".join(scope_for(build, username, conn))
+    handler.set_header("X-Aird-Shell-Scope", scope)
     handler.render(
         "next_shell.html",
         build=build,
         app_url=APP_URL,
+        # The app follows links to these in place before /api/me loads (runsHere in '@shell').
+        scope=scope,
         # workerUrl() in '@shell' reads this; the template escapes it for the attribute.
         workers_json=json.dumps({name: APP_URL + js for name, js in build.workers}, separators=(",", ":")) if build.workers else "",
         username=username,

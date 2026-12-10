@@ -10,7 +10,7 @@ import { sections as allSections } from './sections.generated';
 /**
  * What the server put on the shell page:
  *   <div id="app" data-user="ana" data-worker="/static/app/worker-HASH.js" data-build="…"
- *        data-workers='{"mail-io":"/static/app/worker-mail-io-HASH.js"}'>
+ *        data-workers='{"mail-io":"/static/app/worker-mail-io-HASH.js"}' data-scope="next,mail">
  *   <html data-staging>  (staging servers only)
  */
 export interface Boot {
@@ -21,6 +21,8 @@ export interface Boot {
   readonly workers: ReadonlyMap<string, string>;
   readonly build: string;
   readonly staging: boolean;
+  /** First URL segments the server shows this person from the new app, for until /api/me loads. */
+  readonly scope: readonly string[];
 }
 
 /** data-workers: a JSON object of name → URL. Anything else counts as none. */
@@ -43,10 +45,14 @@ export function readBoot(root: HTMLElement | null = document.getElementById('app
     workers: readWorkers(data.workers),
     build: data.build ?? '',
     staging: document.documentElement.hasAttribute('data-staging'),
+    scope: (data.scope ?? '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean),
   };
 }
 
-export const boot = signal<Boot>({ user: null, workerUrl: null, workers: new Map(), build: '', staging: false });
+export const boot = signal<Boot>({ user: null, workerUrl: null, workers: new Map(), build: '', staging: false, scope: [] });
 
 /** Who is signed in (GET /api/me); null until it has loaded. */
 export const me = signal<Me | null>(null);
@@ -72,7 +78,9 @@ export function mayUse(section: SectionManifest, who: Me | null = me.value): boo
 /** Whether the section's new screens are switched on for this person (the old page serves it otherwise). */
 export function runsHere(section: SectionManifest, who: Me | null = me.value): boolean {
   if (section.staging) return true;
-  return who?.uiNext[section.id] === 1;
+  // Until /api/me loads: what the server said it shows from here (it served this page).
+  if (!who) return segments(section).some((part) => boot.value.scope.includes(part));
+  return who.uiNext[section.id] === 1;
 }
 
 /** First path segments a section's routes use: '/mail/:id' → 'mail'. */
@@ -120,6 +128,24 @@ let routeTo: ((url: string, replace?: boolean) => void) | null = null;
 /** The router hands over its navigate function. */
 export function bindRouter(route: ((url: string, replace?: boolean) => void) | null): void {
   routeTo = route;
+}
+
+/**
+ * Where a click on a link goes inside the app, or null when the browser should
+ * have it: a new tab or window, a download, another site, an anchor on the page,
+ * a page this app doesn't show, or a link that handled its own click
+ * (defaultPrevented: it navigated already).
+ */
+export function linkTarget(event: MouseEvent): string | null {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+  const link = event.composedPath().find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement);
+  const href = link?.getAttribute('href');
+  if (!link || !href || href.startsWith('#') || link.hasAttribute('download')) return null;
+  if (link.target && !/^_?self$/i.test(link.target)) return null;
+  const target = new URL(href, globalThis.location.href);
+  if (target.origin !== globalThis.location.origin) return null;
+  const local = target.pathname + target.search + target.hash;
+  return routerScope.value.test(local) ? local : null;
 }
 
 /** Go somewhere: inside the app when it shows that page, otherwise a full page load. */
