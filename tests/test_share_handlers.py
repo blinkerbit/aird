@@ -12,7 +12,8 @@ from aird.handlers.share_handlers import (
     SharedFileHandler,
     _build_token_update_fields,
     _collect_paths_from_request,
-    _get_provided_token,
+    _get_provided_tokens,
+    _is_user_allowed_for_modify,
     _check_share_access,
     _normalize_path_entry,
     _parse_path_entries_for_update,
@@ -793,17 +794,43 @@ class TestShareHandlerPathHelpers:
         assert _normalize_path_entry("   ") == (None, False)
         assert _normalize_path_entry(123) == (None, False)
 
-    def test_get_provided_token_bearer(self):
+    def test_get_provided_tokens_bearer(self):
         req = MagicMock()
         req.headers.get = MagicMock(return_value="Bearer secret-token")
-        assert _get_provided_token("sid1", req, MagicMock()) == "secret-token"
+        assert _get_provided_tokens("sid1", req, MagicMock(return_value=None)) == ["secret-token"]
 
-    def test_get_provided_token_cookie_fallback(self):
+    def test_get_provided_tokens_cookie_fallback(self):
         req = MagicMock()
         req.headers.get = MagicMock(return_value="")
         get_cookie = MagicMock(return_value="from-cookie")
-        assert _get_provided_token("sid1", req, get_cookie) == "from-cookie"
+        assert _get_provided_tokens("sid1", req, get_cookie) == ["from-cookie"]
         get_cookie.assert_called_with("share_token_sid1")
+
+    def test_share_token_in_the_cookie_counts_beside_an_aird_cli_bearer(self):
+        # aird-cli signed in with --token sends its access token as Bearer on every
+        # request; the share token /verify stored is in the cookie.
+        share = {"secret_token": "share-secret", "allowed_users": None}
+        req = MagicMock()
+        req.headers.get = MagicMock(return_value="Bearer aird-access-token")
+        no_user = MagicMock(return_value=None)
+        allowed, _, _ = _check_share_access(share, "sid1", req, MagicMock(return_value="share-secret"), no_user)
+        assert allowed is True
+        allowed, verify, _ = _check_share_access(share, "sid1", req, MagicMock(return_value=None), no_user)
+        assert (allowed, verify) == (False, True)
+        allowed, _, _ = _check_share_access(share, "sid1", req, MagicMock(return_value="wrong"), no_user)
+        assert allowed is False
+
+    def test_a_bearer_signed_in_person_counts_for_user_list_shares(self):
+        # A Bearer sign-in never shows in the session cookie; the caller passes the login.
+        share = {"secret_token": None, "allowed_users": ["ben"], "modify_users": ["ben"]}
+        req = MagicMock()
+        req.headers.get = MagicMock(return_value="Bearer session-id")
+        no_cookie = MagicMock(return_value=None)
+        assert _check_share_access(share, "s", req, no_cookie, no_cookie)[0] is False
+        assert _check_share_access(share, "s", req, no_cookie, no_cookie, "ben")[0] is True
+        assert _check_share_access(share, "s", req, no_cookie, no_cookie, "cleo")[0] is False
+        assert _is_user_allowed_for_modify(share, no_cookie)[0] is False
+        assert _is_user_allowed_for_modify(share, no_cookie, "ben") == (True, None)
 
     def test_check_share_access_no_secret_no_users(self):
         # Public

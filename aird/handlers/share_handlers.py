@@ -227,12 +227,18 @@ def _create_share_record(
 # ---------------------------------------------------------------------------
 
 
-def _get_provided_token(share_id, request, get_cookie):
-    """Extract token from Authorization header or cookie. Return None if missing."""
+def _get_provided_tokens(share_id, request, get_cookie) -> list[str]:
+    """Share tokens the request offers: a Bearer header, then the cookie /verify sets.
+
+    Both count: aird-cli signed in with --token sends its own access token as
+    Bearer on every request, while the share token sits in the cookie.
+    """
+    found = []
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
-        return auth_header[7:]
-    return get_cookie(f"share_token_{share_id}")
+        found.append(auth_header[7:])
+    found.append(get_cookie(f"share_token_{share_id}"))
+    return [token for token in found if isinstance(token, str) and token]
 
 
 def _share_has_user_acl(share: dict) -> bool:
@@ -251,12 +257,15 @@ def _share_access_without_secret_token(share: dict) -> tuple[bool, bool, tuple |
     return True, False, None
 
 
-def _check_share_access(share, share_id, request, get_cookie, get_secure_cookie):
+def _check_share_access(share, share_id, request, get_cookie, get_secure_cookie, username=None):
     """
     Check if the current request has access to the share based on user requirements.
     Returns (allowed: bool, redirect_to_verify: bool, error_tuple: tuple | None)
+
+    *username* is the signed-in login when the caller knows it: a Bearer sign-in
+    (aird-cli) never shows in the session cookie, which is read otherwise.
     """
-    current_user = _get_cookie_username(get_secure_cookie)
+    current_user = username or _get_cookie_username(get_secure_cookie)
     
     # 1. If user is logged in, check if they are the creator or explicitly allowed
     if current_user:
@@ -275,9 +284,10 @@ def _check_share_access(share, share_id, request, get_cookie, get_secure_cookie)
     if not secret_token:
         return _share_access_without_secret_token(share)
     # 3. Restricted (token enabled) -> check if they provided a valid token
-    provided = _get_provided_token(share_id, request, get_cookie)
-    if provided and secrets.compare_digest(provided, secret_token):
-        return True, False, None
+    expected = str(secret_token).encode("utf-8")
+    for provided in _get_provided_tokens(share_id, request, get_cookie):
+        if secrets.compare_digest(provided.encode("utf-8"), expected):
+            return True, False, None
         
     # Token required but missing or invalid
     return False, True, (403, ACCESS_TOKEN_INVALID_OR_EXPIRED)
@@ -306,12 +316,15 @@ def _root_dir_for_share(share: dict) -> str:
     return filesystem_root_for_share(share)
 
 
-def _is_user_allowed_for_modify(share, get_secure_cookie):
-    """Return (True, None) if user can modify shared structure/files."""
+def _is_user_allowed_for_modify(share, get_secure_cookie, username=None):
+    """Return (True, None) if user can modify shared structure/files.
+
+    *username* as for _check_share_access: the signed-in login when the caller knows it.
+    """
     modify_users = share.get("modify_users") or []
     if not modify_users:
         return (False, (403, "This share is read-only"))
-    username = _get_cookie_username(get_secure_cookie)
+    username = username or _get_cookie_username(get_secure_cookie)
     if not username:
         return (False, (401, "Authentication required for modify access"))
     if username not in modify_users:
@@ -976,7 +989,9 @@ class TokenVerificationHandler(BaseHandler):
         if not share.get("secret_token"):
             self.redirect(f"/shared/{sid}")
             return
-        allowed_ok, _, _ = _check_share_access(share, sid, self.request, self.get_cookie, self.get_secure_cookie)
+        allowed_ok, _, _ = _check_share_access(
+            share, sid, self.request, self.get_cookie, self.get_secure_cookie, get_username_string_for_db(self)
+        )
         if allowed_ok:
             self.redirect(f"/shared/{sid}")
             return
@@ -1045,7 +1060,10 @@ class SharedListHandler(BaseHandler):
             self.set_status(410)
             self.write("Share expired: This share is no longer available")
             return
-        allowed_ok, redirect_to_verify, user_err = _check_share_access(share, sid, self.request, self.get_cookie, self.get_secure_cookie)
+        viewer = get_username_string_for_db(self)
+        allowed_ok, redirect_to_verify, user_err = _check_share_access(
+            share, sid, self.request, self.get_cookie, self.get_secure_cookie, viewer
+        )
         if not allowed_ok:
             if redirect_to_verify:
                 self.redirect(f"/shared/{sid}/verify")
@@ -1054,7 +1072,7 @@ class SharedListHandler(BaseHandler):
                 self.write(user_err[1])
             return
         filtered_files = _get_share_file_list(share, self.db_conn)
-        can_modify, _ = _is_user_allowed_for_modify(share, self.get_secure_cookie)
+        can_modify, _ = _is_user_allowed_for_modify(share, self.get_secure_cookie, viewer)
         # Replace </script> so the raw JSON is safe to embed directly in a <script> tag
         files_json_safe = json.dumps(filtered_files).replace("</", "<\\/")
         self.render(
@@ -1077,7 +1095,7 @@ def _deny_shared_file_access(handler, share, sid, path) -> bool:
         handler.write("Share expired: This share is no longer available")
         return True
     allowed_ok, redirect_to_verify, user_err = _check_share_access(
-        share, sid, handler.request, handler.get_cookie, handler.get_secure_cookie
+        share, sid, handler.request, handler.get_cookie, handler.get_secure_cookie, get_username_string_for_db(handler)
     )
     if not allowed_ok:
         if redirect_to_verify:
