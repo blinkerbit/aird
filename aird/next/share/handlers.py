@@ -8,9 +8,8 @@
 
 Shares themselves keep their endpoints (``/share/create``, ``/share/update``,
 ``/share/revoke``, ``/share/list``, ``/api/share/details_by_id``); the Android
-app and aird-cli use them too. All of these answer ``404 disabled`` while
-``next_shell`` is off, and the Received ones while file sharing (``file_share``)
-is off.
+app and aird-cli use them too. The Received ones answer ``404 disabled`` while
+file sharing (``file_share``) is off.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ import logging
 import sqlite3
 from typing import Any
 
-from aird.next import flags
 from aird.next.core.http import ApiError, NextJsonHandler
 from aird.next.share import received
 
@@ -48,8 +46,6 @@ def _connect() -> sqlite3.Connection:
 
 
 class _ShareHandler(NextJsonHandler):
-    flag = flags.NEXT_SHELL
-
     def prepare(self) -> None:
         super().prepare()
         if self._finished:
@@ -175,8 +171,6 @@ class ReceivedHideHandler(_ShareHandler):
 
 class P2PAccessHandler(NextJsonHandler):
     """What the old /p2p page checked before showing itself: the flag and the access policy."""
-
-    flag = flags.NEXT_SHELL
 
     def get(self) -> None:
         from aird.next.share.p2p import room_file_size

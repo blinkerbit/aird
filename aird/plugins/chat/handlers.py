@@ -790,21 +790,19 @@ def _forward_message_to_targets(
 
 
 class ChatPageHandler(BaseHandler):
+    """``/chat``: the web app's page.
+
+    Page loads get it from ``BaseHandler.prepare``. The Android app fetches it
+    without being one and reads ``window.__AIRD_CHAT_USER__`` from it.
+    """
+
     @tornado.web.authenticated
     def get(self):
         if not _require_chat(self):
             return
-        try:
-            from aird.plugins.calls import is_calls_enabled
+        from aird.next import shell
 
-            if is_calls_enabled():
-                self.set_header(
-                    "Permissions-Policy",
-                    "camera=(self), microphone=(self), geolocation=(), payment=()",
-                )
-        except ImportError:
-            pass
-        self.render("chat.html")
+        shell.serve_page(self)
 
 
 class ChatConversationsHandler(BaseHandler, XSRFTokenMixin):

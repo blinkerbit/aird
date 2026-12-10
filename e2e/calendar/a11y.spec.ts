@@ -7,14 +7,11 @@ import { expect, test } from '@playwright/test';
 import { signIn } from '../staging/auth';
 import { stagingBaseURL } from '../staging/kit';
 import { expectAccessible, seriousProblems, setTheme } from './a11y';
-import { switchOn } from './switch-on';
 
 const baseURL = stagingBaseURL();
 const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['calendar', 'contacts', 'booking']));
 
 /** The kit's dialogs are <dialog> elements; sheets and popovers may use the role. */
 const DIALOG = 'dialog[open], [role="dialog"]';

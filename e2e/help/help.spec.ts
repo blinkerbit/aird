@@ -3,13 +3,10 @@
 import { expect, test } from '@playwright/test';
 import { signIn } from '../staging/auth';
 import { kitInfo, stagingBaseURL } from '../staging/kit';
-import { switchOn } from '../calendar/switch-on';
 
 const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
 if (baseURL.startsWith('https:')) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['profile', 'help']));
 
 test("help shows this server's mail settings", async ({ page }) => {
   test.setTimeout(60_000);

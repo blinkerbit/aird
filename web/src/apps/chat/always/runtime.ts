@@ -1,9 +1,8 @@
-// Chat on every page of the new UI (for people allowed chat, whatever the
-// section switches say). It does what chat-notify.js does on the old pages:
-// the unread badge (nav and app icon), toasts, telling the service worker
-// what's on screen, the call ring (GET /api/chat/call-ring, service-worker
-// call messages) and the Android native call hook. chat-notify.js itself is
-// not loaded here, so a tab has one call engine.
+// Chat on every page, for people allowed chat. It does what chat-notify.js did
+// on the old pages: the unread badge (nav and app icon), toasts, telling the
+// service worker what's on screen, the call ring (GET /api/chat/call-ring,
+// service-worker call messages) and the Android native call hook.
+// chat-notify.js itself is not loaded here, so a tab has one call engine.
 import { signal } from '@preact/signals';
 import { getEngine } from '@engine';
 import { toast } from '@kit/toast';

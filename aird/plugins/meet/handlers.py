@@ -48,15 +48,6 @@ def _require(handler: BaseHandler) -> bool:
     return True
 
 
-class MeetPageHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_db
-    def get(self):
-        if not _require(self):
-            return
-        self.render("meet/index.html")
-
-
 class MeetSlugDetailHandler(BaseHandler):
     """GET /api/meet/by-slug/<slug>: what /api/meet/<id> answers, for /meet/<slug> links.
 
@@ -81,29 +72,6 @@ class MeetSlugDetailHandler(BaseHandler):
             _write_detail(self, conn, str(room["id"]) if room else "", name)
         finally:
             conn.close()
-
-
-class MeetJoinPageHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_db
-    def get(self, slug: str):
-        if not _require(self):
-            return
-        name = require_username(self)
-        conn = collab_conn()
-        if conn is None:
-            self.set_status(503)
-            self.finish("Database unavailable")
-            return
-        try:
-            detail = meet_db.meet_detail_slug(conn, slug, name)
-        finally:
-            conn.close()
-        if not detail:
-            self.set_status(404)
-            self.finish("Not found")
-            return
-        self.render("meet/join.html", meet=detail, slug=slug)
 
 
 class MeetListHandler(BaseHandler, XSRFTokenMixin):

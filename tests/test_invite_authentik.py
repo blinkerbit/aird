@@ -280,59 +280,14 @@ def test_old_invite_links_explain_what_to_do():
     page = _handler(InviteSignupHandler)
     page.get("A" * 43)
     page.set_status.assert_called_with(410)
-    assert page.render.call_args.kwargs["error"] == RETIRED_INVITE_MSG
+    assert page.render.call_args.args[0] == "error.html"
+    assert page.render.call_args.kwargs["status_code"] == 410
 
     for cls in (InviteOtpSendHandler, InviteOtpVerifyHandler, InviteCompleteHandler):
         api = _handler(cls)
         api.post()
         api.set_status.assert_called_with(410)
         api.write.assert_called_with({"error": RETIRED_INVITE_MSG})
-
-
-def test_admin_send_and_resend_use_authentik(conn, monkeypatch):
-    from aird.handlers.invite_signup_handlers import AdminAirdInviteHandler
-    from tests.handler_helpers import authenticate, patch_db_conn
-
-    calls = []
-    monkeypatch.setattr(
-        invite_send,
-        "invite_by_email",
-        lambda c, email, admin, *, estate=True: calls.append(("send", email, admin, estate)),
-    )
-    monkeypatch.setattr(
-        invite_send, "resend_invite", lambda c, invite_id: calls.append(("resend", invite_id))
-    )
-    with patch_db_conn(conn):
-        send = _handler(
-            AdminAirdInviteHandler,
-            {"invite_action": "send", "invite_email": "a@example.com", "invite_estate": "on"},
-        )
-        authenticate(send, role="admin", username="vis")
-        send.post()
-        assert send.redirect.call_args.args[0].startswith("/admin/users?invite_notice=")
-
-        resend = _handler(AdminAirdInviteHandler, {"invite_action": "resend", "invite_id": "4"})
-        authenticate(resend, role="admin", username="vis")
-        resend.post()
-        resend.redirect.assert_called_with("/admin/users?invite_notice=Invite%20sent%20again")
-    assert calls == [("send", "a@example.com", "vis", True), ("resend", 4)]
-
-
-def test_admin_send_error_is_shown(conn, monkeypatch):
-    from aird.handlers.invite_signup_handlers import AdminAirdInviteHandler
-    from tests.handler_helpers import authenticate, patch_db_conn
-
-    monkeypatch.setattr(
-        invite_send, "invite_by_email", lambda *a, **k: "Configure Authentik before sending invites"
-    )
-    with patch_db_conn(conn):
-        send = _handler(
-            AdminAirdInviteHandler, {"invite_action": "send", "invite_email": "a@example.com"}
-        )
-        authenticate(send, role="admin", username="vis")
-        send.post()
-    target = send.redirect.call_args.args[0]
-    assert target.startswith("/admin/users?invite_error=Configure")
 
 
 def _api_handler(cls, conn, monkeypatch, body, *, allowed=True):

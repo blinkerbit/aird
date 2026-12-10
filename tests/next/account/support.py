@@ -91,7 +91,7 @@ class AccountApiTest(tornado.testing.AsyncHTTPTestCase):
 
     def setUp(self):
         super().setUp()
-        self.flags_on: set[str] = {flags.NEXT_SHELL}
+        self.flags_on: set[str] = set()
         self.flags_off: set[str] = set()
 
         def is_on(name: str, default: bool = False) -> bool:

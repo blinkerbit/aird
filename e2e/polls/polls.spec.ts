@@ -5,7 +5,6 @@
 import { expect as baseExpect, test } from '@playwright/test';
 import { signIn } from '../staging/auth';
 import { expectAccessible } from '../calendar/a11y';
-import { switchOn } from '../calendar/switch-on';
 import { otherDevice, runName, tls, tryCall } from '../lists/support';
 
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
@@ -13,8 +12,6 @@ if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-c
 // waits are long and each test has three minutes.
 const expect = baseExpect.configure({ timeout: 20_000 });
 test.describe.configure({ timeout: 180_000 });
-
-test.beforeAll(async ({ playwright }) => switchOn(playwright, ['polls']));
 
 test('ana makes a poll, ben votes, and ana sees the vote', async ({ page, browser }, info) => {
   const question = `Tea or coffee? ${runName(info)}`;

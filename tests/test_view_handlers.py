@@ -4,15 +4,12 @@ from tests.handler_helpers import _default_services
 from aird.handlers.view_handlers import (
     RootHandler,
     MainHandler,
-    EditViewHandler,
     CloudProvidersHandler,
     CloudFilesHandler,
     CloudDownloadHandler,
-    FourOhFourHandler,
     NoCacheStaticFileHandler,
 )
 from aird.cloud import CloudProviderError
-import aird.constants as aird_constants
 
 
 class TestRootHandler:
@@ -35,25 +32,15 @@ class TestMainHandler:
         self.mock_app.settings = {"cookie_secret": "test_secret", "services": _default_services()}
 
     @pytest.mark.asyncio
-    async def test_browse_directory(self):
+    async def test_a_folder_gets_the_web_app(self):
         handler = MainHandler(self.mock_app, self.mock_request)
         handler._current_user = {"username": "user"}
 
         with patch("os.path.abspath", return_value="/root/dir"), patch(
             "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch("os.path.isdir", return_value=True), patch(
-            "aird.services.share_service.get_all_shares", return_value={}
-        ), patch(
-            "aird.handlers.view_handlers.get_files_in_directory", return_value=[]
-        ), patch(
-            "aird.handlers.view_handlers.get_current_feature_flags", return_value={}
-        ), patch.object(
-            handler, "render"
-        ) as mock_render:
-            self.mock_app.settings["db_conn"] = MagicMock()
+        ), patch("os.path.isdir", return_value=True), patch("aird.next.shell.serve_page") as page:
             await handler.get("dir")
-            mock_render.assert_called()
-            assert mock_render.call_args[0][0] == "browse.html"
+        page.assert_called_once_with(handler)
 
     @pytest.mark.asyncio
     async def test_browse_access_denied(self):
@@ -199,167 +186,20 @@ class TestMainHandler:
             )
 
     @pytest.mark.asyncio
-    async def test_browse_shared_files(self):
+    async def test_a_file_view_gets_the_web_app(self):
+        """Only ?download=1 and ?mode=raw send the file; any other view is the web app's page."""
         handler = MainHandler(self.mock_app, self.mock_request)
         handler._current_user = {"username": "user"}
-
-        with patch("os.path.abspath", return_value="/root/dir"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch("os.path.isdir", return_value=True), patch(
-            "aird.services.share_service.get_all_shares",
-            return_value={"share1": {"paths": ["dir/file1"]}},
-        ), patch(
-            "aird.handlers.view_handlers.get_files_in_directory",
-            return_value=[{"name": "file1"}, {"name": "file2"}],
-        ), patch(
-            "aird.handlers.view_handlers.join_path",
-            side_effect=lambda p, n: f"{p}/{n}" if p else n,
-        ), patch(
-            "aird.handlers.view_handlers.get_current_feature_flags", return_value={}
-        ), patch.object(
-            handler, "render"
-        ) as mock_render:
-            self.mock_app.settings["db_conn"] = MagicMock()
-            await handler.get("dir")
-            mock_render.assert_called()
-            files = mock_render.call_args[1]["files"]
-            # Check if is_shared is set correctly
-            # file1 should be shared
-            assert files[0]["is_shared"]
-            assert not files[1]["is_shared"]
-
-    @pytest.mark.asyncio
-    async def test_browse_shared_subdirectory_row_when_share_has_nested_files(self):
-        """Static shares list files only; folder rows should still show the link icon."""
-        handler = MainHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch("os.path.abspath", return_value="/root"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch("os.path.isdir", return_value=True), patch(
-            "aird.services.share_service.get_all_shares",
-            return_value={"share1": {"paths": ["mydocs/readme.txt"]}},
-        ), patch(
-            "aird.handlers.view_handlers.get_files_in_directory",
-            return_value=[
-                {"name": "mydocs", "is_dir": True},
-                {"name": "other", "is_dir": True},
-            ],
-        ), patch(
-            "aird.handlers.view_handlers.join_path",
-            side_effect=lambda p, n: f"{p}/{n}" if p else n,
-        ), patch(
-            "aird.handlers.view_handlers.get_current_feature_flags", return_value={}
-        ), patch.object(handler, "render") as mock_render:
-            self.mock_app.settings["db_conn"] = MagicMock()
-            await handler.get("")
-            mock_render.assert_called()
-            files = mock_render.call_args[1]["files"]
-            assert files[0]["name"] == "mydocs"
-            assert files[0]["is_shared"]
-            assert not files[1]["is_shared"]
-
-    @pytest.mark.asyncio
-    async def test_serve_file_view(self):
-        handler = MainHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        # Mock get_argument to return None for 'download'
-        def get_arg(name, default=None):
-            if name == "download":
-                return None
-            if name == "mode":
-                return None
-            return default
-
-        handler.get_argument = get_arg
-
-        with patch("os.path.abspath", return_value="/root/file.txt"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch("os.path.isdir", return_value=False), patch(
-            "os.path.isfile", return_value=True
-        ), patch(
-            "os.path.getsize", return_value=100
-        ), patch(
-            "aird.handlers.view_handlers.get_user_root", return_value="/root"
-        ), patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            # File fetching is now client-side, so serve_file just renders the template
-
-            await handler.get("file.txt")
-            mock_render.assert_called()
-            # Verify render arguments
-            args = mock_render.call_args
-            assert args[0][0] == "file.html"
-            kwargs = args[1]
-            assert kwargs["lines"] == []  # Should be empty for client-side rendering
-            assert kwargs["file_size"] == 100
-            assert (
-                kwargs["default_file_view_line_limit"]
-                == aird_constants.DEFAULT_FILE_VIEW_LINE_LIMIT
-            )
-
-    @pytest.mark.asyncio
-    async def test_serve_file_media_image(self):
-        handler = MainHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-        handler.request.path = "/files/photos/cat.png"
-
-        def get_arg(name, default=None):
-            if name == "download":
-                return None
-            if name == "mode":
-                return None
-            return default
-
-        handler.get_argument = get_arg
+        handler.get_argument = lambda name, default=None: default
 
         with patch("os.path.abspath", return_value="/root/photos/cat.png"), patch(
             "aird.handlers.view_handlers.is_within_root", return_value=True
         ), patch("os.path.isdir", return_value=False), patch(
             "os.path.isfile", return_value=True
-        ), patch(
-            "os.path.getsize", return_value=100
-        ), patch(
-            "aird.handlers.view_handlers.get_user_root", return_value="/root"
-        ), patch.object(handler, "render") as mock_render:
+        ), patch("aird.next.shell.serve_page") as page, patch.object(handler, "write") as write:
             await handler.get("photos/cat.png")
-            mock_render.assert_called()
-            assert mock_render.call_args[0][0] == "media_view.html"
-            kwargs = mock_render.call_args[1]
-            assert kwargs["media_kind"] == "image"
-            assert kwargs["media_src"] == "/files/photos/cat.png?mode=raw"
-
-    @pytest.mark.asyncio
-    async def test_serve_file_media_pdf(self):
-        handler = MainHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-        handler.request.path = "/files/docs/report.pdf"
-
-        def get_arg(name, default=None):
-            if name == "download":
-                return None
-            if name == "mode":
-                return None
-            return default
-
-        handler.get_argument = get_arg
-
-        with patch("os.path.abspath", return_value="/root/docs/report.pdf"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch("os.path.isdir", return_value=False), patch(
-            "os.path.isfile", return_value=True
-        ), patch(
-            "os.path.getsize", return_value=2048
-        ), patch(
-            "aird.handlers.view_handlers.get_user_root", return_value="/root"
-        ), patch.object(handler, "render") as mock_render:
-            await handler.get("docs/report.pdf")
-            mock_render.assert_called()
-            assert mock_render.call_args[0][0] == "media_view.html"
-            assert mock_render.call_args[1]["media_kind"] == "pdf"
+        page.assert_called_once_with(handler)
+        write.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_serve_file_raw(self):
@@ -408,230 +248,6 @@ class TestMainHandler:
             await handler.get("file.txt")
 
             mock_write.assert_called_with(b"content")
-
-
-class TestEditViewHandler:
-    def setup_method(self):
-        self.mock_app = MagicMock()
-        self.mock_request = MagicMock()
-        self.mock_app.settings = {"cookie_secret": "test_secret", "services": _default_services()}
-
-    @pytest.mark.asyncio
-    async def test_edit_view(self):
-        handler = EditViewHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled",
-            side_effect=lambda k, default=True: False if k == "abac_engine" else True,
-        ), patch("os.path.abspath", return_value="/root/test.txt"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch(
-            "os.path.isfile", return_value=True
-        ), patch(
-            "os.path.getsize", return_value=100
-        ), patch(
-            "aiofiles.open", new_callable=MagicMock
-        ) as mock_open, patch(
-            "aird.handlers.view_handlers.get_current_feature_flags", return_value={}
-        ), patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            mock_file = AsyncMock()
-            mock_file.read.return_value = "content"
-            mock_open.return_value.__aenter__.return_value = mock_file
-
-            await handler.get("test.txt")
-            mock_render.assert_called()
-            assert mock_render.call_args[0][0] == "edit.html"
-
-    @pytest.mark.asyncio
-    async def test_edit_feature_disabled(self):
-        handler = EditViewHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled", return_value=False
-        ), patch.object(handler, "set_status") as mock_status, patch.object(
-            handler, "write"
-        ) as mock_write:
-
-            await handler.get("test.txt")
-            mock_status.assert_called_with(403)
-            mock_write.assert_called_with(
-                "Feature disabled: File editing is currently disabled by administrator"
-            )
-
-    @pytest.mark.asyncio
-    async def test_edit_file_too_large(self):
-        handler = EditViewHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled",
-            side_effect=lambda k, default=True: False if k == "abac_engine" else True,
-        ), patch("os.path.abspath", return_value="/root/large.txt"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch(
-            "os.path.isfile", return_value=True
-        ), patch(
-            "os.path.getsize", return_value=10 * 1024 * 1024 * 1024
-        ), patch(
-            "aird.handlers.view_handlers.MAX_READABLE_FILE_SIZE", 1024
-        ), patch.object(
-            handler, "set_status"
-        ) as mock_status, patch.object(
-            handler, "write"
-        ) as mock_write:
-
-            await handler.get("large.txt")
-            mock_status.assert_called_with(413)
-            assert "File too large" in mock_write.call_args[0][0]
-
-    @pytest.mark.asyncio
-    async def test_edit_access_denied(self):
-        handler = EditViewHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled",
-            side_effect=lambda k, default=True: False if k == "abac_engine" else True,
-        ), patch("os.path.abspath", return_value="/outside/file.txt"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=False
-        ), patch.object(
-            handler, "set_status"
-        ) as mock_status, patch.object(
-            handler, "write"
-        ) as mock_write:
-
-            await handler.get("file.txt")
-            mock_status.assert_called_with(403)
-            mock_write.assert_called_with(
-                "Access denied: You don't have permission to perform this action"
-            )
-
-    @pytest.mark.asyncio
-    async def test_edit_file_not_found(self):
-        handler = EditViewHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled",
-            side_effect=lambda k, default=True: False if k == "abac_engine" else True,
-        ), patch("os.path.abspath", return_value="/root/missing.txt"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch(
-            "os.path.isfile", return_value=False
-        ), patch.object(
-            handler, "set_status"
-        ) as mock_status, patch.object(
-            handler, "write"
-        ) as mock_write:
-
-            await handler.get("missing.txt")
-            mock_status.assert_called_with(404)
-            mock_write.assert_called_with(
-                "File not found: The requested file may have been moved or deleted"
-            )
-
-    @pytest.mark.asyncio
-    async def test_edit_file_size_oserror(self):
-        handler = EditViewHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled",
-            side_effect=lambda k, default=True: False if k == "abac_engine" else True,
-        ), patch("os.path.abspath", return_value="/root/file.txt"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch(
-            "os.path.isfile", return_value=True
-        ), patch(
-            "os.path.getsize", side_effect=[OSError, 100]
-        ), patch(
-            "aiofiles.open", new_callable=MagicMock
-        ) as mock_open, patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            mock_file = AsyncMock()
-            mock_file.read.return_value = "content"
-            mock_open.return_value.__aenter__.return_value = mock_file
-
-            await handler.get("file.txt")
-            mock_render.assert_called()
-
-    @pytest.mark.asyncio
-    async def test_edit_mmap_read(self):
-        handler = EditViewHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled",
-            side_effect=lambda k, default=True: False if k == "abac_engine" else True,
-        ), patch("os.path.abspath", return_value="/root/large.txt"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch(
-            "os.path.isfile", return_value=True
-        ), patch(
-            "os.path.getsize", return_value=1000000
-        ), patch(
-            "aird.handlers.view_handlers.MMapFileHandler.should_use_mmap",
-            return_value=True,
-        ), patch(
-            "builtins.open", new_callable=MagicMock
-        ), patch(
-            "mmap.mmap", new_callable=MagicMock
-        ) as mock_mmap, patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            mock_mm = MagicMock()
-            mock_mm.__getitem__.return_value = b"content"
-            mock_mm.__enter__.return_value = mock_mm
-            mock_mmap.return_value = mock_mm
-
-            await handler.get("large.txt")
-            mock_render.assert_called()
-            assert mock_render.call_args[1]["full_file_content"] == "content"
-
-    @pytest.mark.asyncio
-    async def test_edit_fallback_read(self):
-        handler = EditViewHandler(self.mock_app, self.mock_request)
-        handler._current_user = {"username": "user"}
-
-        with patch(
-            "aird.handlers.base_handler.is_feature_enabled",
-            side_effect=lambda k, default=True: False if k == "abac_engine" else True,
-        ), patch("os.path.abspath", return_value="/root/file.txt"), patch(
-            "aird.handlers.view_handlers.is_within_root", return_value=True
-        ), patch(
-            "os.path.isfile", return_value=True
-        ), patch(
-            "os.path.getsize", return_value=100
-        ), patch(
-            "aird.handlers.view_handlers.MMapFileHandler.should_use_mmap",
-            return_value=False,
-        ), patch(
-            "aiofiles.open", new_callable=MagicMock
-        ) as mock_open, patch.object(
-            handler, "render"
-        ) as mock_render:
-
-            cm1 = MagicMock()
-            cm1.__aenter__.side_effect = OSError("Read failed")
-
-            mock_file_success = AsyncMock()
-            mock_file_success.read.return_value = "content"
-            cm2 = MagicMock()
-            cm2.__aenter__.return_value = mock_file_success
-
-            mock_open.side_effect = [cm1, cm2]
-
-            await handler.get("file.txt")
-            mock_render.assert_called()
-            assert mock_render.call_args[1]["full_file_content"] == "content"
 
 
 class TestCloudProvidersHandler:
@@ -928,24 +544,6 @@ class TestCloudDownloadHandler:
             mock_write.assert_called()
             mock_header.assert_any_call(
                 "Content-Disposition", 'attachment; filename="provider1-file"'
-            )
-
-
-class TestFourOhFourHandler:
-    def setup_method(self):
-        self.mock_app = MagicMock()
-        self.mock_request = MagicMock()
-        self.mock_app.settings = {"cookie_secret": "test_secret", "services": _default_services()}
-
-    def test_prepare(self):
-        handler = FourOhFourHandler(self.mock_app, self.mock_request)
-        with patch.object(handler, "set_status") as mock_status, patch.object(
-            handler, "render"
-        ) as mock_render:
-            handler.prepare()
-            mock_status.assert_called_with(404)
-            mock_render.assert_called_with(
-                "error.html", status_code=404, error_message="Page not found"
             )
 
 

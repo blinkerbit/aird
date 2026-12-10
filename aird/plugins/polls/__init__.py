@@ -13,7 +13,6 @@ def register_polls(routes: list) -> None:
     from aird.plugins.polls.handlers import (
         PollDetailHandler,
         PollListHandler,
-        PollPageHandler,
         PollShareHandler,
         PollVoteHandler,
     )
@@ -21,7 +20,6 @@ def register_polls(routes: list) -> None:
     pid = r"([^/]+)"
     routes.extend(
         [
-            (r"/polls", PollPageHandler),
             (r"/api/polls", PollListHandler),
             (rf"/api/polls/{pid}", PollDetailHandler),
             (rf"/api/polls/{pid}/vote", PollVoteHandler),

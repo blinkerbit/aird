@@ -14,31 +14,10 @@ from unittest import mock
 import pytest
 
 from aird.db import init_db
-from aird.next import flags, shell
+from aird.next import shell
 from aird.next.core import settings, timers, wiring
 
 fastjsonschema = pytest.importorskip("fastjsonschema")
-
-SECTIONS = [
-    {"id": "mail", "plugin": "mail", "staging": False, "routes": ["/mail", "/mail/:id*"], "nav": "/mail"},
-    {"id": "files", "plugin": None, "staging": False, "routes": ["/files/*"], "nav": "/files/"},
-    {"id": "devkit", "plugin": None, "staging": True, "routes": ["/dev/kit"], "nav": None},
-]
-
-
-@pytest.fixture
-def build(tmp_path):
-    manifest = {
-        "build": "b1",
-        "entries": {"app": {"js": "app.js", "preload": []}},
-        "sections": SECTIONS,
-        "files": [],
-    }
-    path = tmp_path / "manifest.json"
-    path.write_text(json.dumps(manifest))
-    shell.use_manifest(path)
-    yield shell.current_build()
-    shell.use_manifest(None)
 
 
 @pytest.fixture
@@ -47,7 +26,6 @@ def db(monkeypatch):
 
     conn = sqlite3.connect(":memory:")
     init_db(conn)
-    shell.ensure_schema(conn)
     settings.ensure_schema(conn)
     timers.ensure_schema(conn)
     for name, active in (("ana", 1), ("ben", 1), ("cy", 0)):
@@ -67,32 +45,15 @@ def validate(name: str, value: object) -> None:
     fastjsonschema.compile(contracts.definition(name))(value)
 
 
-# --------------------------------------------------------------------- people_on
+# --------------------------------------------------------------------- mail_wanted
 
 
-def test_people_on_follows_switches_plugins_and_active_accounts(build, db):
+def test_the_mail_bridge_serves_active_people_the_mail_plugin_is_on_for(db):
     no_mail_for_ben = lambda plugin, name, conn: not (plugin == "mail" and name == "ben")  # noqa: E731
-    with mock.patch.object(flags, "enabled", lambda name: True), mock.patch.object(shell, "plugin_on", no_mail_for_ben):
-        assert shell.people_on(db, "mail") == []  # default is the old UI and nobody chose
-
-        for name in ("ana", "ben", "cy"):
-            shell.set_own_choice(db, name, "mail", 1, by=name)
-        assert shell.people_on(db, "mail") == ["ana"]  # ben lacks the plugin, cy is inactive
-
-        shell.set_policy(db, "files", default=1, opt_in=True, by="admin")
-        shell.set_own_choice(db, "ben", "files", 0, by="ben")
-        on = shell.people_on(db, "files")
-        assert "ana" in on and "ben" not in on and "cy" not in on
-
-        assert shell.people_on(db, "calendar") == []  # not in this build
-        assert shell.people_on(db, "devkit") == []  # staging-only section outside staging
-        assert shell.people_on(None, "mail") == []
-
-
-def test_people_on_is_empty_while_next_shell_is_off(build, db):
-    shell.set_own_choice(db, "ana", "mail", 1, by="ana")
-    with mock.patch.object(flags, "enabled", lambda name: False), mock.patch.object(shell, "plugin_on", lambda *a: True):
-        assert shell.people_on(db, "mail") == []
+    with mock.patch.object(shell, "plugin_on", no_mail_for_ben):
+        assert wiring.mail_wanted() == ["ana"]  # ben lacks the plugin, cy is inactive
+    with mock.patch.object(shell, "plugin_on", lambda *a: True):
+        assert wiring.mail_wanted() == ["ana", "ben"]
 
 
 # --------------------------------------------------------------------- mail prefs

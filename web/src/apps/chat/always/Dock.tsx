@@ -1,6 +1,6 @@
 // Chat beside any page (the old dock): a button that opens the side panel with
-// the conversation list, then a conversation with its composer. Wide screens,
-// pages other than /chat, and only when the new chat is switched on.
+// the conversation list, then a conversation with its composer. Wide screens
+// and pages other than /chat, once the app knows who is signed in.
 import { useSignal } from '@preact/signals';
 import type { ComponentType } from 'preact';
 import { useEffect } from 'preact/hooks';
@@ -46,7 +46,7 @@ export function Dock() {
   const who = useMe();
   const { path } = useLocation();
   const wide = useWide();
-  const show = who?.uiNext['chat'] === 1 && wide && !(path === '/chat' || path.startsWith('/chat/'));
+  const show = who !== null && wide && !(path === '/chat' || path.startsWith('/chat/'));
   useEffect(() => {
     dockOpener.value = show
       ? (convId: string) => {

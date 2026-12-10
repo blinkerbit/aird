@@ -170,7 +170,7 @@ class TimersApiTest(tornado.testing.AsyncHTTPTestCase):
 
     def setUp(self):
         super().setUp()
-        self.flags_on = {flags.NEXT_TIMERS, flags.NEXT_SHELL, flags.MAIL_CLIENT, "mail"}
+        self.flags_on = {flags.NEXT_TIMERS, flags.MAIL_CLIENT, "mail"}
 
         def check(payload):
             if not isinstance(payload, dict) or "emailIds" not in payload:

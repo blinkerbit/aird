@@ -328,18 +328,6 @@ def _gl_call(handler: BaseHandler, fn, *args, **kwargs):
         return None
 
 
-class GitlabPageHandler(BaseHandler):
-    @tornado.web.authenticated
-    @require_db
-    def get(self):
-        if not _require_gitlab(self):
-            return
-        path = (self.get_argument("path", "") or "").replace("\\", "/").strip("/")
-        if ".." in path.split("/"):
-            path = ""
-        self.render("gitlab.html", initial_path=path)
-
-
 class GitlabStatusHandler(BaseHandler):
     @tornado.web.authenticated
     @require_db

@@ -150,36 +150,6 @@ async def directory_people(
     return {"state": "unavailable", "people": {}, "fetched_at": None}
 
 
-def _age(seconds: float) -> str:
-    minutes = int(max(0.0, seconds) // 60)
-    if minutes < 1:
-        return "less than a minute ago"
-    if minutes < 60:
-        return "1 minute ago" if minutes == 1 else f"{minutes} minutes ago"
-    hours = minutes // 60
-    return "1 hour ago" if hours == 1 else f"{hours} hours ago"
-
-
-def directory_note(directory: dict, *, now: float | None = None) -> dict | None:
-    """What the page says above the table when Authentik did not answer."""
-    state = (directory or {}).get("state")
-    if state == "stale":
-        at = float(directory.get("fetched_at") or 0.0)
-        moment = time.time() if now is None else now
-        return {
-            "state": "stale",
-            "text": "Authentik did not answer in time, so Name and Email are from "
-            + _age(moment - at)
-            + ".",
-        }
-    if state == "unavailable":
-        return {
-            "state": "unavailable",
-            "text": "Authentik did not answer in time, so Name and Email are not shown.",
-        }
-    return None
-
-
 def _mailboxes(conn) -> dict[str, str]:
     from aird.mail import store
 

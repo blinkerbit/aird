@@ -16,7 +16,6 @@ from aird.handlers.api_handlers import (
     ShareDetailsAPIHandler,
     ShareDetailsByIdAPIHandler,
     ShareListAPIHandler,
-    SuperSearchHandler,
     SuperSearchWebSocketHandler,
     UserSearchAPIHandler,
 )
@@ -188,26 +187,6 @@ class TestFileListAPIHandler:
             handler.get("path")
             handler.set_status.assert_called_with(500)
             handler.write.assert_called_with("Internal server error")
-
-
-class TestSuperSearchHandler:
-    def test_get_renders_when_enabled(self):
-        handler = make_request_handler(SuperSearchHandler)
-        handler.get_argument = MagicMock(return_value="//nested//")
-        with patch("aird.handlers.base_handler.is_feature_enabled", return_value=True):
-            handler.get()
-            handler.render.assert_called()
-            assert handler.render.call_args[1]["current_path"] == "nested"
-
-    def test_get_feature_disabled(self):
-        handler = make_request_handler(SuperSearchHandler)
-        handler.set_status = MagicMock()
-        with patch("aird.handlers.base_handler.is_feature_enabled", return_value=False):
-            handler.get()
-            handler.set_status.assert_called_with(403)
-            handler.write.assert_called_with(
-                "Feature disabled: Super Search is currently disabled by administrator"
-            )
 
 
 class TestSuperSearchWebSocketHandler:
@@ -695,15 +674,6 @@ class TestFeatureFlagSocketHandlerExtra:
         ) as mock_origin:
             assert handler.check_origin("https://example.com") is True
         mock_origin.assert_called_once()
-
-
-class TestSuperSearchHandlerExtra:
-    def test_get_strips_empty_path_to_blank(self):
-        handler = make_request_handler(SuperSearchHandler)
-        handler.get_argument = MagicMock(return_value="")
-        with patch("aird.handlers.base_handler.is_feature_enabled", return_value=True):
-            handler.get()
-        assert handler.render.call_args[1]["current_path"] == ""
 
 
 class TestFileListAPIHandlerExtra:

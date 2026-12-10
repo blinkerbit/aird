@@ -36,7 +36,7 @@ function zone(): string {
 
 export function NotificationsPage() {
   const who = useMe();
-  const mail = who?.plugins['mail'] !== false && who?.uiNext['mail'] === 1;
+  const mail = who !== null && who.plugins['mail'] !== false;
   return (
     <>
       <DeviceGroup />

@@ -1,6 +1,5 @@
 // The GitLab page in the rebuilt web app, against this checkout's staging kit,
-// as adam (an admin) with the new GitLab page switched on. Staging talks to no
-// GitLab, so this stays on what needs none: the deep link Files uses, the
+// as adam (an admin). Staging talks to no GitLab, so this stays on what needs none: the deep link Files uses, the
 // "link this folder" and "add a token" states, the link form's checks, saving
 // a link, a folder inside following it, removing it, and the phone layout.
 //
@@ -23,20 +22,14 @@ const NO_TOKEN = 'No GitLab token: tickets, CI, merge requests and the board nee
 
 /** The folder this test made, removed with its link afterwards. */
 let made: string | null = null;
-/** Whether adam's switch was set here, to put back afterwards. */
-let switched = false;
 
-/** Skip unless GitLab is on for adam; then give him the new GitLab page. */
-async function newGitlabForAdam(request: APIRequestContext): Promise<void> {
+/** Skip unless GitLab is on for adam. */
+async function gitlabForAdam(request: APIRequestContext): Promise<void> {
   await signInRequest(request, 'adam');
   const me = await request.get('/api/me', { headers: JSON_ONLY });
   expect(me.ok(), `GET /api/me: HTTP ${me.status()}`).toBe(true);
   const plugins = ((await me.json()) as { plugins?: Record<string, boolean> }).plugins ?? {};
   test.skip(plugins['gitlab'] !== true, 'GitLab is off for adam here (seed the kit with AIRD_STAGING_FLAGS=gitlab_integration=1)');
-  const response = await request.put('/api/ui-next/gitlab/people/adam', { data: { mode: 1 }, headers: { 'X-XSRFToken': await xsrfToken(request) } });
-  test.skip(response.status() === 404, "GitLab isn't in this checkout's web build (npm run web:build)");
-  expect(response.ok(), `turning the new GitLab page on for adam: HTTP ${response.status()}`).toBe(true);
-  switched = true;
 }
 
 async function makeFolder(request: APIRequestContext, parent: string, name: string): Promise<void> {
@@ -60,22 +53,16 @@ function gitlabUrl(path: string): string {
 }
 
 test.afterEach(async ({ request }) => {
-  if (!made && !switched) return;
+  if (!made) return;
   const headers = { ...JSON_ONLY, 'X-XSRFToken': await xsrfToken(request) };
-  if (made) {
-    const folder = made;
-    made = null;
-    await request.delete(`/api/gitlab/bindings?path=${encodeURIComponent(folder)}`, { headers });
-    await request.post('/delete', { form: { path: folder, recursive: '1' }, headers });
-  }
-  if (switched) {
-    switched = false;
-    await request.put('/api/ui-next/gitlab/people/adam', { data: { mode: null }, headers });
-  }
+  const folder = made;
+  made = null;
+  await request.delete(`/api/gitlab/bindings?path=${encodeURIComponent(folder)}`, { headers });
+  await request.post('/delete', { form: { path: folder, recursive: '1' }, headers });
 });
 
 test('a folder from unlinked to linked and back: deep link, link form, inherited link, remove', async ({ page, request }) => {
-  await newGitlabForAdam(request);
+  await gitlabForAdam(request);
   const folder = `E2E GitLab ${Date.now().toString(36)}`;
   const inside = `${folder}/app`;
   await makeFolder(request, '', folder);
