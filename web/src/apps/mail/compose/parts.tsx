@@ -13,9 +13,9 @@ import { Avatar } from '@kit/avatar';
 import { TextArea } from '@kit/field';
 import { cx } from '@kit/cx';
 import { t } from '@shell';
+import { fileIcon, formatSize } from '@lib/files';
 import type { MailAccount } from '../data/accounts';
 import type { Identity } from '../data/types';
-import { formatSize, fileIcon } from '../reader/attachments-data';
 import { repliersOf } from '../state/presence';
 import type { ComposeTarget } from '../state/compose-route';
 import { composeStyle, writing, type Signature } from './body';
@@ -301,16 +301,5 @@ export function MentionMenu({ mention, onPick, onHover, onClose }: Readonly<{ me
         ))}
       </ul>
     </Popover>
-  );
-}
-
-/** "Drop files to attach", over the composer while files are dragged onto it. */
-export function DropHint({ shown }: Readonly<{ shown: boolean }>) {
-  if (!shown) return null;
-  return (
-    <div class="mail-composer-drop" aria-hidden="true">
-      <Icon name="paperclip" size={24} />
-      <span>{t('mail.compose.dropFiles')}</span>
-    </div>
   );
 }

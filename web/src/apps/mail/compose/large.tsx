@@ -12,8 +12,8 @@ import { Icon } from '@kit/icons';
 import { formatInstant } from '@lib/time';
 import { getSetting, t } from '@shell';
 import type { MailFileSaved } from '@contracts/wire.generated';
+import { fileIcon, formatSize } from '@lib/files';
 import { escapeHtml } from '../data/bodies';
-import { fileIcon, formatSize } from '../reader/attachments-data';
 
 export interface ShareOptions {
   /** Days the link works; null: until it's taken down in Files. */

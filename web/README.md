@@ -86,7 +86,8 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
    the golden tests recorded from `main` must keep passing.
 8. **Browser storage names change only with a ledger entry** (people's keys and
    unsent edits live there, so a renamed or dropped key loses them; write the loss
-   in `docs/cutover-ledger.md` first, or migrate the data). The names in use:
+   in your area's `docs/cutover-ledger/<area>.md` first, or migrate the data). The
+   names in use:
    IndexedDB `aird-chat-e2e`, `aird-enhanced-media`, `aird-list-blocks`,
    `aird-onedrive-fe`, `aird-transfer`; localStorage `aird.chat.*`, `aird.call.*`,
    `aird.gitlab.token.<host>`, `aird.gitlab.bridge`, `aird.onedriveFe.*`,
@@ -238,6 +239,24 @@ command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
   and on pages from older builds, so keep a way to run the job on the page. Put
   the job's code under `workers/` too: the page may import it, the worker may
   import nothing that needs the page.
+- `SettingsFrame`, `SettingsGroup` and the rows bound to a setting
+  (`SwitchSetting`, `ChoiceSetting`, `NumberChoiceSetting`, `NumberSetting`,
+  `SavedNote`, `saveSetting`, `markSaved()` for forms that post to their own
+  API): every settings screen (Mail's, Profile's, Admin's) looks and works the
+  same, the page list beside the page, or a list then a page on phones.
+- `useUserTags(ids)` and `<UserTagField tags={…} />`: a person's own tags on
+  anything (files, lists, meetings); `tags.send` says whether to save them
+  (never when they couldn't be read and nothing changed), `tags.ids()` makes
+  the new ones first.
+- `pickFiles({…})` and `pickFolder({…})`: pick in Files from anywhere (attach,
+  share, save to). They open where the last pick was made; `confirm` runs with
+  the dialog still open.
+- From the kit: `openDialog(slot => …)` (`@kit/dialog`) shows a dialog of your
+  own and waits for its answer; `useFileDrop`, `readDrop`, `chooseFiles` and
+  `DropHint` (`@kit/drop`) take files dragged in or chosen, dropped folders
+  read all the way down with each file's path kept.
+- From `@lib/files`: `formatSize`, `fileIcon` (by MIME type, else extension),
+  `joinPath`, `parentPath`, `encodePath`.
 
 ## Ownership and branches
 

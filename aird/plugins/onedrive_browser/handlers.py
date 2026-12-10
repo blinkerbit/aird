@@ -37,6 +37,10 @@ class OneDriveBrowserConfigHandler(BaseHandler):
 
 
 class OneDriveBrowserCallbackHandler(BaseHandler):
+    def shell_eligible(self) -> bool:
+        """OneDrive's sign-in comes back here: never the new web app's page."""
+        return False
+
     @tornado.web.authenticated
     @require_db
     def get(self):

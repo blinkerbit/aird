@@ -18,8 +18,10 @@ import { Spinner } from '@kit/states';
 import { toast } from '@kit/toast';
 import { cx } from '@kit/cx';
 import { useBreakpoint } from '@kit/layout';
+import { DropHint } from '@kit/drop';
 import { formatInstant } from '@lib/time';
-import { getSetting, t, useMe } from '@shell';
+import { getSetting, pickFiles, t, useMe } from '@shell';
+import { formatSize } from '@lib/files';
 import { gatewayLimits, useSession, type MailAccount } from '../data/accounts';
 import { escapeHtml, htmlToText } from '../data/bodies';
 import { identitiesByAccount, myAddresses, useIdentities } from '../data/identities';
@@ -29,7 +31,6 @@ import { FolderPicker } from '../pickers/FolderPicker';
 import { ask } from '../pickers/host';
 import { TagPicker } from '../pickers/TagPicker';
 import { WhenPicker } from '../pickers/WhenPicker';
-import { formatSize } from '../reader/attachments-data';
 import { deliveredTo } from '../reader/headers';
 import { draftValue, readCompose, type ComposeMode, type ComposeTarget } from '../state/compose-route';
 import { announceReply } from '../state/presence';
@@ -38,7 +39,7 @@ import { minimise, openComposer, openDraft, popOut, soloOutcome, unminimise, win
 import { assembleBody, signatureOf, textToParagraphs, writing, type FooterFields, type InlineImage, type Signature } from './body';
 import { cannotSend, confirmAll, sendBlocker, sendQuestions } from './checks';
 import type { MailEditor } from './editor';
-import { FilesPicker, attachFromFiles, type PickedFile } from './FilesPicker';
+import { attachFromFiles, splitPicked, type FromFiles } from './from-files';
 import {
   REPLYING,
   asRecipient,
@@ -64,7 +65,7 @@ import { CodesDialog, LargeDialog, largeLimit, linkHtml, linkText, saveToFiles, 
 import { laterMenu, optionsMenu, type Awake } from './menus';
 import { addressedIdentity, cleanTag, formatRecipient, withPlusTag, type Draft, type Recipient } from './model';
 import { newMessageId, queueSend } from './outbox';
-import { BodyEditor, CcToggles, ComposerHead, DropHint, FormatBar, FromField, MentionMenu, OthersReplying, QuoteBox, SignaturePreview, UploadList, type MentionState, type SaveState } from './parts';
+import { BodyEditor, CcToggles, ComposerHead, FormatBar, FromField, MentionMenu, OthersReplying, QuoteBox, SignaturePreview, UploadList, type MentionState, type SaveState } from './parts';
 import { prepare, type Initial, type Priority, type Upload } from './prepare';
 import { Recipients, freshRecipients, suggestPeople, type RecipientField, type Suggestion } from './Recipients';
 import { RedirectForm } from './Redirect';
@@ -292,7 +293,6 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
   const [tags, setTags] = useState<Readonly<Record<string, true>>>({});
   const [saved, setSaved] = useState<SaveState>('idle');
   const [sending, setSending] = useState(false);
-  const [filesOpen, setFilesOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [mention, setMention] = useState<MentionState | null>(null);
   const editorHost = useRef<HTMLDivElement>(null);
@@ -508,8 +508,23 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
     }
   }
 
+  /** Attach from Files: what fits is attached, big files go to bigFromFiles. */
+  async function attachFromFilesPicked(): Promise<void> {
+    await pickFiles({
+      title: t('mail.files.title'),
+      confirmLabel: (count) => t('mail.files.attach', { count }),
+      note: (file) => (file.size >= largeLimit() ? t('mail.files.asLink') : null),
+      confirm: async (files) => {
+        const { attach, link } = splitPicked(files, attachRoom(), largeLimit());
+        const parts = await attachFromFiles(account, attach);
+        if (parts.length) addAttached(parts);
+        if (link.length) void bigFromFiles(link);
+      },
+    });
+  }
+
   /** Files picked in Files that are big: shared where they are, or attached anyway. */
-  async function bigFromFiles(files: readonly PickedFile[]): Promise<void> {
+  async function bigFromFiles(files: readonly FromFiles[]): Promise<void> {
     const total = files.reduce((sum, file) => sum + file.size, 0);
     const canAttach = total <= attachRoom() && files.every((file) => file.size <= uploadLimit());
     const choice = await ask<LargeChoice>((done) => <LargeDialog files={files} canAttach={canAttach} onDone={done} />);
@@ -1040,14 +1055,13 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
           }}
         />
         <IconButton icon="paperclip" label={t('mail.compose.attach')} onClick={() => fileInput.current?.click()} />
-        <IconButton icon="hard-drive" label={t('mail.compose.attachFromFiles')} onClick={() => setFilesOpen(true)} />
+        <IconButton icon="hard-drive" label={t('mail.compose.attachFromFiles')} onClick={() => void attachFromFilesPicked()} />
         <MenuButton icon="more-vertical" label={t('mail.compose.options')} entries={options} />
         <span class="flex-1" />
         <IconButton icon="trash" label={t('mail.compose.discard')} onClick={() => void discard()} />
       </footer>
-      <FilesPicker open={filesOpen} account={account} room={attachRoom()} linkFrom={largeLimit()} onClose={() => setFilesOpen(false)} onAttached={addAttached} onLinks={(files) => void bigFromFiles(files)} />
       <MentionMenu mention={mention} onPick={pickMention} onHover={(index) => mention && setMention({ ...mention, active: index })} onClose={() => setMention(null)} />
-      <DropHint shown={dropping} />
+      <DropHint shown={dropping} label={t('mail.compose.dropFiles')} icon="paperclip" />
     </section>
   );
 }

@@ -10,11 +10,11 @@ import { promptDialog } from '@kit/dialog';
 import { Icon } from '@kit/icons';
 import { MenuButton, type MenuEntry } from '@kit/menu';
 import { toast } from '@kit/toast';
-import { navigate, t } from '@shell';
+import { navigate, pickFolder, t } from '@shell';
+import { fileIcon, formatSize } from '@lib/files';
 import type { EmailBodyPart } from '../data/types';
-import { downloadAll, downloadUrl, fileIcon, formatSize, saveToFiles, startDownload } from './attachments-data';
+import { downloadAll, downloadUrl, saveToFiles, startDownload } from './attachments-data';
 import { previewKind, PreviewDialog, type PreviewTarget } from './preview';
-import { pickFilesFolder } from './FilesFolder';
 
 /** Pictures small enough to show as a thumbnail, and how many tiles get one. */
 const THUMB_MAX = 5_000_000;
@@ -84,7 +84,7 @@ function tileMenu({ account, part, name, onPreview, onRename }: TileProps, targe
       label: t('mail.attachment.saveToFolder'),
       icon: 'folder-input',
       run: async () => {
-        const folder = await pickFilesFolder(name);
+        const folder = await pickFolder({ title: t('mail.attachment.saveToFolderTitle', { name }), confirmLabel: t('mail.attachment.saveHere') });
         if (folder !== null) savedToast((await saveToFiles(account, part, folder, name)).path);
       },
     },
