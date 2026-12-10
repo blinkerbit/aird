@@ -5,14 +5,17 @@ import { chatApi } from './api';
 import {
   activeId,
   applyFrame,
+  catchUp,
   collabTick,
   conversationName,
   conversations,
+  loadOlder,
   MAX_MESSAGES,
   me,
   mergeMessages,
   openThread,
   presence,
+  refreshLatest,
   thread,
   typingNames,
 } from './store';
@@ -71,6 +74,68 @@ describe('chat store', () => {
     await openThread(broken);
     expect(thread(broken).status.value).toBe('error');
     expect(thread(broken).error.value).toBe('offline');
+  });
+
+  it('catches up page by page after a long gap, from the newest message it has', async () => {
+    const id = fresh();
+    await ready(id, [msg('m01', id, 'ben')]);
+    const at = (i: number): string => new Date(Date.UTC(2026, 11, 1, 11, 0, 0) + i * 1000).toISOString();
+    const first = Array.from({ length: 100 }, (_unused, i) => msg(`n${String(i).padStart(3, '0')}`, id, 'ben', { created_at: at(i) }));
+    const second = [101, 102, 103].map((i) => msg(`n${i}`, id, 'ben', { created_at: at(i) }));
+    vi.mocked(chatApi.messages)
+      .mockResolvedValueOnce({ messages: first, pins: [], receipts: [] })
+      .mockResolvedValueOnce({ messages: second, pins: [], receipts: [] });
+    await catchUp(id);
+    expect(vi.mocked(chatApi.messages).mock.calls.slice(-2).map((call) => call[1])).toEqual([
+      { after_id: 'm01', limit: 100 },
+      { after_id: 'n099', limit: 100 },
+    ]);
+    expect(thread(id).messages.value).toHaveLength(104);
+  });
+
+  it('loads older pages before the oldest shown, also past the newest 500, until there are no more', async () => {
+    const id = fresh();
+    const at = (i: number): string => new Date(Date.UTC(2026, 10, 1) + i * 1000).toISOString();
+    const page = (from: number, count: number) => Array.from({ length: count }, (_unused, k) => msg(`o${String(from + k).padStart(4, '0')}`, id, 'ben', { created_at: at(from + k) }));
+    const t = thread(id);
+    t.messages.value = page(1000, MAX_MESSAGES);
+    t.hasOlder.value = true;
+    t.status.value = 'ready';
+    vi.mocked(chatApi.messages).mockResolvedValueOnce({ messages: page(950, 50), pins: [], receipts: [] });
+    await loadOlder(id);
+    expect(vi.mocked(chatApi.messages).mock.calls.slice(-1)[0]?.[1]).toEqual({ before_id: 'o1000', limit: 50 });
+    expect(t.messages.value).toHaveLength(MAX_MESSAGES + 50);
+    expect(t.messages.value[0]?.id).toBe('o0950');
+    expect(t.hasOlder.value).toBe(true);
+    vi.mocked(chatApi.messages).mockResolvedValueOnce({ messages: page(940, 10), pins: [], receipts: [] });
+    await loadOlder(id);
+    expect(t.messages.value).toHaveLength(MAX_MESSAGES + 60);
+    expect(t.hasOlder.value).toBe(false);
+    conversations.value = [conv(id)];
+    applyFrame({ type: 'chat_message', conversation_id: id, message: msg('o9999', id, 'ben', { created_at: at(9999) }) });
+    expect(t.messages.value).toHaveLength(MAX_MESSAGES + 61);
+  });
+
+  it("takes a group's new name and photo as they change", async () => {
+    vi.useFakeTimers();
+    const renamed = conv('g9', { kind: 'group', title: 'Q4 planning', avatar_url: '/api/chat/conversations/g9/avatar?v=2' });
+    vi.mocked(chatApi.conversations).mockResolvedValue({ conversations: [renamed] });
+    conversations.value = [conv('g9', { kind: 'group', title: 'Q3 planning' })];
+    applyFrame({ type: 'chat_group', conversation_id: 'g9', title: 'Q4 planning', avatar_url: '/api/chat/conversations/g9/avatar?v=2' });
+    expect(conversations.value[0]).toMatchObject({ title: 'Q4 planning', avatar_url: '/api/chat/conversations/g9/avatar?v=2' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(chatApi.conversations).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops messages the server no longer has when it re-reads the newest page, and takes edits', async () => {
+    const id = fresh();
+    await ready(id, [msg('m01', id, 'ben'), msg('m02', id, 'ben'), msg('m03', id, 'ben')]);
+    vi.mocked(chatApi.messages).mockResolvedValueOnce({ messages: [msg('m01', id, 'ben'), msg('m03', id, 'ben', { body: 'edited' })], pins: [], receipts: [] });
+    await refreshLatest(id);
+    expect(thread(id).messages.value.map((m) => [m.id, m.body])).toEqual([
+      ['m01', 'body m01'],
+      ['m03', 'edited'],
+    ]);
   });
 
   it('adds a live message, moves the conversation up and counts it unread', async () => {

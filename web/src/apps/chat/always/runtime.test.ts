@@ -25,12 +25,18 @@ vi.mock('@lib/legacy/chat/socket', () => ({
   }),
 }));
 vi.mock('@lib/legacy/chat/e2e', () => ({ initE2E: vi.fn(() => Promise.resolve()), isEnvelope: () => false }));
-vi.mock('@lib/legacy/chat/calls', () => ({ callsEnabled: () => false, callsLoaded: () => true, initCallsEngine: vi.fn() }));
+const calls = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@lib/legacy/chat/calls', () => ({ callsEnabled: () => calls.enabled, callsLoaded: () => true, initCallsEngine: vi.fn(() => Promise.resolve()) }));
 vi.mock('../ui/secure-state', () => ({ bootSecureIfRooms: vi.fn() }));
 vi.mock('../data/api', () => ({ chatApi: { unread: vi.fn(), callRing: vi.fn() } }));
 vi.mock('@shell', async (original) => ({ ...(await original<Record<string, unknown>>()), setBadge: vi.fn(), navigate: vi.fn() }));
 
-const { startAlways, viewing } = await import('./runtime');
+const { callsContext, keepViewingFresh, startAlways, viewing } = await import('./runtime');
+const { mountCallChat, releaseCallChat } = await import('./call-chat');
+
+interface RingWindow {
+  __AIRD_SHOW_CALL__?: (payload: Record<string, unknown>) => void;
+}
 
 interface AndroidWindow {
   AndroidHost?: { onIncomingCall: ReturnType<typeof vi.fn>; onCallEnded: ReturnType<typeof vi.fn> };
@@ -57,6 +63,13 @@ describe('chat on every page', () => {
     Object.defineProperty(navigator, 'userAgent', { value: agent, configurable: true });
   });
 
+  it('gives the call engine the in-call chat on every page, not only /chat', () => {
+    const context = callsContext();
+    expect(context.mountCallChat).toBe(mountCallChat);
+    expect(context.releaseCallChat).toBe(releaseCallChat);
+    expect(context.me).toBe('ana');
+  });
+
   it('shows the unread count on the nav badge', async () => {
     await vi.waitFor(() => expect(setBadge).toHaveBeenCalledWith('chat', 3));
     listener?.({ type: 'chat_notify', unread_total: 120, conversation_id: 'c9', sender: 'ben', preview: 'hi' });
@@ -73,6 +86,49 @@ describe('chat on every page', () => {
     listener?.({ type: 'chat_notify', conversation_id: 'c1', sender: 'ben', preview: 'again' });
     expect(toasts.value).toHaveLength(0);
     globalThis.history.replaceState(null, '', '/');
+  });
+
+  it('tells the service worker every 800 ms which chat is on screen, so it skips pushes for that chat', () => {
+    stop();
+    vi.useFakeTimers();
+    const posted: Record<string, unknown>[] = [];
+    const sw = { controller: { postMessage: (m: Record<string, unknown>) => posted.push(m) }, addEventListener: () => undefined, removeEventListener: () => undefined, ready: new Promise(() => undefined) };
+    Object.defineProperty(navigator, 'serviceWorker', { value: sw, configurable: true });
+    try {
+      stop = startAlways('ana');
+      globalThis.history.replaceState(null, '', '/chat?c=c1');
+      activeId.value = 'c1';
+      keepViewingFresh();
+      vi.advanceTimersByTime(1700);
+      const viewed = posted.filter((m) => m['type'] === 'aird-viewing-chat').map((m) => m['conversation_id']);
+      expect(viewed.filter((id) => id === 'c1').length).toBeGreaterThanOrEqual(3);
+      activeId.value = '';
+      vi.advanceTimersByTime(900);
+      expect(posted.slice(-1)[0]).toEqual({ type: 'aird-viewing-chat', conversation_id: '' });
+      const count = posted.length;
+      vi.advanceTimersByTime(4000);
+      expect(posted).toHaveLength(count);
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+      globalThis.history.replaceState(null, '', '/');
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks the server for a call that is still ringing after a reload, and shows it', async () => {
+    stop();
+    calls.enabled = true;
+    const show = vi.fn();
+    (globalThis as RingWindow).__AIRD_SHOW_CALL__ = show;
+    vi.mocked(chatApi.callRing).mockResolvedValue({ ring: { type: 'call_invite', conversation_id: 'c5', call_id: 'k5', from: 'ben', mode: 'audio' }, missed: null });
+    try {
+      stop = startAlways('ana');
+      await vi.waitFor(() => expect(show).toHaveBeenCalledWith(expect.objectContaining({ type: 'call_invite', conversation_id: 'c5', call_id: 'k5', from: 'ben' })));
+    } finally {
+      calls.enabled = false;
+      Reflect.deleteProperty(globalThis, '__AIRD_SHOW_CALL__');
+    }
   });
 
   it('tells the Android app about calls through window events', () => {

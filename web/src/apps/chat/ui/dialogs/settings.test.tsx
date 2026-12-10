@@ -247,6 +247,15 @@ describe('direct chat details', () => {
     expect(current('d-ben')).toBeUndefined();
   });
 
+  it('opens the profile photo large', async () => {
+    act(() => {
+      void openConversationSettings('d-ben');
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'View profile photo' }));
+    expect(await screen.findByRole('img', { name: 'BEN' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'BEN' }).getAttribute('src')).toBe('/api/avatar/ben');
+  });
+
   it('says so when the conversation is gone', async () => {
     act(() => {
       void openConversationSettings('nope');

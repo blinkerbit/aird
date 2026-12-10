@@ -255,7 +255,14 @@ function DirectSettings({ c, onGone }: Readonly<{ c: Conversation; onGone: () =>
   return (
     <div class="chat-settings">
       <section class="chat-settings-identity" aria-label={t('chat.dialog.personInfo')}>
-        <Avatar person={personOf(c.peer_username, name)} size={72} label="" presence={state} />
+        <button
+          type="button"
+          class="chat-settings-avatar"
+          aria-label={t('chat.dialog.viewProfilePhoto')}
+          onClick={() => openImageViewer([{ url: `/api/avatar/${encodeURIComponent(c.peer_username)}`, name }], 0)}
+        >
+          <Avatar person={personOf(c.peer_username, name)} size={72} label="" presence={state} />
+        </button>
         <div class="chat-settings-who">
           <p class="chat-settings-title">{name}</p>
           <p class="text-sm text-fg-muted">@{c.peer_username}</p>
