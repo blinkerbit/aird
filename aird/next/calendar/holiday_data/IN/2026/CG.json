@@ -1,0 +1,574 @@
+{
+ "country": "IN",
+ "region": "CG",
+ "year": 2026,
+ "sources": [
+  {
+   "title": "अधिसूचनाएँ: वर्ष 2026 के लिए सार्वजनिक अवकाश (परक्राम्य लिखित अधिनियम, 1881 की धारा 25) तथा सामान्य एवं ऐच्छिक अवकाश - Chhattisgarh Rajpatra (Asadharan) No. 845, 6 November 2025, pp. 1689-1690(4), with the GAD covering letter of 07 November 2025",
+   "issuer": "General Administration Department (सामान्य प्रशासन विभाग), Government of Chhattisgarh",
+   "reference": "क्र. GENS-1001/86/2025-GAD-5 dated 6 November 2025",
+   "url": "https://gad.cg.gov.in/statecirculars/Criculars/Scan-file-2000-2002/year2025/202500403_001.pdf"
+  },
+  {
+   "title": "अधिसूचना: 'दीपावली का दूसरा दिन (गोवर्धन पूजा)' पर्व के अवसर पर दिनांक 09 नवम्बर, 2026 (सोमवार) को सार्वजनिक/सामान्य अवकाश घोषित",
+   "issuer": "General Administration Department (सामान्य प्रशासन विभाग), Government of Chhattisgarh",
+   "reference": "क्रमांक GENS-2101/3340/2026-GAD-5 dated 26 October 2026",
+   "url": "https://gad.cg.gov.in/statecirculars/Criculars/Scan-file-2000-2002/year2026/202600480_001.pdf"
+  },
+  {
+   "title": "अधिसूचना: दिनांक 28 अगस्त, 2026 (शुक्रवार) रक्षाबंधन पर्व पर सम्पूर्ण छत्तीसगढ़ में कोषालय एवं बैंकों हेतु सार्वजनिक अवकाश; सामान्य अवकाश यथावत (no change to the offices' list)",
+   "issuer": "General Administration Department (सामान्य प्रशासन विभाग), Government of Chhattisgarh",
+   "reference": "क्र० GENS-1001/122/2026-GAD-5 dated 17 August 2026",
+   "url": "https://gad.cg.gov.in/statecirculars/Criculars/Scan-file-2000-2002/year2026/202600331_001.pdf"
+  }
+ ],
+ "notes": [
+  "The notifications are in Hindi only: 'name' is the usual English name and 'local_name' the name as printed; 'printed' and 'weekday' are as printed (the tables print day and month without the year).",
+  "State = (अ) सामान्य अवकाश, the general holidays for all State Government offices and institutions, plus the festivals its note (2) lists as not declared separately because they fall on a Sunday. Optional = (ब) ऐच्छिक अवकाश; each employee may take only 3 of them.",
+  "The optional holidays that the note under (ब) lists as falling on a Sunday ('not included in the optional list') are included as optional with weekday रविवार, for completeness; drop them if only working-day optional holidays are wanted.",
+  "The separate सार्वजनिक अवकाश schedule under section 25 of the Negotiable Instruments Act, 1881 (for treasuries/sub-treasuries and banks) is the same notification number; every one of its days is also in the general list except 'बैंकों की वार्षिक लेखाबंदी' (01 April), which the schedule says is for banks and treasuries only and is left out.",
+  "Rows naming several occasions separated by '/' are one holiday each in the list and are kept as one entry.",
+  "Left out: district-level स्थानीय अवकाश (local holidays fixed by Collectors) and polling-day closures; none of these is part of the state lists.",
+  "The GAD circulars page (gad.cg.gov.in) lists every holiday notification used here; the Chhattisgarh e-Gazette site (egazette.cg.nic.in) could not be reached from here, so an amendment published only there would have been missed.",
+  "Amended per GENS-2101/3340/2026-GAD-5 (26 October 2026): 'दीपावली का दूसरा दिन (गोवर्धन पूजा)', 09 November 2026 (Monday), was optional holiday no. 50 and was declared a public/general holiday; it is listed once, as state.",
+  "GENS-1001/122/2026-GAD-5 (17 August 2026) added Raksha Bandhan, 28 August 2026, to the N.I. Act public holidays for treasuries and banks; it was already a general holiday for offices, so the list does not change.",
+  "'मां शाकंभरी जयंती एवं छेरछेरा' (03 January) is printed in the general list and 'छेरछेरा पुन्नी/माता शाकंभरी जयंती' (3 January) also in the optional list; both are kept as printed.",
+  "The GAD site lists no other change to the 2026 dates (none, for example, for Id-ul-Zuha, printed 27 May 2026)."
+ ],
+ "holidays": [
+  {
+   "date": "2026-01-01",
+   "name": "New Year's Day",
+   "kind": "optional",
+   "local_name": "नववर्ष दिवस"
+  },
+  {
+   "date": "2026-01-03",
+   "name": "Maa Shakambhari Jayanti and Chherchhera",
+   "kind": "state",
+   "local_name": "मां शाकंभरी जयंती एवं छेरछेरा"
+  },
+  {
+   "date": "2026-01-03",
+   "name": "Savitribai Phule Jayanti",
+   "kind": "optional",
+   "local_name": "सावित्री बाई फुले जयंती"
+  },
+  {
+   "date": "2026-01-03",
+   "name": "Chherchhera Punni / Mata Shakambhari Jayanti",
+   "kind": "optional",
+   "local_name": "छेरछेरा पुन्नी / माता शाकंभरी जयंती"
+  },
+  {
+   "date": "2026-01-03",
+   "name": "Birthday of Hazrat Ali",
+   "kind": "optional",
+   "local_name": "हजरत अली का जन्म दिवस"
+  },
+  {
+   "date": "2026-01-04",
+   "name": "Birthday of Louis Braille",
+   "kind": "optional",
+   "local_name": "लुई ब्रेल का जन्म दिवस"
+  },
+  {
+   "date": "2026-01-07",
+   "name": "Rajim Bhaktin Mata Jayanti",
+   "kind": "optional",
+   "local_name": "राजिम भक्तिन माता जयंती"
+  },
+  {
+   "date": "2026-01-10",
+   "name": "World Hindi Day",
+   "kind": "optional",
+   "local_name": "विश्व हिन्दी दिवस"
+  },
+  {
+   "date": "2026-01-14",
+   "name": "Makar Sankranti / Pongal",
+   "kind": "optional",
+   "local_name": "मकर संक्रांति / पोंगल"
+  },
+  {
+   "date": "2026-01-20",
+   "name": "Shaheed Gaindsingh Martyrdom Day",
+   "kind": "optional",
+   "local_name": "शहीद गैंदसिंह शहादत दिवस"
+  },
+  {
+   "date": "2026-01-23",
+   "name": "Netaji Subhash Chandra Bose Jayanti",
+   "kind": "optional",
+   "local_name": "नेताजी सुभाषचन्द्र बोस जयंती"
+  },
+  {
+   "date": "2026-01-23",
+   "name": "Basant Panchami / Maa Parmeshwari Jayanti",
+   "kind": "optional",
+   "local_name": "बसंत पंचमी / माँ परमेश्वरी जयंती"
+  },
+  {
+   "date": "2026-01-26",
+   "name": "Republic Day",
+   "kind": "state",
+   "local_name": "गणतंत्र दिवस"
+  },
+  {
+   "date": "2026-02-01",
+   "name": "Rajim Mela Magh Purnima / Sant Ravidas Birthday",
+   "kind": "optional",
+   "local_name": "राजिम मेला माघ पूर्णिमा / संत रविदास जन्म दिवस"
+  },
+  {
+   "date": "2026-02-03",
+   "name": "Shab-e-Barat",
+   "kind": "optional",
+   "local_name": "शब–ए–बारात"
+  },
+  {
+   "date": "2026-02-12",
+   "name": "Maharishi Dayanand Saraswati Jayanti",
+   "kind": "optional",
+   "local_name": "महर्षि दयानंद सरस्वती जयंती"
+  },
+  {
+   "date": "2026-02-15",
+   "name": "Maha Shivaratri",
+   "kind": "state",
+   "local_name": "महाशिवरात्रि"
+  },
+  {
+   "date": "2026-02-19",
+   "name": "Chhatrapati Shivaji Jayanti",
+   "kind": "optional",
+   "local_name": "छत्रपति शिवाजी जयंती"
+  },
+  {
+   "date": "2026-03-03",
+   "name": "Holi (Holika Dahan)",
+   "kind": "optional",
+   "local_name": "होली (होलिका दहन)"
+  },
+  {
+   "date": "2026-03-04",
+   "name": "Holi",
+   "kind": "state",
+   "local_name": "होली"
+  },
+  {
+   "date": "2026-03-05",
+   "name": "Bhai Dooj (Holi)",
+   "kind": "optional",
+   "local_name": "भाई–दूज (होली)"
+  },
+  {
+   "date": "2026-03-08",
+   "name": "Rang Panchami",
+   "kind": "optional",
+   "local_name": "रंगपंचमी"
+  },
+  {
+   "date": "2026-03-15",
+   "name": "Bhakt Mata Karma Jayanti",
+   "kind": "state",
+   "local_name": "भक्त माता कर्मा जयंती"
+  },
+  {
+   "date": "2026-03-19",
+   "name": "Gudi Padwa",
+   "kind": "optional",
+   "local_name": "गुड़ी पाड़वा"
+  },
+  {
+   "date": "2026-03-20",
+   "name": "Cheti Chand",
+   "kind": "optional",
+   "local_name": "चैट्रीचण्ड"
+  },
+  {
+   "date": "2026-03-20",
+   "name": "Veerangana Avantibai Martyrdom Day",
+   "kind": "optional",
+   "local_name": "वीरांगना अवंतिबाई का बलिदान दिवस"
+  },
+  {
+   "date": "2026-03-20",
+   "name": "Jamat-ul-Vida",
+   "kind": "optional",
+   "local_name": "जमात–उल–विदा"
+  },
+  {
+   "date": "2026-03-21",
+   "name": "Eid-ul-Fitr",
+   "kind": "state",
+   "local_name": "ईद–उल–फितर"
+  },
+  {
+   "date": "2026-03-23",
+   "name": "Guha Nishadraj Jayanti",
+   "kind": "optional",
+   "local_name": "गुहा निषादराज जयंती"
+  },
+  {
+   "date": "2026-03-26",
+   "name": "Ram Navami",
+   "kind": "state",
+   "local_name": "रामनवमी"
+  },
+  {
+   "date": "2026-03-31",
+   "name": "Mahavir Jayanti",
+   "kind": "state",
+   "local_name": "महावीर जयंती"
+  },
+  {
+   "date": "2026-04-01",
+   "name": "Hatkeshwar Jayanti",
+   "kind": "optional",
+   "local_name": "हाटकेश्वर जयंती"
+  },
+  {
+   "date": "2026-04-02",
+   "name": "Dharti Puja (Khaddi Parv)",
+   "kind": "optional",
+   "local_name": "धरती पूजा (खद्दी पर्व)"
+  },
+  {
+   "date": "2026-04-03",
+   "name": "Good Friday",
+   "kind": "state",
+   "local_name": "गुड फ्राइडे"
+  },
+  {
+   "date": "2026-04-13",
+   "name": "Shrimad Vallabhacharya Jayanti",
+   "kind": "optional",
+   "local_name": "श्रीमद् वल्लभाचार्य जयंती"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Dr. Ambedkar Jayanti",
+   "kind": "state",
+   "local_name": "डॉ. अंबेडकर जयंती"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Vaisakhi",
+   "kind": "optional",
+   "local_name": "वैशाखी"
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Sen Jayanti",
+   "kind": "optional",
+   "local_name": "सेन जयंती"
+  },
+  {
+   "date": "2026-04-20",
+   "name": "Parshuram Jayanti",
+   "kind": "optional",
+   "local_name": "परशुराम जयंती"
+  },
+  {
+   "date": "2026-04-22",
+   "name": "Shankaracharya Jayanti",
+   "kind": "optional",
+   "local_name": "शंकराचार्य जयंती"
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Buddha Purnima",
+   "kind": "state",
+   "local_name": "बुद्ध पूर्णिमा"
+  },
+  {
+   "date": "2026-05-27",
+   "name": "Eid-ul-Zuha (Bakrid)",
+   "kind": "state",
+   "local_name": "ईद–उल–जुहा (बकरीद)"
+  },
+  {
+   "date": "2026-06-17",
+   "name": "Chhatrasal Jayanti / Maharana Pratap Jayanti",
+   "kind": "optional",
+   "local_name": "छत्रसाल जयंती / महाराणा प्रताप जयंती"
+  },
+  {
+   "date": "2026-06-23",
+   "name": "Mahesh Navami (Jyeshtha Shukla 9)",
+   "kind": "optional",
+   "local_name": "महेश नवमीं (ज्येष्ठ शुक्ल–9)"
+  },
+  {
+   "date": "2026-06-24",
+   "name": "Veerangana Durgavati Martyrdom Day",
+   "kind": "optional",
+   "local_name": "वीरांगना दुर्गावती बलिदान दिवस"
+  },
+  {
+   "date": "2026-06-26",
+   "name": "Muharram",
+   "kind": "state",
+   "local_name": "मोहर्रम"
+  },
+  {
+   "date": "2026-06-29",
+   "name": "Kabir Jayanti",
+   "kind": "state",
+   "local_name": "कबीर जयंती"
+  },
+  {
+   "date": "2026-07-16",
+   "name": "Rath Yatra",
+   "kind": "optional",
+   "local_name": "रथयात्रा"
+  },
+  {
+   "date": "2026-07-19",
+   "name": "Birthday of Dr. Khubchand Baghel",
+   "kind": "optional",
+   "local_name": "डॉ. खूबचंद बघेल का जन्म दिवस"
+  },
+  {
+   "date": "2026-08-09",
+   "name": "World Adivasi Day",
+   "kind": "state",
+   "local_name": "विश्व आदिवासी दिवस"
+  },
+  {
+   "date": "2026-08-12",
+   "name": "Hareli",
+   "kind": "state",
+   "local_name": "हरेली"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Independence Day",
+   "kind": "state",
+   "local_name": "स्वतंत्रता दिवस"
+  },
+  {
+   "date": "2026-08-15",
+   "name": "Parsi New Year",
+   "kind": "optional",
+   "local_name": "पारसी नववर्ष"
+  },
+  {
+   "date": "2026-08-17",
+   "name": "Nag Panchami",
+   "kind": "optional",
+   "local_name": "नाग पंचमी"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Eid-e-Milad (Milad-un-Nabi)",
+   "kind": "state",
+   "local_name": "ईद-ए-मिलाद (मिलाद-उन-नबी)"
+  },
+  {
+   "date": "2026-08-26",
+   "name": "Onam",
+   "kind": "optional",
+   "local_name": "ओणम"
+  },
+  {
+   "date": "2026-08-28",
+   "name": "Raksha Bandhan",
+   "kind": "state",
+   "local_name": "रक्षाबंधन"
+  },
+  {
+   "date": "2026-09-02",
+   "name": "Harchhath",
+   "kind": "optional",
+   "local_name": "हरछठ"
+  },
+  {
+   "date": "2026-09-04",
+   "name": "Krishna Janmashtami",
+   "kind": "state",
+   "local_name": "कृष्ण जन्माष्टमी"
+  },
+  {
+   "date": "2026-09-10",
+   "name": "Pola",
+   "kind": "optional",
+   "local_name": "पोला"
+  },
+  {
+   "date": "2026-09-14",
+   "name": "Haritalika (Teej)",
+   "kind": "state",
+   "local_name": "हरितालिका (तीज पर्व)"
+  },
+  {
+   "date": "2026-09-14",
+   "name": "Ganesh Chaturthi",
+   "kind": "optional",
+   "local_name": "गणेश चतुर्थी"
+  },
+  {
+   "date": "2026-09-17",
+   "name": "Vishwakarma Jayanti",
+   "kind": "optional",
+   "local_name": "विश्वकर्मा जयंती"
+  },
+  {
+   "date": "2026-09-18",
+   "name": "Nawakhai",
+   "kind": "optional",
+   "local_name": "नवाखाई"
+  },
+  {
+   "date": "2026-09-22",
+   "name": "Dhol Gyaras",
+   "kind": "optional",
+   "local_name": "ढोल ग्यारस"
+  },
+  {
+   "date": "2026-09-25",
+   "name": "Anant Chaturdashi",
+   "kind": "optional",
+   "local_name": "अनंत चतुर्दशी"
+  },
+  {
+   "date": "2026-10-01",
+   "name": "Birthday of Dr. Syedna Saheb",
+   "kind": "optional",
+   "local_name": "डॉ. सैय्यदना साहब जी जन्मदिवस"
+  },
+  {
+   "date": "2026-10-02",
+   "name": "Mahatma Gandhi's Birthday",
+   "kind": "state",
+   "local_name": "महात्मा गांधी का जन्म दिवस"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "Prannath Jayanti",
+   "kind": "optional",
+   "local_name": "प्राणनाथ जयंती"
+  },
+  {
+   "date": "2026-10-10",
+   "name": "Sarva Pitru Moksha Amavasya",
+   "kind": "optional",
+   "local_name": "सर्व पितृमोक्ष अमावस्या"
+  },
+  {
+   "date": "2026-10-11",
+   "name": "Agrasen Jayanti",
+   "kind": "optional",
+   "local_name": "अग्रसेन जयंती"
+  },
+  {
+   "date": "2026-10-19",
+   "name": "Dussehra (Maha Ashtami)",
+   "kind": "optional",
+   "local_name": "दशहरा (महाअष्टमी)"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dussehra (Vijayadashami)",
+   "kind": "state",
+   "local_name": "दशहरा (विजयादशमी)"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dussehra (Maha Navami)",
+   "kind": "optional",
+   "local_name": "दशहरा (महानवमी)"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "Maharishi Valmiki Jayanti / Maharaja Ajmodh Dev Jayanti / Samadhi Utsav of Tekchand Ji Maharaj / Kunwar Purnima 'Karam Parab' (festival)",
+   "kind": "optional",
+   "local_name": "महर्षि वाल्मिकी जयंती / महाराजा अजमोढ देव जयंती / टेकचन्द जी महाराज का समाधि उत्सव / कुवॉर पूर्णिमा \"करम परब\" (त्यौहार)"
+  },
+  {
+   "date": "2026-10-29",
+   "name": "Karva Chauth",
+   "kind": "optional",
+   "local_name": "करवाचौथ व्रत"
+  },
+  {
+   "date": "2026-11-07",
+   "name": "Deepavali (South Indian)",
+   "kind": "optional",
+   "local_name": "दीपावली (दक्षिण भारतीय)"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "Diwali (Deepavali)",
+   "kind": "state",
+   "local_name": "दीवाली (दीपावली)"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "Second day of Deepavali (Govardhan Puja)",
+   "kind": "state",
+   "local_name": "दीपावली का दूसरा दिन (गोवर्धन पूजा)"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "Bhai Dooj (Deepavali)",
+   "kind": "optional",
+   "local_name": "भाई दूज (दीपावली)"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "Chhath Puja",
+   "kind": "state",
+   "local_name": "छठ पूजा"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "Bhagwan Sahastrabahu Jayanti",
+   "kind": "optional",
+   "local_name": "भगवान सहस्त्रबाहु जयंती"
+  },
+  {
+   "date": "2026-11-20",
+   "name": "Namdev Jayanti",
+   "kind": "optional",
+   "local_name": "नामदेव जयंती"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Nanak's Birthday",
+   "kind": "state",
+   "local_name": "गुरुनानक जन्म दिवस"
+  },
+  {
+   "date": "2026-12-10",
+   "name": "Shaheed Veer Narayan Singh Martyrdom Day",
+   "kind": "optional",
+   "local_name": "शहीद वीरनारायण सिंह बलिदान दिवस"
+  },
+  {
+   "date": "2026-12-14",
+   "name": "Martyrdom Day of Guru Tegh Bahadur",
+   "kind": "optional",
+   "local_name": "गुरू तेगबहादुर का शहीदी दिवस"
+  },
+  {
+   "date": "2026-12-18",
+   "name": "Guru Ghasidas Jayanti",
+   "kind": "state",
+   "local_name": "गुरुघासी दास जयंती"
+  },
+  {
+   "date": "2026-12-23",
+   "name": "Dattatreya Jayanti",
+   "kind": "optional",
+   "local_name": "दत्तात्रैय जयंती"
+  },
+  {
+   "date": "2026-12-25",
+   "name": "Christmas Day",
+   "kind": "state",
+   "local_name": "क्रिसमस दिवस"
+  }
+ ]
+}
