@@ -848,6 +848,7 @@ function canMinimizeCall() {
 }
 
 function renderCallStatus() {
+  emitCallState();
   const el = document.getElementById('chatCallStatus');
   if (!el) return;
   if (!callMinimized) {
@@ -3167,6 +3168,7 @@ async function endLocal(message, notify, rank = 1) {
   stopCallChat();
   if (message) presentCallEnd(message, rank);
   if (current) void current.disconnect().catch(() => {});
+  emitCallState();
 }
 
 async function hangUp() {
@@ -3357,6 +3359,7 @@ function hideIncoming() {
   document.getElementById('chatCallIncoming')?.classList.add('hidden');
   document.getElementById('chatCallPageBar')?.classList.add('hidden');
   document.getElementById('chatCallInChat')?.classList.add('hidden');
+  emitCallState();
 }
 
 function callConvMatches(convId) {
@@ -3382,6 +3385,7 @@ function revealIncoming(payload) {
     layout.classList.add('chat-layout--thread');
   }
   startRing('incoming');
+  emitCallState();
 }
 
 function callSilenced(id) {
@@ -3661,6 +3665,50 @@ export function isCallMinimized() {
   return callMinimized;
 }
 
+/*
+ * Hooks for the new web app (web/src/lib/legacy/chat/calls.ts), additive: old
+ * pages never read them. The engine keeps every decision; this only reports
+ * where it is, as a window 'aird-call-state' event (at most once per task, and
+ * only when something changed) and through callSnapshot().
+ */
+let callStateQueued = false;
+let lastCallState = '';
+
+export function callSnapshot() {
+  return {
+    phase,
+    mode: activeMode === 'video' ? 'video' : 'audio',
+    callId: String(callId || ''),
+    conversationId: String(activeCallConvId || incoming?.conversation_id || ''),
+    incoming: incoming
+      ? {
+        conversation_id: String(incoming.conversation_id || ''),
+        call_id: String(incoming.call_id || ''),
+        from: String(incoming.from || ''),
+        mode: incoming.mode === 'video' ? 'video' : 'audio',
+      }
+      : null,
+    minimized: Boolean(callMinimized),
+    status: String(rawCallStatus || ''),
+    ending: Boolean(endHoldTimer),
+  };
+}
+
+function emitCallState() {
+  if (callStateQueued) return;
+  callStateQueued = true;
+  queueMicrotask(() => {
+    callStateQueued = false;
+    const snapshot = callSnapshot();
+    const text = JSON.stringify(snapshot);
+    if (text === lastCallState) return;
+    lastCallState = text;
+    try {
+      globalThis.dispatchEvent(new CustomEvent('aird-call-state', { detail: snapshot }));
+    } catch { /* no window (tests) */ }
+  });
+}
+
 export { setCallMinimized };
 
 export function initCalls(options) {
@@ -3674,6 +3722,7 @@ export function initCalls(options) {
     headerCallButtonsHtml,
     setCallMinimized,
     isCallMinimized,
+    callSnapshot,
   };
   globalThis.__AIRD_SHOW_CALL__ = showIncoming;
   globalThis.__AIRD_ACCEPT_CALL__ = (payload) => {
@@ -3739,6 +3788,7 @@ export function initCalls(options) {
     onNotificationAction(urlAction.action, urlAction.payload);
   }
   navigator.serviceWorker?.controller?.postMessage({ type: 'aird-calls-ready' });
+  emitCallState();
 }
 
 const CALL_VOICE_ICON = '<svg class="hdr-ico" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
@@ -3758,7 +3808,14 @@ export async function joinStandaloneCall(session, { title } = {}) {
   await joinSession(session, {});
 }
 
-export function startGroupCall(mode) {
+export function startGroupCall(mode, invitees) {
+  if (Array.isArray(invitees)) {
+    const chosen = invitees.map((name) => String(name || '').trim()).filter(Boolean);
+    if (!chosen.length) return;
+    const callMode = mode === 'video' ? 'video' : 'audio';
+    startCall(callMode, beginMediaPermission(callMode), chosen).catch((err) => reportCallError(err));
+    return;
+  }
   const conv = ctx?.getActiveConv?.() || null;
   const members = (conv?.members || []).map((m) => m.username).filter((n) => n && n !== meName());
   if (!members.length) {

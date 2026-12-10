@@ -1,0 +1,5 @@
+/* Styles for the meet section only. Prefer Tailwind/daisyUI classes and kit
+   components; use theme tokens (var(--color-…), var(--motion-…)), never raw colours. */
+.meet-screen {
+  min-height: 100%;
+}
