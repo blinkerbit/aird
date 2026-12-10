@@ -34,6 +34,19 @@ import type { KlipyItem, Message } from './types';
 const KEY_WAIT_MS = 12_000;
 const ECHO_CHECK_MS = 8000;
 const ECHO_FAIL_MS = 15_000;
+const TYPING_EVERY_MS = 2500;
+
+let typingAt = 0;
+let typingConv = '';
+
+/**
+ * Start a send. The others drop my "typing…" when this message reaches them,
+ * so the next keystroke says it again instead of waiting out the 2.5 s.
+ */
+function startLocal(item: Parameters<typeof addLocal>[0]): LocalSend {
+  if (item.conversationId === typingConv) typingConv = '';
+  return addLocal(item);
+}
 
 export class SendError extends Error {
   constructor(
@@ -136,7 +149,7 @@ function failLocal(convId: string, id: string, error: unknown): void {
 export async function sendText(convId: string, input: TextInput): Promise<void> {
   const body = input.body.trim() ? input.body : '';
   if (!body) return;
-  const local = addLocal({ conversationId: convId, kind: 'text', body, replyTo: input.replyTo ?? null });
+  const local = startLocal({ conversationId: convId, kind: 'text', body, replyTo: input.replyTo ?? null });
   try {
     await deliverText(convId, local);
   } catch (error) {
@@ -146,7 +159,7 @@ export async function sendText(convId: string, input: TextInput): Promise<void> 
 }
 
 export async function sendGif(convId: string, item: KlipyItem, replyTo: string | null = null): Promise<void> {
-  const local = addLocal({ conversationId: convId, kind: 'gif', body: item.title ?? 'GIF', replyTo, gifUrl: item.preview || item.url });
+  const local = startLocal({ conversationId: convId, kind: 'gif', body: item.title ?? 'GIF', replyTo, gifUrl: item.preview || item.url });
   try {
     const data = await chatApi.sendGif(convId, item.id, replyTo);
     landed(convId, data.message);
@@ -172,7 +185,7 @@ export async function sendFiles(convId: string, input: FilesInput): Promise<void
   const paths = input.sourcePaths ?? [];
   if (!files.length && !paths.length) return;
   const caption = input.caption?.trim() ? input.caption : '';
-  const local = addLocal({
+  const local = startLocal({
     conversationId: convId,
     kind: input.voice ? 'voice' : 'files',
     body: caption,
@@ -228,13 +241,10 @@ export async function editText(convId: string, messageId: string, body: string):
   landed(convId, data.message, body);
 }
 
-let typingAt = 0;
-let typingConv = '';
-
-/** "Typing…" for the others, at most every 2.5 s. */
+/** "Typing…" for the others, at most every 2.5 s (and right away after a send). */
 export function sendTyping(convId: string): void {
   const now = Date.now();
-  if (convId === typingConv && now - typingAt < 2500) return;
+  if (convId === typingConv && now - typingAt < TYPING_EVERY_MS) return;
   typingAt = now;
   typingConv = convId;
   chatSocket().send({ type: 'chat_typing', conversation_id: convId });

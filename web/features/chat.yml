@@ -1342,7 +1342,9 @@ items:
     status: done
     test: >-
       web/src/apps/chat/data/send.test.ts › sending › says "typing" at most every 2.5 s and reads
-      once per message
+      once per message; web/src/apps/chat/data/send.test.ts › sending › says "typing" again right
+      after a send, since the others drop it when the message arrives; e2e/chat/chat.spec.ts › chat
+      between two people › reply, react, edit and typing reach the other side
     detail: |-
       - Each key press that does not send sends chat_typing, or enhanced_typing in a secure room
         (pages/chat.js:4247-4253).
