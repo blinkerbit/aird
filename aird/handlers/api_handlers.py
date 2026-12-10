@@ -35,6 +35,7 @@ from aird.handlers.base_handler import (
     require_action,
     require_db,
     require_feature_flag,
+    ws_access_checker,
 )
 from aird.constants.input_limits import (
     API_LAST_N_MAX,
@@ -47,6 +48,7 @@ from aird.core.file_operations import _glob_match
 from aird.core.input_validation import validate_super_search_glob, validate_ws_search
 
 from aird.utils.util import (
+    is_feature_enabled,
     get_files_in_directory,
     is_video_file,
     is_audio_file,
@@ -586,6 +588,30 @@ class SuperSearchHandler(BaseHandler):
         self.render("super_search.html", current_path=current_path)
 
 
+#: The Search screen stops at this many matches too (web/src/apps/search/data/run.ts).
+SEARCH_MAX_MATCHES = 5000
+#: A longer matching line is cut to this many characters around the first match.
+SEARCH_MAX_LINE_CHARS = 400
+#: How much of a file is read to tell a binary file (it has a NUL byte) from text.
+SEARCH_SNIFF_BYTES = 8192
+SEARCH_OFF = "Super Search is turned off."
+SEARCH_FAILED = "Search failed. Try again, or narrow the search."
+
+
+def _search_line_excerpt(line: str, search_text: str, limit: int = SEARCH_MAX_LINE_CHARS) -> str:
+    """*line* without surrounding blanks, cut to *limit* characters around the
+    first match, with "…" where it was cut."""
+    line = line.strip()
+    if len(line) <= limit:
+        return line
+    at = line.find(search_text) if search_text else -1
+    if at < 0:
+        return line[:limit] + "…"
+    start = max(0, min(at - max(0, (limit - len(search_text)) // 2), len(line) - limit))
+    end = start + limit
+    return ("…" if start > 0 else "") + line[start:end] + ("…" if end < len(line) else "")
+
+
 class SuperSearchWebSocketHandler(
     ManagedWebSocketMixin, tornado.websocket.WebSocketHandler
 ):
@@ -600,6 +626,32 @@ class SuperSearchWebSocketHandler(
         super().__init__(application, request, **kwargs)
         self.search_task = None
         self.stop_event = asyncio.Event()
+        #: Matches sent by the running search (it stops at SEARCH_MAX_MATCHES).
+        self._sent = 0
+        #: The running search's file.read check, or None while the policy engine is off.
+        self._read_denied = None
+
+    def _search_off(self) -> bool:
+        """Whether Super Search is off; the socket then says so and closes (1008: don't retry)."""
+        if is_feature_enabled("super_search", True):
+            return False
+        try:
+            self.write_message(json.dumps({"type": "error", "message": SEARCH_OFF}))
+        except (tornado.websocket.WebSocketClosedError, RuntimeError):
+            pass
+        self.close(code=1008, reason="Super Search is off")
+        return True
+
+    def _send_frame(self, payload: dict) -> None:
+        try:
+            self.write_message(json.dumps(payload))
+        except (tornado.websocket.WebSocketClosedError, RuntimeError):
+            return
+        # A search that is still sending is in use: keep it from the idle cleanup.
+        self.connection_manager.update_activity(self)
+
+    def _capped(self) -> bool:
+        return self._sent >= SEARCH_MAX_MATCHES
 
     def get_current_user(self):
         """Authenticate user for WebSocket connection"""
@@ -640,10 +692,14 @@ class SuperSearchWebSocketHandler(
             f"SuperSearchWebSocket: User authenticated - {user.get('username', 'unknown')}"
         )
 
+        if self._search_off():
+            return
         if not self.register_connection():
             return
 
     async def on_message(self, message):
+        # Idle time counts from the last message, not from the connection.
+        self.connection_manager.update_activity(self)
         if self.reject_oversized_ws_message(message):
             return
         # Validate authentication on each message to ensure session is still valid
@@ -655,6 +711,8 @@ class SuperSearchWebSocketHandler(
             self._send_auth_required_and_close(
                 AUTH_EXPIRED, REDIRECT_SEARCH, AUTH_EXPIRED
             )
+            return
+        if self._search_off():
             return
 
         try:
@@ -740,18 +798,13 @@ class SuperSearchWebSocketHandler(
         )
 
     def _emit_scanning(self, rel_path_str: str, files_searched: int) -> None:
-        try:
-            self.write_message(
-                json.dumps(
-                    {
-                        "type": "scanning",
-                        "file_path": rel_path_str,
-                        "files_searched": files_searched,
-                    }
-                )
-            )
-        except (tornado.websocket.WebSocketClosedError, RuntimeError):
-            pass
+        self._send_frame(
+            {
+                "type": "scanning",
+                "file_path": rel_path_str,
+                "files_searched": files_searched,
+            }
+        )
 
     async def _emit_walk_tick(self, rel_path_str: str, files_visited: int) -> None:
         """Liveness ticker for files skipped by the glob (no duplicate with per-match scanning)."""
@@ -763,6 +816,8 @@ class SuperSearchWebSocketHandler(
     ) -> int:
         """Search file for search_text; yield matches via send_match. Returns match count. May raise CancelledError."""
         if file_path.stat().st_size > MAX_READABLE_FILE_SIZE:
+            return 0
+        if await self._looks_binary(file_path):
             return 0
         match_count = 0
         async with aiofiles.open(
@@ -777,9 +832,18 @@ class SuperSearchWebSocketHandler(
                 if self.stop_event.is_set():
                     raise asyncio.CancelledError
                 if search_text in line:
-                    self.send_match(rel_path_str, line_num, line.strip(), search_text)
+                    self.send_match(rel_path_str, line_num, line, search_text)
                     match_count += 1
+                    if self._capped():
+                        break
         return match_count
+
+    @staticmethod
+    async def _looks_binary(file_path: pathlib.Path) -> bool:
+        """A NUL byte near the start: an image, archive or program, not text to search."""
+        async with aiofiles.open(file_path, "rb") as f:
+            head = await f.read(SEARCH_SNIFF_BYTES)
+        return isinstance(head, (bytes, bytearray)) and b"\x00" in head
 
     def _match_filename_search(self, rel_path_str: str, filename: str, search_text: str) -> bool:
         """Return True if filename/path matches search_text."""
@@ -813,6 +877,9 @@ class SuperSearchWebSocketHandler(
             except (ValueError, OSError):
                 return 0, False
         if not self._file_matches_pattern(rel_path_str, filename, normalized_pattern):
+            return 0, False
+        # The access policy's file.read, as /api/files and downloads ask.
+        if self._read_denied is not None and self._read_denied("file.read", rel_path_str):
             return 0, False
 
         self._emit_scanning(rel_path_str, files_searched)
@@ -894,6 +961,8 @@ class SuperSearchWebSocketHandler(
                 matches += match_delta
                 if counted:
                     files_searched += 1
+                if self._capped():
+                    return matches, files_searched
             if files_visited > 0 and files_visited % 20 == 0 and not await self._yield_and_check_auth():
                 return None
         return matches, files_searched
@@ -930,6 +999,8 @@ class SuperSearchWebSocketHandler(
                         "type": "search_complete",
                         "matches": matches,
                         "files_searched": files_searched,
+                        # Stopped at SEARCH_MAX_MATCHES: there may be more.
+                        "capped": matches >= SEARCH_MAX_MATCHES,
                     }
                 )
             )
@@ -949,6 +1020,8 @@ class SuperSearchWebSocketHandler(
             )
             return
 
+        self._sent = 0
+        self._read_denied = ws_access_checker(self)
         try:
             # Send search start notification
             self.write_message(
@@ -979,29 +1052,27 @@ class SuperSearchWebSocketHandler(
             except (tornado.websocket.WebSocketClosedError, RuntimeError):
                 pass
             raise
-        except Exception as e:
+        except Exception:
             logging.exception("Super search error")
             try:
-                self.write_message(
-                    json.dumps({"type": "error", "message": f"Search failed: {str(e)}"})
-                )
+                # The details stay in the log: an exception can name server paths.
+                self.write_message(json.dumps({"type": "error", "message": SEARCH_FAILED}))
             except (tornado.websocket.WebSocketClosedError, RuntimeError):
                 pass
 
     def send_match(
         self, file_path: str, line_number: int, line_content: str, search_text: str
     ):
-        message = {
-            "type": "match",
-            "file_path": file_path,
-            "line_number": line_number,
-            "line_content": line_content,
-            "search_text": search_text,
-        }
-        try:
-            self.write_message(json.dumps(message))
-        except (tornado.websocket.WebSocketClosedError, RuntimeError):
-            pass
+        self._sent += 1
+        self._send_frame(
+            {
+                "type": "match",
+                "file_path": file_path,
+                "line_number": line_number,
+                "line_content": _search_line_excerpt(line_content, search_text),
+                "search_text": search_text,
+            }
+        )
 
     def on_close(self):
         if self.search_task:

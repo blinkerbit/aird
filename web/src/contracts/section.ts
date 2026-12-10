@@ -52,6 +52,12 @@ export interface SectionManifest {
   icon: IconName;
   /** Plugin id from aird/plugins/access.py that gates the section, or null. */
   plugin: string | null;
+  /**
+   * Feature flag the section needs (Admin → Features), for example
+   * 'super_search'. While it is off, the section's nav item, actions and search
+   * hide, as when its plugin is off; its screens still say why if opened.
+   */
+  flag?: string;
   /** Absent: the section has no nav item (Help, for example). */
   nav?: NavEntry;
   routes: readonly RouteDef[];
