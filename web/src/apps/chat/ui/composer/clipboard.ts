@@ -1,6 +1,7 @@
-// Files from a paste or a drop, as chat-attach.js finds them: clipboard files,
-// pasted images (also inline data: images in pasted HTML, not SVG), generic
-// names renamed screenshot.<ext>, GIFs recognised from their bytes.
+// Files from a paste (and pictures from a drop), as chat-attach.js finds
+// them: clipboard files, pasted images (also inline data: images in pasted
+// HTML, not SVG), generic names renamed screenshot.<ext>, GIFs recognised from
+// their bytes.
 const INLINE_IMAGE_MAX = 28 * 1024 * 1024;
 const GENERIC_NAME = /^(?:image|blob|clipboard|untitled)?\.?[a-z0-9]*$/i;
 
@@ -12,11 +13,6 @@ const EXT_BY_TYPE: Readonly<Record<string, string>> = {
   'image/avif': 'avif',
   'image/bmp': 'bmp',
 };
-
-/** Whether a drag carries files (not text or a link). */
-export function isFileDrag(event: DragEvent): boolean {
-  return [...(event.dataTransfer?.types ?? [])].includes('Files');
-}
 
 async function isGifBytes(file: Blob): Promise<boolean> {
   try {
@@ -78,19 +74,4 @@ export async function pastedFiles(data: DataTransfer | null): Promise<File[] | n
   if (files.length) return Promise.all(files.map(tidyImage));
   const images = inlineImages(data.getData('text/html'));
   return images.length ? images : null;
-}
-
-/** Files from a drop (folders can't be read from a drop and are skipped). */
-export async function droppedFiles(data: DataTransfer | null): Promise<File[]> {
-  if (!data) return [];
-  const entries = [...data.items].filter((item) => item.kind === 'file');
-  const files = entries
-    .filter((item) => {
-      const entry = item.webkitGetAsEntry?.();
-      return !entry?.isDirectory;
-    })
-    .map((item) => item.getAsFile())
-    .filter((f): f is File => f !== null);
-  const list = files.length || entries.length ? files : [...data.files];
-  return Promise.all(list.map(tidyImage));
 }

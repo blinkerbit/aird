@@ -303,14 +303,3 @@ export function MentionMenu({ mention, onPick, onHover, onClose }: Readonly<{ me
     </Popover>
   );
 }
-
-/** "Drop files to attach", over the composer while files are dragged onto it. */
-export function DropHint({ shown }: Readonly<{ shown: boolean }>) {
-  if (!shown) return null;
-  return (
-    <div class="mail-composer-drop" aria-hidden="true">
-      <Icon name="paperclip" size={24} />
-      <span>{t('mail.compose.dropFiles')}</span>
-    </div>
-  );
-}

@@ -18,6 +18,7 @@ import { Spinner } from '@kit/states';
 import { toast } from '@kit/toast';
 import { cx } from '@kit/cx';
 import { useBreakpoint } from '@kit/layout';
+import { DropHint } from '@kit/drop';
 import { formatInstant } from '@lib/time';
 import { getSetting, pickFiles, t, useMe } from '@shell';
 import { formatSize } from '@lib/files';
@@ -64,7 +65,7 @@ import { CodesDialog, LargeDialog, largeLimit, linkHtml, linkText, saveToFiles, 
 import { laterMenu, optionsMenu, type Awake } from './menus';
 import { addressedIdentity, cleanTag, formatRecipient, withPlusTag, type Draft, type Recipient } from './model';
 import { newMessageId, queueSend } from './outbox';
-import { BodyEditor, CcToggles, ComposerHead, DropHint, FormatBar, FromField, MentionMenu, OthersReplying, QuoteBox, SignaturePreview, UploadList, type MentionState, type SaveState } from './parts';
+import { BodyEditor, CcToggles, ComposerHead, FormatBar, FromField, MentionMenu, OthersReplying, QuoteBox, SignaturePreview, UploadList, type MentionState, type SaveState } from './parts';
 import { prepare, type Initial, type Priority, type Upload } from './prepare';
 import { Recipients, freshRecipients, suggestPeople, type RecipientField, type Suggestion } from './Recipients';
 import { RedirectForm } from './Redirect';
@@ -1060,7 +1061,7 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
         <IconButton icon="trash" label={t('mail.compose.discard')} onClick={() => void discard()} />
       </footer>
       <MentionMenu mention={mention} onPick={pickMention} onHover={(index) => mention && setMention({ ...mention, active: index })} onClose={() => setMention(null)} />
-      <DropHint shown={dropping} />
+      <DropHint shown={dropping} label={t('mail.compose.dropFiles')} icon="paperclip" />
     </section>
   );
 }

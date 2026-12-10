@@ -3314,22 +3314,6 @@
   .mail-composer-dropping {
     position: relative;
   }
-  .mail-composer-drop {
-    position: absolute;
-    inset: 0.5rem;
-    z-index: var(--layer-panel);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    border: 2px dashed var(--color-primary);
-    border-radius: var(--radius-box);
-    background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
-    color: var(--fg-accent);
-    font-weight: 600;
-    pointer-events: none;
-  }
 
   /* Pictures in the editor: corner handles to resize, shown on hover and when picked. */
   .mail-editor-content [data-resize-container] {
