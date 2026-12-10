@@ -1047,6 +1047,38 @@ test('link: /shared/<sid> and /shared/<sid>/file/* open for ben, who it is share
   for (const [kind, headers] of PAGE_LOADS) await expectInlineFile(fx.ben, viewer, headers, `ben, ${kind} of /shared/<sid>/file/…`);
 });
 
+test('link: an HTML or SVG file opens in a sandbox, from Files and from a share', async () => {
+  const dir = need(fx.dir);
+  const tag = randomBytes(3).toString('hex');
+  const files: Record<string, string> = {
+    [`probe page ${tag}.html`]: '<!doctype html><p>probe</p><script>document.title = document.cookie</script>',
+    [`probe drawing ${tag}.svg`]: "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(document.cookie)</script></svg>",
+  };
+  for (const [name, text] of Object.entries(files)) await putText(fx.ana, dir, name, text);
+  const paths = Object.keys(files).map((name) => `${dir}/${name}`);
+  const created = await jsonOf<{ id: string }>(
+    await fx.ana.post('/share/create', { data: { paths, allowed_users: ['ben'] }, headers: await writeHeaders(fx.ana) }),
+    'POST /share/create',
+  );
+  try {
+    for (const path of paths) {
+      const opened: [string, APIRequestContext, string][] = [
+        ['ana, from Files', fx.ana, `/files/${rel(path)}?mode=raw`],
+        ['ben, from the share', fx.ben, `/shared/${created.id}/file/${rel(path)}?mode=raw`],
+      ];
+      for (const [who, context, url] of opened) {
+        const response = await context.get(url);
+        expect(response.status(), `${who}: ${path}`).toBe(200);
+        expect(await response.text(), `${who}: ${path} is the file itself`).toBe(files[path.slice(dir.length + 1)]);
+        const policy = (response.headers()['content-security-policy'] ?? '').split('; ');
+        expect(policy, `${who}: ${path} opens in a sandbox`).toEqual(expect.arrayContaining(["default-src 'none'", 'sandbox']));
+      }
+    }
+  } finally {
+    await revoke(fx.ana, created.id);
+  }
+});
+
 test('link: /chat?c=…&call_action=… (a call notification) opens chat', async () => {
   const query = new URLSearchParams({
     c: need(fx.conversation),
