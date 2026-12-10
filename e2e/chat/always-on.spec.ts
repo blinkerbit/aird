@@ -1,8 +1,8 @@
 // Chat on every new-UI page: /chat answers HTML even when asked for JSON (with
 // the inline user line), the conversation list keeps _me, and the unread
 // dock button shows on another new-UI section (Meet).
-import { expect, test } from '@playwright/test';
-import { chooseChatUi, chooseUi, seat, type Seat } from './helpers';
+import { test } from '@playwright/test';
+import { expect, chooseChatUi, chooseUi, seat, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 

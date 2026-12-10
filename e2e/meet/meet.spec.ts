@@ -3,8 +3,12 @@
 // server's 503 ("LiveKit not configured") and the page must say calls aren't
 // set up.
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { expect, test } from '@playwright/test';
+import { expect as playwrightExpect, test } from '@playwright/test';
 import { signIn, signInRequest, xsrfToken } from '../staging/auth';
+
+// The server is shared with production: a save can take seconds to come back,
+// so every check here waits up to 15 s (the default is 5 s).
+const expect = playwrightExpect.configure({ timeout: 15_000 });
 
 const NOT_SET_UP = "Calls aren't set up on this server";
 
