@@ -4,7 +4,7 @@
 // and waits for its answer. The shell mounts one <DialogHost/> for all three.
 import { signal } from '@preact/signals';
 import { Fragment, type ComponentChildren, type TargetedPointerEvent } from 'preact';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '@lib/i18n';
 import { Button } from '../button';
 import { cx } from '../cx';
@@ -95,10 +95,14 @@ export function Dialog(props: Readonly<DialogProps>) {
     };
   }, [open]);
 
-  useEffect(
+  // A layout effect, so its cleanup exists from the first commit: a dialog that opens
+  // and unmounts before Preact runs passive effects must still give back the layers,
+  // or later toasts and popovers would render into its detached box.
+  useLayoutEffect(
     () => () => {
       ref.current?.close();
       releaseLayers.current?.();
+      releaseLayers.current = null;
     },
     [],
   );
