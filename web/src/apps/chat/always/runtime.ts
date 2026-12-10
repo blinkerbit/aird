@@ -10,7 +10,8 @@ import { toast } from '@kit/toast';
 import { navigate, setBadge, t } from '@shell';
 import { readRaw, writeRaw } from '@lib/storage';
 import { callsEnabled, callsLoaded, initCallsEngine, type CallsContext } from '@lib/legacy/chat/calls';
-import { initE2E } from '@lib/legacy/chat/e2e';
+import { firstKeyMayStart, hasStoredIdentity, initE2E } from '@lib/legacy/chat/e2e';
+import { loadOneDriveKeyBackup } from '@lib/legacy/chat/key-backup';
 import { chatSocket, type ChatFrame } from '@lib/legacy/chat/socket';
 import { chatApi } from '../data/api';
 import { setDecryptUser } from '../data/decrypt';
@@ -415,12 +416,31 @@ function onFrame(frame: ChatFrame): void {
 
 let stopAll: (() => void) | null = null;
 
+export interface AlwaysOptions {
+  /** The OneDrive browser is on for this person: a browser without a chat key first restores it from OneDrive. */
+  readonly oneDriveRestore?: boolean;
+}
+
+/**
+ * Lets this page's first key start (lib/legacy/chat/e2e.ts holds it). In a
+ * browser without a key, for people with OneDrive, the OneDrive restore loads
+ * first: chat-e2e.js tries it before it makes a new key.
+ */
+async function readyFirstKey(user: string, oneDriveRestore: boolean): Promise<void> {
+  try {
+    if (oneDriveRestore && !(await hasStoredIdentity(user))) await loadOneDriveKeyBackup();
+  } finally {
+    firstKeyMayStart();
+  }
+}
+
 /** Start the always-on work for this signed-in person (once per page). */
-export function startAlways(user: string): () => void {
+export function startAlways(user: string, options: AlwaysOptions = {}): () => void {
   username = user;
   setMe(user);
   setDecryptUser(user);
   if (stopAll) return stopAll;
+  void readyFirstKey(user, options.oneDriveRestore === true).catch(() => undefined);
   void initE2E(user).catch(() => undefined);
   g.__AIRD_SHOW_CALL_POPUP__ = () => undefined;
   g.__AIRD_HIDE_CALL_POPUP__ = () => worker()?.postMessage({ type: 'aird-call-clear' });

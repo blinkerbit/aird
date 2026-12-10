@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toasts } from '@kit/toast';
 import { setBadge } from '@shell';
 import { writeRaw } from '@lib/storage';
+import { firstKeyMayStart, hasStoredIdentity } from '@lib/legacy/chat/e2e';
+import { loadOneDriveKeyBackup } from '@lib/legacy/chat/key-backup';
 import type { ChatFrame } from '@lib/legacy/chat/socket';
 import { chatApi } from '../data/api';
 import { activeId } from '../data/store';
@@ -24,7 +26,13 @@ vi.mock('@lib/legacy/chat/socket', () => ({
     },
   }),
 }));
-vi.mock('@lib/legacy/chat/e2e', () => ({ initE2E: vi.fn(() => Promise.resolve()), isEnvelope: () => false }));
+vi.mock('@lib/legacy/chat/e2e', () => ({
+  initE2E: vi.fn(() => Promise.resolve()),
+  isEnvelope: () => false,
+  hasStoredIdentity: vi.fn(() => Promise.resolve(true)),
+  firstKeyMayStart: vi.fn(),
+}));
+vi.mock('@lib/legacy/chat/key-backup', () => ({ loadOneDriveKeyBackup: vi.fn(() => Promise.resolve(null)) }));
 const calls = vi.hoisted(() => ({ enabled: false }));
 vi.mock('@lib/legacy/chat/calls', () => ({ callsEnabled: () => calls.enabled, callsLoaded: () => true, initCallsEngine: vi.fn(() => Promise.resolve()) }));
 vi.mock('../ui/secure-state', () => ({ bootSecureIfRooms: vi.fn() }));
@@ -154,5 +162,41 @@ describe('chat on every page', () => {
     listener?.({ type: 'enhanced_request', room_id: 'r1', from: 'cleo' });
     listener?.({ type: 'enhanced_request', room_id: 'r1', from: 'cleo' });
     expect(toasts.value.filter((x) => x.message.startsWith('cleo:'))).toHaveLength(1);
+  });
+});
+
+describe("this page's first chat key", () => {
+  let stop: () => void = () => undefined;
+
+  afterEach(() => {
+    stop();
+  });
+
+  it('in a browser without a key, loads the OneDrive restore before the key may start', async () => {
+    vi.mocked(hasStoredIdentity).mockResolvedValue(false);
+    stop = startAlways('ana', { oneDriveRestore: true });
+    await vi.waitFor(() => expect(firstKeyMayStart).toHaveBeenCalled());
+    expect(hasStoredIdentity).toHaveBeenCalledWith('ana');
+    expect(loadOneDriveKeyBackup).toHaveBeenCalled();
+    const loaded = vi.mocked(loadOneDriveKeyBackup).mock.invocationCallOrder[0] ?? Infinity;
+    const opened = vi.mocked(firstKeyMayStart).mock.invocationCallOrder[0] ?? -Infinity;
+    expect(loaded).toBeLessThan(opened);
+  });
+
+  it('lets the key start at once for people without OneDrive, or a browser that has its key', async () => {
+    stop = startAlways('ana', { oneDriveRestore: false });
+    await vi.waitFor(() => expect(firstKeyMayStart).toHaveBeenCalled());
+    stop();
+    vi.mocked(hasStoredIdentity).mockResolvedValue(true);
+    stop = startAlways('ana', { oneDriveRestore: true });
+    await vi.waitFor(() => expect(firstKeyMayStart).toHaveBeenCalledTimes(2));
+    expect(loadOneDriveKeyBackup).not.toHaveBeenCalled();
+  });
+
+  it('still lets the key start when OneDrive fails to load', async () => {
+    vi.mocked(hasStoredIdentity).mockResolvedValue(false);
+    vi.mocked(loadOneDriveKeyBackup).mockRejectedValue(new Error('chunk failed'));
+    stop = startAlways('ana', { oneDriveRestore: true });
+    await vi.waitFor(() => expect(firstKeyMayStart).toHaveBeenCalled());
   });
 });

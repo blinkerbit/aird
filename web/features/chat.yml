@@ -2102,12 +2102,17 @@ items:
     from: key backup
     sources:
       - A
-    status: dropped
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › this page's first chat key › in a browser without a
+      key, loads the OneDrive restore before the key may start; web/src/lib/legacy/chat/e2e.test.ts
+      › the first chat key › waits until the always-on layer is ready, then later calls go straight
+      through
     note: >-
-      New pages load OneDrive only when the key dialog opens, after this browser has its key: the
-      old module's restore reports success when OneDrive isn't signed in, which leaves a fresh
-      browser with no key (reported to the foundation). Restoring from the key dialog works.
+      In a browser without a key, for people with the OneDrive browser plugin, always-on loads the
+      OneDrive restore before this page's first key, so chat-e2e.js restores before it would make a
+      new key. Relies on the foundation's fix b1f1327: with OneDrive signed out a new key is made,
+      as on main.
     detail: |-
       - With no identity in the browser, the key is restored from the configured OneDrive path and
         the page reloads (chat-key-backup.js:207-219; chat-e2e.js:95-102).
@@ -4076,11 +4081,18 @@ items:
     from: chat E2E
     sources:
       - A
-    status: dropped
-    test: null
+    status: done
+    test: >-
+      web/src/lib/legacy/chat/e2e.test.ts › the first chat key › waits until the always-on layer is
+      ready, then later calls go straight through; web/src/lib/legacy/chat/e2e.test.ts › the first
+      chat key › starts anyway after 4 seconds when nothing says so;
+      web/src/apps/chat/always/runtime.test.ts › this page's first chat key › lets the key start at
+      once for people without OneDrive, or a browser that has its key
     note: >-
-      Needs the automatic restore before chat-e2e makes a key, which waits on the restore bug in
-      chat.keybackup.auto-restore; unchanged from today's other pages.
+      Every new page holds its first key until always-on is ready (at most 4 s), and always-on loads
+      the OneDrive restore first where it applies, so a fresh browser with a OneDrive backup gets
+      its key back instead of publishing a new one. With no backup to restore, a new key is made as
+      on main.
     detail: |-
       - chat-e2e starts on every page. In a fresh profile where key backup is not loaded, it makes
         and publishes a new identity (chat-e2e.js:83-147).

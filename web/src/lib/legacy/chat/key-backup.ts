@@ -10,11 +10,12 @@
 // the browser with no key at all. So the new pages don't restore from
 // OneDrive on their own yet.
 
+// Both answer false when OneDrive isn't signed in (older copies answered nothing).
 interface KeyBackupEngine {
   /** Finds the key file in the saved OneDrive folder, imports it and reloads the page. */
-  restoreFromConfiguredPath(statusEl: null, username: string): Promise<void>;
+  restoreFromConfiguredPath(statusEl: null, username: string): Promise<boolean | undefined>;
   /** Uploads the key file to the saved OneDrive folder. */
-  backupToConfiguredOneDrive(statusEl: null): Promise<void>;
+  backupToConfiguredOneDrive(statusEl: null): Promise<boolean | undefined>;
   getOdPathString(): string;
 }
 
@@ -62,20 +63,18 @@ export function oneDriveKeyBackup(): OneDriveKeyBackup | null {
   const backups = engine();
   const drive = oneDrive();
   if (!backups || !drive) return null;
-  // Checked first because the old module stops without a word when there is no token.
+  // Checked first so the dialog can offer the sign-in before anything starts.
   const signedIn = async (): Promise<boolean> => Boolean(await drive.ensureAccessToken());
   return {
     path: backups.getOdPathString(),
     signedIn,
     backup: async () => {
       if (!(await signedIn())) return false;
-      await backups.backupToConfiguredOneDrive(null);
-      return true;
+      return (await backups.backupToConfiguredOneDrive(null)) !== false;
     },
     restore: async (username) => {
       if (!(await signedIn())) return false;
-      await backups.restoreFromConfiguredPath(null, username);
-      return true;
+      return (await backups.restoreFromConfiguredPath(null, username)) !== false;
     },
   };
 }

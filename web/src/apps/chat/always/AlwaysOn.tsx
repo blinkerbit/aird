@@ -20,7 +20,9 @@ function pageUser(): string {
 export default function ChatAlwaysOn() {
   const who = useMe();
   const username = who?.user.username || pageUser();
-  useEffect(() => (username ? startAlways(username) : undefined), [username]);
+  // The shell mounts this once it knows who is signed in, so the plugins are known from the start.
+  const oneDriveRestore = who?.plugins['onedrive_browser'] === true;
+  useEffect(() => (username ? startAlways(username, { oneDriveRestore }) : undefined), [username, oneDriveRestore]);
   useEffect(() => registerActions(chatActions()), []);
   // What's on screen, for the call engine (old global) and the service worker.
   useSignalEffect(() => {
