@@ -172,7 +172,7 @@ describe('browsing', () => {
     tick(list, 'notes.txt');
     const bar = await screen.findByRole('toolbar', { name: 'Selected items' });
     expect(bar.textContent).toContain('1 selected');
-    for (const label of ['Download', 'Share…', 'Move to…', 'Delete']) expect(within(bar).getByRole('button', { name: label })).toBeTruthy();
+    for (const label of ['Download', 'Move to…', 'Delete']) expect(within(bar).getByRole('button', { name: label })).toBeTruthy();
     fireEvent.click(within(bar).getByRole('button', { name: 'Select all 3' }));
     await waitFor(() => expect(bar.textContent).toContain('3 selected'));
     // The mount folder is part of it now, and a mount can't be deleted.
@@ -334,37 +334,47 @@ describe('browsing', () => {
     await choose(list, 'notes.txt', /^Details/);
     const file = await screen.findByRole('dialog', { name: 'notes.txt' });
     expect(file.textContent).toContain('Yes, in a share link');
-    expect(within(file).getByRole('link', { name: 'See your shares' }).getAttribute('href')).toBe('/share');
+    expect(within(file).getByRole('link', { name: 'See its shares' }).getAttribute('href')).toBe('/share?path=notes.txt');
   });
 
-  it('hands sharing to the Share section, or leaves the items where its page reads them', async () => {
-    serve();
-    const ran: ActionContext[] = [];
-    const stopShare = registerActions([
-      {
-        id: 'share.create',
-        label: 'files.action.share',
-        when: (ctx) => ctx.selection.length > 0,
-        run: (ctx) => {
-          ran.push(ctx);
-          return Promise.resolve();
-        },
-      },
-    ]);
+  it("offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again", async () => {
+    const server = serve();
     render(<Page path="" />);
     const list = await listOf('Files');
     tick(list, 'notes.txt');
     const bar = await screen.findByRole('toolbar', { name: 'Selected items' });
-    fireEvent.click(within(bar).getByRole('button', { name: 'Share…' }));
-    await waitFor(() => expect(ran.map((ctx) => ctx.selection.map((ref) => `${ref.kind} ${ref.id}`))).toEqual([['files.path notes.txt']]));
-    expect(assign).not.toHaveBeenCalled();
+    // Share's code isn't here: nothing would happen, so nothing is offered.
+    expect(within(bar).queryByRole('button', { name: 'Share…' })).toBeNull();
 
-    // Without Share's actions (not loaded, or not allowed), its page gets them.
-    stopShare();
-    fireEvent.click(within(bar).getByRole('button', { name: 'Share…' }));
-    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
-    expect(String(assign.mock.calls[0]?.[0])).toMatch(/\/share$/);
-    expect(JSON.parse(readRaw('airdShareCreatePrefill', 'session') ?? '{}')).toMatchObject({ paths: ['notes.txt'] });
+    const ran: { id: string; refs: string[] }[] = [];
+    const record = (id: string) => (ctx: ActionContext) => {
+      ran.push({ id, refs: ctx.selection.map((ref) => `${ref.kind} ${ref.id} ${ref.title} ${ref.url ?? ''}`) });
+      return Promise.resolve();
+    };
+    const stopShare = registerActions([
+      { id: 'share.create', label: 'files.action.share', when: (ctx) => ctx.selection.length > 0, run: record('share.create') },
+      { id: 'share.add', label: 'files.action.shareAdd', bulk: true, when: (ctx) => ctx.selection.length > 0, run: record('share.add') },
+      { id: 'share.details', label: 'files.action.shareDetails', when: (ctx) => ctx.selection.length === 1, run: record('share.details') },
+    ]);
+    try {
+      // The link is made while the dialog is open; the listing then says so.
+      server.route('GET', '/api/files/', () => ({ files: [row('Work', { is_dir: true }), row('notes.txt', { is_shared: true })], tag_colors: {}, can_tag: true }));
+      fireEvent.click(await within(bar).findByRole('button', { name: 'Share…' }));
+      await waitFor(() => expect(ran).toEqual([{ id: 'share.create', refs: ['files.path notes.txt notes.txt /files/notes.txt'] }]));
+      await waitFor(() => expect(rowOf(list, 'notes.txt').textContent).toContain('Shared'));
+
+      await choose(list, 'Work', /^Add to a share/);
+      await waitFor(() => expect(ran[1]).toEqual({ id: 'share.add', refs: ['files.path Work Work /files/Work/'] }));
+      // "Show links…" only for a shared item.
+      await choose(list, 'notes.txt', /^Show links/);
+      await waitFor(() => expect(ran[2]).toEqual({ id: 'share.details', refs: ['files.path notes.txt notes.txt /files/notes.txt'] }));
+      fireEvent.contextMenu(rowOf(list, 'Work'));
+      await screen.findByRole('menuitem', { name: /^Details/ });
+      expect(screen.queryByRole('menuitem', { name: /^Show links/ })).toBeNull();
+      expect(assign).not.toHaveBeenCalled();
+    } finally {
+      stopShare();
+    }
   });
 
   it('sends items to a chat the way Chat picks them up', async () => {

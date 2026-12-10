@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import struct
 from types import SimpleNamespace
 from unittest import mock
 
@@ -160,9 +161,13 @@ class ThumbHandlerTest(tornado.testing.AsyncHTTPTestCase):
             again = self.get("path=Photos/beach.jpg&size=64", headers={"If-None-Match": first.headers["ETag"]})
         assert again.code == 304
 
-    def test_the_flag_comes_first(self):
+    def test_is_not_behind_the_new_app_switch(self):
         self.flags_on.clear()
-        assert self.get("path=Photos/beach.jpg", user=None).code == 404
+        assert self.get("path=Photos/beach.jpg").code == 200
+
+    def test_a_decoder_failure_of_any_kind_gets_415(self):
+        with mock.patch("PIL.ImageOps.exif_transpose", side_effect=struct.error("bad EXIF")):
+            assert self.get("path=Photos/beach.jpg").code == 415
 
     def test_signed_out_is_refused(self):
         assert self.get("path=Photos/beach.jpg", user=None).code == 401

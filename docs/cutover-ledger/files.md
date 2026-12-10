@@ -134,10 +134,13 @@ below needs a client update.
 - **Data:** none.
 - **To port by hand:** nothing.
 
-### Share details and Revoke moved to the Share section
-- **What changes:** Files showed a share's link, people and token in a dialog,
-  with Revoke. Files' Details now says whether the item is shared and links to
-  "See your shares" in the Share section, which shows and revokes shares.
+### Sharing dialogs are the Share section's
+- **What changes:** Files had its own dialogs to create a share, add to one,
+  and see a share's link, people and token with Revoke. Now "Share…", "Add to a
+  share…" and "Show links…" (on a shared item) open the Share section's own
+  dialogs, offered once its code has loaded; "Show links…" lists the links the
+  item is in and stops sharing one. Details says whether the item is shared and
+  links to `/share?path=<path>`.
 - **Who is affected:** people who shared from Files.
 - **Data:** none; shares are unchanged.
 - **To port by hand:** nothing.

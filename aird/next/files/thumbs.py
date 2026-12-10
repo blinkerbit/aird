@@ -8,6 +8,9 @@ person's own tree, their mounts and paths shared with them by tag
 way the camera held them (EXIF orientation); camera RAW files use the JPEG
 preview inside them, as the viewer does.
 
+Signed-in people only, and on whether or not the new web app is: like the
+rest of the Files JSON, it is not behind the new-app switch.
+
 The browser keeps each answer for a year: ``v`` (the file's modified time)
 changes the URL when the file changes. Nothing is stored on the server.
 Answers ``415 bad_request`` for what it can't draw (SVG is never drawn on the server;
@@ -24,7 +27,6 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from aird.constants.media import IMAGE_RAW_EXTENSIONS
-from aird.next import flags
 from aird.next.core.http import ApiError, NextJsonHandler
 
 #: Thumbnail sizes (longest side, px). The grid asks for 256, rows for 64.
@@ -93,13 +95,15 @@ def make_thumb(abspath: str, size: int) -> bytes:
             out = io.BytesIO()
             image.save(out, "WEBP", quality=78, method=4)
             return out.getvalue()
+    except NotAPicture:
+        raise
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, SyntaxError) as error:
         raise NotAPicture(str(error)) from None
+    except Exception as error:  # a damaged file can trip anything in a decoder
+        raise NotAPicture(f"{type(error).__name__}: {error}") from None
 
 
 class FileThumbHandler(NextJsonHandler):
-    flag = flags.NEXT_SHELL
-
     async def get(self) -> None:
         from aird.core.security import is_within_root
         from aird.handlers.base_handler import resolve_handler_rel

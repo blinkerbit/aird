@@ -620,8 +620,8 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/files/files.test.tsx › browsing › hands sharing to the Share section, or leaves the items where its page reads them
-    note: "\"Share…\" runs the Share section's share.create on the items, which opens its dialog. Where Share's actions are not there, the old hand-off still works: airdShareCreatePrefill, then /share."
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: "\"Share…\" runs the Share section's share.create on the selected paths (refs of kind files.path; a folder's url ends in \"/\"), which opens its dialog. Files offers it only once Share's actions are loaded, and reads the folder again when the dialog closes so the Shared marks follow. The old hand-off (airdShareCreatePrefill, then /share) is gone with the old Share page."
     detail: |-
       - Does:
         - Writes sessionStorage `airdShareCreatePrefill` = {paths, created_at} and goes to `/share`.
@@ -634,8 +634,8 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/files/files.test.tsx › browsing › hands sharing to the Share section, or leaves the items where its page reads them
-    note: "\"Add to a share…\" runs Share's share.add (its picker of shares); without it, it opens /share. The add path itself is Share's and tested there."
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: "\"Add to a share…\" runs Share's share.add (its picker of shares) on the selected paths, offered only once Share's actions are loaded; the folder is read again when it closes. The add itself is Share's and tested there."
     detail: |-
       - Does:
         - Opens a modal titled "Add to share": "Select a share to add the selected items to:".
@@ -844,7 +844,7 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/files/files.test.tsx › browsing › hands sharing to the Share section, or leaves the items where its page reads them; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again; e2e/files/files.spec.ts › stars and tags a file, then finds it both ways
     note: Share…, Add to a share… and Tags… are in every entry's menu (see the share and tags items).
     detail: See `share.details` and `tags.row-popover`.
   - id: files.dialog.core
@@ -886,7 +886,7 @@ items:
       - A
     status: done
     test: e2e/files/files.spec.ts › moves a file into another folder with the folder picker
-    note: "Redesigned: the shell's pickFolder for Move to… and Copy to…: crumbs, folders only, starting where you are, with \"Move here\" or \"Copy here\". Names already there ask what to do. Its \"New folder\" button is an open ask to the foundation."
+    note: "Redesigned: the shell's pickFolder for Move to… and Copy to…: crumbs, folders only, starting where you are, with New folder, and \"Move here\" or \"Copy here\". Names already there ask what to do."
     detail: |-
       - Does:
         - An overlay with a title, ×, a breadcrumb ("🏠 Root" then the segments), "📁 New folder", a folder list, "Destination: /<path>", Cancel and a confirm button.
@@ -912,8 +912,8 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page
-    note: "Redesigned: Details says \"Shared: Yes, in a share link\" with \"See your shares\"; the Share section shows each share's link, people, token and Revoke."
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again; web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page
+    note: "Redesigned: \"Show links…\" on a shared item opens the Share section's dialog of the links it is in (share.details). Details says \"Shared: Yes, in a share link\" with \"See its shares\" (/share?path=<path>)."
     detail: "See `share.details`. Refs: T/browse.html:559-571"
   - id: files.dialog.tag-picker
     title: See detail
@@ -1155,8 +1155,8 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page
-    note: A "Shared" mark after the name, from the server's is_shared (same rules as before).
+    test: web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page; web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: A "Shared" mark after the name, from the server's is_shared (same rules as before), read again whenever one of Share's dialogs closes.
     detail: |-
       - Shown when: at least one share covers the entry and that share is relevant to the viewer. Relevant means visible to the viewer and either on the same file root, or the viewer is an admin, the creator, a modify user or an allowed user.
       - What counts as covering:
@@ -1175,8 +1175,8 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page
-    note: Moved to the Share section, which shows each share's link, people, token and Revoke. Details in Files says whether the item is shared and links there.
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again; web/src/apps/files/files.test.tsx › browsing › shows details, counting what a folder holds, and links a shared item to Share's page
+    note: "\"Show links…\" (Share's share.details) lists the links a shared item is in, with their people and Revoke; Details links to /share?path=<path>. The folder is read again when the dialog closes."
     detail: |-
       - Opened by: clicking 🔗 or More → Share.
       - States: "Loading share details…", "Error: <msg>", "This file is not currently shared.", "Failed to load share details".
@@ -1198,9 +1198,9 @@ items:
     from: old UI 6. Shares markers
     sources:
       - A
-    status: dropped
-    test: null
-    note: "Moved: shares are revoked from the Share section's list, not from Files."
+    status: done
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
+    note: "Through \"Show links…\" (Share's share.details): a link can be stopped there, and the Shared mark is read again when the dialog closes. Revoking itself is Share's and tested there."
     detail: |-
       - Does:
         - Confirms "Are you sure you want to revoke this share?" (title "Confirm Revoke").
@@ -1232,7 +1232,7 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/files/files.test.tsx › browsing › hands sharing to the Share section, or leaves the items where its page reads them
+    test: web/src/apps/files/files.test.tsx › browsing › offers sharing once the Share section's actions are here, hands them the selected paths, and reads the marks again
     note: Through Share's share.create (see files.bulk.share.create).
     detail: ""
   - id: files.upload.dropzone
@@ -1330,7 +1330,7 @@ items:
       - A
     status: done
     test: web/src/lib/legacy/transfers/engine.test.ts › the transfer engine › settles each upload when it is done, failed or cancelled, and can try a failed one again; web/src/lib/legacy/transfers/tracker.test.ts › the transfer tracker › cancels through the engine, and offers Try again only for a failed one that can
-    note: "Kept: ranged transfers pause while the tab is hidden or offline. New: leaving the page while transfers run asks first, and offline, the service worker's aird-transfer-retry (Background Sync where the browser has it) tries the failed ones again. Still no resume after a reload."
+    note: "Kept: ranged transfers pause while the tab is hidden or offline. New: leaving the page while transfers run asks first, automatic reloads and service worker updates wait for them, and offline, the service worker's aird-transfer-retry (Background Sync where the browser has it) tries the failed ones again. Still no resume after a reload."
     detail: |-
       - Does:
         - Ranged transfers pause while the tab is hidden or offline, then resume. Statuses: "Paused — return to this tab to continue" and "Paused — waiting for network".
@@ -1486,7 +1486,7 @@ items:
       - A
     status: done
     test: null
-    note: "The kept engine's sign-in dialog, now styled inside the new app (its .od-fe-* styles and daisyUI classes are in the build). Not covered by an automated test: it needs a Microsoft account and a registered app."
+    note: "The kept engine's sign-in dialog, styled in the new app (the foundation's lib/legacy/onedrive.css). Not covered by an automated test: it needs a Microsoft account and a registered app."
     detail: |-
       - Dialog:
         - Titled "Sign in to OneDrive", or "Set up OneDrive sign-in" when no app is configured.
@@ -1734,7 +1734,7 @@ items:
       - A
     status: done
     test: e2e/files/files.spec.ts › follows a log live, through a name the stream route needs encoded twice
-    note: Unchanged on the server. Its limits (no ABAC file.read check, leading spaces stripped) are reported to the foundation and in the ledger.
+    note: Unchanged on the server. Its limits (no ABAC file.read check, leading spaces stripped) are reported to the foundation.
     detail: |-
       - Does:
         - Reads the whole file to keep the last N matching lines, sends them, then tails from the end every 100 ms.
@@ -2084,9 +2084,9 @@ items:
     from: old UI 8. OneDrive
     sources:
       - A
-    status: doing
+    status: done
     test: null
-    note: "Blocked outside Files: /onedrive-browser/callback loads the engine but never runs its callback handler (initOneDriveFeUi), so a redirect sign-in never comes back, as before. Asked the foundation; device code sign-in works meanwhile."
+    note: "Kept: /onedrive-browser/callback finishes the sign-in and returns. That page never ran its finish step in the old UI either; the foundation fixed it on request. Not covered by an automated test: it needs a Microsoft account and a registered app."
     detail: "- See 2.4; this flow is broken today."
   - id: files.onedrive.copy.default-folder
     title: copyToDefault
@@ -2161,7 +2161,7 @@ items:
       - A
     status: done
     test: null
-    note: "Files finishes a pending copy when it opens (finishOneDriveCopy). The redirect case waits on files.onedrive.signin.return. Not covered by an automated test: it needs a Microsoft account and a registered app."
+    note: "Files finishes a pending copy when it opens (finishOneDriveCopy), also after a redirect sign-in. Not covered by an automated test: it needs a Microsoft account and a registered app."
     detail: |-
       - On browse load, when enabled, a pending action exists and an IndexedDB token exists:
         1. Clear the pending entry.

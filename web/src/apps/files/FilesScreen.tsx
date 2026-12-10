@@ -2,6 +2,7 @@
 // URLs. Which one a path is comes from its folder's listing (read at once
 // with the path itself, so a deep link waits for one answer, not two).
 import { useEffect } from 'preact/hooks';
+import { ensureAction } from '@actions';
 import type { RouteProps } from '@contracts/section';
 import { parentPath } from '@lib/files';
 import { t } from '@lib/i18n';
@@ -51,6 +52,8 @@ export default function FilesScreen({ params, query }: Readonly<RouteProps>) {
     // The top folder lists the mounts, which say what may change below them.
     loadFolder('').catch(() => undefined);
     loadFavorites().catch(() => undefined);
+    // "Share…", "Add to a share…" and "Show links…" show once the Share section's actions are here.
+    for (const id of ['share.create', 'share.add', 'share.details']) void ensureAction(id);
     if (pluginOn('onedrive_browser')) void finishOneDriveCopy();
     return () => {
       inFiles.value = false;
