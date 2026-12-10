@@ -228,3 +228,34 @@ def test_list_index_includes_tag_chips(conn):
     row = next(item for item in idx["lists"] if item["id"] == lst["id"])
     assert row["tags"][0]["name"] == "travel"
     assert idx["tag_catalog"][0]["name"] == "travel"
+
+
+def test_a_listing_carries_tags_through_the_servers_connection_wrapper(conn):
+    # The server wraps its connection (ThreadSafeConnection); /api/files used to
+    # check for sqlite3.Connection only, so every listing came back without tags.
+    from unittest.mock import MagicMock, patch
+
+    from aird.db.sync import ThreadSafeConnection
+    from aird.handlers.api_handlers import _attach_listing_tags
+
+    trip = user_tags_db.create_tag(conn, owner_username="alice", name="trip", color="#2563eb")
+    work = user_tags_db.create_tag(conn, owner_username="alice", name="work")
+    user_tags_db.add_link(conn, trip["id"], owner_username="alice", kind="file", resource_key="photos")
+    user_tags_db.add_link(conn, work["id"], owner_username="alice", kind="file", resource_key="photos/b.jpg")
+    handler = MagicMock()
+    handler.db_conn = ThreadSafeConnection(conn)
+    files = [{"name": "a.jpg"}, {"name": "b.jpg"}]
+    with patch("aird.handlers.base_handler.get_username_string_for_db", return_value="alice"):
+        colors = _attach_listing_tags(handler, files, "photos")
+    assert [f["tags"] for f in files] == [["trip"], ["trip", "work"]]
+    assert set(colors) == {"trip", "work"}
+
+
+def test_the_matcher_agrees_with_tags_for_file(conn):
+    family = user_tags_db.create_tag(conn, owner_username="alice", name="family", members=["bob"])
+    label = user_tags_db.create_tag(conn, owner_username="alice", name="label")
+    user_tags_db.add_link(conn, family["id"], owner_username="alice", kind="file", resource_key="docs")
+    user_tags_db.add_link(conn, label["id"], owner_username="alice", kind="file", resource_key="docs/a.txt")
+    tags_of = user_tags_db.file_tag_matcher(conn, "alice", viewer="bob")
+    for rel in ("docs", "docs/a.txt", "docs/sub/b.txt", "other.txt", "docsx/a.txt", ""):
+        assert tags_of(rel) == user_tags_db.tags_for_file(conn, "alice", rel, viewer="bob"), rel

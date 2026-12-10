@@ -753,13 +753,26 @@ class PolicyDecisionsWebSocket(ManagedWebSocketMixin, tornado.websocket.WebSocke
         user = self.get_current_user()
         is_admin = isinstance(user, dict) and user.get("role") == "admin"
         if not is_admin:
-            self.close(code=4401, reason="admin only")
+            # 1008, as every browser socket refuses: the new app's sockets stop
+            # reconnecting on it (web/src/engine/socket.ts).
+            self.close(code=1008, reason="admin only")
             return
         if not self.register_connection():
             return
         bus = self.event_bus
         if bus is not None:
-            bus.subscribe(PolicyDecisionEvent, self._on_decision)
+            handler = self._on_decision
+            bus.subscribe(PolicyDecisionEvent, handler)
+            self._subscription = (bus, handler)
+
+    def on_close(self) -> None:
+        # The bus would otherwise keep (and call) this closed socket for good.
+        subscription = getattr(self, "_subscription", None)
+        if subscription is not None:
+            self._subscription = None
+            bus, handler = subscription
+            bus.unsubscribe(PolicyDecisionEvent, handler)
+        super().on_close()
 
     def _on_decision(self, event: PolicyDecisionEvent) -> None:
         try:

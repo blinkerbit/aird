@@ -24,6 +24,33 @@
       outline-offset: 2px;
     }
   }
+  /* Breadcrumbs, with New folder at the end of the row (or its name field under them). */
+  .files-pick-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    column-gap: 0.5rem;
+    margin-bottom: 0.5rem;
+
+    & .files-pick-crumbs {
+      flex: 1 1 12rem;
+      min-height: 2rem;
+      margin-bottom: 0;
+    }
+  }
+  .files-pick-newform {
+    display: flex;
+    flex: 1 1 100%;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+
+    & .kit-field {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  }
   .files-pick-filter {
     margin-bottom: 0.5rem;
   }

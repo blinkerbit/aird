@@ -561,6 +561,8 @@ class TestDeleteHandler:
         with patch(
             "aird.handlers.base_handler.is_feature_enabled", side_effect=lambda k, default=True: False if k == "abac_engine" else True
         ), patch("os.path.abspath", return_value="/root/test.txt"), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/test.txt", "/root")
+        ), patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
         ), patch(
             "os.path.isfile", return_value=True
@@ -577,16 +579,24 @@ class TestDeleteHandler:
     def test_delete_feature_disabled(self):
         handler = prepare_handler(DeleteHandler(self.mock_app, self.mock_request))
         authenticate(handler, role="user")
+        handler.get_argument = MagicMock(return_value="notes.txt")
 
         with patch(
             "aird.handlers.base_handler.is_feature_enabled", return_value=False
-        ), patch.object(handler, "set_status") as mock_set_status, patch.object(
+        ), patch("aird.handlers.file_op_handlers.is_feature_enabled", return_value=False), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/notes.txt", "/root")
+        ), patch("aird.handlers.file_op_handlers.is_within_root", return_value=True), patch(
+            "os.path.isdir", return_value=False
+        ), patch("os.path.isfile", return_value=True), patch("os.remove") as remove, patch.object(
+            handler, "set_status"
+        ) as mock_set_status, patch.object(
             handler, "write"
         ) as mock_write:
 
             handler.post()
             mock_set_status.assert_called_with(403)
             assert "disabled" in mock_write.call_args[0][0].lower()
+            remove.assert_not_called()
 
     def test_delete_access_denied(self):
         handler = prepare_handler(DeleteHandler(self.mock_app, self.mock_request))
@@ -615,6 +625,8 @@ class TestDeleteHandler:
         with patch(
             "aird.handlers.base_handler.is_feature_enabled", side_effect=lambda k, default=True: False if k == "abac_engine" else True
         ), patch("os.path.abspath", return_value="/root/subdir"), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/subdir", "/root")
+        ), patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
         ), patch(
             "os.path.isdir", return_value=True
@@ -640,6 +652,8 @@ class TestDeleteHandler:
         with patch(
             "aird.handlers.base_handler.is_feature_enabled", side_effect=lambda k, default=True: False if k == "abac_engine" else True
         ), patch("os.path.abspath", return_value="/root/subdir/file.txt"), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/subdir/file.txt", "/root")
+        ), patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
         ), patch(
             "os.path.isfile", return_value=True
@@ -2153,6 +2167,8 @@ class TestDeleteHandlerAdditional:
             "aird.handlers.base_handler.is_feature_enabled",
             side_effect=is_enabled_side_effect,
         ), patch("os.path.abspath", return_value="/root/mydir"), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/mydir", "/root")
+        ), patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
         ), patch(
             "os.path.isdir", return_value=True
@@ -2176,6 +2192,8 @@ class TestDeleteHandlerAdditional:
             "aird.handlers.base_handler.is_feature_enabled",
             side_effect=is_enabled_side_effect,
         ), patch("os.path.abspath", return_value="/root/file.txt"), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/file.txt", "/root")
+        ), patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
         ), patch(
             "os.path.isdir", return_value=False
@@ -2199,6 +2217,8 @@ class TestDeleteHandlerAdditional:
         with patch(
             "aird.handlers.base_handler.is_feature_enabled", side_effect=lambda k, default=True: False if k == "abac_engine" else True
         ), patch("os.path.abspath", return_value="/root/mydir"), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/mydir", "/root")
+        ), patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
         ), patch(
             "os.path.isdir", return_value=True
@@ -2220,6 +2240,8 @@ class TestDeleteHandlerAdditional:
         with patch(
             "aird.handlers.base_handler.is_feature_enabled", side_effect=lambda k, default=True: False if k == "abac_engine" else True
         ), patch("os.path.abspath", return_value="/root/ghost.txt"), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/ghost.txt", "/root")
+        ), patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
         ), patch(
             "os.path.isdir", return_value=False
@@ -2240,6 +2262,8 @@ class TestDeleteHandlerAdditional:
         with patch(
             "aird.handlers.base_handler.is_feature_enabled", side_effect=lambda k, default=True: False if k == "abac_engine" else True
         ), patch("os.path.abspath", return_value="/root/file.txt"), patch(
+            "aird.handlers.file_op_handlers.resolve_handler_rel", return_value=("/root/file.txt", "/root")
+        ), patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
         ), patch(
             "os.path.isfile", return_value=True

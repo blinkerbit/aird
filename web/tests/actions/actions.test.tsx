@@ -5,17 +5,22 @@ import {
   actionContext,
   actionsFor,
   createShortcuts,
+  ensureAction,
   parseShortcut,
   registerActions,
   runAction,
+  runActionById,
   runningActions,
   setLocation,
+  setSectionLookup,
   setSelection,
   shortcutLabels,
   strokeMatches,
   useAction,
 } from '@actions';
 import type { ActionDef } from '@contracts/actions';
+import type { SectionManifest } from '@contracts/section';
+import type { EntityRef } from '@contracts/wire.generated';
 import { DialogHost } from '@kit/dialog';
 import { toasts } from '@kit/toast';
 
@@ -177,5 +182,57 @@ describe('running', () => {
     const def = action('mail.archive', { label: 'core.action.retry', run: () => Promise.reject(new Error('No connection.')) });
     await expect(runAction(def)).resolves.toBe(false);
     expect(toasts.value).toEqual([expect.objectContaining({ tone: 'error', message: "Couldn't Try again: No connection." })]);
+  });
+});
+
+describe("another section's actions", () => {
+  // Sections' actions stay registered once loaded, so each test uses its own section ids.
+  const manifest = (id: string, actions?: SectionManifest['actions']): SectionManifest => ({
+    id,
+    title: 'core.action.ok',
+    icon: 'share',
+    plugin: id,
+    routes: [],
+    ...(actions ? { actions } : {}),
+  });
+
+  it("loads the section the id names, once, and runs its action on the caller's selection", async () => {
+    const share = action('share.create', { bulk: true, when: (ctx) => ctx.selection.length > 0 && ctx.selection.every((ref) => ref.kind === 'files.path') });
+    const load = vi.fn(() => Promise.resolve([share]));
+    cleanups.push(setSectionLookup((id) => Promise.resolve(id === 'share' ? manifest('share', load) : undefined)));
+    await expect(ensureAction('share.create')).resolves.toBe(share);
+    await expect(ensureAction('share.create')).resolves.toBe(share);
+    expect(load).toHaveBeenCalledOnce();
+    const refs: EntityRef[] = [{ kind: 'files.path', id: 'Work/Q1/report.pdf', title: 'report.pdf', url: '/files/Work/Q1/report.pdf' }];
+    setLocation('files', '/files/Work/Q1');
+    await expect(runActionById('share.create', { ...actionContext.value, selection: refs })).resolves.toBe(true);
+    expect(share.run).toHaveBeenCalledWith({ section: 'files', route: '/files/Work/Q1', selection: refs });
+    // Not on an empty selection: its `when` says no.
+    await expect(runActionById('share.create')).resolves.toBe(false);
+  });
+
+  it("is undefined when the person may not use the section, or the section has no such action", async () => {
+    const notes = vi.fn(() => Promise.resolve([action('notes.add')]));
+    cleanups.push(setSectionLookup((id) => (id === 'notes' ? manifest('notes', notes) : undefined)));
+    await expect(ensureAction('secret.open')).resolves.toBeUndefined();
+    await expect(ensureAction('notes.missing')).resolves.toBeUndefined();
+    await expect(ensureAction('nodot')).resolves.toBeUndefined();
+    await expect(runActionById('secret.open')).resolves.toBe(false);
+    expect(notes).toHaveBeenCalledOnce();
+  });
+
+  it("tries again after the section's actions failed to load", async () => {
+    const vote = action('polls.vote');
+    const load = vi.fn<() => Promise<readonly ActionDef[]>>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([vote]);
+    cleanups.push(setSectionLookup((id) => (id === 'polls' ? manifest('polls', load) : undefined)));
+    await expect(ensureAction('polls.vote')).resolves.toBeUndefined();
+    await expect(ensureAction('polls.vote')).resolves.toBe(vote);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('knows only registered actions until the shell says where sections are', async () => {
+    register([action('core.help')]);
+    await expect(ensureAction('core.help')).resolves.toMatchObject({ id: 'core.help' });
+    await expect(ensureAction('lists.add')).resolves.toBeUndefined();
   });
 });

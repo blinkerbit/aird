@@ -4,7 +4,7 @@
 // and waits for its answer. The shell mounts one <DialogHost/> for all three.
 import { signal } from '@preact/signals';
 import { Fragment, type ComponentChildren, type TargetedPointerEvent } from 'preact';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '@lib/i18n';
 import { Button } from '../button';
 import { cx } from '../cx';
@@ -16,7 +16,11 @@ import { enter, exit } from '../motion';
 
 export interface DialogProps {
   open: boolean;
-  /** Escape, the close button, or a press on the backdrop (when dismissable). */
+  /**
+   * Escape, the close button, or a press on the backdrop (when dismissable).
+   * The dialog stays open until `open` turns false, so a parent that must keep
+   * it (unsaved input, a transfer running) just doesn't.
+   */
   onClose: () => void;
   /** Already translated. */
   title: string;
@@ -66,6 +70,12 @@ export function Dialog(props: Readonly<DialogProps>) {
   const [shown, setShown] = useState(open);
   const returnTo = useRef<HTMLElement | null>(null);
   const drag = useRef<{ y: number; t: number; id: number } | null>(null);
+  const unmounted = useRef(false);
+
+  /** Focus back into the dialog if it has left (to <body>, after a press on plain text). */
+  const holdFocus = () => {
+    if (box.current && !ref.current?.contains(document.activeElement)) focusInside(box.current, initialFocus);
+  };
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -95,10 +105,15 @@ export function Dialog(props: Readonly<DialogProps>) {
     };
   }, [open]);
 
-  useEffect(
+  // A layout effect, so its cleanup exists from the first commit: a dialog that opens
+  // and unmounts before Preact runs passive effects must still give back the layers,
+  // or later toasts and popovers would render into its detached box.
+  useLayoutEffect(
     () => () => {
+      unmounted.current = true;
       ref.current?.close();
       releaseLayers.current?.();
+      releaseLayers.current = null;
     },
     [],
   );
@@ -135,9 +150,33 @@ export function Dialog(props: Readonly<DialogProps>) {
       class={cx('kit-dialog', `kit-dialog-${size}`, variant === 'sheet' && 'kit-sheet', className)}
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
-      onCancel={(event) => {
+      onKeyDown={(event) => {
+        // Escape gets here only when nothing inside took it (menus, popovers,
+        // pickers and toasts stop it). The dialog asks onClose itself instead
+        // of letting the browser send `cancel`: Chromium closes a dialog anyway
+        // on a second Escape (a page may refuse a close request only after a
+        // click or key press), behind the back of a parent that kept it open.
+        // A dialog opened inside this one handles its own.
+        if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+        if (!(event.target instanceof Element) || event.target.closest('dialog') !== event.currentTarget) return;
         event.preventDefault();
         onClose();
+      }}
+      onCancel={(event) => {
+        // A close request that got past the keydown above (focus was outside
+        // the dialog, or Android's back). If the parent keeps the dialog, take
+        // focus back so the next Escape meets that keydown.
+        event.preventDefault();
+        onClose();
+        holdFocus();
+      }}
+      // Closed by the browser, not by us (a close request it wouldn't let us
+      // refuse) while the parent still has it open: show it again.
+      onClose={() => {
+        const el = ref.current;
+        if (!el || el.open || !el.isConnected || !open || unmounted.current) return;
+        el.showModal?.();
+        holdFocus();
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget && dismissable) onClose();

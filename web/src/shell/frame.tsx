@@ -6,7 +6,7 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { useLocation } from 'preact-iso/router';
 import type { SectionManifest } from '@contracts/section';
 import type { Engine, OutboxItem } from '@engine';
-import { getEngine, readXsrfCookie } from '@engine';
+import { getEngine } from '@engine';
 import { Avatar } from '@kit/avatar';
 import { Button, IconButton } from '@kit/button';
 import { Dialog } from '@kit/dialog';
@@ -18,7 +18,7 @@ import { EmptyState, OfflineBanner } from '@kit/states';
 import { THEMES } from '@kit/tokens';
 import { t } from '@lib/i18n';
 import { openCommandBar } from './command-state';
-import { clearCachedPages } from './pwa';
+import { signOut } from './sign-out';
 import { badges, closePanel, mayUse, me, navigate, openPanel, panel, sections } from './state';
 import { setTheme, theme } from './theme';
 
@@ -74,21 +74,7 @@ function NavLink({ section, here, onPick }: Readonly<{ section: SectionManifest;
   );
 }
 
-function signOut(form: HTMLFormElement | null): void {
-  const engine = currentEngine();
-  const leave = () => {
-    clearCachedPages();
-    form?.requestSubmit();
-  };
-  if (!engine) {
-    leave();
-    return;
-  }
-  // This device keeps nothing of the person once they sign out.
-  engine.wipe().then(leave, leave);
-}
-
-function accountEntries(form: { current: HTMLFormElement | null }): MenuEntry[] {
+function accountEntries(): MenuEntry[] {
   const who = me.value;
   const entries: MenuEntry[] = [];
   if (who) entries.push({ kind: 'heading', label: who.user.displayName || who.user.username });
@@ -106,7 +92,7 @@ function accountEntries(form: { current: HTMLFormElement | null }): MenuEntry[] 
   entries.push(
     { id: 'help', label: t('core.shell.help'), icon: 'circle-help', run: () => navigate('/help') },
     { kind: 'separator' },
-    { id: 'sign-out', label: t('core.shell.signOut'), icon: 'log-out', danger: true, run: () => signOut(form.current) },
+    { id: 'sign-out', label: t('core.shell.signOut'), icon: 'log-out', danger: true, run: () => void signOut() },
   );
   return entries;
 }
@@ -114,7 +100,6 @@ function accountEntries(form: { current: HTMLFormElement | null }): MenuEntry[] 
 function AccountButton() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const form = useRef<HTMLFormElement>(null);
   const menuId = useId();
   const who = me.value;
   const label = t('core.shell.account');
@@ -133,10 +118,7 @@ function AccountButton() {
       >
         {who ? <Avatar person={{ username: who.user.username, name: who.user.displayName, ...(who.user.avatarUrl ? { avatarUrl: who.user.avatarUrl } : {}) }} size={32} /> : <Icon name="user" size={20} />}
       </button>
-      <Menu anchor={trigger.current} open={open} onClose={() => setOpen(false)} entries={accountEntries(form)} label={label} placement="right-end" />
-      <form ref={form} method="post" action="/logout" hidden>
-        <input type="hidden" name="_xsrf" value={readXsrfCookie()} />
-      </form>
+      <Menu anchor={trigger.current} open={open} onClose={() => setOpen(false)} entries={accountEntries()} label={label} placement="right-end" />
     </>
   );
 }

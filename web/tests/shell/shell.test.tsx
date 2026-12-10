@@ -14,7 +14,7 @@ import { readCookie, readRaw, readStored, removeStored, writeRaw, writeStored } 
 import { closeCommandBar, matchScore, openCommandBar } from '@shell/command-bar';
 import { App } from '@shell/main';
 import { getSetting, loadSettings, registerSettings, setSetting } from '@shell/settings';
-import { bindRouter, boot, linkTarget, manifests, me, movedTo, navigate, readBoot, routerScope, setBadge } from '@shell/state';
+import { bindRouter, boot, linkTarget, loadMe, manifests, mayUse, me, movedTo, navigate, readBoot, routerScope, setBadge, usableSection } from '@shell/state';
 
 const view = (name: string) => () => Promise.resolve({ default: () => <p>{name} screen</p> });
 
@@ -81,6 +81,21 @@ describe('sections', () => {
     expect(movedTo('/webmail')).toBe('/mail');
     expect(movedTo('/webmail/#inbox')).toBe('/mail');
     expect(movedTo('/mail')).toBeNull();
+  });
+
+  it('leaves out a section whose feature flag is off, as one whose plugin is', () => {
+    const SEARCH: SectionManifest = { id: 'search', title: 'shelltest.search', icon: 'search', plugin: null, flag: 'super_search', nav: { order: 40, path: '/search' }, routes: [{ path: '/search', load: view('Search') }] };
+    expect(mayUse(SEARCH, null)).toBe(true); // unknown until /api/me answers
+    expect(mayUse(SEARCH, { ...ME, flags: {} })).toBe(true);
+    expect(mayUse(SEARCH, { ...ME, flags: { super_search: true } })).toBe(true);
+    expect(mayUse(SEARCH, { ...ME, flags: { super_search: false } })).toBe(false);
+    expect(mayUse({ ...SEARCH, plugin: 'secret' }, { ...ME, flags: { super_search: true } })).toBe(false);
+
+    manifests.value = [MAIL, CHAT, FILES, SECRET, SEARCH];
+    me.value = { ...ME, flags: { super_search: false }, uiNext: { ...ME.uiNext, search: 1 } };
+    expect(routerScope.value.test('/search')).toBe(false);
+    me.value = { ...ME, flags: { super_search: true }, uiNext: { ...ME.uiNext, search: 1 } };
+    expect(routerScope.value.test('/search')).toBe(true);
   });
 
   it('navigates inside the app only to pages it shows', () => {
@@ -345,5 +360,27 @@ describe('storage', () => {
     expect(readRaw('aird.chat.sound')).toBeNull();
     writeStored('s', 1, 'session');
     expect(readStored('s', 'session')).toBe(1);
+  });
+});
+
+describe("other sections' actions", () => {
+  it('come only from sections the person may use', async () => {
+    await expect(usableSection('mail')).resolves.toBe(MAIL);
+    await expect(usableSection('files')).resolves.toBe(FILES);
+    // Its plugin is off for ana.
+    await expect(usableSection('secret')).resolves.toBeUndefined();
+    await expect(usableSection('nope')).resolves.toBeUndefined();
+  });
+
+  it('wait for /api/me to say which plugins the person has', async () => {
+    me.value = null;
+    let answer: ((who: Me) => void) | null = null;
+    const http = { get: () => new Promise<Me>((resolve) => (answer = resolve)) } as unknown as Parameters<typeof loadMe>[0];
+    const loaded = loadMe(http);
+    const secret = usableSection('secret');
+    answer!(ME);
+    await loaded;
+    await expect(secret).resolves.toBeUndefined();
+    expect(me.value).toBe(ME);
   });
 });
