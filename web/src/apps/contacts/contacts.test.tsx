@@ -3,7 +3,7 @@
 // lost), groups, search, and the section's manifest, actions and search.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActionContext } from '@contracts/actions';
 import { stopEngine } from '@engine';
 // eslint-disable-next-line aird-web/boundaries -- tests drive the engine against FakeJmap (engine/testing/index.ts); the rule lacks the test exception for sections
@@ -100,6 +100,11 @@ async function screenModule() {
   if (!route) throw new Error('no route');
   return (await route.load()).default;
 }
+
+// Load the screen once up front, so the first test isn't timed on that too.
+beforeAll(async () => {
+  await screenModule();
+}, 30_000);
 
 function Routed({ Screen, initial }: Readonly<{ Screen: Awaited<ReturnType<typeof screenModule>>; initial: Record<string, string> }>) {
   const [query, setQuery] = useState(initial);

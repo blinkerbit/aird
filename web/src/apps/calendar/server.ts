@@ -75,10 +75,14 @@ export async function findPrincipals(q: string, signal?: AbortSignal): Promise<P
   return reply.principals ?? [];
 }
 
+/** The server names at most this many ids per request. */
+export const PRINCIPAL_IDS = 20;
+
 export async function principalsByIds(ids: readonly string[]): Promise<PrincipalRow[]> {
-  if (!ids.length) return [];
-  const reply = await call('principals', () => getEngine().http.get<{ principals?: PrincipalRow[] }>('/api/calendar/principals', { query: { ids: ids.join(',') } }));
-  return reply.principals ?? [];
+  const groups: string[][] = [];
+  for (let at = 0; at < ids.length; at += PRINCIPAL_IDS) groups.push(ids.slice(at, at + PRINCIPAL_IDS));
+  const replies = await Promise.all(groups.map((group) => call('principals', () => getEngine().http.get<{ principals?: PrincipalRow[] }>('/api/calendar/principals', { query: { ids: group.join(',') } }))));
+  return replies.flatMap((reply) => reply.principals ?? []);
 }
 
 // ---- subscriptions ----------------------------------------------------------
@@ -150,7 +154,13 @@ export interface HolidayList {
   readonly regions: readonly { readonly code: string; readonly name: string }[];
 }
 
+/** Lists already asked for, kept for the page's life: they change once a year. */
 const holidayCache = new Map<string, Promise<HolidayList>>();
+
+/** Forget the lists asked for so far, so the next ask goes to the server. */
+export function forgetHolidays(): void {
+  holidayCache.clear();
+}
 
 export function fetchHolidays(country: string, region: string, year: number): Promise<HolidayList> {
   const key = `${country}|${region}|${year}`;

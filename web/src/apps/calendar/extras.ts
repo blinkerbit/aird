@@ -95,10 +95,17 @@ export function nationalHolidays(): CalendarEvent[] {
   }));
 }
 
+/** The three fixed national days of one year, as a list's entries. */
+function fixedHolidays(year: number): Holiday[] {
+  return NATIONAL_IN.map((holiday) => ({ date: `${pad(year, 4)}-${pad(holiday.month)}-${pad(holiday.day)}`, name: t(`calendar.extras.${holiday.key}`), kind: 'national' }));
+}
+
 export function holidayListEvents(list: readonly Holiday[], region: string): CalendarEvent[] {
+  // Two holidays can share a day (15 August 2027), so both ids carry the name;
+  // the uid's is encoded, as an .ics UID takes no bare comma or semicolon.
   return list.map((holiday) => ({
     id: `holiday-${region}-${holiday.date}-${holiday.name}`,
-    uid: `holiday-${region}-${holiday.date}@aird`,
+    uid: `holiday-${region}-${holiday.date}-${encodeURIComponent(holiday.name)}@aird`,
     calendarIds: { [EXTRA_CALENDAR]: true },
     title: holiday.kind === 'optional' ? t('calendar.extras.optionalHoliday', { name: holiday.name }) : holiday.name,
     start: `${holiday.date}T00:00:00`,
@@ -106,6 +113,19 @@ export function holidayListEvents(list: readonly Holiday[], region: string): Cal
     duration: 'P1D',
     freeBusyStatus: 'free',
   }));
+}
+
+/**
+ * The server's lists for the years shown, as events: a year it has no list for
+ * keeps its three fixed national days. With no list for any year, none: the
+ * built-in national days show instead.
+ */
+export function holidayEvents(lists: readonly (readonly Holiday[])[], years: readonly number[], region: string): CalendarEvent[] {
+  if (!lists.some((list) => list.length > 0)) return [];
+  return years.flatMap((year, index) => {
+    const list = lists[index] ?? [];
+    return holidayListEvents(list.length ? list : fixedHolidays(year), region);
+  });
 }
 
 /** Every contact card of an account, when `on`. */
@@ -129,7 +149,7 @@ export function useCards(account: string | null, on: boolean): CardLike[] {
   return out;
 }
 
-/** Holidays for the years shown: national ones always, the server's list for a region when it has one. */
+/** Holidays for the years shown: the server's lists for a region when it has them, else India's national days. */
 export function useHolidays(region: string, years: readonly number[]): { events: CalendarEvent[]; regions: readonly { code: string; name: string }[]; serverList: boolean } {
   const [lists, setLists] = useState<{ key: string; events: CalendarEvent[]; regions: readonly { code: string; name: string }[] } | null>(null);
   const key = `${region}|${years.join(',')}`;
@@ -142,7 +162,7 @@ export function useHolidays(region: string, years: readonly number[]): { events:
     Promise.all(years.map((year) => fetchHolidays('IN', region === 'IN' ? '' : region, year)))
       .then((replies) => {
         if (stop) return;
-        setLists({ key, events: replies.flatMap((reply) => holidayListEvents(reply.holidays, region)), regions: replies[0]?.regions ?? [] });
+        setLists({ key, events: holidayEvents(replies.map((reply) => reply.holidays), years, region), regions: replies[0]?.regions ?? [] });
       })
       .catch((error: unknown) => {
         if (!stop && !(error instanceof NotAvailable)) setLists(null);

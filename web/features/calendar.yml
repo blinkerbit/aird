@@ -190,8 +190,8 @@ items:
       - B
       - S
     status: done
-    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › sharing › changes, adds and removes who a calendar is shared with; web/src/apps/calendar/calendars.test.tsx › calendars › sharing › says when the server can''t find people to share with yet'
-    note: 'Finding people to add uses /api/calendar/principals, which the booking server is building; until it''s here the dialog says so, and existing shares can still be changed.'
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › sharing › names everyone a calendar is shared with, asking for at most 20 at a time; web/src/apps/calendar/calendars.test.tsx › calendars › sharing › changes, adds and removes who a calendar is shared with; web/src/apps/calendar/calendars.test.tsx › calendars › sharing › says when the server can''t find people to share with yet'
+    note: 'Finding people to add uses /api/calendar/principals, built on next/booking-server (8466c30). Until it''s merged the dialog says it can''t find people yet, and existing shares can still be changed. People already shared with are named 20 at a time, as the server allows.'
     detail: free/busy only, read, read & write, or manager. (B, S)
   - id: calendar.7.working-hours
     title: Working hours
@@ -219,8 +219,8 @@ items:
     sources:
       - New
     status: done
-    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows contacts'' birthdays when Birthdays is on; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows India''s national holidays when the server has no holiday list; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows the server''s holiday list, optional ones marked; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › marks a day out of office from the month view''s day menu'
-    note: 'State holiday lists come from /api/calendar/holidays, which the booking server is building; until then India''s national holidays are built in.'
+    test: 'web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows contacts'' birthdays when Birthdays is on; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows India''s national holidays when the server has no holiday list; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows the server''s holiday list, optional ones marked; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › shows two holidays on one day, and the fixed national days of a year with no list yet; web/src/apps/calendar/calendars.test.tsx › calendars › extra calendars › marks a day out of office from the month view''s day menu'
+    note: 'State holiday lists come from /api/calendar/holidays, built on next/booking-server (a29d7fc). Until it''s merged India''s national holidays are built in. A year without a list keeps the three fixed national days.'
     detail: |-
       - Birthdays from contacts, company calendars, an out-of-office block. (B)
       - Holiday calendars for India, national and by state. (New)
