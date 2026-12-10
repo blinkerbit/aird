@@ -53,6 +53,29 @@ def say(message: str) -> None:
 
 # ---- Aird, in this process -----------------------------------------------------------------
 
+def refuse_unless_staging(state: Path) -> None:
+    """Before any Aird code runs, insist on what seed.sh sets up.
+
+    Aird's mail settings read the first of these that is a file: AIRD_MAIL_ENV,
+    the root's mail.env, then the server's /opt/aird-home/mail.env, production's,
+    with the live Stalwart admin token (checkouts before aird-next 9c104a4). So
+    AIRD_MAIL_ENV must be this kit's mail.env, and aird must come from the
+    checkout: Aird's virtualenv would otherwise import production's own copy.
+    """
+    if os.environ.get("AIRD_STAGING") != "1":
+        sys.exit("seed: refusing to run without AIRD_STAGING=1; use seed.sh")
+    expected = (state / "mail.env").resolve()
+    given = os.environ.get("AIRD_MAIL_ENV", "").strip()
+    if not given or Path(given).resolve() != expected or not expected.is_file():
+        sys.exit(f"seed: refusing to run: AIRD_MAIL_ENV must name {expected}, the kit's own; use seed.sh")
+    checkout = os.path.realpath(os.environ.get("AIRD_STAGING_CHECKOUT") or "/nonexistent")
+    import aird  # the package itself reads no settings
+
+    loaded = os.path.realpath(os.path.dirname(os.path.dirname(aird.__file__)))
+    if loaded != checkout:
+        sys.exit(f"seed: refusing to run: imported aird from {loaded}, not the checkout {checkout}; use seed.sh")
+
+
 def open_aird(state: Path):
     """Point Aird's modules at the staging root and database, as aird.main does."""
     from aird import config, constants
@@ -780,6 +803,7 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="seed: %(levelname)s %(name)s: %(message)s")
     state: Path = args.state
+    refuse_unless_staging(state)
     people = json.loads((state / "users.json").read_text())
     secrets_env = {}
     for line in (state / "secrets.env").read_text().splitlines():

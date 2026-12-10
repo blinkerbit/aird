@@ -10,6 +10,9 @@ unless all of these hold:
   editable install in Aird's virtualenv. Run it from the checkout with
   PYTHONPATH set to the checkout.
 * ``AIRD_STAGING=1``.
+* ``AIRD_MAIL_ENV`` names the kit's own mail.env. Without it, Aird's mail settings
+  fall back to the server's /opt/aird-home/mail.env, production's, with the live
+  Stalwart admin token (checkouts before aird-next 9c104a4).
 * The checkout's Aird reads ``AIRD_BIND_ADDRESS`` and it is 127.0.0.1: staging may
   listen on loopback only. Older checkouts (``main`` up to now, branches cut before
   aird-next 60e5053) would listen on every interface, so they are refused.
@@ -36,6 +39,7 @@ _HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:] = [p for p in sys.path if os.path.realpath(p or ".") != _HERE]
 
 _LOOPBACK = "127.0.0.1"
+_PRODUCTION_HOME = "/opt/aird-home/"
 
 _WATCHED = frozenset({"socket.connect", "socket.sendto", "socket.sendmsg", "socket.getaddrinfo",
                       "socket.gethostbyname", "socket.gethostbyaddr"})
@@ -126,8 +130,29 @@ def _watch_outbound(path: str, checkout: str) -> None:
     sys.addaudithook(hook)
 
 
+def staging_mail_env() -> str:
+    """Why AIRD_MAIL_ENV cannot stand in for the kit's mail.env, or "" when it can.
+
+    Aird's loader reads the first of these that is a file: AIRD_MAIL_ENV, the
+    root's mail.env, then the server's /opt/aird-home/mail.env. So AIRD_MAIL_ENV
+    must be a file (not /dev/null), and not production's.
+    """
+    path = os.environ.get("AIRD_MAIL_ENV", "").strip()
+    if not path:
+        return "AIRD_MAIL_ENV is not set"
+    if os.path.realpath(path).startswith(_PRODUCTION_HOME):
+        return f"AIRD_MAIL_ENV points into production's {_PRODUCTION_HOME}"
+    if not os.path.isfile(path):
+        return f"AIRD_MAIL_ENV={path} is not a file"
+    return ""
+
+
 def main() -> None:
     checkout = os.path.realpath(os.environ.get("AIRD_STAGING_CHECKOUT", ""))
+    problem = staging_mail_env()
+    if problem:
+        sys.exit(f"aird_launch: refusing to start: {problem}. Aird could read production's mail "
+                 f"settings from {_PRODUCTION_HOME}mail.env. Start it with up.sh")
     if os.environ.get("AIRD_STAGING_OUTBOUND_LOG"):
         _watch_outbound(os.environ["AIRD_STAGING_OUTBOUND_LOG"], checkout)
     import aird
