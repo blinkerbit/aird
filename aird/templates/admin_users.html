@@ -7,6 +7,42 @@
   <link rel="stylesheet" href="{{ static_url('css/app.css') }}" />
   <link rel="icon" href="{{ static_url('favicon.png') }}" type="image/png" />
   <title>User management · Aird</title>
+  <style>
+    .aird-people-hint {
+      cursor: help;
+      border-radius: 0.25rem;
+      text-decoration-line: underline;
+      text-decoration-style: dotted;
+      text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+      text-underline-offset: 3px;
+      transition: color var(--aird-dur-fast, 0.14s) var(--aird-ease-soft, ease),
+        background-color var(--aird-dur-fast, 0.14s) var(--aird-ease-soft, ease),
+        text-decoration-color var(--aird-dur-fast, 0.14s) var(--aird-ease-soft, ease);
+    }
+    .aird-people-hint:hover {
+      text-decoration-color: currentColor;
+      background-color: color-mix(in oklab, var(--color-base-content) 9%, transparent);
+    }
+    .aird-people-value { user-select: all; }
+    .aird-people-value::selection { background-color: color-mix(in oklab, var(--color-primary) 30%, transparent); }
+    [data-people-retry][aria-busy="true"] { pointer-events: none; opacity: 0.75; }
+    /* The table is wider than the page, so Actions stays in view while it scrolls. */
+    .aird-users-table thead th:last-child,
+    .aird-users-table tbody td:last-child {
+      position: sticky;
+      right: 0;
+      z-index: 1;
+      white-space: nowrap;
+      background-color: var(--color-base-100);
+      box-shadow: inset 1px 0 0 var(--color-base-300);
+    }
+    .aird-users-table tbody tr:where(:nth-child(2n)) > td:last-child {
+      background-color: var(--color-base-200);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .aird-people-hint { transition: none; }
+    }
+  </style>
   <script nonce="{{ csp_nonce }}">
     function confirmDelete(username, userId) {
       if (confirm('Delete user "' + username + '"? This cannot be undone.')) {
@@ -55,6 +91,17 @@
           form.appendChild(uidIn);
           document.body.appendChild(form);
           form.submit();
+        });
+      });
+      document.querySelectorAll('[data-people-retry]').forEach(function (el) {
+        el.addEventListener('click', function () {
+          if (el.getAttribute('aria-busy') === 'true') return;
+          el.setAttribute('aria-busy', 'true');
+          var spinner = document.createElement('span');
+          spinner.className = 'loading loading-spinner loading-sm';
+          spinner.setAttribute('aria-hidden', 'true');
+          el.textContent = ' Asking Authentik…';
+          el.prepend(spinner);
         });
       });
     });
@@ -150,17 +197,32 @@
           {% if authentik_password_url %}
           <p class="text-sm text-base-content/60 mt-1">Passwords are changed in Authentik. Users open Change password in their settings.</p>
           {% end %}
+          {% try %}
+          {% set people_note_view = people_note %}
+          {% except %}
+          {% set people_note_view = None %}
+          {% end %}
+          {% if people_note_view %}
+          <div class="alert alert-warning mt-2 py-2 text-sm flex flex-wrap items-center justify-between gap-2" role="status">
+            <span>{{ people_note_view['text'] }}</span>
+            <a href="/admin/users" class="btn btn-sm" data-people-retry>Try again</a>
+          </div>
+          {% end %}
         </div>
 
         {% if users %}
         <div class="overflow-x-auto">
-          <table class="table table-zebra">
+          <table class="table table-zebra aird-users-table">
             <thead>
               <tr>
                 <th>ID</th>
                 <th>Username</th>
                 <th>Display name</th>
                 <th>Authentik</th>
+                <th><span class="aird-people-hint" title="Name on the person's Authentik account">Name</span></th>
+                <th><span class="aird-people-hint" title="Email on the person's Authentik account. Authentik's Forgot password? sends its link here.">Email</span></th>
+                <th><span class="aird-people-hint" title="Recovery email on the person's Aird profile. It starts as the address their invite went to.">Recovery email</span></th>
+                <th><span class="aird-people-hint" title="The person's own Aird mailbox">Mailbox</span></th>
                 <th>Role</th>
                 <th>Status</th>
                 <th>Created</th>
@@ -175,6 +237,53 @@
                 <td class="font-semibold">{{ escape(user['username']) }}</td>
                 <td>{{ escape(user.get('display_name') or '—') }}</td>
                 <td class="text-xs font-mono text-base-content/70">{{ escape(user.get('authentik_username') or '—') }}</td>
+                {% set account = user.get('authentik_state') or 'off' %}
+                <td class="text-sm whitespace-nowrap" data-col="name">
+                  {% if account == 'ok' %}
+                  {% if user.get('authentik_name') %}{{ user['authentik_name'] }}{% else %}<span class="text-base-content/50">—</span>{% end %}
+                  {% elif account == 'unlinked' %}
+                  <span class="aird-people-hint text-base-content/50" title="This Aird user is not linked to an Authentik account">Not linked</span>
+                  {% elif account == 'missing' %}
+                  <span class="aird-people-hint text-warning" title="Authentik has no user named {{ user.get('authentik_username') or '' }}">Not in Authentik</span>
+                  {% elif account == 'unavailable' %}
+                  <span class="aird-people-hint text-base-content/50" title="Authentik did not answer in time">Unavailable</span>
+                  {% else %}
+                  <span class="text-base-content/50">—</span>
+                  {% end %}
+                </td>
+                <td class="text-sm whitespace-nowrap" data-col="email">
+                  {% if account == 'ok' and user.get('authentik_email') %}
+                  <span class="aird-people-value">{{ user['authentik_email'] }}</span>
+                  {% elif account == 'ok' %}
+                  <span class="aird-people-hint badge badge-outline badge-warning badge-sm" title="No email on the Authentik account, so Forgot password? cannot reach this person">Not set</span>
+                  {% else %}
+                  <span class="text-base-content/50">—</span>
+                  {% end %}
+                </td>
+                <td class="text-sm whitespace-nowrap" data-col="recovery">
+                  {% if user.get('recovery_email') %}
+                  <span class="aird-people-value">{{ user['recovery_email'] }}</span>
+                  {% if user.get('recovery_source') == 'invite' %}
+                  <span class="aird-people-hint badge badge-ghost badge-sm ml-1" title="Aird has no copy on the user row, so this is the address their invite went to">Invite</span>
+                  {% end %}
+                  {% if user.get('recovery_differs') %}
+                  {% if user.get('authentik_email') %}
+                  <span class="aird-people-hint badge badge-outline badge-warning badge-sm ml-1" title="Authentik has {{ user['authentik_email'] }}. Forgot password? sends there, not to this address.">Differs</span>
+                  {% else %}
+                  <span class="aird-people-hint badge badge-outline badge-warning badge-sm ml-1" title="Authentik has no email for this person, so Forgot password? cannot reach this address.">Differs</span>
+                  {% end %}
+                  {% end %}
+                  {% else %}
+                  <span class="aird-people-hint text-base-content/50" title="Aird has no recovery email for this person">Not set</span>
+                  {% end %}
+                </td>
+                <td class="text-sm whitespace-nowrap" data-col="mailbox">
+                  {% if user.get('mailbox_address') %}
+                  <span class="aird-people-value">{{ user['mailbox_address'] }}</span>
+                  {% else %}
+                  <span class="aird-people-hint text-base-content/50" title="This person has no mailbox of their own">No mailbox</span>
+                  {% end %}
+                </td>
                 <td>
                   {% if user['role'] == 'admin' %}
                   <span class="badge badge-primary badge-sm">Admin</span>
@@ -192,8 +301,8 @@
                   <span class="badge badge-outline badge-warning badge-sm ml-1" title="Must set new password on next login">New password</span>
                   {% end %}
                 </td>
-                <td class="text-xs text-base-content/50">{{ user['created_at'][:19] if user['created_at'] else '' }}</td>
-                <td class="text-xs text-base-content/50">{{ user['last_login'][:19] if user['last_login'] else 'Never' }}</td>
+                <td class="text-xs text-base-content/50 whitespace-nowrap">{{ user['created_at'][:19] if user['created_at'] else '' }}</td>
+                <td class="text-xs text-base-content/50 whitespace-nowrap">{{ user['last_login'][:19] if user['last_login'] else 'Never' }}</td>
                 <td class="text-right">
                   <div class="flex gap-1 justify-end">
                     <a href="/admin/users/edit/{{ user['id'] }}" class="btn btn-ghost btn-xs">Edit</a>

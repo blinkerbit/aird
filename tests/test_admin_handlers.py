@@ -1042,7 +1042,7 @@ class TestAdminUsersHandler:
             handler.get()
             mock_redirect.assert_called_once_with("/admin/login")
 
-    def test_get_renders_users_when_db_available(
+    async def test_get_renders_users_when_db_available(
         self, mock_tornado_app, mock_tornado_request, mock_db_conn
     ):
         handler = AdminUsersHandler(mock_tornado_app, mock_tornado_request)
@@ -1055,13 +1055,41 @@ class TestAdminUsersHandler:
         ), patch.object(
             handler, "render"
         ) as mock_render:
-            handler.get()
+            await handler.get()
             mock_render.assert_called_once()
             args, kwargs = mock_render.call_args
             assert args[0] == "admin_users.html"
-            assert kwargs["users"] == sample_users
+            assert [u["username"] for u in kwargs["users"]] == ["alice"]
+            # No Authentik settings here, so Name and Email are off.
+            assert kwargs["users"][0]["authentik_state"] == "off"
+            assert kwargs["users"][0]["mailbox_address"] == ""
+            assert kwargs["people_note"] is None
 
-    def test_get_renders_empty_when_db_missing(
+    async def test_get_renders_when_authentik_does_not_answer(
+        self, mock_tornado_app, mock_tornado_request, mock_db_conn
+    ):
+        handler = AdminUsersHandler(mock_tornado_app, mock_tornado_request)
+        authenticate(handler)
+        sample_users = [{"id": 1, "username": "alice", "authentik_username": "alice"}]
+
+        async def no_answer(conn):
+            return {"state": "unavailable", "people": {}, "fetched_at": None}
+
+        with patch.object(handler, "is_admin_user", return_value=True), patch_db_conn(
+            mock_db_conn
+        ), patch(
+            "aird.services.user_service.get_all_users", return_value=sample_users
+        ), patch(
+            "aird.core.admin_people.directory_people", new=no_answer
+        ), patch.object(
+            handler, "render"
+        ) as mock_render:
+            await handler.get()
+            kwargs = mock_render.call_args.kwargs
+            assert kwargs["users"][0]["authentik_state"] == "unavailable"
+            assert kwargs["people_note"]["state"] == "unavailable"
+
+    async def test_get_renders_empty_when_db_missing(
         self, mock_tornado_app, mock_tornado_request
     ):
         handler = AdminUsersHandler(mock_tornado_app, mock_tornado_request)
@@ -1069,7 +1097,7 @@ class TestAdminUsersHandler:
         with patch.object(handler, "is_admin_user", return_value=True), patch_db_conn(
             None
         ), patch.object(handler, "render") as mock_render:
-            handler.get()
+            await handler.get()
             mock_render.assert_called_once()
             args, kwargs = mock_render.call_args
             assert args[0] == "admin_users.html"
