@@ -957,6 +957,67 @@
   .kit-state {
     min-height: 12rem;
   }
+
+  /* ── Rich text (other people's: descriptions, notes) ────────────────── */
+  .kit-rich-text {
+    overflow-wrap: anywhere;
+  }
+  .kit-rich-text :where(p, ul, ol, dl, blockquote, pre, table, h1, h2, h3, h4, h5, h6) + * {
+    margin-top: 0.5rem;
+  }
+  .kit-rich-text :where(h1, h2, h3, h4, h5, h6) {
+    font-size: 1em;
+    font-weight: 600;
+  }
+  .kit-rich-text ul {
+    list-style: disc;
+    padding-inline-start: 1.25rem;
+  }
+  .kit-rich-text ol {
+    list-style: decimal;
+    padding-inline-start: 1.25rem;
+  }
+  .kit-rich-text blockquote {
+    border-inline-start: 2px solid var(--color-base-300);
+    padding-inline-start: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .kit-rich-text :where(pre, code, kbd) {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.875em;
+  }
+  .kit-rich-text pre {
+    white-space: pre-wrap;
+  }
+  .kit-rich-text table {
+    border-collapse: collapse;
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .kit-rich-text :where(td, th) {
+    border: 1px solid var(--color-base-300);
+    padding: 0.25rem 0.5rem;
+    text-align: start;
+    vertical-align: top;
+  }
+  .kit-rich-text a {
+    color: var(--fg-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    border-radius: 0.125rem;
+    transition: text-decoration-thickness var(--motion-fast, 120ms);
+  }
+  .kit-rich-text a:hover {
+    text-decoration-thickness: 2px;
+  }
+  .kit-rich-text a:active {
+    opacity: 0.8;
+  }
+  .kit-rich-text a:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
 }
 }
 
