@@ -8,12 +8,26 @@
 //   const url = workerUrl('mail-io');             // a section worker's URL, or null
 //   registerNoticeRenderer('calendar.alert', show) // a notify kind shown your way, not as a toast
 //   <Picker providers={[peopleSearch]} … />        // contacts and Aird users, one hit per address
+//   <SettingsFrame …/>, <SettingsGroup>, <SwitchSetting setting=… />  // settings screens (settings-ui.tsx)
 export { currentLanguage, t } from '@lib/i18n';
 export { closeCommandBar, openCommandBar } from './command-state';
 export { registerNoticeRenderer } from './notices';
 export type { NoticeRenderer } from './notices';
 export { peopleSearch } from './people';
 export { getSetting, setSetting, useSetting } from './settings';
+export {
+  ChoiceSetting,
+  markSaved,
+  NumberChoiceSetting,
+  NumberSetting,
+  SavedNote,
+  saveSetting,
+  SettingsFrame,
+  SettingsGroup,
+  SwitchSetting,
+  toggleIn,
+} from './settings-ui';
+export type { SettingsFrameProps, SettingsPageLink } from './settings-ui';
 export { closePanel, navigate, openPanel, setBadge } from './state';
 export type { PanelSpec } from './state';
 export { setTheme, theme } from './theme';

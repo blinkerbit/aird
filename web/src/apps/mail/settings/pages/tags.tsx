@@ -12,7 +12,7 @@ import { Select } from '@kit/field';
 import { TAG_COLORS, toneClass } from '@kit/tokens';
 import { EmptyState } from '@kit/states';
 import { toast } from '@kit/toast';
-import { t, useSetting } from '@shell';
+import { saveSetting, SettingsGroup, t, useSetting } from '@shell';
 import type { MailAccount } from '../../data/accounts';
 import { plural } from '../../i18n';
 import { keywordFor } from '../../pickers/TagPicker';
@@ -20,7 +20,6 @@ import { deleteTag } from '../../sidebar/menus';
 import { isHexColor, TagMark, tagTone } from '../../sidebar/tags';
 import { findLooseKeywords, KEYWORD_SAMPLE, nameForKeyword, type FoundKeyword } from '../../sidebar/tagwork';
 import type { MailTagDef } from '../defs';
-import { saveSetting, SettingsGroup } from '../rows';
 
 const SHOW: readonly NonNullable<MailTagDef['show']>[] = ['show', 'unread', 'hide'];
 
@@ -77,10 +76,10 @@ function LooseKeywords({ accounts, list, onMake }: Readonly<{ accounts: readonly
     >
       {found && !left.length ? <p class="mail-side-hint">{t('mail.tags.looseNone')}</p> : null}
       {left.length ? (
-        <ul class="mail-settings-list" aria-label={t('mail.tags.looseTitle')}>
+        <ul class="settings-list" aria-label={t('mail.tags.looseTitle')}>
           {left.map((item) => (
-            <li key={item.keyword} class="mail-settings-item mail-tag-item">
-              <span class="mail-settings-item-main">
+            <li key={item.keyword} class="settings-item mail-tag-item">
+              <span class="settings-item-main">
                 <span class="mail-tag-name">{item.keyword}</span>
                 <span class="text-xs text-fg-muted">{plural('mail.tags.looseCount', item.count)}</span>
               </span>
@@ -166,9 +165,9 @@ export function TagsPage({ accounts }: Readonly<{ accounts: readonly MailAccount
         }
       >
         {list.length ? (
-          <ul class="mail-settings-list" aria-label={t('mail.tags.title')}>
+          <ul class="settings-list" aria-label={t('mail.tags.title')}>
             {list.map((tag, index) => (
-              <li key={tag.keyword} class="mail-settings-item mail-tag-item">
+              <li key={tag.keyword} class="settings-item mail-tag-item">
                 <button
                   type="button"
                   class={cx('mail-tag-dot-button', tagTone(tag).class)}
@@ -179,7 +178,7 @@ export function TagsPage({ accounts }: Readonly<{ accounts: readonly MailAccount
                 >
                   <TagMark tag={tag} size="md" />
                 </button>
-                <span class="mail-settings-item-main">
+                <span class="settings-item-main">
                   <span class="mail-tag-name">{tag.name}</span>
                   {open === tag.keyword ? (
                     <ColourPicker

@@ -12,7 +12,7 @@ import { Check, Select } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { toast } from '@kit/toast';
 import { formatInstant } from '@lib/time';
-import { getSetting, navigate, t, workerUrl } from '@shell';
+import { getSetting, navigate, saveSetting, SettingsGroup, t, workerUrl } from '@shell';
 import type { MailAccount } from '../../data/accounts';
 import type { MailboxSet } from '../../data/mailboxes';
 import { assembleBody, primeBody } from '../../data/bodies';
@@ -24,7 +24,6 @@ import type { ExportFormat, ExportMessage, MailFileMessage } from '../../workers
 import { MAIL_SETTINGS, type MailTagDef } from '../defs';
 import { folderChoices } from '../RuleEditor';
 import { exportMail, exportName, importMessages, readProgress, remaining, type ExportKind, type ExportScope, type ExportSink, type ExportStream, type Failure, type Progress } from '../io-run';
-import { saveSetting, SettingsGroup } from '../rows';
 
 let worker: Worker | null = null;
 let nextId = 1;
@@ -199,7 +198,7 @@ export async function openEml(account: string, file: File): Promise<void> {
 function FailedList({ failed }: Readonly<{ failed: readonly Failure[] }>) {
   if (!failed.length) return null;
   return (
-    <div class="mail-settings-warning mail-io-failed" role="note">
+    <div class="settings-warning mail-io-failed" role="note">
       <Icon name="warning" size={16} />
       <div>
         <p>{plural('mail.io.failedHint', failed.length)}</p>
@@ -207,11 +206,11 @@ function FailedList({ failed }: Readonly<{ failed: readonly Failure[] }>) {
           {failed.slice(0, 10).map((item) => (
             <li key={item.index}>
               <span class="mail-io-failed-name">{item.name}</span>
-              <span class="mail-settings-item-sub">{item.reason}</span>
+              <span class="settings-item-sub">{item.reason}</span>
             </li>
           ))}
         </ul>
-        {failed.length > 10 ? <p class="mail-settings-item-sub">{plural('mail.io.failedMore', failed.length - 10)}</p> : null}
+        {failed.length > 10 ? <p class="settings-item-sub">{plural('mail.io.failedMore', failed.length - 10)}</p> : null}
       </div>
     </div>
   );
@@ -298,13 +297,13 @@ function ImportGroup({ account, set, folder, focus }: Readonly<PartProps>) {
       {progress ? (
         <ProgressRow progress={progress} onStop={() => abort.current?.abort()} />
       ) : (
-        <div class="mail-settings-row-actions">
+        <div class="settings-row-actions">
           <Button ref={choose} variant="primary" size="sm" icon="upload" disabled={!folders.length} onClick={() => input.current?.click()}>
             {t('mail.io.chooseFiles')}
           </Button>
         </div>
       )}
-      <p class="mail-settings-hint">{t('mail.io.paceHint')}</p>
+      <p class="settings-hint">{t('mail.io.paceHint')}</p>
       <FailedList failed={failed} />
     </SettingsGroup>
   );
@@ -366,7 +365,7 @@ function ExportGroup({ account, set, folder, focus }: Readonly<PartProps>) {
       {progress ? (
         <ProgressRow progress={progress} onStop={() => abort.current?.abort()} />
       ) : (
-        <div class="mail-settings-row-actions">
+        <div class="settings-row-actions">
           <Button ref={exportButton} variant="primary" size="sm" icon="download" onClick={() => run()}>
             {t('mail.io.export')}
           </Button>
@@ -430,7 +429,7 @@ function SettingsFiles({ account }: Readonly<{ account: string }>) {
           if (file) openEml(account, file).catch(() => toast({ message: t('mail.io.openFailed', { name: file.name }), tone: 'error' }));
         }}
       />
-      <div class="mail-settings-row-actions mail-settings-row-actions-start">
+      <div class="settings-row-actions settings-row-actions-start">
         <Button size="sm" variant="secondary" icon="download" onClick={exportSettings}>
           {t('mail.io.exportSettings')}
         </Button>
@@ -473,7 +472,7 @@ export function ImportExportPage({ accounts, query }: Readonly<{ accounts: reado
   return (
     <>
       {writable.length > 1 ? (
-        <div class="mail-settings-row">
+        <div class="settings-row">
           <Select label={t('mail.settings.account')} options={writable.map((item) => ({ value: item.id, label: item.name }))} value={chosen} onChange={setChosen} />
         </div>
       ) : null}

@@ -76,10 +76,10 @@ export function RichField({ label, hint, html, placeholder, onChange }: RichFiel
 
   return (
     <div class="mail-rich-field">
-      <span id={`${id}-label`} class="mail-settings-label">
+      <span id={`${id}-label`} class="settings-label">
         {label}
       </span>
-      {hint ? <p class="mail-settings-hint">{hint}</p> : null}
+      {hint ? <p class="settings-hint">{hint}</p> : null}
       <div class="mail-rich-box">
         <div class="mail-format-bar" role="toolbar" aria-labelledby={`${id}-label`}>
           {MARKS.map((item) => (
@@ -106,7 +106,7 @@ export function RichField({ label, hint, html, placeholder, onChange }: RichFiel
             <Spinner size="sm" label={t('mail.settings.loadingEditor')} />
           </div>
         ) : null}
-        {failed ? <p class="mail-settings-error">{t('mail.settings.editorFailed')}</p> : null}
+        {failed ? <p class="settings-error">{t('mail.settings.editorFailed')}</p> : null}
       </div>
     </div>
   );

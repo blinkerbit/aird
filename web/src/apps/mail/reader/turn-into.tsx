@@ -93,7 +93,7 @@ function EventDialog({ account, email, onDone }: Readonly<{ account: string; ema
       }
     >
       <div class="mail-turn-into">
-        {none ? <p class="mail-settings-warning">{t('mail.calendar.none')}</p> : null}
+        {none ? <p class="settings-warning">{t('mail.calendar.none')}</p> : null}
         <TextField label={t('mail.turnInto.name')} value={draft.title} onValue={(title) => patch({ title })} />
         <DateField label={t('mail.turnInto.date')} value={draft.date} onValue={(date) => patch({ date })} />
         <Check label={t('mail.turnInto.allDay')} checked={draft.allDay} onChange={(allDay) => patch({ allDay })} />

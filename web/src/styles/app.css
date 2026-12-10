@@ -7,6 +7,7 @@
 @import "../kit/kit.css";
 @import "../query/query.css";
 @import "../shell/shell.css";
+@import "../shell/settings.css";
 @import "./sections.generated.css";
 
 @source "../";

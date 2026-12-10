@@ -9,11 +9,10 @@ import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { formatInstant } from '@lib/time';
 import type { MessageKey } from '@contracts/ui';
-import { t } from '@shell';
+import { SettingsGroup, t } from '@shell';
 import type { MailAccount } from '../../data/accounts';
 import { addSenders, createMasked, destroyMasked, readMasked, readSenders, removeSenders, senderLists, updateMasked, type MaskedEmail, type SenderList } from '../../data/senders';
 import { plural } from '../../i18n';
-import { SettingsGroup } from '../rows';
 
 const BAD_CHAR = /[\s@<>(),;:"]/;
 const cleanPart = (part: string) => part.length > 0 && !BAD_CHAR.test(part);
@@ -133,12 +132,12 @@ function SenderListGroup({ account, list }: Readonly<{ account: string; list: Se
       {status === 'loading' && !entries ? <Skeleton lines={3} /> : null}
       {status === 'error' ? <ErrorState title={t('mail.senders.loadFailed')} onRetry={load} /> : null}
       {entries && entries.length > 8 ? <SearchField label={t('mail.senders.search')} value={filter} onValue={setFilter} size="sm" /> : null}
-      {entries?.length === 0 ? <p class="mail-settings-hint">{t(words.none)}</p> : null}
+      {entries?.length === 0 ? <p class="settings-hint">{t(words.none)}</p> : null}
       {shown.length ? (
-        <ul class="mail-settings-list" aria-label={t(words.title)}>
+        <ul class="settings-list" aria-label={t(words.title)}>
           {shown.map((entry) => (
-            <li key={entry.id} class="mail-settings-item">
-              <span class="mail-settings-item-main">{entry.address}</span>
+            <li key={entry.id} class="settings-item">
+              <span class="settings-item-main">{entry.address}</span>
               <Button size="xs" variant="ghost" icon="x" onClick={() => remove(entry.id, entry.address)}>
                 {t(words.remove)}
               </Button>
@@ -199,10 +198,10 @@ function MaskedRow({ account, item, onChanged }: Readonly<{ account: string; ite
   };
   const last = item.lastMessageAt ? Date.parse(item.lastMessageAt) : Number.NaN;
   return (
-    <li class={`mail-settings-item mail-masked-item${enabled ? '' : ' is-off'}`}>
-      <span class="mail-settings-item-main">
+    <li class={`settings-item mail-masked-item${enabled ? '' : ' is-off'}`}>
+      <span class="settings-item-main">
         <span class="mail-masked-address">{item.email}</span>
-        <span class="mail-settings-item-sub">
+        <span class="settings-item-sub">
           {[item.description || item.forDomain || t('mail.masked.noDescription'), enabled ? null : t('mail.masked.pausedLabel'), Number.isNaN(last) ? null : t('mail.masked.lastMail', { when: formatInstant(last, { dateStyle: 'medium' }) })].filter(Boolean).join(' · ')}
         </span>
       </span>
@@ -259,7 +258,7 @@ export function MaskedPage({ accounts }: Readonly<{ accounts: readonly MailAccou
       {!items && !failed ? <Skeleton lines={3} /> : null}
       {items && !items.length ? <EmptyState icon="shield" title={t('mail.masked.empty')} body={t('mail.masked.emptyHint')} /> : null}
       {items?.length ? (
-        <ul class="mail-settings-list" aria-label={t('mail.masked.title')}>
+        <ul class="settings-list" aria-label={t('mail.masked.title')}>
           {items.map((item) => (
             <MaskedRow key={item.id} account={account.id} item={item} onChanged={load} />
           ))}
