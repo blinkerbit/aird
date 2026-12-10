@@ -52,6 +52,7 @@ from aird.handlers.base_handler import (
 from aird.core.browse_paths import mounts_for_username
 from aird.handlers.constants import DB_UNAVAILABLE_SHORT
 from aird.handlers.file_op_handlers import (
+    _remove_staged_upload_temp,
     _validate_upload_destination,
     finalize_upload_to_disk,
     _query_arg,
@@ -292,16 +293,19 @@ async def _finalize_ranged_upload_if_complete(
         filename=session["filename"],
         temp_path=temp_path,
         user_root=get_user_root(handler),
-        username=handler.get_display_username(),
+        username=get_username_string_for_db(handler) or handler.get_display_username(),
         db_conn=handler.db_conn,
         quota_service=handler.get_service("quota_service"),
         audit_service=handler.get_service("audit_service"),
         remote_ip=handler.request.remote_ip,
         upload_bytes=session["total_size"],
+        actor=handler.get_display_username(),
     )
     delete_session(handler.db_conn, upload_id)
     _release_session_lock(upload_id)
     if not success:
+        # The session is gone, so nothing could finish or discard this file later.
+        await asyncio.to_thread(_remove_staged_upload_temp, temp_path)
         handler.set_status(status)
         handler.write({"error": message})
         return True
