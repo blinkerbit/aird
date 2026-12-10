@@ -789,11 +789,15 @@ describe('audit log page', () => {
     expect(sockets.opened).toHaveLength(2);
   });
 
-  it('opens no feed while the policy engine is off', async () => {
+  it('listens while the policy engine is off too, so decisions show as soon as it is turned on', async () => {
     await decisionsTab(() => ({ decisions: [], limit: 100, offset: 0, engine: false, storing: false }));
     expect(await screen.findByText('No decisions recorded.')).toBeTruthy();
-    expect(sockets.opened).toHaveLength(0);
-    expect(screen.queryByText('Connecting…')).toBeNull();
+    const socket = await waitFor(() => sockets.last('/ws/policy-decisions'));
+    socket.accept();
+    expect(await screen.findByText('Live')).toBeTruthy();
+    socket.push(frame('team/plan.md', 'permit'));
+    expect(await screen.findByText('team/plan.md')).toBeTruthy();
+    expect(screen.queryByText('No decisions recorded.')).toBeNull();
   });
 
   it('pages through the log, filters by action, downloads the CSV from the old address, and shows policy decisions', async () => {

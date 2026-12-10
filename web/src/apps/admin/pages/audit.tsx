@@ -1,7 +1,7 @@
 // The audit log a page at a time, filtered by person and action, and the
 // access-policy decisions, with new ones added as they happen over the old
 // page's socket. The CSV export is the old address, opened as a download.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MessageKey } from '@contracts/ui';
 import type { TagColor } from '@contracts/wire.generated';
 import { openSocket } from '@engine';
@@ -147,7 +147,8 @@ const LIVE_MAX = 200;
 type Feed = 'connecting' | 'live' | 'retrying' | 'off';
 
 interface LiveRow {
-  readonly key: string;
+  /** 1, 2, …: the order they came in. */
+  readonly seq: number;
   readonly row: Decision;
 }
 
@@ -166,28 +167,33 @@ function fromFrame(frame: DecisionFrame): Decision {
   };
 }
 
-/** Decisions as they happen, while `on` (the policy engine is on and this tab is open). */
-function useLiveDecisions(on: boolean) {
+/** Decisions as they happen, while this tab is open (whatever the engine's state: it may be turned on meanwhile). */
+function useLiveDecisions() {
   const [rows, setRows] = useState<readonly LiveRow[]>([]);
   const [feed, setFeed] = useState<Feed>('connecting');
+  const seen = useRef(0);
   useEffect(() => {
-    if (!on) return undefined;
-    let count = 0;
-    setFeed('connecting');
     const socket = openSocket<DecisionFrame | null, never>('/ws/policy-decisions', {
       onOpen: () => setFeed('live'),
       // 1008: the server refused who we are; the socket stops for good.
       onClose: ({ retrying }) => setFeed(retrying ? 'retrying' : 'off'),
       onMessage: (frame) => {
         if (frame?.type !== 'policy_decision') return;
-        count += 1;
-        const item = { key: `live-${count}`, row: fromFrame(frame) };
+        seen.current += 1;
+        const item = { seq: seen.current, row: fromFrame(frame) };
         setRows((list) => [item, ...list].slice(0, LIVE_MAX));
       },
     });
     return () => socket.close();
-  }, [on]);
-  return { rows, feed, clear: () => setRows([]) };
+  }, []);
+  return {
+    rows,
+    feed,
+    /** How many have come in so far. */
+    mark: () => seen.current,
+    /** Drops the ones that came in up to `mark`: a recorded list asked for after them has them. */
+    forget: (mark: number) => setRows((list) => list.filter((item) => item.seq > mark)),
+  };
 }
 
 const FEED: Record<Feed, { readonly label: MessageKey; readonly color: TagColor }> = {
@@ -202,13 +208,17 @@ function DecisionLog() {
   const [failed, setFailed] = useState(false);
   const [offset, setOffset] = useState(0);
   const [decision, setDecision] = useState('');
-  const live = useLiveDecisions(data?.engine ?? false);
+  const live = useLiveDecisions();
   const load = () => {
     setFailed(false);
+    const mark = live.mark();
     loadDecisions({ limit: PAGE, offset, ...(decision ? { decision } : {}) }).then(
       (next) => {
-        // Recorded decisions include the ones that came in live; unrecorded ones stay until the tab closes.
-        if (next.storing) live.clear();
+        // Where decisions are recorded, this answer has every one that came in before it was asked
+        // for (the server records a decision before it sends it). Later ones stay on top: one that
+        // came in while the answer was on its way may show twice until the next Refresh. Where
+        // nothing is recorded, they all stay until the tab closes.
+        if (next.storing) live.forget(mark);
         setData(next);
       },
       () => setFailed(true),
@@ -224,11 +234,9 @@ function DecisionLog() {
       hint={t('admin.audit.decisionsHint')}
       actions={
         <>
-          {data?.engine ? (
-            <span class="admin-feed" role="status">
-              <Chip size="sm" label={t(feed.label)} color={feed.color} />
-            </span>
-          ) : null}
+          <span class="admin-feed" role="status">
+            <Chip size="sm" label={t(feed.label)} color={feed.color} />
+          </span>
           <Button size="sm" variant="ghost" icon="refresh" onClick={load}>
             {t('admin.refresh')}
           </Button>
@@ -259,7 +267,7 @@ function DecisionLog() {
         <>
           <ul class="settings-list">
             {fresh.map((item) => (
-              <DecisionRow key={item.key} row={item.row} fresh />
+              <DecisionRow key={`live-${item.seq}`} row={item.row} fresh />
             ))}
             {data.decisions.map((row) => (
               <DecisionRow key={row.id} row={row} />
