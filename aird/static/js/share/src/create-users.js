@@ -68,8 +68,8 @@ function createUserPicker({
 
       const span = document.createElement('span');
       const role = user.role === 'admin' ? ' (Admin)' : '';
-      const label = user.display_name || user.username;
-      span.textContent = label === user.username ? `${label}${role}` : `${label} (${user.username})${role}`;
+      const shown = user.display_name || user.username;
+      span.textContent = shown === user.username ? `${shown}${role}` : `${shown} (${user.username})${role}`;
       label.append(checkbox, span);
       userDiv.appendChild(label);
       userList.appendChild(userDiv);
