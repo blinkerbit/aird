@@ -169,6 +169,13 @@ class OldAdmin(_TestAuth, BaseHandler):
         self.write(f"old admin {rest}")
 
 
+class OldAdminForm(_TestAuth, BaseHandler):
+    """An old form handler under a section's URLs: posts only (as /profile/app-passwords)."""
+
+    def post(self):
+        self.write("saved")
+
+
 class NavProbe(_TestAuth, BaseHandler):
     """What the old pages' nav (_app_nav_header.html) is told."""
 
@@ -191,6 +198,7 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
             [
                 (r"/chat", OldChat),
                 (r"/files/(.*)", OldFiles),
+                (r"/admin/invite-send", OldAdminForm),
                 (r"/admin/(.*)", OldAdmin),
                 (r"/probe", NavProbe),
                 *[(pattern, page) for pattern, _ in shell.routes()],
@@ -330,6 +338,31 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         assert signed_out.code == 302 and signed_out.headers["Location"].startswith("/login?next=")
         assert b'id="app"' in self.get("/next").body
         assert self.get("/dev/kit").code == 404  # staging-only section, not a staging server
+
+
+    def test_a_page_load_of_a_url_only_an_old_form_takes(self):
+        # No Aird session yet (Authentik let them in; /login's header sign-in hasn't
+        # run): sign in and come back, as @authenticated does, not Tornado's 405.
+        signed_out = self.get("/admin/invite-send", user=None)
+        assert signed_out.code == 302
+        assert signed_out.headers["Location"] == "/login?next=%2Fadmin%2Finvite-send"
+        self.switch("account", 1)
+        assert b'id="app"' in self.get("/admin/invite-send").body
+        # With the section off: its old page when it has one, else the 405 as before.
+        self.switch("account", 0)
+        assert self.get("/admin/invite-send").code == 405
+        with mock.patch.dict(shell.OFF_URLS, {"account": "/admin"}):
+            off = self.get("/admin/invite-send")
+            assert off.code == 302 and off.headers["Location"] == "/admin"
+        # Not a page load, or the new app off: unchanged.
+        assert self.get("/admin/invite-send", user=None, headers={"Sec-Fetch-Dest": "empty"}).code == 405
+        self.flags_on.discard(flags.NEXT_SHELL)
+        assert self.get("/admin/invite-send", user=None).code == 405
+
+    def test_an_off_url_never_sends_a_page_to_itself(self):
+        with mock.patch.dict(shell.OFF_URLS, {"mail": "/mail"}):
+            assert self.get("/mail").code == 404
+        assert shell.OFF_URLS["profile"] == "/profile" and shell.OFF_URLS["admin"] == "/admin"
 
 
 def test_old_pages_that_send_files_data_or_sign_in_forms_keep_them():
