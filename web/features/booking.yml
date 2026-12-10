@@ -8,8 +8,9 @@ items:
     title: Meeting types
     from: catalog 13. Booking (Calendly-style, new)
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: 'e2e/booking/booking.spec.ts › a signed-out guest books a time on a page ana made, and ana cancels it; web/src/apps/booking/booking.test.tsx › meeting types'
+    note: 'Length, Meet/phone/in-person/other, gaps, notice, window, daily cap, questions (text, long text, phone, one choice), secret link, on/off with Undo, order. "Approve first" has no server model: the page''s "Guests confirm by email" holds the time until the guest confirms, else bookings confirm at once.'
     detail: |-
       - Duration; location: an Aird Meet link made automatically, phone, or in person.
       - Gaps before and after; minimum notice; booking window; daily cap.
@@ -19,16 +20,18 @@ items:
     from: catalog 13. Booking (Calendly-style, new)
     sources:
       - S
-    status: todo
-    test: null
+    status: done
+    test: 'e2e/booking/booking.spec.ts › a signed-out guest books a time on a page ana made, and ana cancels it; web/src/public/booking/guest.test.ts › free times by day; web/src/apps/booking/booking.test.tsx › hours'
+    note: 'The server works out the free times (hours + dates that differ − busy time); the web edits weekly hours and date exceptions per page and shows the times by day in the guest''s zone.'
     detail: = weekly hours + date exceptions − busy time in Stalwart calendars
       (Principal/getAvailability). (S)
   - id: booking.13.guest-flow
     title: Guest flow
     from: catalog 13. Booking (Calendly-style, new)
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: 'e2e/booking/booking.spec.ts › a signed-out guest books a time on a page ana made, and ana cancels it; web/src/public/booking/guest-flow.test.tsx › booking a meeting'
+    note: 'Day on a month, time in the guest''s zone (searchable zone list), name/email/phone/questions with a privacy note, then a confirmation with Google, Outlook and .ics links (or "check your email" when the page wants confirmation).'
     detail: pick a day, then a slot in the guest's time zone, then a short form, then a confirmation
       with add to Google, Outlook or Apple.
   - id: booking.13.on-booking
@@ -36,8 +39,9 @@ items:
     from: catalog 13. Booking (Calendly-style, new)
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: 'e2e/booking/booking.spec.ts › a signed-out guest books a time on a page ana made, and ana cancels it; web/src/public/booking/guest-flow.test.tsx › the guest''s own links'
+    note: 'The event, Meet room, emails and reminders are made by the booking server (aird/next/booking, its own pytest). The web side: the guest''s confirm and manage pages (confirm, reschedule, cancel) and the host''s booking with its event and join link.'
     detail: |-
       - An event with the guest invited.
       - An Aird Meet room that is still valid at the booked time.
@@ -47,28 +51,32 @@ items:
     title: Teams and groups
     from: catalog 13. Booking (Calendly-style, new)
     sources: []
-    status: todo
+    status: dropped
     test: null
+    note: 'The booking server has no teams, rooms, seats or series: every page belongs to one person. Needs a server model first.'
     detail: '"anyone free" or "everyone free" pages; rooms; classes with seats; repeating series.'
   - id: booking.13.no-double-booking
     title: No double booking
     from: catalog 13. Booking (Calendly-style, new)
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: 'e2e/booking/booking.spec.ts › a signed-out guest books a time on a page ana made, and ana cancels it; web/src/public/booking/guest-flow.test.tsx › booking a meeting › shows the times again when someone else took the one picked'
+    note: 'The server holds the time and re-checks free/busy before saving; when a time went meanwhile the guest is told and sees fresh times.'
     detail: a lock per host and a free/busy re-check before saving.
   - id: booking.13.suggest-times-inside-an-email
     title: Suggest times inside an email
     from: catalog 13. Booking (Calendly-style, new)
     sources: []
-    status: todo
-    test: null
+    status: done
+    test: 'web/src/apps/booking/booking.test.tsx › booking screen › declares its route, nav place and the copy-link action; web/src/apps/booking/booking.test.tsx › meeting types › shares the first page that takes bookings with a public type'
+    note: 'Booking offers the action booking.copyLink ("Copy my booking link") from the command bar or while writing; it copies the first page taking bookings. Putting times into the message is Mail''s composer (section 3), which can call this action.'
     detail: (section 3).
   - id: booking.13.scheduling-polls
     title: Scheduling polls
     from: catalog 13. Booking (Calendly-style, new)
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: 'Group dates belong to Aird polls, not booking pages; the Polls section owns this item.'
     detail: for group dates, through Aird polls. (A)
