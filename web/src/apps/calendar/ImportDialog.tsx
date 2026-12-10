@@ -37,7 +37,7 @@ export function importable(parsed: Readonly<Record<string, unknown>>, calendarId
     out[key] = value;
   }
   // Stalwart repeats by one recurrenceRule; an RFC 8984 list (from another server) becomes that.
-  const rules = rulesOf(out as Pick<CalendarEvent, 'recurrenceRule' | 'recurrenceRules'>);
+  const rules = rulesOf(out);
   delete out.recurrenceRules;
   if (rules.length) Object.assign(out, rulesProps(rules));
   out['@type'] = 'Event';

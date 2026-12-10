@@ -4,21 +4,23 @@
 // out of office; free/busy; subscriptions; import and export; time zones.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CAPABILITIES, stopEngine } from '@engine';
 // eslint-disable-next-line aird-web/boundaries -- tests drive the engine against FakeJmap (engine/testing/index.ts); the rule lacks the test exception for sections
 import { FakeJmap, startTestEngine } from '@engine/testing';
 import { toasts } from '@kit/toast';
 import { alertDrafts, alertsRecord, OUT_OF_OFFICE } from './draft';
 import type { AlertDraft } from './draft';
-import { callsOf, nav, person, renderScreen, RIGHTS, seedCalendar } from './fixtures';
+import { callsOf, nav, person, renderScreen, RIGHTS, seedCalendar, warmUp } from './fixtures';
 import { cssColor } from './model/colors';
-import { missing, subscriptions } from './server';
+import { forgetHolidays, missing, PRINCIPAL_IDS, principalsByIds, subscriptions } from './server';
 import { SETTINGS } from './settings';
 
 vi.mock('@shell', async (importOriginal) => (await import('./fixtures')).mockShell(await importOriginal()));
 
 const WEEK = { view: 'week', date: '2026-12-16' };
+
+beforeAll(warmUp, 30_000);
 
 // '@shell' loads lazily, and so does every module here that imports it (the
 // dialogs and pickers): a static import would load it before the screen's own
@@ -87,6 +89,7 @@ describe('calendars', () => {
     toasts.value = [];
     missing.value = new Set();
     subscriptions.value = null;
+    forgetHolidays();
   });
   afterEach(async () => {
     vi.useRealTimers();
@@ -199,6 +202,21 @@ describe('calendars', () => {
         const q = url.searchParams.get('q')?.toLowerCase();
         return { principals: all.filter((row) => (ids ? ids.includes(row.id) : row.name.toLowerCase().includes(q ?? ''))) };
       });
+
+    it('names everyone a calendar is shared with, asking for at most 20 at a time', async () => {
+      const asked: number[] = [];
+      await show(WEEK, (s) =>
+        s.route('GET', '/api/calendar/principals', ({ url }) => {
+          const ids = url.searchParams.get('ids')?.split(',') ?? [];
+          asked.push(ids.length);
+          return { principals: ids.map((id) => ({ id, username: id, name: `Person ${id}` })) };
+        }),
+      );
+      const ids = Array.from({ length: 45 }, (_, index) => `p${index}`);
+      expect((await principalsByIds(ids)).map((row) => row.id)).toEqual(ids);
+      expect(PRINCIPAL_IDS).toBe(20);
+      expect(asked.toSorted((a, b) => b - a)).toEqual([20, 20, 5]);
+    });
 
     it('changes, adds and removes who a calendar is shared with', async () => {
       const { LEVEL_RIGHTS } = await import('./CalendarDialog');
@@ -430,6 +448,37 @@ describe('calendars', () => {
       fireEvent.click(await within(aside()).findByRole('checkbox', { name: 'Holidays in India' }));
       expect(await screen.findByRole('button', { name: /^Christmas,/ })).toBeTruthy();
       expect(screen.getByRole('button', { name: /^Christmas Eve \(optional holiday\)/ })).toBeTruthy();
+    });
+
+    it('shows two holidays on one day, and the fixed national days of a year with no list yet', async () => {
+      // January 2027's month starts on 27 December, so it asks for 2026 and 2027.
+      await show({ view: 'month', date: '2027-01-15' }, (s) =>
+        s.route('GET', '/api/calendar/holidays', ({ url }) => ({
+          holidays:
+            url.searchParams.get('year') === '2026'
+              ? [
+                  { date: '2026-12-31', name: "New Year's Eve", kind: 'optional' },
+                  { date: '2026-12-31', name: 'Year end; books closed', kind: 'state' },
+                ]
+              : [],
+          regions: [],
+        })),
+      );
+      fireEvent.click(await within(aside()).findByRole('checkbox', { name: 'Holidays in India' }));
+      // Two years' lists, then the month's 42 days: allow longer than one second.
+      expect(await screen.findByRole('button', { name: /^New Year's Eve \(optional holiday\)/ }, { timeout: 4000 })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /^Year end; books closed,/ })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /^Republic Day,/ })).toBeTruthy();
+      const { holidayListEvents } = await import('./extras');
+      const uids = holidayListEvents(
+        [
+          { date: '2027-08-15', name: 'Independence Day', kind: 'national' },
+          { date: '2027-08-15', name: 'Parsi New Year, Navroz', kind: 'optional' },
+        ],
+        'MH',
+      ).map((event) => event.uid ?? '');
+      expect(new Set(uids).size).toBe(2);
+      expect(uids.join(' ')).not.toMatch(/[,;]/);
     });
 
     it("marks a day out of office from the month view's day menu", async () => {
