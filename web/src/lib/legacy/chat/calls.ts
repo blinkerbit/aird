@@ -10,6 +10,7 @@
 // Calling init again only merges the context, as the engine allows.
 import type * as CallsEngine from '@legacy/chat-calls.js';
 import type { LegacyCallSnapshot, LegacyCallsContext } from '@legacy/chat-calls.js';
+import { registerBusy } from '../../busy';
 
 export type CallMode = 'audio' | 'video';
 export type CallPhase = LegacyCallSnapshot['phase'];
@@ -65,6 +66,8 @@ export async function initCallsEngine(context: CallsContext, options: { readonly
   document.documentElement.dataset['callIncoming'] = 'external';
   const engine = await load();
   engine.initCalls(context);
+  // A reload would drop the call: the shell's automatic ones wait for it to end.
+  if (!inited) registerBusy(() => callState().phase !== 'idle');
   inited = true;
 }
 

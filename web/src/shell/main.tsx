@@ -13,6 +13,7 @@ import { isEngineError, startEngine } from '@engine';
 import { DialogHost } from '@kit/dialog';
 import { EmptyState, ErrorState } from '@kit/states';
 import { Toaster, toast } from '@kit/toast';
+import { isBusy } from '@lib/busy';
 import { setLanguage, t } from '@lib/i18n';
 import { readStored, writeStored } from '@lib/storage';
 import { closeCommandBar, commandBar, openCommandBar } from './command-state';
@@ -25,8 +26,13 @@ import { SHELL_ROUTES, bindRouter, boot, linkTarget, loadMe, mayUse, me, movedTo
 
 const RELOADED_KEY = 'shell.reloadedFor';
 
-/** A chunk of an older build is gone (we were updated): reload once to get the new one. */
+/**
+ * A chunk of an older build is gone (we were updated): reload once to get the
+ * new one, unless that would lose work (an upload, a call); then the screen
+ * says so and the person reloads when ready.
+ */
 function reloadOnce(): boolean {
+  if (isBusy()) return false;
   const build = boot.value.build;
   if (readStored<string>(RELOADED_KEY, 'session') === build) return false;
   writeStored(RELOADED_KEY, build, 'session');

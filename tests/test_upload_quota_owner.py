@@ -155,3 +155,75 @@ def test_delete_gives_the_space_back_to_the_login():
         handler.post()
     quota.update_used_bytes.assert_called_once()
     assert quota.update_used_bytes.call_args.args[1:] == ("ana", -7)
+
+
+def _flags_on(name, default=False):
+    return True
+
+
+def _services(conn):
+    quota = QuotaService()
+    audit = MagicMock()
+    return lambda name: quota if name == "quota_service" else audit
+
+
+def _tree(tmp_path):
+    folder = tmp_path / "trip"
+    (folder / "day1").mkdir(parents=True)
+    (folder / "a.jpg").write_bytes(b"123")
+    (folder / "day1" / "b.jpg").write_bytes(b"4567")
+    return folder
+
+
+def test_bulk_delete_of_a_folder_gives_its_space_back(conn, tmp_path):
+    from aird.handlers.file_op_handlers import _bulk_delete_one
+
+    conn.execute("UPDATE users SET used_bytes = 20 WHERE username = 'ana'")
+    folder = _tree(tmp_path)
+    with patch("aird.handlers.file_op_handlers.is_feature_enabled", side_effect=_flags_on):
+        error = _bulk_delete_one(str(folder), "trip", conn, lambda: "ana", "127.0.0.1", _services(conn), str(tmp_path))
+    assert error is None and not folder.exists()
+    assert used(conn) == 13
+
+
+def test_bulk_delete_of_a_file_gives_its_space_back(conn, tmp_path):
+    from aird.handlers.file_op_handlers import _bulk_delete_one
+
+    conn.execute("UPDATE users SET used_bytes = 20 WHERE username = 'ana'")
+    photo = _tree(tmp_path) / "a.jpg"
+    with patch("aird.handlers.file_op_handlers.is_feature_enabled", side_effect=_flags_on):
+        assert _bulk_delete_one(str(photo), "trip/a.jpg", conn, lambda: "ana", "127.0.0.1", _services(conn), str(tmp_path)) is None
+    assert used(conn) == 17
+
+
+def test_deleting_a_folder_gives_its_space_back_to_the_login(conn, tmp_path):
+    conn.execute("UPDATE users SET used_bytes = 20 WHERE username = 'ana'")
+    folder = _tree(tmp_path)
+    app = MagicMock()
+    app.settings = {"cookie_secret": "test_secret", "services": _default_services(), "db_conn": conn}
+    handler = prepare_handler(DeleteHandler(app, MagicMock()))
+    user = authenticate(handler, role="user", username="ana")
+    user["display_name"] = "Ana Alvarez"
+    handler.get_argument = MagicMock(side_effect=lambda name, default=None: "1" if name == "recursive" else default)
+    handler.require_feature = MagicMock(return_value=True)
+    handler.audit = MagicMock()
+    quota = QuotaService()
+    with patch("aird.handlers.file_op_handlers.is_feature_enabled", side_effect=_flags_on), patch(
+        "aird.handlers.file_op_handlers.get_user_root", return_value=str(tmp_path)
+    ), patch.object(handler, "get_service", return_value=quota):
+        assert handler._delete_directory(str(folder)) is True
+    assert not folder.exists()
+    assert used(conn) == 13
+
+
+def test_with_quotas_off_a_delete_walks_nothing(conn, tmp_path):
+    from aird.handlers.file_op_handlers import _bulk_delete_one
+
+    folder = _tree(tmp_path)
+    with patch(
+        "aird.handlers.file_op_handlers.is_feature_enabled",
+        side_effect=lambda name, default=False: name != "storage_quotas",
+    ), patch("aird.handlers.file_op_handlers.compute_folder_size") as walk:
+        assert _bulk_delete_one(str(folder), "trip", conn, lambda: "ana", "127.0.0.1", _services(conn), str(tmp_path)) is None
+    walk.assert_not_called()
+    assert used(conn) == 0
