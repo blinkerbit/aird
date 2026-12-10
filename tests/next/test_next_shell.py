@@ -225,6 +225,8 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         assert 'window.__AIRD_CHAT_USER__ = "ana";' in body  # the Android app reads this line
         assert 'data-aird-live="1"' in body
         assert response.headers["X-Aird-Shell"] == "1" and response.headers["X-Aird-Shell-Scope"] == "next,chat"
+        # The app reads the same from the page, for until /api/me loads.
+        assert 'data-scope="next,chat"' in body
         assert "_xsrf=" in response.headers.get("Set-Cookie", "")
         assert "no-store" in response.headers["Cache-Control"]
         assert "nonce-" in response.headers["Content-Security-Policy"]
