@@ -1,0 +1,5 @@
+/* Styles for the contacts section only. Prefer Tailwind/daisyUI classes and kit
+   components; use theme tokens (var(--color-…), var(--motion-…)), never raw colours. */
+.contacts-screen {
+  min-height: 100%;
+}
