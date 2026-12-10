@@ -873,6 +873,23 @@ class GitlabCommentsHandler(BaseHandler, XSRFTokenMixin):
         self.write({"comment": comment})
 
 
+def _comment_access(handler: BaseHandler, comment: dict) -> PathAccess | None:
+    """Access to the file *comment* is on: its owner's own folder, or a share of it.
+
+    resolve_access() without a share gives every signed-in person their own
+    folder at that path, so the comment's owner has to match too; otherwise
+    anyone who knows a comment id could edit, delete or promote it.
+    """
+    access = resolve_access(
+        handler,
+        path=comment["file_rel_path"],
+        share_id=(handler.get_argument("share_id", "") or "").strip() or None,
+    )
+    if not access or access.owner_username != comment.get("owner_username"):
+        return None
+    return access
+
+
 class GitlabCommentItemHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db
@@ -885,11 +902,7 @@ class GitlabCommentItemHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(404)
             self.write({"error": _ERR_COMMENT_NOT_FOUND})
             return
-        access = resolve_access(
-            self,
-            path=comment["file_rel_path"],
-            share_id=(self.get_argument("share_id", "") or "").strip() or None,
-        )
+        access = _comment_access(self, comment)
         if not access or not access.can_write:
             self.set_status(403)
             self.write({"error": _ERR_ACCESS_DENIED})
@@ -937,11 +950,7 @@ class GitlabCommentItemHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(404)
             self.write({"error": _ERR_COMMENT_NOT_FOUND})
             return
-        access = resolve_access(
-            self,
-            path=comment["file_rel_path"],
-            share_id=(self.get_argument("share_id", "") or "").strip() or None,
-        )
+        access = _comment_access(self, comment)
         author = _username(self)
         if not access or not access.can_write:
             self.set_status(403)
@@ -972,11 +981,7 @@ class GitlabPromoteHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(404)
             self.write({"error": _ERR_COMMENT_NOT_FOUND})
             return
-        access = resolve_access(
-            self,
-            path=comment["file_rel_path"],
-            share_id=(self.get_argument("share_id", "") or "").strip() or None,
-        )
+        access = _comment_access(self, comment)
         if not access or not access.is_self:
             self.set_status(403)
             self.write({"error": "Only the folder owner can promote via Aird GitLab token"})
