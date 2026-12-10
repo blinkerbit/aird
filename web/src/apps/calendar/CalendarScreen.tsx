@@ -749,7 +749,7 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
             onStep={verbs.stepBy}
           />
         </div>
-        {desktop ? null : <SmallScreenParts phone={size === 'phone'} drawer={drawer} onCloseDrawer={() => setDrawer(false)} aside={aside} onNewEvent={verbs.newEvent} />}
+        {desktop ? null : <SmallScreenParts drawer={drawer} onCloseDrawer={() => setDrawer(false)} aside={aside} onNewEvent={verbs.newEvent} />}
         <Overlays ui={ui} card={liveCard} onEdit={verbs.edit} onDuplicate={verbs.duplicate} settings={stalwartSettings} />
         <DialogHost
           dialog={ui.dialog}
@@ -828,13 +828,17 @@ function ViewArea(props: ViewAreaProps) {
 }
 
 /** Tablets and phones: the side column in a drawer; phones also get the new-event button. */
-function SmallScreenParts(props: Readonly<{ phone: boolean; drawer: boolean; onCloseDrawer: () => void; aside: ComponentChildren; onNewEvent: () => void }>) {
+/**
+ * Phones and tablets: the side column is a drawer, so New event (its first
+ * button) floats over the view instead.
+ */
+function SmallScreenParts(props: Readonly<{ drawer: boolean; onCloseDrawer: () => void; aside: ComponentChildren; onNewEvent: () => void }>) {
   return (
     <>
       <Dialog open={props.drawer} onClose={props.onCloseDrawer} title={t('calendar.toolbar.calendars')} size="sm" variant="sheet" class="cal-drawer">
         {props.aside}
       </Dialog>
-      {props.phone ? <IconButton icon="plus" label={t('calendar.newEvent')} shortcut="C" variant="primary" size="lg" class="cal-fab" onClick={props.onNewEvent} /> : null}
+      <IconButton icon="plus" label={t('calendar.newEvent')} shortcut="C" variant="primary" size="lg" class="cal-fab" onClick={props.onNewEvent} />
     </>
   );
 }
