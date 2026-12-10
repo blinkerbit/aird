@@ -8,8 +8,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/always-on.spec.ts › chat links and always-on › the new chat page loads and lists the
+      seeded chats
+    note: List and open thread side by side on wide screens, one at a time on phones.
     detail: |-
       - Page "Chat · Aird": the conversation list on the left and the open thread on the right,
         under the shared nav header (templates/chat.html:4-19).
@@ -19,8 +22,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › starts a new chat and
+      opens it
     detail: |-
       - "Messages" heading, a lock button that opens the key backup dialog, and a "+" button for a
         new conversation (templates/chat.html:59-68).
@@ -29,8 +34,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › puts requests first and
+      shows previews, unread counts and mute
+    note: Kit avatar with the initials fallback.
     detail: |-
       - DMs use the photo from /api/avatar/<user>; groups use their avatar_url
         (/api/chat/conversations/<id>/avatar?v=…) (pages/chat.js:720-747).
@@ -42,8 +50,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › tracks presence and shared-item updates
     detail: |-
       - A dot on a DM's avatar, in the list and the header, while the other person is online
         (pages/chat.js:1418-1442, 1193).
@@ -55,8 +64,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › puts requests first and
+      shows previews, unread counts and mute
     detail: |-
       - Each row shows the name, a time and a one-line preview (pages/chat.js:1418-1442).
       - Time: h:mm today, the weekday within 7 days, otherwise "Mon D" (pages/chat.js:760-770).
@@ -67,8 +78,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › puts requests first and
+      shows previews, unread counts and mute
     detail: |-
       - Each row shows its own unread count from the list's unread field (pages/chat.js:1418-1442).
       - It clears as the messages are read (see chat.sync.send-read).
@@ -77,8 +90,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/decrypt.test.ts › decrypting › decrypts list previews once per update
     detail: |-
       - The last encrypted message (last_e2e) is decrypted in the background and its first 80
         characters are shown (pages/chat.js:1455-1486).
@@ -88,8 +102,10 @@ items:
     from: server API
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › adds a live message, moves the
+      conversation up and counts it unread
     detail: |-
       - GET /api/chat/conversations returns every chat, newest updated_at first, with no paging
         (plugins/chat/handlers.py:813).
@@ -98,8 +114,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › opens a conversation in
+      the chat screen, or where the dock says
     detail: |-
       - Clicking a row opens that conversation (pages/chat.js:1389).
       - The open chat's row is highlighted, except while an Enhanced Secure room is open
@@ -109,8 +127,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › accepts a request from the
+      row menu
     detail: |-
       - Enhanced Secure Chat (DMs), Rename group and Add/Change group photo (groups that are not
         requests), Remove contact (DMs) and Delete conversation (pages/chat.js:1427-1439,
@@ -120,8 +140,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk and end
+    note: Right-click and long-press open the row menu.
     detail: |-
       - Open, Enhanced Secure Chat, Rename group, Add/Change group photo, Remove contact and Delete
         conversation (pages/chat.js:5741-5824).
@@ -131,8 +152,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › shows placeholders while
+      loading and a retry when loading failed
+    note: Rows stay while the list reloads; only changed rows redraw.
     detail: |-
       - The list is not redrawn when its markup has not changed (pages/chat.js:1444-1446).
   - id: chat.list.new-chat-panel
@@ -140,8 +164,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/people.test.tsx › new chat › finds a person (never me) and opens
+      a chat with them
+    note: A New chat dialog replaces the inline panel.
     detail: |-
       - "+" toggles a panel with Direct and Group tabs. The search placeholder reads "Find people…"
         or "Add people…" (templates/chat.html:71-88; pages/chat.js:3555-3577, 5460-5463).
@@ -150,8 +177,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/people.test.tsx › new chat › finds a person (never me) and opens
+      a chat with them
     detail: |-
       - Suggestions come from GET /api/users/search?q= once 2 characters are typed, with a 250 ms
         debounce (pages/chat.js:3624-3665).
@@ -160,8 +189,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › starts a new chat and
+      opens it
     detail: |-
       - Enter or the Chat button sends POST /api/chat/conversations {username}
         (pages/chat.js:3509-3522, 5465-5470).
@@ -173,8 +204,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › loads the newest page, or says why it
+      could not
     detail: |-
       - No chat open: the header says "Select a conversation" and the body "Your messages / Pick
         someone from the list or start a new chat." (templates/chat.html:98-128).
@@ -186,8 +219,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows the conversation with "Seen" under my
+      last message
     detail: |-
       - The title carries a 🔒 with the tooltip "End-to-end encrypted" (pages/chat.js:1196).
       - Status line: DMs show "Online" or "Direct message"; groups show "N members · M online"; " ·
@@ -197,8 +232,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Thread.test.tsx › Thread › deletes the ticked messages after asking
     detail: |-
       - Mute/Unmute, Enhanced Secure Chat (DM), Remove contact (DM), Rename group, Add/Change group
         photo, Add member, Leave group and Delete conversation (pages/chat.js:1216-1273).
@@ -208,8 +243,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › direct chat details › opens the profile photo
+      large
+    note: The header opens the details dialog, where the photo opens large.
     detail: |-
       - Photo avatars are buttons labelled "View profile photo" or "View group photo"
         (pages/chat.js:745-746).
@@ -219,8 +257,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: e2e/chat/chat.spec.ts › chat between two people › the list and thread on a phone
     detail: |-
       - On small screens the page shows either the list or the thread. Opening a chat shows the
         thread; Back ("Back to conversations") shows the list (pages/chat.js:956-960, 1213, 1227,
@@ -232,8 +270,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › separates days, marks edits, and jumps to the
+      newest pin
     detail: |-
       - Today, Yesterday, or a date like "Wed, Dec 3" (pages/chat.js:928-954).
       - A separator repeated after loading older messages is merged (pages/chat.js:2869-2920).
@@ -242,8 +282,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/chat.spec.ts › chat between two people › a message each way, decrypted, with "Seen"
+    note: Follows new messages at the bottom; offers a jump to the newest otherwise.
     detail: |-
       - The thread stays pinned to the bottom while you are within 120 px of it
         (pages/chat.js:51-71, 5565-5573).
@@ -254,8 +296,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › loads older pages before the oldest shown,
+      also past the newest 500, until there are no more
     detail: |-
       - Scrolling near the top (scrollTop < 64) loads 50 older messages with before_id and keeps
         your place (pages/chat.js:2869-2920, 5508-5515).
@@ -265,8 +309,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › shows who is typing for four seconds,
+      never me
     detail: |-
       - "<name> is typing…" shows for 1.5 s after a chat_typing event, in an aria-live line
         (pages/chat.js:3322-3339).
@@ -276,8 +322,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › separates days, marks edits, and jumps to the
+      newest pin
     detail: |-
       - Previews of pinned messages sit above the thread. × unpins (DELETE …/messages/<mid>/pin)
         (templates/chat.html:103; pages/chat.js:2630-2662).
@@ -286,8 +334,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › separates days, marks edits, and jumps to the
+      newest pin
     detail: |-
       - Clicking a pin loads older history (up to 40 pages) until the message is found, centres it
         and flashes it for 1.5 s (pages/chat.js:2374-2390).
@@ -296,8 +346,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › mutes at once and undoes it
+      when the server refuses
     detail: |-
       - Mute/Unmute in the ⋯ menu sends POST …/mute {muted}, stored per user
         (pages/chat.js:1276-1288).
@@ -309,8 +361,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › direct chat details › shows the other person
+      and deletes the conversation after asking
+    note: Delete chat says it is removed for both and a new request is needed.
     detail: |-
       - DMs only. The confirm says the chat is removed for both of you and a new request must be
         approved (pages/chat.js:1325-1329).
@@ -320,8 +375,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › direct chat details › shows the other person
+      and deletes the conversation after asking
     detail: |-
       - DM confirm: "…removed for both of you. A new chat request is required…". Group confirm:
         "Delete this conversation for everyone?" (pages/chat.js:1331-1350).
@@ -333,8 +390,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer/Shelf.test.tsx › CollabShelf › shows the chat's active lists and
+      polls, opens one, and unlinks one after asking
     detail: |-
       - Bubbles for the chat's active lists and polls sit above the composer (GET …/refs). A click
         opens the item (chat-collab-mentions.js:198-285).
@@ -346,8 +405,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Opens on the item's own page (Polls, Lists or Meet), which the token, card and shelf open;
+      chat keeps no second copy of those editors.
     detail: |-
       - Opens from a card, a token or a shelf bubble (collab-ui.js:390-609).
       - Live reloads wait while you are editing.
@@ -356,8 +418,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Opens on the item's own page (Polls, Lists or Meet), which the token, card and shelf open;
+      chat keeps no second copy of those editors.
     detail: |-
       - Single choice, or multiple choice with "Save vote" (POST /api/polls/<id>/vote {option_ids})
         (collab-ui.js:390-609).
@@ -366,8 +431,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Opens on the item's own page (Polls, Lists or Meet), which the token, card and shelf open;
+      chat keeps no second copy of those editors.
     detail: |-
       - Ticking an item sends PATCH /api/lists/<id>/items/<itemId> {done} (collab-ui.js:390-609).
   - id: chat.thread.collab-meet-actions
@@ -375,8 +443,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Join, Copy link and End are on the meeting's page in Meet (meet.detail.*), which the token and
+      card open.
     detail: |-
       - Join and Copy link for everyone; End for the organiser (DELETE /api/meet/<id>)
         (collab-ui.js:477-520).
@@ -385,8 +456,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer/Shelf.test.tsx › CollabShelf › shows the chat's active lists and
+      polls, opens one, and unlinks one after asking
+    note: Remove stays on the shelf; Edit, Delete and Add to chat are on the item's own page.
     detail: |-
       - The owner gets Edit (PATCH) and Delete. Everyone gets "Add to chat" and "View in lists"
         (collab-ui.js:390-609).
@@ -396,8 +470,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows the conversation with "Seen" under my
+      last message
     detail: |-
       - Avatar, sender name (other people's messages only), bubble, time and a selection checkbox
         (pages/chat.js:2149-2180).
@@ -408,8 +484,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows the conversation with "Seen" under my
+      last message
     detail: |-
       - Messages from one sender in the same minute, with no day chip between, form a run styled
         lead/mid/tail (pages/chat.js:860-919).
@@ -420,8 +498,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: Each message keeps its own bubble inside a run, so actions apply to the message clicked.
     detail: |-
       - A text-only run merges into one bubble. Each segment keeps its own message id
         (pages/chat.js:884-894).
@@ -431,8 +510,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/rich-text.test.tsx › chat rich text › keeps the server subset and nothing
+      else
     detail: |-
       - Sanitized strong, em, b, i, links, code and line breaks. Old HTML bodies show as plain text
         (pages/chat.js:1859-1923).
@@ -443,8 +524,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/rich-text.test.tsx › chat rich text › marks mentions only for members
     detail: |-
       - @name is highlighted only when that person is a member of the open chat
         (pages/chat.js:1816-1822).
@@ -453,8 +534,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/rich-text.test.tsx › chat rich text › turns list, poll and meeting tokens
+      into buttons only at the start of a word
     detail: |-
       - $$poll:slug, $$slug, //meet:slug, //slug, #list:slug and #slug become live previews; the
         bare forms need a hyphen (pages/chat.js:1797-1814).
@@ -464,8 +547,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows poll, list and meeting cards with a link
+      to each, and the Forwarded label
     detail: |-
       - Card messages show a poll's "N votes", a list's "x/y done" or a meeting's Live/Ended, with
         "Open full page" or "View in lists" (pages/chat.js:2125-2141).
@@ -477,8 +562,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows poll, list and meeting cards with a link
+      to each, and the Forwarded label; web/src/apps/chat/ui/Thread.test.tsx › Thread › separates
+      days, marks edits, and jumps to the newest pin
     detail: |-
       - "Forwarded" on forwarded copies and "edited" after an edit (pages/chat.js:2155, 2172).
       - There is no edit history.
@@ -487,8 +575,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/chat.spec.ts › chat between two people › reply, react, edit and typing reach the
+      other side
     detail: |-
       - A reply shows a quote button with the original's text, or "Original message"
         (pages/chat.js:1972-1977).
@@ -498,8 +588,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › separates days, marks edits, and jumps to the
+      newest pin
+    note: Quotes use the same jump as pins.
     detail: |-
       - Clicking the quote scrolls to the original, loading older history if needed, and flashes it
         (pages/chat.js:5501-5507, 2374-2390).
@@ -508,8 +601,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/pickers/GifPicker.test.tsx › GifPicker › picks a GIF on click
     detail: |-
       - A KLIPY GIF links to its KLIPY page (pages/chat.js:1925-1935).
       - It plays 3 loops and then holds a still frame, with a Pause/Play button and a "GIF" badge
@@ -519,8 +612,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › image viewer › steps with the arrow keys and the
+      buttons, and downloads the one shown
     detail: |-
       - Clicking an image opens it in a dialog. The Close button or the backdrop closes it
         (templates/chat.html:271-279; pages/chat.js:2366-2372).
@@ -529,8 +624,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Thread.test.tsx › Thread › replies to a message from its tools
     detail: |-
       - Quick reactions, ＋, Delete and ⋯ appear on hover (role=toolbar) (pages/chat.js:1992-2005).
       - It is nudged to stay inside the pane, and its menu opens downward near the top
@@ -541,8 +636,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/chat.spec.ts › chat between two people › reply, react, edit and typing reach the
+      other side
     detail: |-
       - Quick 👍 ❤️ 😂 🎉, or ＋ to pick any emoji from the full picker (pages/chat.js:41,
         4455-4461).
@@ -553,8 +650,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/chat.spec.ts › chat between two people › reply, react, edit and typing reach the
+      other side
     detail: |-
       - Chips show "emoji count". Yours are highlighted, and the tooltip lists who reacted
         (pages/chat.js:1979-1990).
@@ -564,8 +663,11 @@ items:
     from: server API
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/chat.spec.ts › chat between two people › reply, react, edit and typing reach the
+      other side
+    note: The server's rule, unchanged.
     detail: |-
       - Sending the same emoji again removes your reaction; a different emoji replaces it
         (plugins/chat/handlers.py:1618).
@@ -575,8 +677,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Thread.test.tsx › Thread › replies to a message from its tools
     detail: |-
       - ⋯ menu: attachment items first, then Reply, Copy, Forward, Select, Pin, Edit (own messages
         only) and Delete (pages/chat.js:2006-2018).
@@ -587,8 +689,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › replies to a message from its tools;
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › shows the reply being written and Escape
+      drops it
     detail: |-
       - A bar "Replying to: <text>" with × appears above the editor, and the editor gets focus
         (templates/chat.html:130-133; pages/chat.js:2548-2560).
@@ -598,8 +703,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Thread.test.tsx › Thread › replies to a message from its tools
+    note: Copy sits in the same message menu.
     detail: |-
       - Puts the message text, or the clicked segment's text, on the clipboard
         (pages/chat.js:2537-2546).
@@ -608,8 +714,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › saves an edit through the target;
+      e2e/chat/chat.spec.ts › chat between two people › reply, react, edit and typing reach the
+      other side
     detail: |-
       - The bubble becomes editable with its text selected. Enter or blur saves, Shift+Enter adds a
         line, Esc cancels (pages/chat.js:2562-2577, 2616-2627).
@@ -622,8 +731,9 @@ items:
     from: server API
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Composer.test.tsx › Composer › saves an edit through the target
+    note: The server's rule, unchanged; a refused edit shows the server's reason.
     detail: |-
       - 403 "Edit window has closed" once 30 s have passed since another member's read receipt
         covered the message (plugins/chat/handlers.py:1087).
@@ -634,8 +744,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Thread.test.tsx › Thread › deletes the ticked messages after asking
     detail: |-
       - Confirm "Delete this message for everyone?"; missed-call notes skip the confirm
         (pages/chat.js:3598-3607).
@@ -648,8 +758,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › applies deletions, reactions, receipts and
+      pins
     detail: |-
       - Pin in the ⋯ menu sends POST …/messages/<mid>/pin (pages/chat.js:2631).
       - At most 5 pins per chat; the server answers 400 beyond that.
@@ -658,8 +770,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/share.test.tsx › forward › offers only chats I can post in, and
+      forwards a plain message as it is; web/src/apps/chat/ui/dialogs/share.test.tsx › forward ›
+      lets at most 20 chats be chosen
     detail: |-
       - A modal "Forward message" or "Forward N messages" lists every other chat with a checkbox, or
         "No other conversations" (templates/chat.html:259-269; pages/chat.js:2664-2677).
@@ -672,8 +787,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/share.test.tsx › forward › re-encrypts an encrypted message for
+      each chat with its own key
     detail: |-
       - Each encrypted message is re-encrypted for every target chat (e2e: {convId: envelope})
         (pages/chat.js:2689-2716).
@@ -683,8 +800,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Thread.test.tsx › Thread › deletes the ticked messages after asking
     detail: |-
       - Start with Select in the menu or by ticking a checkbox; while selecting, clicking a row
         toggles it (pages/chat.js:5542-5564).
@@ -696,8 +813,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Thread.test.tsx › Thread › deletes the ticked messages after asking
     detail: |-
       - Confirm "Delete N messages for everyone?", then each message is deleted in turn and select
         mode ends (pages/chat.js:3609-3622).
@@ -707,8 +824,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows the conversation with "Seen" under my
+      last message
     detail: |-
       - One receipt line, under your newest message only (pages/chat.js:2100-2123).
       - DMs show the best of Decrypted, Delivered, Seen or "Decrypted & seen". Groups show "Seen by
@@ -719,8 +838,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows pictures, files, folders and voice, with
+      Download all and Save all when there are several
     detail: |-
       - Images and GIFs show inline, for many types including HEIC and RAW. "File unavailable" shows
         if loading fails (pages/chat.js:1508-1541, 1828-1849).
@@ -730,8 +851,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows pictures, files, folders and voice, with
+      Download all and Save all when there are several
     detail: |-
       - Other files show as a card. Open (a click or the attachment menu; not for voice) opens the
         file in a new tab, or its share link when there is one (pages/chat.js:1581-1607, 1828-1849).
@@ -743,8 +866,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows pictures, files, folders and voice, with
+      Download all and Save all when there are several
     detail: |-
       - A shared folder shows as "name/" (pages/chat.js:1828-1849).
       - Opening it goes to /shared/<id>, created on first use, or downloads a zip when no share can
@@ -754,8 +879,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows pictures, files, folders and voice, with
+      Download all and Save all when there are several
     detail: |-
       - Play/pause, a draggable seek bar and "m:ss / m:ss"; it resets at the end
         (pages/chat.js:1675-1795).
@@ -768,8 +895,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows pictures, files, folders and voice, with
+      Download all and Save all when there are several
     detail: |-
       - Download in the attachment menu uses ?dl=1 (pages/chat.js:1581-1607, 2221-2232).
       - Several items use repeated i= and arrive as files.zip. Folders download as a zip.
@@ -778,8 +907,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/FileBrowser.test.tsx › FileBrowserDialog › chooses a folder to
+      save into in folder mode
     detail: |-
       - Offered when the file is not yours. It opens the folder picker "Save to a folder in your
         Aird" with "Save here" (pages/chat.js:1581-1607, 2392-2398).
@@ -790,8 +921,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows pictures, files, folders and voice, with
+      Download all and Save all when there are several
+    note: Download all (one zip) and Save all replace ticking a subset.
     detail: |-
       - A message with several attachments has a checkbox on each item and a bar "N selected" with
         Save to Aird and Download (pages/chat.js:1609-1616, 1850-1856, 2207-2219, 2316-2334).
@@ -802,8 +936,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › uploads files with an encrypted caption, and
+      gives them back when it fails
     detail: |-
       - The Upload button (several files at once) stages files for the next message
         (pages/chat.js:4777-4781, 5449).
@@ -815,8 +951,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/attach-blob.test.ts › Android attach hook › stages the app's image in the
+      open composer
     detail: |-
       - Each staged item shows its name (full path in the tooltip), an image thumbnail or a folder
         style with "/", and × "Remove <name>" (pages/chat.js:4704-4753).
@@ -826,8 +964,12 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer-state.test.ts › composer state › keeps staged files with their
+      own chat when another chat opens, skips duplicates, and stops at 10;
+      web/src/apps/chat/ui/pickers/FileBrowser.test.tsx › FileBrowserDialog › keeps to the limit and
+      filters the folder
     detail: |-
       - "Up to 10 files per message". Adding the same path twice is ignored (chat-attach.js:7,
         442-460).
@@ -837,8 +979,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/attach-blob.test.ts › Android attach hook › says so when no conversation
+      is open, and on bad data
     detail: |-
       - "Open a conversation before attaching files." or "Open Enhanced Secure Chat before attaching
         files." (chat-attach.js:111-118).
@@ -849,8 +993,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer-state.test.ts › composer state › keeps staged files with their
+      own chat when another chat opens, skips duplicates, and stops at 10
+    note: "Changed: staged files now stay with their own chat instead of being dropped."
     detail: |-
       - Switching chats drops staged files and any voice recording (pages/chat.js:3019-3025).
       - Editor text is kept as it is; there are no per-chat drafts.
@@ -859,8 +1006,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/FileBrowser.test.tsx › FileBrowserDialog › lists folders first,
+      opens a folder, and goes back through the breadcrumbs
     detail: |-
       - The folder button opens a file picker at the root with the path input focused
         (pages/chat.js:4808-4818, 5451-5458; chat-attach.js:725-742).
@@ -873,8 +1022,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/FileBrowser.test.tsx › FileBrowserDialog › chooses files and
+      folders across folders and returns relative paths
     detail: |-
       - Folder rows in the file picker have a "Share" button that attaches the whole folder
         (chat-attach.js:648-713).
@@ -883,8 +1034,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/FileBrowser.test.tsx › FileBrowserDialog › works from the
+      keyboard
     detail: |-
       - Typing or pasting filters the list live. Tab completes: a unique folder opens, a unique file
         fills in, Tab again cycles, Shift+Tab goes back (chat-attach.js:747-834).
@@ -895,8 +1048,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/path-suggest.test.ts › suggestPaths › lists matches A to Z with
+      what to stage and what to insert
     detail: |-
       - A word that looks like a path (has / or \, or starts with ./, ../ or .name; not a URL, @ or
         mailto) opens suggestions: up to 24 with 📁/📄, or "No matching files"; 40 ms debounce; also
@@ -910,8 +1065,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/path-suggest.test.ts › completePath › then steps through the
+      matches with Tab and back with Shift+Tab
     detail: |-
       - Tab completes like a shell: common prefix, a unique folder goes in, a unique file is staged,
         Tab again cycles (up to 12), Shift+Tab goes back (pages/chat.js:4163-4217, 4998-5039).
@@ -922,8 +1079,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › offers Retry for a text that did not go, and
+      Stop for an upload
+    note: Progress shows on the sending bubble.
     detail: |-
       - A strip above the editor and a bubble in the thread show the name (or "N files"), a bar, and
         "Uploading 42% · 1.2 MB / 3.0 MB", "Uploading…" or "Finishing…" (pages/chat.js:3867-3999).
@@ -934,8 +1094,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › offers Retry for a text that did not go, and
+      Stop for an upload; web/src/apps/chat/ui/pickers/VoiceRecorder.test.tsx › VoiceRecorder › goes
+      back to the preview when the upload is stopped, and can send again
     detail: |-
       - "Stop" cancels the upload and shows "Upload stopped". The files, text and reply come back
         (pages/chat.js:4698-4702, 3904-3910, 4136-4148).
@@ -944,8 +1107,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › uploads files with an encrypted caption, and
+      gives them back when it fails
     detail: |-
       - Shows the server's error or "Upload failed", and restores the composer
         (pages/chat.js:3890-3903, 4144).
@@ -955,8 +1120,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer/clipboard.test.ts › paste and drop › tells files, inline images
+      and plain text apart
+    note: Drop and paste sort files the same way.
     detail: |-
       - Dragging files over the thread shows a dashed outline and "Drop files to attach". Dropping
         stages them (pages/chat.js:5574-5585; chat-attach.js:555-620; chat.css:2827).
@@ -966,8 +1134,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer/clipboard.test.ts › paste and drop › tells files, inline images
+      and plain text apart; web/src/apps/chat/ui/composer/clipboard.test.ts › paste and drop ›
+      renames generic pasted images to screenshot.<ext>
     detail: |-
       - Pasted images and files become attachments, up to 10 (pages/chat.js:5670-5683;
         chat-attach.js:147-223, 260-282).
@@ -978,8 +1149,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer/clipboard.test.ts › paste and drop › turns inline data images
+      into files but never SVG
     detail: |-
       - data: and blob: images (not SVG) in pasted HTML or text become files. A clipboard with only
         a bitmap falls back to navigator.clipboard.read() (pages/chat.js:5684-5709;
@@ -991,8 +1164,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer/clipboard.test.ts › paste and drop › turns inline data images
+      into files but never SVG
+    note: The editor is a plain textarea, so images always become attachments.
     detail: |-
       - Images dropped or autocorrected into the editor are moved out to attachments
         (pages/chat.js:5589-5669).
@@ -1002,8 +1178,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/share.test.ts › files shared into chat › takes a queued batch once (old
+      sessionStorage name); web/src/apps/chat/data/share.test.ts › files shared into chat › reads
+      ?attach= and ?attachDir=1 from the link
     detail: |-
       - The Files page queues paths and opens /chat (chat-attach.js:385-440).
       - With no chat in the URL, the Share dialog opens instead of a thread
@@ -1015,8 +1194,13 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/share.test.ts › files shared into chat › takes a queued batch once (old
+      sessionStorage name)
+    note: >-
+      Changed: a banner asks which chat to use and stages the files there; several chats or a new
+      group at once is dropped (forward instead).
     detail: |-
       - Lists the files, then Groups and People with checkboxes; the ?c chat is pre-checked; "No
         conversations yet. Add people below." (templates/chat.html:235-257;
@@ -1031,8 +1215,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › sends on Enter as the old HTML subset,
+      Shift+Enter adds a line
     detail: |-
       - A rich editor "Write a message…" with a Send button (templates/chat.html:180-193).
       - Hidden until a chat is open and while a request is pending (pages/chat.js:3038, 3075).
@@ -1045,8 +1231,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › sends on Enter as the old HTML subset,
+      Shift+Enter adds a line
     detail: |-
       - Enter is ignored while an IME is composing (pages/chat.js:4243-4246).
       - It can be turned off by a hidden setting (see chat.settings.enter-to-send).
@@ -1055,8 +1243,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › wraps the selection with Ctrl+B;
+      web/src/apps/chat/data/format.test.ts › chat body format (same wire as the old page) › turns
+      marks into the HTML subset and escapes the rest
     detail: |-
       - Ctrl/Cmd+B and Ctrl/Cmd+I, or the B and I toolbar buttons, which keep the editor selection
         (pages/chat.js:4229-4238, 4425-4445).
@@ -1067,8 +1258,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      The editor is a plain textarea: **bold** and *italic* marks go out as the same HTML subset;
+      there is no live rich-text preview.
     detail: |-
       - Typing **x** turns into bold and *x* into italic as you type, for up to 200 characters
         (pages/chat.js:4355-4393).
@@ -1077,8 +1271,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Composer.test.tsx › Composer › wraps the selection with Ctrl+B
+    note: Ctrl+K asks for the address, through the same shortcut code.
     detail: |-
       - The link button asks for a URL and wraps the selection in a link that opens in a new tab
         (pages/chat.js:4395-4409, 4437-4440).
@@ -1087,8 +1282,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › encrypts and sends over the socket in the old
+      frame, settled by the echo
     detail: |-
       - Your message shows at once as a pending bubble (pending-<ts>, .is-pending)
         (pages/chat.js:2731-2796).
@@ -1099,8 +1296,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › marks a send the echo never settles as not
+      sent; web/src/apps/chat/ui/Thread.test.tsx › Thread › offers Retry for a text that did not go,
+      and Stop for an upload
     detail: |-
       - The pending bubble is removed, the text comes back as plain text, the reply is restored and
         the error shows in the status line (pages/chat.js:4070-4097).
@@ -1109,8 +1309,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › encrypts and sends over the socket in the old
+      frame, settled by the echo; web/src/apps/chat/data/send.test.ts › sending › falls back to HTTP
+      when the socket is closed
     detail: |-
       - When the socket is open, sends chat_send {conversation_id, e2e, mentions, reply_to_id}
         (pages/chat.js:4029-4034).
@@ -1122,8 +1325,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › suggests group members after @ and picks
+      with the keyboard
     detail: |-
       - Typing @x in a group lists matching members other than you. Clicking one inserts "@user "
         (pages/chat.js:4275-4301).
@@ -1134,8 +1339,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › says "typing" at most every 2.5 s and reads
+      once per message
     detail: |-
       - Each key press that does not send sends chat_typing, or enhanced_typing in a secure room
         (pages/chat.js:4247-4253).
@@ -1145,8 +1352,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/EmojiPicker.test.tsx › EmojiPicker › starts on Smileys without
+      recents, picks on click and remembers the pick
     detail: |-
       - The emoji button toggles a picker that inserts at the remembered caret
         (pages/chat.js:4447-4558).
@@ -1160,8 +1369,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/EmojiPicker.test.tsx › EmojiPicker › opens skin tones with
+      Shift+Enter or right-click, and picks one
     detail: |-
       - Long-press an emoji (450 ms) to pick a skin tone (emoji-picker.js:49-275).
   - id: chat.composer.emoji-recents
@@ -1169,8 +1380,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/EmojiPicker.test.tsx › EmojiPicker › starts on Recent when there
+      are recents, naming tone variants after their base
     detail: |-
       - Up to 32 recent emoji are kept in localStorage aird.emoji.recent. The quick row shows them,
         or 8 defaults (emoji-picker.js:16-30).
@@ -1179,8 +1392,12 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/GifPicker.test.tsx › GifPicker › shows trending GIFs from KLIPY
+      hosts only, sized, lazy, with the KLIPY credit;
+      web/src/apps/chat/ui/pickers/GifPicker.test.tsx › GifPicker › searches after a pause in
+      typing, and says when nothing matches
     detail: |-
       - The GIF button toggles a KLIPY picker loaded on demand. Each open starts from trending
         (pages/chat.js:4592-4632, 4663-4670).
@@ -1193,8 +1410,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/pickers/GifPicker.test.tsx › GifPicker › picks a GIF on click
     detail: |-
       - Sends at once with POST …/messages {type:'gif', klipy_id, reply_to_id}, keeping the reply
         and blocking double sends (pages/chat.js:4634-4661).
@@ -1204,8 +1421,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/GifPicker.test.tsx › GifPicker › moves with the keyboard, closes
+      with Escape, and offers upload and pause
+    note: Upload a GIF stages a .gif file like any upload.
     detail: |-
       - "Upload a GIF" checks that you may attach, then opens a .gif file input and stages the file
         (pages/chat.js:4601-4609, 5450).
@@ -1215,8 +1435,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/GifPicker.test.tsx › GifPicker › moves with the keyboard, closes
+      with Escape, and offers upload and pause
+    note: The kit popover places it and closes it on Escape or an outside click.
     detail: |-
       - The picker follows the visual viewport on resize and scroll (pages/chat.js:4572-4590,
         4683-4685).
@@ -1227,8 +1450,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/VoiceRecorder.test.tsx › VoiceRecorder › records in the preferred
+      format, previews, and sends voice_<timestamp>.webm
     detail: |-
       - The mic button starts recording. A bar shows Cancel, a live 24-bar level meter, an m:ss
         timer and Stop; the mic again also stops (pages/chat.js:5041-5162, 5383-5392).
@@ -1240,8 +1465,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/VoiceRecorder.test.tsx › VoiceRecorder › plays the preview back
     detail: |-
       - A waveform (click to seek), play/pause, a scrubber, "current / total", Discard and Send
         (pages/chat.js:5107-5124, 5176-5206, 5393-5447).
@@ -1251,8 +1477,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/pickers/VoiceRecorder.test.tsx › VoiceRecorder › records in the preferred
+      format, previews, and sends voice_<timestamp>.webm
     detail: |-
       - Uploads voice_<timestamp>.<ext> with media_kind=voice, encrypted and with the reply
         (pages/chat.js:5326-5381).
@@ -1262,8 +1490,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer/suggest.test.ts › composer suggestions › finds the word around
+      the caret; web/src/apps/chat/data/collab.test.ts › collab tokens › reads the three sigils and
+      the optional prefix
     detail: |-
       - # for a list, $$ for a poll, // for a meeting, with an optional list:, poll: or meet:
         prefix; #123 is ignored (chat-collab-mentions.js:4-35, 128-152).
@@ -1276,8 +1507,12 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/collab.test.ts › collab tokens › starts a meeting from the composer,
+      links it to the chat and gives back its token; web/src/apps/chat/data/collab.test.ts › collab
+      tokens › links only explicit tokens and names with a dash when sending
+    note: Create is offered for meetings; polls and lists are made on their own pages.
     detail: |-
       - "Create…" opens the form, creates the item, links it to the chat (POST …/refs) and inserts
         its token (chat-collab-mentions.js:91-126).
@@ -1287,8 +1522,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/collab.test.ts › collab tokens › links only explicit tokens and names
+      with a dash when sending
     detail: |-
       - Tokens that look like short names (contain "-") or have an explicit prefix are linked to the
         chat silently on send (chat-collab-mentions.js:37-48, 184-196; pages/chat.js:4078).
@@ -1297,8 +1534,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Polls are made on the Polls page and added with Send to chat (chat.send-to); no second poll
+      form in chat.
     detail: |-
       - Shown when polls are on, hidden in Enhanced Secure Chat. "Select a conversation first." when
         no chat is open (pages/chat.js:6011-6033; chat-collab-quick.js:1-29).
@@ -1310,8 +1550,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Lists are made on the Lists page and added with Send to chat (chat.send-to); no second list
+      form in chat.
     detail: |-
       - Shown when lists are on, hidden in Enhanced Secure Chat (pages/chat.js:6011-6033).
       - Form: Todo, Notes or Journal, title, description and short name. Creates the list (POST
@@ -1321,8 +1564,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/collab.test.ts › collab tokens › starts a meeting from the composer,
+      links it to the chat and gives back its token
+    note: Creates and links the meeting and inserts its token; it is not pinned.
     detail: |-
       - Shown when Meet is on, hidden in Enhanced Secure Chat (pages/chat.js:6011-6033).
       - Form: title, short name and a note that the link lasts 48 h. Creates the meeting (POST
@@ -1333,8 +1579,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/people.test.tsx › new group › creates a group with its name and
+      the people picked
     detail: |-
       - The Group tab takes people as chips with ×, a title (default "Group", max 80) and Create;
         "Add at least one person." (pages/chat.js:3524-3596).
@@ -1346,8 +1594,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › lists people with who is
+      invited and who is online
+    note: The details dialog lists the group with Invited and Online.
     detail: |-
       - Clicking the group status line opens "In this group": avatar, name, and "Invited" (pending)
         or "Online" (pages/chat.js:1018-1031, 1237-1242).
@@ -1357,8 +1608,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › adds one of my contacts, and
+      shows why the server refused someone else
     detail: |-
       - In the popover, or via "Add member" in ⋯, which focuses the input. Only your DM contacts not
         yet in the group are offered, up to 8 (pages/chat.js:1002-1073, 1253-1256).
@@ -1375,8 +1628,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › adds one of my contacts, and
+      shows why the server refused someone else
+    note: Preact keeps typed text across live updates.
     detail: |-
       - When the header redraws, an open members popover keeps its typed text and focus
         (pages/chat.js:1183-1186, 1257-1264).
@@ -1385,8 +1641,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › renames the group (up to 80
+      characters) and updates the list
+    note: Renaming moved into the group details dialog.
     detail: |-
       - For a group you may edit, the title is a button that turns into an input (max 80). Enter or
         blur saves, Esc cancels; empty or unchanged names are ignored (pages/chat.js:1124-1179).
@@ -1397,8 +1656,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › renames the group (up to 80
+      characters) and updates the list
+    note: The row menu opens Group details.
     detail: |-
       - The row menu asks for the new name with prompt('Group name') (pages/chat.js:1136).
   - id: chat.group.photo
@@ -1406,8 +1668,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › checks the photo before
+      uploading it, then shows the new one
     detail: |-
       - Add or Change group photo opens a JPEG, PNG or WebP picker and uploads it (POST …/avatar,
         field avatar) (templates/chat.html:97; pages/chat.js:1112-1122, 5846).
@@ -1420,8 +1684,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › takes a group's new name and photo as they
+      change
     detail: |-
       - chat_group {title, avatar_url} updates the list and the header (pages/chat.js:1092-1110,
         3443).
@@ -1430,8 +1696,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › leaves the group after
+      asking, and leaves its screen
     detail: |-
       - Confirm "Leave this group?", then DELETE …/members?username=<me> (pages/chat.js:1352-1363).
       - The thread empties, phones show the list and the URL is cleared.
@@ -1441,8 +1709,10 @@ items:
     from: server API
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › removes someone after asking
+    note: Every member sees the same actions; the server's rules are unchanged.
     detail: |-
       - There is no admin or owner. Any accepted member can rename the group, change its photo, add
         people they know, delete any message or delete the whole group.
@@ -1451,8 +1721,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › answers a chat request from the banner, with
+      no composer until then
     detail: |-
       - DM: "<name> wants to chat." Group: "You were added to <group>." Both have Accept and Decline
         (pages/chat.js:509-513, 5930-5964).
@@ -1461,8 +1733,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › answers a chat request from the banner, with
+      no composer until then
     detail: |-
       - "Waiting for <name> to accept." with no buttons (pages/chat.js:514-516).
   - id: chat.requests.blocked-until-accepted
@@ -1470,8 +1744,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › answers a chat request from the banner, with
+      no composer until then
     detail: |-
       - While a request banner shows, the composer is hidden and the thread is blank
         (templates/chat.html:113-119; pages/chat.js:497-519, 3063-3074).
@@ -1482,8 +1758,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › puts requests first and
+      shows previews, unread counts and mute
     detail: |-
       - Rows get a "Request" or "Pending" pill, with the preview "Chat request" or "Waiting for
         acceptance" (pages/chat.js:1377-1387).
@@ -1492,8 +1770,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › accepts a request from the
+      row menu; web/src/apps/chat/ui/Thread.test.tsx › Thread › answers a chat request from the
+      banner, with no composer until then
     detail: |-
       - POST …/request {action:'accept'} marks you as accepted and opens the chat
         (pages/chat.js:5930-5964).
@@ -1502,8 +1783,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/requests.test.ts › chat requests › declines: the chat goes from the list
+      and its screen, and says so
     detail: |-
       - POST …/request {action:'decline'} deletes a DM for both people, or removes you from the
         group (pages/chat.js:5930-5964).
@@ -1513,8 +1796,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › reloads the list once for a message in a
+      conversation it has not seen
     detail: |-
       - chat_request (sent on create, add member, accept, decline and delete) refetches the list and
         updates the open chat (pages/chat.js:3457-3486).
@@ -1523,8 +1808,11 @@ items:
     from: server API
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › answers a chat request from the banner, with
+      no composer until then
+    note: The server's rule, unchanged; the screen shows only what the server returns.
     detail: |-
       - In a group the creator can post at once. Messages sent while someone is still pending are
         never written to their mailbox, so they never see them.
@@ -1533,8 +1821,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › filters by name or member,
+      and says when nothing matches
     detail: |-
       - The search box (120 ms) filters by title, peer username, group title, preview and member
         usernames, and always keeps the open chat (pages/chat.js:1394-1417, 3667-3780).
@@ -1545,8 +1835,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › message search › searches the server and this
+      browser, and opens the hit picked
     detail: |-
       - Up to 30 hits from the loaded, decrypted messages, each with a 90-character snippet
         (pages/chat.js:3667-3780).
@@ -1555,8 +1847,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › message search › searches the server and this
+      browser, and opens the hit picked
     detail: |-
       - GET /api/chat/search?q= from 2 characters, at most 40 hits; full-text search with a LIKE
         fallback (pages/chat.js:3762; plugins/chat/handlers.py:1910).
@@ -1566,8 +1860,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › message search › searches the server and this
+      browser, and opens the hit picked
     detail: |-
       - Each result shows the sender, the chat and a snippet. Clicking opens the chat and jumps to
         the message (pages/chat.js:3667-3780).
@@ -1576,8 +1872,9 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: tests/js/golden/chat-e2e.golden.test.js › normal chat encryption, as main has it
+    note: Kept engine (chat-e2e.js), started by the always-on layer.
     detail: |-
       - A P-256 key pair in IndexedDB aird-chat-e2e, made at start-up on any page unless OneDrive
         auto-restore works (chat-e2e.js:83-111, 388-404).
@@ -1588,8 +1885,10 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/decrypt.test.ts › decrypting › decrypts first and only fetches the key
+      when that fails
     detail: |-
       - GET …/e2e returns {wraps, keys, conv_key}. The key comes from conv_key, my wrap or
         IndexedDB; a new one is made only if none exists (chat-e2e.js:278-332).
@@ -1601,8 +1900,10 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › encrypts and sends over the socket in the old
+      frame, settled by the echo
     detail: |-
       - AES-GCM with the conversation id as additional data, sent as {v:1, iv, ct}
         (chat-e2e.js:412-422).
@@ -1613,8 +1914,10 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › waits for the key, asks members for it, then
+      offers Retry
     detail: |-
       - Opening a chat without its key shows "Waiting for the chat key…" and asks for a key share
         every 2.5 s (pages/chat.js:521-587).
@@ -1624,8 +1927,10 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/decrypt.test.ts › decrypting › asks for the key, retries, and tries
+      again when a member shares it
     detail: |-
       - Sends chat_e2e_need_key {conversation_id}. The server relays it, and any member who holds
         the key re-wraps it and PUTs it (chat-e2e.js:364-386; plugins/chat/ws.py:390-394).
@@ -1634,8 +1939,10 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/decrypt.test.ts › decrypting › asks for the key, retries, and tries
+      again when a member shares it
     detail: |-
       - chat_e2e_key_ready reloads the thread (pages/chat.js:3431-3442).
   - id: chat.e2e.decrypt
@@ -1643,8 +1950,10 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/decrypt.test.ts › decrypting › decrypts first and only fetches the key
+      when that fails
     detail: |-
       - Decrypt first; on failure set up the key and retry once. Decrypted text is cached
         (pages/chat.js:589-651).
@@ -1655,8 +1964,10 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › notes a message it cannot decrypt instead of
+      showing nothing
     detail: |-
       - A message that cannot be decrypted shows "Unable to decrypt on this device" and is not
         marked read (pages/chat.js:601-604, 3269-3280).
@@ -1665,8 +1976,12 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › waits for the key, asks members for it, then
+      offers Retry; web/src/apps/chat/ui/Thread.test.tsx › Thread › offers Retry for a text that did
+      not go, and Stop for an upload
+    note: Key waits and errors show on the message and as toasts, not on a line under the thread.
     detail: |-
       - A status line under the thread shows key waits and send, edit and upload errors
         (templates/chat.html:112; pages/chat.js:541-551).
@@ -1675,8 +1990,9 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: tests/js/golden/chat-e2e.golden.test.js › normal chat encryption, as main has it
+    note: Kept engine, unchanged.
     detail: |-
       - A new browser makes a new identity unless a backup is restored (chat-e2e.js:83-147).
       - Old messages still decrypt through the server's conv_key.
@@ -1685,8 +2001,10 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › explains the key, downloads the file
+      and shows when it was saved
     detail: |-
       - The lock button opens "Encryption key backup": an explanation (including how Enhanced Secure
         Chat differs), the backup status, actions and Close (templates/chat.html:20-54;
@@ -1698,8 +2016,10 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › explains the key, downloads the file
+      and shows when it was saved
     detail: |-
       - "Last backup on this browser: … · OneDrive path: …" or "No backup recorded…", plus OneDrive
         plugin and sign-in hints (chat-key-backup.js:76-87, 263-286).
@@ -1709,8 +2029,10 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › explains the key, downloads the file
+      and shows when it was saved
     detail: |-
       - Saves aird-chat-e2e-key-<user>.json and records the time in localStorage
         aird.chat.e2e.backupAt (chat-e2e.js:552-565).
@@ -1720,8 +2042,13 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › offers OneDrive only where the page
+      has it
+    note: >-
+      Shown where the OneDrive code is loaded; otherwise the dialog links to the classic page. Asked
+      the foundation to load it in the shell.
     detail: |-
       - Saves the key to the configured OneDrive folder, by default Aird/chat-keys
         (chat-key-backup.js:142-163).
@@ -1731,8 +2058,11 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › offers OneDrive only where the page
+      has it
+    note: "As for backup: OneDrive where loaded, else a link to the classic page."
     detail: |-
       - "Restore from mapped OneDrive folder" (shown when a folder is mapped) or "Browse OneDrive
         for key file" (templates/chat.html:36-47; chat-key-backup.js:165-254).
@@ -1741,8 +2071,10 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › restores the key from a file, says
+      so, then reloads the page
     detail: |-
       - "Upload key file" takes the .json backup (templates/chat.html:42-45;
         chat-key-backup.js:165-254).
@@ -1751,8 +2083,10 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › refuses a file that is not a key
+      file
     detail: |-
       - A restore checks the file's kind, version and owner, then reloads the page
         (chat-e2e.js:520-545; chat-key-backup.js:97-102).
@@ -1761,8 +2095,11 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Needs the OneDrive browser code, which new pages do not load yet (asked the foundation);
+      /chat?ui=old still restores.
     detail: |-
       - With no identity in the browser, the key is restored from the configured OneDrive path and
         the page reloads (chat-key-backup.js:207-219; chat-e2e.js:95-102).
@@ -1772,8 +2109,11 @@ items:
     from: key backup
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: The classic Profile page is not chat's and keeps it unchanged.
     detail: |-
       - The Profile page has the OneDrive path field, map folder and restore
         (chat-key-backup.js:320-376).
@@ -1782,8 +2122,8 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk and end
     detail: |-
       - From the DM header ⋯, the row ⋯ or the context menu (pages/chat.js:1233, 1428, 5785;
         chat-secret.js:1651-1684).
@@ -1796,8 +2136,9 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk and end
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - Starting with someone who already has a room with you rejoins that room and shows it
         (chat-secret.js:1664-1673).
@@ -1806,8 +2147,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › lists Secure Chat rooms on
+      top
     detail: |-
       - The inviter's room does not open by itself; it shows in the list as "Waiting for
         acceptance…" (chat-secret.js:2283-2294, 1588-1590).
@@ -1816,8 +2159,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › lists Secure Chat rooms on
+      top
     detail: |-
       - Rooms are listed above normal chats, each with its own unread count (pages/chat.js:1410,
         1418; chat-secret.js:1585-1599).
@@ -1828,8 +2173,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk and end;
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › toasts a Secure Chat invite
+      once per room in this tab
     detail: |-
       - A list row with inline Accept and Decline (unread 1), a request card in the thread and
         Decline in the header (chat-secret.js:2229-2250, 1502-1504, 1413).
@@ -1840,8 +2188,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk and end;
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › asks before joining a requested
+      room
     detail: |-
       - Makes fresh keys and sends enhanced_join, showing "Accepting…" and then "Waiting for X to
         finish key exchange…" (chat-secret.js:1694-1725).
@@ -1851,8 +2202,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › asks before joining a requested
+      room
     detail: |-
       - Sends enhanced_close and wipes the room (chat-secret.js:1727-1732).
   - id: chat.secure.verify
@@ -1860,8 +2213,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name; tests/test_chat_secret.py
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - Each side signs its one-off key with its identity key; the other side checks it against GET
         /api/chat/e2e/keys (chat-secret.js:1314-1361, 2270-2281).
@@ -1873,8 +2229,9 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: tests/js/golden/chat-crypto.golden.test.js › chat crypto, as main has it
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - ECDH, then HKDF (salt = room id, info "aird-enhanced-secure-chat-v1"), then AES-GCM
         (chat-secret.js:22, 1370-1376).
@@ -1885,8 +2242,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - A device id (localStorage) and a per-tab session id (sessionStorage, kept across reloads) go
         on every frame (chat-secret.js:119-146, 342-344).
@@ -1897,8 +2257,9 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: tests/test_chat_enhanced_hold.py
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - Text, GIFs, edits, reactions and deletes go through the server with hold:1 until the other
         tab confirms decrypted or seen (chat-secret.js:1739-1780, 1958-1961).
@@ -1909,8 +2270,12 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › retries a stuck message and ends
+      the room after asking; tests/js/golden/wire.golden.test.js › wire formats, as main has them ›
+      notices a dropped frame, key, handler, constant or storage name
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - A send is tried 4 times, each waiting 6 s for the server's ack (chat-secret.js:1809-1846).
       - Messages not yet confirmed (still sending, or "Sent" for over 20 s) are sent again on every
@@ -1920,8 +2285,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › shows the live room, its messages
+      and my message state; web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › retries a
+      stuck message and ends the room after asking
     detail: |-
       - Sending… → Sent → Delivered → Seen, on your latest message only (chat-secret.js:2443-2452,
         1423-1431).
@@ -1933,8 +2301,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › shows the live room, its messages
+      and my message state
     detail: |-
       - "seen" is sent when the tab is visible and the room is in view: on decrypt, on show and when
         the tab becomes visible (chat-secret.js:1543-1554, 2398-2406, 2653-2662).
@@ -1943,8 +2313,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › sends through the engine with the
+      reply, and refuses files from my Aird
     detail: |-
       - Files up to 32 KB go inside the message. Larger files stream as 1 MB encrypted parts, each
         acknowledged by the other side (15 s, 4 tries) (chat-secret.js:24-38, 1090-1117, 1878-1914).
@@ -1957,8 +2329,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Progress bars and Continue on the bubble; the transfer itself is the kept engine.
     detail: |-
       - "got/total parts · pct% — stay in Chat until complete", with a Continue button that resumes
         missing parts (chat-secret.js:1444-1453, 620-708).
@@ -1968,8 +2343,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - Images up to 32 MB are kept in IndexedDB aird-enhanced-media and come back after a reload;
         inline files up to 2.8 MB are kept in sessionStorage (chat-secret.js:31-34, 151-279, 733).
@@ -1982,8 +2360,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › shows the live room, its messages
+      and my message state
     detail: |-
       - KLIPY GIFs are sent through the secure engine (chat-secret.js:2060-2099, 880-901).
   - id: chat.secure.direct-link
@@ -1991,8 +2371,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - A WebRTC data channel "aird-esc" using Google STUN. The alphabetically smaller username
         starts it, signalling goes through the encrypted "rtc" op, and it restarts on failure
@@ -2003,8 +2386,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › shows the live room, its messages
+      and my message state
     detail: |-
       - "One tab ↔ one tab only. Closing this tab ends the chat and drops its messages… after 10
         minutes away the chat ends." (chat-secret.js:1420-1421)
@@ -2015,8 +2400,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › shows the live room, its messages
+      and my message state
     detail: |-
       - Back button, the other person's name with ⏱, a state line, and End or Decline
         (chat-secret.js:1404-1419).
@@ -2028,8 +2415,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › sends through the engine with the
+      reply, and refuses files from my Aird
     detail: |-
       - Placeholder "Enhanced secure message…" or "Waiting for X…" (chat-secret.js:1536-1537).
       - Hidden while a request is pending (chat-secret.js:1409). The Poll, List and Meet buttons and
@@ -2041,8 +2430,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › retries a stuck message and ends
+      the room after asking
     detail: |-
       - Hover shows 4 quick reactions and ＋; ⋯ has Reply, Copy, Edit, Retry and Delete; right-click
         shows the same (chat-secret.js:1433-1499; pages/chat.js:5747-5754).
@@ -2052,8 +2443,12 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name; web/src/apps/chat/ui/SecureThread.test.tsx ›
+      SecureThread › shows the live room, its messages and my message state
+    note: Sent through the kept engine's own frames.
     detail: |-
       - Each reaction is sent with an explicit on or off state (chat-secret.js:1963-1972,
         1935-1955).
@@ -2062,8 +2457,12 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name; web/src/apps/chat/ui/SecureThread.test.tsx ›
+      SecureThread › shows the live room, its messages and my message state
+    note: Sent through the kept engine's own frames.
     detail: |-
       - Inline edit: Enter or blur saves, Esc cancels (chat-secret.js:1983-2026).
   - id: chat.secure.delete
@@ -2071,8 +2470,12 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name; web/src/apps/chat/ui/SecureThread.test.tsx ›
+      SecureThread › shows the live room, its messages and my message state
+    note: Sent through the kept engine's own frames.
     detail: |-
       - Deletes for both people after a confirm() (chat-secret.js:2049-2057).
   - id: chat.secure.reply
@@ -2080,8 +2483,10 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › sends through the engine with the
+      reply, and refuses files from my Aird
     detail: |-
       - Uses the page's reply bar through AirdChatPage.setReply (chat-secret.js:2032-2035).
   - id: chat.secure.typing
@@ -2089,8 +2494,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - The page sends enhanced_typing; "X is typing…" shows for 1.6 s (pages/chat.js:4248-4250;
         chat-secret.js:2520-2546).
@@ -2099,8 +2507,9 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: tests/test_chat_secret.py
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - Keys and the last 400 messages per room live only in this tab's sessionStorage. There is no
         per-message expiry, no screenshot blocking and no push (chat-secret.js:1-3, 710-758).
@@ -2112,8 +2521,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › retries a stuck message and ends
+      the room after asking; e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk
+      and end
     detail: |-
       - End sends enhanced_close and wipes the keys, messages, media and pending waits
         (chat-secret.js:1686-1692, 1296-1312).
@@ -2124,8 +2536,8 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › says when the room has ended
     detail: |-
       - enhanced_ended (the other person closed it, or 10 min offline) or an error with code 'gone'
         wipes the room and shows "Enhanced Secure Chat with X has ended" (chat-secret.js:2577-2580,
@@ -2135,8 +2547,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Kept Secure Chat engine (chat-secret.js), unchanged except additive hooks.
     detail: |-
       - After a reload, rooms come back closed and rejoin on socket open, tab visible, online and
         pageshow (chat-secret.js:2612-2664).
@@ -2146,8 +2561,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: e2e/chat/secure.spec.ts › Enhanced Secure Chat › invite, accept, talk and end
+    note: >-
+      Changed: new pages start the engine wherever a room is open, so frames reach the tab on any
+      new page.
     detail: |-
       - The engine loads only on /chat (templates/chat.html:313). Other pages never send
         session_hello, so frames for this tab are not delivered there.
@@ -2157,8 +2575,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › shows the unread count on the
+      nav badge
     detail: |-
       - The nav badge shows the total from GET /api/chat/unread: "99+" above 99, hidden at 0
         (chat-notify.js:10-30; pages/chat.js:5712-5728).
@@ -2170,8 +2590,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › shows the unread count on the
+      nav badge
     detail: |-
       - The same unread total is set on the installed app's icon (chat-notify.js:10-21).
   - id: chat.notify.toasts
@@ -2179,8 +2601,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › toasts a message unless that
+      conversation is on screen
     detail: |-
       - In-page toasts "<sender>: <preview>" at the top right; at most 3, each gone after 5 s
         (chat-notify.js:32-70).
@@ -2190,8 +2614,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › toasts a message unless that
+      conversation is on screen
     detail: |-
       - Opens the secure room (on /chat), a dock window (desktop), or goes to the toast's link or
         /chat?c=<id> (chat-notify.js:50-66).
@@ -2200,8 +2626,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › toasts a message unless that
+      conversation is on screen
     detail: |-
       - No toast when that chat is on screen: the thread is visible or its dock window is expanded
         (chat-notify.js:72-88, 223-229).
@@ -2212,8 +2640,11 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › toasts a message unless that
+      conversation is on screen
+    note: Same handler; collab notices toast even for the open chat.
     detail: |-
       - chat_notify of kind collab always toasts, even for the chat that is open
         (chat-notify.js:223-229).
@@ -2222,8 +2653,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › toasts a message unless that
+      conversation is on screen
     detail: |-
       - A chat_request with a preview, not sent by you and not for the open chat, shows a toast
         linking to /chat?c=<id> (chat-notify.js:314-323).
@@ -2232,8 +2665,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › toasts a Secure Chat invite
+      once per room in this tab
     detail: |-
       - "Enhanced Secure Chat request" toasts once per room per tab; not for another tab's session
         or the room you are viewing (chat-notify.js:271-306).
@@ -2242,8 +2677,11 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: sw.js is unchanged.
     detail: |-
       - System notifications come only from service-worker push and open /chat?c=<id> (sw.js).
       - Muted chats are skipped unless you are mentioned. Requests push as chat_request; call
@@ -2253,8 +2691,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › tells the service worker every
+      800 ms which chat is on screen, so it skips pushes for that chat
     detail: |-
       - Every 800 ms the page tells the service worker which chat is in view (aird-viewing-chat) and
         which notify_id it already showed (aird-notify-shown) (chat-notify.js:92-109, 214-221).
@@ -2263,8 +2703,11 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/Dock.test.tsx › Dock › opens the chat panel from other pages, with
+      the unread count; e2e/chat/always-on.spec.ts › chat links and always-on › the dock opens chat
+      beside another section
     detail: |-
       - A dock at the bottom right of every page with the nav header, including /chat, at 1024 px
         and wider (chat-dock.js:10, 33-36, 166).
@@ -2273,8 +2716,10 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/Dock.test.tsx › Dock › opens the chat panel from other pages, with
+      the unread count
     detail: |-
       - A round Messages button opens a "Messages" list with an "Open Chat" link
         (chat-dock.js:441-451).
@@ -2285,8 +2730,11 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      One side panel (list, then one chat) replaces up to three windows; new pages do not use the
+      aird.chat.dock state, which keeps its name for old pages.
     detail: |-
       - Only one window is expanded at a time; clicking its header collapses or expands it
         (chat-dock.js:11-12, 586-648).
@@ -2297,8 +2745,10 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/always-on.spec.ts › chat links and always-on › the dock opens chat beside another
+      section
     detail: |-
       - The last 40 messages, with text plus image, voice, file and KLIPY attachments to view only
         (chat-dock.js:224-325, 338-371).
@@ -2308,8 +2758,11 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › never fetches the key before trying (the dock
+      did, on every message)
+    note: The dock uses the shared composer and send path.
     detail: |-
       - An auto-sizing "Message…" box where Enter sends (chat-dock.js:453-526).
       - Encrypted text only: no reply, attachments, reactions, edits or Secure Chat
@@ -2319,8 +2772,11 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › says "typing" at most every 2.5 s and reads
+      once per message
+    note: The dock uses the shared thread, which sends chat_read.
     detail: |-
       - Sends chat_read {conversation_id, message_id, decrypted} for the messages it shows
         (chat-dock.js:327-336).
@@ -2329,8 +2785,10 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/Dock.test.tsx › Dock › stays away on the chat page, on narrow screens
+      and while chat is switched off
     detail: |-
       - On /chat, opening a dock window opens the chat in the page instead (__AIRD_CHAT_GOTO__)
         (chat-dock.js:590-597).
@@ -2340,8 +2798,14 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › opens the meeting chat;
+      web/src/apps/chat/always/call-chat.test.tsx › chat during a call › renders the conversation
+      into the overlay, moves when the engine asks, and leaves when released
+    note: >-
+      Changed: Meet opens the meeting's chat in /chat instead of embedding a pane; in a call it
+      shows in the call screen.
     detail: |-
       - mountPane(host, convId, title) embeds a chat window with no collapse or close, at any width
         (chat-dock.js:694-708).
@@ -2351,8 +2815,10 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › offers voice, video and group calls when calls
+      are on, and shows missed-call notes
     detail: |-
       - Voice, Video and Group buttons when calls are on and assigned to you
         (__AIRD_CALLS_ENABLED__); Group is hidden on narrow screens (chat-calls.js:3790;
@@ -2365,8 +2831,12 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/calls.spec.ts › call signalling › ring, decline, ended;
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: The e2e skips until staging has LiveKit settings.
     detail: |-
       - POST …/call {mode} returns {url, token, room, mode, call_id}. The call screen shows
         "Calling…" with ringback (chat-calls.js:3080, 3104).
@@ -2380,8 +2850,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - With no answer after 30 s the caller sees "No answer" and call_end is sent
         (chat-calls.js:3098).
@@ -2390,8 +2863,10 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › group call › rings the people ticked, with the
+      mode chosen, inside the click
     detail: |-
       - The Group button always starts a video call. A prompt "Group call — invite
         (comma-separated):" is filled with all members; "No members to invite." when there are none
@@ -2403,8 +2878,10 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/IncomingCall.test.tsx › IncomingCall › shows who is calling and
+      answers in the click
     detail: |-
       - Full screen: "Video call from X. Accept or decline." (or "Voice call …") with Decline and
         Answer (chat-calls.js:981-1000, 3368-3370).
@@ -2415,8 +2892,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A tone made in code (440+480 Hz): incoming rings as a double burst, ringback as one long
         tone (chat-calls.js:1244, 1318).
@@ -2429,8 +2909,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/IncomingCall.test.tsx › IncomingCall › still rings when the call
+      engine could not load: Decline signals, Accept goes to /chat
     detail: |-
       - If the calls engine is not loaded, a popup with Accept and Reject shows
         (chat-notify.js:129-205).
@@ -2440,8 +2922,12 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › gives the call engine the
+      in-call chat on every page, not only /chat; web/src/apps/chat/always/IncomingCall.test.tsx ›
+      IncomingCall › shows who is calling and answers in the click
+    note: The always-on layer loads the engine on every new page.
     detail: |-
       - When calls are on, the notifications script loads the calls engine on every page
         (chat-notify.js:231-269).
@@ -2451,8 +2937,10 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › asks the server for a call
+      that is still ringing after a reload, and shows it
     detail: |-
       - GET /api/chat/call-ring returns {ring, missed}; it is checked on load, focus, tab visible
         and socket open (chat-notify.js:111-208, 328-398).
@@ -2463,8 +2951,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › asks the server for a call
+      that is still ringing after a reload, and shows it
+    note: The ring is checked again on focus and when the tab shows.
     detail: |-
       - The ringing call (__AIRD_PENDING_CALL__) shows again on start-up and when the tab becomes
         visible (chat-calls.js:3699, 3736).
@@ -2475,8 +2966,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Buttons on the service-worker notification reach the page as 'aird-call-action' (accept,
         decline or open) (chat-calls.js:3599, 3724).
@@ -2485,8 +2979,10 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/IncomingCall.test.tsx › IncomingCall › shows who is calling and
+      answers in the click
     detail: |-
       - Unlocks audio, opens the preview, claims the call across tabs, POSTs {mode, invite:false,
         call_id}, joins, then sends call_accept (chat-calls.js:3476-3533).
@@ -2497,8 +2993,10 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/IncomingCall.test.tsx › IncomingCall › declines and keeps this call
+      silent in this tab; e2e/chat/calls.spec.ts › call signalling › ring, decline, ended
     detail: |-
       - Sends call_decline and silences the call. The caller sees "<name> declined"
         (chat-calls.js:3554, 2363).
@@ -2508,8 +3006,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - An invite from another chat during a call is declined automatically. A call_end while
         calling out shows "Busy" (chat-calls.js:3417, 3586).
@@ -2518,8 +3019,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A ring lasts 45 s; the server sends call_missed at 47 s. The caller sees "No answer" and the
         callee's ringing stops (chat-calls.js:3588; plugins/calls/notify.py:175-249).
@@ -2528,8 +3032,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › offers voice, video and group calls when calls
+      are on, and shows missed-call notes
     detail: |-
       - Each callee's chat gets a note "Missed voice call" or "Missed video call", with " ·
         <caller>" added in groups. Only they see it (msg_type missed) (pages/chat.js:2143-2147;
@@ -2540,8 +3046,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/IncomingCall.test.tsx › IncomingCall › declines and keeps this call
+      silent in this tab; tests/js/golden/wire.golden.test.js › wire formats, as main has them ›
+      notices a dropped frame, key, handler, constant or storage name
     detail: |-
       - call_answered, the service worker's 'aird-call-settled' and a 15 s claim in localStorage
         aird.call.join stop duplicate ringing and joins (chat-calls.js:3591, 3460, 3440).
@@ -2552,8 +3061,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A full-screen dark stage. The top bar has the status, REC, a ⚙ device menu and minimise
         (chat-calls.js:605-703).
@@ -2566,8 +3078,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - End sends call_end and closes the call screen at once (chat-calls.js:3153, 3172).
       - Other endings show "Call ended", "No answer", "Busy", "X declined" or the error in the
@@ -2577,8 +3092,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Mute/Unmute your mic; muted people show an icon on their tile (chat-calls.js:3184).
   - id: chat.calls.switch-mode
@@ -2586,8 +3104,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Publishes or removes the camera and sends call_mode; the other side follows
         (chat-calls.js:1761, 1788).
@@ -2597,8 +3118,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Turns your camera on or off, in video mode only (chat-calls.js:3335).
   - id: chat.calls.screen-share
@@ -2606,8 +3130,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - VP8 simulcast at 1080p15 with system audio, tried again without audio if that fails
         (chat-calls.js:3297).
@@ -2618,8 +3145,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Shows a "Hand raised" badge, sent on the LiveKit data topic aird.call as {t:'hand', up}
         (chat-calls.js:3287, 3262-3295).
@@ -2628,8 +3158,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - 👍 👏 😂 ❤️ 🎉 float up for 1.3 s, sent as {t:'react', e} (chat-calls.js:3281, 3252).
   - id: chat.calls.devices
@@ -2637,8 +3170,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Selects in the ⚙ menu, kept in localStorage aird-call-mic, aird-call-speaker and
         aird-call-camera (chat-calls.js:631-670, 2001-2074, 1936).
@@ -2648,8 +3184,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A Headset/Speaker toggle with a toast. It matches an output device by its label and sets
         navigator.audioSession and AndroidHost.setSpeakerphone (chat-calls.js:1090, 1136-1147).
@@ -2659,8 +3198,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A "Sound" button appears when the browser blocks playback; tapping the call screen also
         resumes audio (chat-calls.js:1198-1203, 730).
@@ -2669,8 +3211,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Auto, Saver, Clear or Sharp, with a hint such as "720p · 24 fps · H264 · one layer · 1100
         kbps" (chat-calls.js:1477-1565). Kept in localStorage aird.call.picture.
@@ -2683,8 +3228,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Krisp by default, or the browser's own filter. It turns itself off with a hint when
         unsupported, failing, or the mic is silent (chat-calls.js:2258-2268).
@@ -2694,8 +3242,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - None, Blur, Slate, Sand, Forest or Your image, using the MediaPipe segmenter
         (chat-calls.js:2293, 1449-1454).
@@ -2706,8 +3257,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - One tile per person and source, auto-fitting when there is more than one. A placeholder tile
         reads "Other" (chat-calls.js:2471-2539, 777).
@@ -2717,8 +3271,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Mirrored, draggable, and collapsible to a dot; its shape follows the camera
         (chat-calls.js:556, 718, 1622).
@@ -2727,8 +3284,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A green ring and wave while someone speaks and is not muted (chat-calls.js:1899, 1929).
   - id: chat.calls.quality-dot
@@ -2736,8 +3296,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A dot on each tile: green good, amber poor, red lost (chat-calls.js:3210, 232).
   - id: chat.calls.paused-video
@@ -2745,8 +3308,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A "Video paused" badge when the sender's video is paused (chat-calls.js:2764).
       - After about 8 s of frozen frames the video is re-attached and re-subscribed
@@ -2756,8 +3322,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Fit letterboxes the video without upscaling. The choice is kept in sessionStorage
         aird-call-video-fit (chat-calls.js:2418-2444).
@@ -2766,8 +3335,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - REC shows while the room is being recorded (chat-calls.js:3206).
   - id: chat.calls.reconnect
@@ -2775,8 +3347,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - A "Reconnecting…" banner shows, then audio and video are bound again (chat-calls.js:3198,
         2696).
@@ -2785,8 +3360,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - The call ends 3 s after every other person has left. A LiveKit disconnect shows "Call ended"
         (chat-calls.js:1355, 2872).
@@ -2795,8 +3373,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Video calls shrink to a draggable mini window, voice calls to a pill. Double-click or Open
         expands it (chat-calls.js:945, 465, 490).
@@ -2809,8 +3390,12 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/call-chat.test.tsx › chat during a call › renders the conversation
+      into the overlay, moves when the engine asks, and leaves when released;
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › gives the call engine the
+      in-call chat on every page, not only /chat
     detail: |-
       - The Chat button opens a panel on the right and moves the chat's thread into it, with the
         editor focused; closing puts the thread back (chat-calls.js:3041-3064;
@@ -2821,8 +3406,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - Phones are detected by user agent. Capture is capped at 960×540 at 1023 px and narrower,
         using the front camera (chat-calls.js:1049, 1497).
@@ -2833,8 +3421,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
       - LiveKit's disconnect on pagehide and beforeunload is removed (chat-calls.js:2895).
       - <html data-aird-call="1"> makes the app hold back update reloads during a call
@@ -2844,8 +3435,10 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/side-by-side.spec.ts › old and new chat tabs › a message from each tab shows in the
+      other
     detail: |-
       - Opens that chat on load and stays in step through replaceState (pages/chat.js:3069-3071,
         3091-3096, 5999-6003).
@@ -2856,8 +3449,13 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/IncomingCall.test.tsx › IncomingCall › still rings when the call
+      engine could not load: Decline signals, Accept goes to /chat;
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: The kept engine acts on call_action at start-up.
     detail: |-
       - /chat?c=<id>&call_action=accept|decline|open&call_id=…&call_mode=video&call_from=… acts on
         the call at start-up, then removes those params (chat-calls.js:3638-3658).
@@ -2868,8 +3466,10 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/share.test.ts › files shared into chat › reads ?attach= and
+      ?attachDir=1 from the link
     detail: |-
       - attach=<path> (plus attachDir=1 for a folder) or attachBatch=1 with sessionStorage
         aird.chat.pendingAttach {path, isDir} or aird.chat.pendingAttachBatch [{path, isDir}]
@@ -2880,8 +3480,10 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/attach-blob.test.ts › Android attach hook › stages the app's image in the
+      open composer
     detail: |-
       - __AIRD_ATTACH_BLOB__(name, mime, base64) stages a file sent by the Android app; the default
         name is sticker.png (pages/chat.js:5730-5739).
@@ -2891,8 +3493,10 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/always-on.spec.ts › chat links and always-on › /chat answers HTML with the inline
+      user line, and items keep _me
     detail: |-
       - GET /chat returns chat.html (no-store) even for Accept: application/json; only chat access
         errors answer JSON 403 (plugins/chat/handlers.py:792).
@@ -2904,8 +3508,10 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      e2e/chat/always-on.spec.ts › chat links and always-on › /chat answers HTML with the inline
+      user line, and items keep _me
     detail: |-
       - Every item from GET /api/chat/conversations carries _me, your username
         (plugins/chat/handlers.py:813).
@@ -2914,8 +3520,11 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      tests/js/golden/wire.golden.test.js › wire formats, as main has them › notices a dropped
+      frame, key, handler, constant or storage name
+    note: The kept chat-e2e.js answers it on every new page (the always-on layer starts it).
     detail: |-
       - When another member sends chat_e2e_need_key, a client that holds the key re-wraps it and
         PUTs it (chat-e2e.js:369-386; plugins/chat/ws.py:390-394).
@@ -2925,8 +3534,10 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › tells the Android app about
+      calls through window events
     detail: |-
       - From the calls engine: enterPipMode, setSpeakerphone, setInVideoCall, signalCall (a copy of
         every call signal) and onCallEnded (chat-calls.js:874, 1143, 1368, 1391-1395, 3124).
@@ -2938,8 +3549,9 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: The page height belongs to the new shell (foundation), not chat; reported.
     detail: |-
       - On Android the nav script pins the chat shell to the visual viewport height, so the keyboard
         does not push the page around (templates/_app_nav_header.html:385-404).
@@ -2948,8 +3560,12 @@ items:
     from: chat notifications
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › tells the service worker every
+      800 ms which chat is on screen, so it skips pushes for that chat;
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › tells the Android app about
+      calls through window events
     detail: |-
       - Page to worker: aird-viewing-chat, aird-notify-shown, aird-call-clear, aird-call-peek and
         aird-calls-ready (chat-notify.js; chat-calls.js:3127, 3741).
@@ -2960,8 +3576,9 @@ items:
     from: server API
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: tests/test_chat_plugin.py › test_list_shared_with_me_prefers_share_url
+    note: Server API unchanged; used by the Shares page, not chat.
     detail: |-
       - GET /api/chat/shared-with-me lists files people sent you; DELETE
         /api/chat/shared-with-me/<mid> hides one (plugins/chat/handlers.py:1921-1933).
@@ -2971,8 +3588,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › merges pages by id, oldest first, and
+      keeps the newest 500; web/src/apps/chat/data/store.test.ts › chat store › catches up page by
+      page after a long gap, from the newest message it has
     detail: |-
       - Each tab keeps up to 500 messages per chat in memory. Switching back repaints at once, then
         fetches only newer messages (pages/chat.js:181-312, 2922-3012, 3039-3056).
@@ -2982,8 +3602,14 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › catches up page by page after a long gap,
+      from the newest message it has; web/src/apps/chat/data/store.test.ts › chat store › drops
+      messages the server no longer has when it re-reads the newest page, and takes edits
+    note: >-
+      Catch-up pages forward from the newest message; re-reading the newest page drops what the
+      server deleted.
     detail: |-
       - Missing ids are found with ?index=1&since_id&until_id (up to 500) and fetched with ?ids= in
         chunks of 40 (pages/chat.js:314-353).
@@ -2993,8 +3619,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/sync.test.ts › keeping chat fresh › polls the open thread every 4 s
+      with the socket up, and every 1.5 s without it
+    note: 4 s with the socket up, 1.5 s without.
     detail: |-
       - Polls every 1 s while the socket is down and every 3.5 s while it is open
         (pages/chat.js:397-449).
@@ -3004,8 +3633,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/sync.test.ts › keeping chat fresh › re-reads the open thread and the
+      list when the socket opens; web/src/apps/chat/data/sync.test.ts › keeping chat fresh › wakes
+      the socket and catches up when the tab comes back or goes online
     detail: |-
       - One /ws/chat socket per tab: ping every 25 s, reconnect if no pong within 10 s while
         visible, retry after 250 ms, stop on close code 1008 (chat-ws.js:13, 85-105).
@@ -3017,8 +3649,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/decrypt.test.ts › decrypting › asks for the key, retries, and tries
+      again when a member shares it
     detail: |-
       - Encrypted bubbles left empty after a tab wakes are filled in without a reload
         (pages/chat.js:653-712).
@@ -3027,8 +3661,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › adds a live message, moves the
+      conversation up and counts it unread; e2e/chat/chat.spec.ts › chat between two people › a
+      message each way, decrypted, with "Seen"
     detail: |-
       - chat_message appends the message and marks it read. Caches of other chats update, and the
         list and badge refresh (pages/chat.js:3296-3320).
@@ -3037,8 +3674,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › applies deletions, reactions, receipts and
+      pins; e2e/chat/chat.spec.ts › chat between two people › reply, react, edit and typing reach
+      the other side
     detail: |-
       - chat_message_edited replaces the message; chat_message_deleted removes it
         (pages/chat.js:3343-3365).
@@ -3047,8 +3687,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › applies deletions, reactions, receipts and
+      pins
     detail: |-
       - chat_reaction updates the chips in place; chat_pin and chat_unpin redraw the pin bar
         (pages/chat.js:3366, 3389-3398).
@@ -3057,8 +3699,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › applies deletions, reactions, receipts and
+      pins; e2e/chat/chat.spec.ts › chat between two people › a message each way, decrypted, with
+      "Seen"
     detail: |-
       - chat_receipt and chat_delivered update the receipt line, keeping the newest read position
         (pages/chat.js:3370-3388, 2186-2199).
@@ -3068,8 +3713,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › tracks presence and shared-item updates
     detail: |-
       - collab_update refreshes cards, the open item dialog and the shelf (pages/chat.js:3422-3430;
         collab-ui.js:625-644).
@@ -3078,8 +3724,12 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/sync.test.ts › keeping chat fresh › applies socket frames and passes
+      chat events on to the other tabs, but not socket state; web/src/apps/chat/data/sync.test.ts ›
+      keeping chat fresh › applies what other tabs relay, without relaying it again, and ignores its
+      own posts
     detail: |-
       - Chat events are shared with other tabs over the BroadcastChannel aird-chat-tabs as {from:
         tabId, data} (pages/chat.js:52-54, 3488-3507).
@@ -3089,8 +3739,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › says "typing" at most every 2.5 s and reads
+      once per message
     detail: |-
       - chat_read {conversation_id, message_id, decrypted} goes out only when the tab is visible,
         the socket is open and the messages decrypted (pages/chat.js:3269-3294).
@@ -3101,8 +3753,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › keeps plain text as typed, and honours
+      'aird-chat-enter-to-send'='0'
     detail: |-
       - localStorage aird-chat-enter-to-send = '0' makes Enter add a line instead of sending
         (pages/chat.js:3787-3792).
@@ -3112,8 +3766,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › shows the conversation with "Seen" under my
+      last message
+    note: Tests find controls by their accessible names throughout.
     detail: |-
       - Icon buttons have aria-labels and screen-reader text, chips have "Remove <name>", and Back
         reads "Back to conversations" (templates/chat.html; pages/chat.js:4719-4723).
@@ -3122,8 +3779,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/ConversationList.test.tsx › ConversationList › puts requests first and
+      shows previews, unread counts and mute
     detail: |-
       - The Direct/Group tabs are a tablist with aria-selected; the hover bar is a toolbar; file
         picker rows are options; inputs use aria-autocomplete (pages/chat.js:3555-3561, 2003;
@@ -3134,8 +3793,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/store.test.ts › chat store › shows who is typing for four seconds,
+      never me
     detail: |-
       - The typing line is aria-live; the upload bar is a progressbar; the dock thread is a polite
         log (pages/chat.js:3932; chat-dock.js:431).
@@ -3144,8 +3805,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › suggests group members after @ and picks
+      with the keyboard; web/src/apps/chat/ui/pickers/FileBrowser.test.tsx › FileBrowserDialog ›
+      works from the keyboard
     detail: |-
       - Photo avatars are focusable buttons; checkboxes are labelled; the GIF toggle uses
         aria-pressed; emoji tabs are labelled (pages/chat.js:741-746, 2179; gif-run.js:53-60;
@@ -3155,8 +3819,12 @@ items:
     from: links and Android
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › tells the Android app about
+      calls through window events; web/src/apps/chat/always/runtime.test.ts › chat on every page ›
+      ignores the event on document (the old listener bug) and silenced calls
+    note: New pages listen on window; the old nav header's listener is reported to the foundation.
     detail: |-
       - templates/_app_nav_header.html:369 listens for 'aird-call-invite' on document, but
         chat-notify dispatches it on window (chat-notify.js:336, 366, 375).
@@ -3166,8 +3834,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › tells the Android app about
+      calls through window events
+    note: Each socket call frame is relayed once, as one window event.
     detail: |-
       - Where chat-notify runs, the calls engine gets each socket call_* twice: from its own
         subscription and from chat-notify's re-dispatch (chat-calls.js:3720-3721;
@@ -3178,8 +3849,11 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Inside the kept call engine (chat-calls.js), whose signalling the golden tests pin; left for a
+      follow-up.
     detail: |-
       - call_accept, call_decline, call_end and call_mode go only over the socket, and the send
         result is ignored (chat-calls.js:1391, 3153, 3532, 3558).
@@ -3189,8 +3863,9 @@ items:
     from: server API
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: Outside chat's files (server code); reported to the foundation, unchanged here.
     detail: |-
       - The socket path checks only that calls are on and the chat is open, not the user's
         voice_video assignment (plugins/chat/ws.py:262-298).
@@ -3199,8 +3874,12 @@ items:
     from: calls engine
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › gives the call engine the
+      in-call chat on every page, not only /chat; web/src/apps/chat/always/call-chat.test.tsx › chat
+      during a call › renders the conversation into the overlay, moves when the engine asks, and
+      leaves when released
     detail: |-
       - Only pages/chat.js passes mountCallChat. Calls handled by chat-notify's engine on other
         pages open an empty Chat panel (chat-calls.js:3061; chat-notify.js:236-268).
@@ -3209,8 +3888,10 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › suggests group members after @ and picks
+      with the keyboard
     detail: |-
       - The members popup has no arrow keys, Enter or Esc, and it rewrites the editor HTML from the
         last "@" (pages/chat.js:4275-4301).
@@ -3219,8 +3900,11 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/settings.test.tsx › group details › checks the photo before
+      uploading it, then shows the new one
+    note: The header opens details; the photo there is its own button.
     detail: |-
       - The listener uses qs('[data-group-photo]'), which finds the first such element in the page,
         usually a list row's menu item. Clicking the header avatar usually does nothing
@@ -3230,8 +3914,8 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: web/src/apps/chat/ui/Thread.test.tsx › Thread › deletes the ticked messages after asking
     detail: |-
       - The button reads "Delete (N)" counting only your messages, and is off when none are yours
         (pages/chat.js:2460-2472).
@@ -3242,8 +3926,12 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › never fetches the key before trying (the dock
+      did, on every message); web/src/apps/chat/data/send.test.ts › sending › encrypts and sends
+      over the socket in the old frame, settled by the echo
+    note: The dock and the chat screen share data/send.ts.
     detail: |-
       - The dock sends with chat_send (fire-and-forget, then a local bubble) or POST and reload; the
         POST path shows the message twice until reload (chat-dock.js:373-403, 497-506).
@@ -3254,8 +3942,12 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › never fetches the key before trying (the dock
+      did, on every message); web/src/apps/chat/data/decrypt.test.ts › decrypting › decrypts first
+      and only fetches the key when that fails
+    note: The dock and the chat screen share data/decrypt.ts.
     detail: |-
       - decryptMsg runs ensureConversation (GET …/e2e, maybe a PUT) before every message, in both
         loadThread and live chat_message (chat-dock.js:208-222, 357, 663).
@@ -3267,8 +3959,11 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/composer-state.test.ts › composer state › keeps staged files with their
+      own chat when another chat opens, skips duplicates, and stops at 10
+    note: Drafts and staged files live per chat, outside the drawing.
     detail: |-
       - render() rebuilds every dock window with innerHTML on each loadThread and chat_group, which
         wipes typed text (chat-dock.js:360, 557-579, 685).
@@ -3277,8 +3972,10 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/Dock.test.tsx › Dock › stays away on the chat page, on narrow screens
+      and while chat is switched off
     detail: |-
       - The dock shows on /chat at 1024 px and wider, and its fixed bottom-right Messages button
         sits over the composer's Send button (chat-dock.js:116-120).
@@ -3287,8 +3984,11 @@ items:
     from: chat dock
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/always/runtime.test.ts › chat on every page › tells the service worker every
+      800 ms which chat is on screen, so it skips pushes for that chat
+    note: The viewed chat is reported from the dock or page state and cleared when nothing is open.
     detail: |-
       - Away from /chat the dock sets __AIRD_OPEN_CHAT__ and fires 'aird-chat-view', but never
         clears it, so toasts and push for that chat can stay suppressed (chat-dock.js:99-106).
@@ -3297,8 +3997,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Wire behaviour of the kept Secure Chat engine and ws.py (foundation); the new list only
+      redraws on changed state. Reported.
     detail: |-
       - While waiting for acceptance, each enhanced_room makes the client send enhanced_join, and
         the server answers each join that is not ready with another enhanced_room
@@ -3310,8 +4013,11 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Session ids are the kept Secure Chat engine's, pinned by the golden tests; left for a
+      follow-up.
     detail: |-
       - A duplicated browser tab copies sessionStorage, so both tabs share one session id and its
         rooms (chat-secret.js:119-146).
@@ -3322,8 +4028,9 @@ items:
     from: old chat page
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: core/ws.js and chat-ws.js are outside chat's additive hooks; reported to the foundation.
     detail: |-
       - core/ws.js:92-95 calls onClose for replaced sockets too. chat-ws then stops the new socket's
         ping timer and emits a false chat_ws_close (chat-ws.js:58-62).
@@ -3333,8 +4040,13 @@ items:
     from: server API
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/data/send.test.ts › sending › marks a send the echo never settles as not
+      sent
+    note: >-
+      Client side: a send nobody echoes turns Not sent with Retry. A server ack stays a foundation
+      item.
     detail: |-
       - There is no client id or ack, and errors come back as a generic {type:'error'}
         (plugins/chat/ws.py:300-333).
@@ -3344,8 +4056,9 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: Kept Secure Chat engine storage, pinned by the golden tests; left for a follow-up.
     detail: |-
       - Each tab writes a heartbeat every 10 s; other tabs delete the images of any tab not seen for
         30 s (chat-secret.js:35, 223-237, 2614).
@@ -3355,8 +4068,11 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: >-
+      Needs OneDrive in the shell before chat-e2e starts (asked the foundation); behaviour unchanged
+      from today's other pages.
     detail: |-
       - chat-e2e starts on every page. In a fresh profile where key backup is not loaded, it makes
         and publishes a new identity (chat-e2e.js:83-147).
@@ -3366,8 +4082,9 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: Kept Secure Chat engine key checks, pinned by the golden tests; left for a follow-up.
     detail: |-
       - On a mismatch the per-tab identity pin is cleared and set again, so beyond the signature
         check nothing guards against a replaced key (chat-secret.js:1358-1360).
@@ -3376,8 +4093,9 @@ items:
     from: Secure Chat
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: Kept Secure Chat engine storage; left for a follow-up.
     detail: |-
       - sessionStorage quota errors are swallowed, so rooms or messages may not survive a reload and
         nobody is told (chat-secret.js:755-757).
@@ -3386,8 +4104,11 @@ items:
     from: chat E2E
     sources:
       - A
-    status: todo
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › explains the key, downloads the file
+      and shows when it was saved
+    note: The new wording says the server keeps each chat's key for its members, not end-to-end.
     detail: |-
       - The 🔒 says "End-to-end encrypted" and the key dialog says the conversation key "stays on
         this device" (pages/chat.js:1196; templates/chat.html:28).
@@ -3398,8 +4119,9 @@ items:
     from: server API
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: Outside chat's files (server code); reported to the foundation, unchanged here.
     detail: |-
       - parse_json_body raises 413, but the handlers catch it and return nothing, so the client sees
         success.
@@ -3408,8 +4130,9 @@ items:
     from: server API
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: Outside chat's files (server code); reported to the foundation, unchanged here.
     detail: |-
       - GET …/messages with a limit that is not a number raises a 500 instead of a 400
         (plugins/chat/handlers.py:997).
@@ -3418,8 +4141,9 @@ items:
     from: server API
     sources:
       - A
-    status: todo
+    status: dropped
     test: null
+    note: Outside chat's files (server code); reported to the foundation, unchanged here.
     detail: |-
       - The hub bus drops frames over 8 MiB, so an enhanced_msg near the 8 MiB ciphertext cap is
         lost between workers (hub_bus.py).

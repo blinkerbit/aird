@@ -56,7 +56,7 @@ function sameFile(a: File, b: File): boolean {
 /** Add files to a conversation's composer: duplicates are skipped, at most 10 in all. */
 export function stageFiles(key: string, files: readonly File[]): void {
   const state = composerFor(key);
-  const fresh = files.filter((f) => !state.files.value.some((have) => sameFile(have, f)));
+  const fresh = files.filter((f, at) => !state.files.value.some((have) => sameFile(have, f)) && files.findIndex((other) => sameFile(other, f)) === at);
   const room = MAX_ATTACHMENTS - pendingCount(state);
   if (fresh.length > room) toast({ message: t('chat.composer.tooMany', { count: MAX_ATTACHMENTS }), tone: 'warning' });
   if (room <= 0) return;

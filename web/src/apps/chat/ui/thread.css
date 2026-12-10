@@ -476,6 +476,13 @@ button.chat-quote:hover {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* "Download all" and "Save all": a row of their own, under the grid too. */
+.chat-att-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  grid-column: 1 / -1;
+}
 .chat-att-image {
   display: block;
   overflow: hidden;

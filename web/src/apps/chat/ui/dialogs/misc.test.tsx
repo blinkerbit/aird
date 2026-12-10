@@ -121,7 +121,8 @@ describe('key backup', () => {
       void openKeyBackup();
     });
     await screen.findByRole('heading', { name: 'Encryption key' });
-    expect(screen.getByText(/end-to-end encrypted/)).toBeTruthy();
+    expect(screen.getByText(/The server keeps each chat's key for the people in it/)).toBeTruthy();
+    expect(screen.queryByText(/end-to-end/)).toBeNull();
     expect(screen.getByText(/It has no password/)).toBeTruthy();
     expect(screen.getByText('No backup has been made from this browser yet.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Download key file' }));

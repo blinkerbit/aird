@@ -124,14 +124,14 @@ function byTime(a: Message, b: Message): number {
   return a.id < b.id ? -1 : 1;
 }
 
-/** Merge pages by id (newer copies win), oldest first, capped at the newest 500. */
-export function mergeMessages(existing: readonly Message[], incoming: readonly Message[]): { list: Message[]; trimmed: boolean } {
+/** Merge pages by id (newer copies win), oldest first, capped at the newest `cap` (500). */
+export function mergeMessages(existing: readonly Message[], incoming: readonly Message[], cap = MAX_MESSAGES): { list: Message[]; trimmed: boolean } {
   if (!incoming.length) return { list: [...existing], trimmed: false };
   const byId = new Map(existing.map((m) => [m.id, m]));
   for (const m of incoming) byId.set(m.id, m);
   const list = [...byId.values()].sort(byTime);
-  const trimmed = list.length > MAX_MESSAGES;
-  return { list: trimmed ? list.slice(list.length - MAX_MESSAGES) : list, trimmed };
+  const trimmed = list.length > cap;
+  return { list: trimmed ? list.slice(list.length - cap) : list, trimmed };
 }
 
 function decryptFor(id: string, list: readonly Message[]): void {
@@ -140,7 +140,8 @@ function decryptFor(id: string, list: readonly Message[]): void {
 }
 
 function setMessages(t: Thread, list: readonly Message[], incoming: readonly Message[]): void {
-  const { list: merged, trimmed } = mergeMessages(list, incoming);
+  // The newest 500 stay in memory, unless the person scrolled back past them.
+  const { list: merged, trimmed } = mergeMessages(list, incoming, list.length > MAX_MESSAGES ? Infinity : MAX_MESSAGES);
   t.messages.value = merged;
   if (trimmed) t.hasOlder.value = true;
   decryptFor(t.id, incoming);
@@ -241,7 +242,8 @@ export async function loadOlder(id: string): Promise<void> {
   try {
     const page = await chatApi.messages(id, { before_id: oldest.id, limit: PAGE });
     batch(() => {
-      const { list } = mergeMessages(page.messages, t.messages.value);
+      // No cap here: trimming the page just fetched would fetch it again, forever.
+      const { list } = mergeMessages(page.messages, t.messages.value, Infinity);
       t.messages.value = list;
       t.hasOlder.value = page.messages.length >= PAGE;
     });

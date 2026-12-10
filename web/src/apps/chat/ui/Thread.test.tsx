@@ -104,9 +104,61 @@ describe('Thread', () => {
     expect(screen.getByRole('textbox', { name: /Ben/ })).toBeTruthy();
   });
 
-  it('answers a chat request from the banner', async () => {
+  it('shows pictures, files, folders and voice, with Download all and Save all when there are several', async () => {
+    const attachments = [
+      { original_name: 'cat.png', media_kind: 'image' },
+      { original_name: 'notes.pdf', size_bytes: 2048 },
+      { original_name: 'Photos', media_kind: 'folder' },
+      { original_name: 'voice_1.webm', media_kind: 'voice' },
+    ];
+    const c = show({}, [msg('m1', '', 'ben', { body: '', metadata: { attachments } })]);
+    expect(await screen.findByRole('button', { name: /cat\.png/ })).toBeTruthy();
+    expect(screen.getByText('notes.pdf')).toBeTruthy();
+    expect(screen.getByText('2.0 KB')).toBeTruthy();
+    expect(screen.getByText('Photos/')).toBeTruthy();
+    expect(document.querySelector('audio')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Download all' }).getAttribute('href')).toBe(`/api/chat/conversations/${c.id}/messages/m1/file?i=0&i=1&i=2&i=3&dl=1`);
+    expect(screen.getByRole('button', { name: 'Save all to your files' })).toBeTruthy();
+  });
+
+  it('offers voice, video and group calls when calls are on, and shows missed-call notes', async () => {
+    const g = globalThis as { __AIRD_CALLS_ENABLED__?: boolean };
+    g.__AIRD_CALLS_ENABLED__ = true;
+    try {
+      show({ kind: 'group', title: 'Q3 planning' }, [msg('m1', '', 'ben', { msg_type: 'missed', body: '' })]);
+      expect(await screen.findByText('Missed call')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Voice call' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Video call' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Group call' })).toBeTruthy();
+    } finally {
+      delete g.__AIRD_CALLS_ENABLED__;
+    }
+  });
+
+  it('separates days, marks edits, and jumps to the newest pin', async () => {
+    seq += 1;
+    const c = conv(`t${seq}`, {});
+    conversations.value = [c];
+    const now = new Date().toISOString();
+    vi.mocked(chatApi.messages).mockResolvedValue({
+      messages: [msg('m1', c.id, 'ben', { body: 'last week', created_at: '2026-12-01T10:00:01Z' }), msg('m2', c.id, 'ben', { body: 'today', created_at: now, edited_at: now })],
+      pins: [{ message_id: 'm1', preview: 'last week' }],
+      receipts: [],
+    });
+    render(<Thread id={c.id} jumpTo="" call={IDLE} />);
+    expect(await screen.findByText('today')).toBeTruthy();
+    const days = screen.getAllByRole('separator').map((day) => day.textContent);
+    expect(days).toHaveLength(2);
+    expect(days[1]).toBe('Today');
+    expect(screen.getByText('edited')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Pinned \(1\)/ }));
+    await waitFor(() => expect(document.querySelector('[data-msg-id="m1"]')?.classList.contains('chat-msg-highlight')).toBe(true));
+  });
+
+  it('answers a chat request from the banner, with no composer until then', async () => {
     const c = show({ request: 'incoming' }, []);
     const banner = await screen.findByRole('region', { name: 'Chat request' });
+    expect(screen.queryByRole('textbox')).toBeNull();
     fireEvent.click(within(banner).getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(chatApi.answerRequest).toHaveBeenCalledWith(c.id, 'accept'));
   });

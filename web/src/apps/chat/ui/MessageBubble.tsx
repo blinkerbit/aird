@@ -59,9 +59,28 @@ function senderName(c: Conversation, m: Message): string {
   return m.sender_display_name || memberName(c, m.sender_username);
 }
 
-async function saveToAird(c: Conversation, m: Message, index: number, folder: string): Promise<void> {
-  const data = await chatApi.saveCopy(c.id, m.id, index, folder);
-  toast({ message: data.already_owner ? t('chat.msg.alreadyYours') : t('chat.msg.savedTo', { path: data.saved_rel }), tone: 'success' });
+/** Save one or several attachments into a folder of your Aird, one at a time, and say how it went. */
+async function saveToAird(c: Conversation, m: Message, indexes: readonly number[], folder: string): Promise<void> {
+  if (indexes.length === 1) {
+    const data = await chatApi.saveCopy(c.id, m.id, indexes[0] ?? 0, folder);
+    toast({ message: data.already_owner ? t('chat.msg.alreadyYours') : t('chat.msg.savedTo', { path: data.saved_rel }), tone: 'success' });
+    return;
+  }
+  let saved = 0;
+  let already = 0;
+  let firstError = '';
+  for (const index of indexes) {
+    try {
+      // One after another: copies landing in the same folder must not race for a name.
+      const data = await chatApi.saveCopy(c.id, m.id, index, folder);
+      if (data.already_owner) already += 1;
+      else saved += 1;
+    } catch (error) {
+      firstError ||= error instanceof Error ? error.message : t('chat.msg.failed');
+    }
+  }
+  const summary = already ? t('chat.msg.savedManyAlready', { count: saved, already }) : t('chat.msg.savedMany', { count: saved });
+  toast({ message: firstError ? `${summary} ${firstError}` : summary, tone: firstError ? 'warning' : 'success' });
 }
 
 function AttachmentView({ c, m, att, index, images, onSave }: Readonly<{ c: Conversation; m: Message; att: Attachment; index: number; images: readonly { url: string; name: string }[]; onSave: (index: number) => void }>) {
@@ -366,19 +385,24 @@ function downloadAllUrl(c: Conversation, m: Message, count: number): string {
   return fileUrl(c.id, m.id, 0) + extra + '&dl=1';
 }
 
-function Attachments({ c, m, onSave }: Readonly<{ c: Conversation; m: Message; onSave: (index: number) => void }>) {
+function Attachments({ c, m, onSave }: Readonly<{ c: Conversation; m: Message; onSave: (indexes: readonly number[]) => void }>) {
   const atts = m.metadata?.attachments ?? [];
   if (!atts.length) return null;
   const images = imagesOf(c, m);
   return (
     <div class={`chat-atts ${images.length > 1 ? 'chat-atts-grid' : ''}`}>
       {atts.map((att, index) => (
-        <AttachmentView key={index} c={c} m={m} att={att} index={index} images={images} onSave={onSave} />
+        <AttachmentView key={index} c={c} m={m} att={att} index={index} images={images} onSave={(one) => onSave([one])} />
       ))}
       {atts.length > 1 ? (
-        <a class="btn btn-ghost btn-xs chat-att-all" href={downloadAllUrl(c, m, atts.length)}>
-          {t('chat.msg.downloadAll')}
-        </a>
+        <span class="chat-att-all">
+          <a class="btn btn-ghost btn-xs" href={downloadAllUrl(c, m, atts.length)}>
+            {t('chat.msg.downloadAll')}
+          </a>
+          <Button size="xs" variant="ghost" icon="folder" onClick={() => onSave(atts.map((_att, index) => index))}>
+            {t('chat.msg.saveAll')}
+          </Button>
+        </span>
       ) : null}
     </div>
   );
@@ -397,7 +421,7 @@ function QuoteView({ c, m, data, onJump }: Readonly<{ c: Conversation; m: Messag
   );
 }
 
-function BubbleContent({ c, m, data, members, onJump, onSave }: Readonly<{ c: Conversation; m: Message; data: Thread; members: ReadonlySet<string>; onJump: (id: string) => void; onSave: (index: number) => void }>) {
+function BubbleContent({ c, m, data, members, onJump, onSave }: Readonly<{ c: Conversation; m: Message; data: Thread; members: ReadonlySet<string>; onJump: (id: string) => void; onSave: (indexes: readonly number[]) => void }>) {
   const mine = m.sender_username === me.value;
   return (
     <div class={`chat-bubble ${mine ? 'chat-bubble-mine' : 'chat-bubble-theirs'}`}>
@@ -446,8 +470,8 @@ function HoverTools({ c, m, entries, anchor }: Readonly<{ c: Conversation; m: Me
   );
 }
 
-function SaveToAird({ c, m, index, onDone }: Readonly<{ c: Conversation; m: Message; index: number | null; onDone: () => void }>) {
-  if (index === null) return null;
+function SaveToAird({ c, m, indexes, onDone }: Readonly<{ c: Conversation; m: Message; indexes: readonly number[] | null; onDone: () => void }>) {
+  if (!indexes?.length) return null;
   return (
     <FileBrowserDialog
       open
@@ -457,7 +481,7 @@ function SaveToAird({ c, m, index, onDone }: Readonly<{ c: Conversation; m: Mess
       onClose={onDone}
       onPick={(picked) => {
         onDone();
-        saveToAird(c, m, index, picked[0]?.path ?? '').catch((error: unknown) =>
+        saveToAird(c, m, indexes, picked[0]?.path ?? '').catch((error: unknown) =>
           toast({ message: error instanceof Error ? error.message : t('chat.msg.failed'), tone: 'error' }),
         );
       }}
@@ -486,7 +510,7 @@ function senderAvatar(c: Conversation, m: Message): { username: string; name: st
 export function MessageBubble({ m, c, data, first, last, members, receipt, highlighted, onJump }: BubbleProps) {
   const menuAt = useSignal<{ x: number; y: number } | null>(null);
   const picking = useSignal(false);
-  const savingIndex = useSignal<number | null>(null);
+  const saving = useSignal<readonly number[] | null>(null);
   const pickerAnchor = useRef<HTMLDivElement>(null);
   // Right-click, or a long press on touch: the message's menu.
   const longPress = useLongPress<HTMLDivElement>((point) => {
@@ -504,10 +528,10 @@ export function MessageBubble({ m, c, data, first, last, members, receipt, highl
     else ids.add(m.id);
     selectMode.value = { convId: c.id, ids };
   };
-  const onSave = (index: number): void => {
-    savingIndex.value = index;
+  const onSave = (indexes: readonly number[]): void => {
+    saving.value = indexes;
   };
-  const entries = (): MenuEntry[] => messageMenu(c, m, data, () => (picking.value = true), onSave);
+  const entries = (): MenuEntry[] => messageMenu(c, m, data, () => (picking.value = true), (index) => onSave([index]));
   return (
     <div class={rowClass(m, first, last, highlighted, ticked)} data-msg-id={m.id} tabIndex={-1} onClick={selecting ? toggleTick : undefined} {...longPress}>
       {selecting ? <input type="checkbox" class="checkbox checkbox-sm chat-msg-check" checked={ticked} onChange={toggleTick} aria-label={t('chat.msg.selectOne')} /> : null}
@@ -529,7 +553,7 @@ export function MessageBubble({ m, c, data, first, last, members, receipt, highl
           onClose={() => (picking.value = false)}
         />
       </Popover>
-      <SaveToAird c={c} m={m} index={savingIndex.value} onDone={() => (savingIndex.value = null)} />
+      <SaveToAird c={c} m={m} indexes={saving.value} onDone={() => (saving.value = null)} />
     </div>
   );
 }
