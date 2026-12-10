@@ -104,6 +104,8 @@ export function deliveredTo(email: Email): readonly string[] {
   return all.flat().map((address) => address.email);
 }
 
+/** Every Received header, topmost first, unfolded (the server only gives them raw). */
 export function receivedHops(email: Email): readonly string[] {
-  return header<readonly string[]>(email, 'header:Received:asText:all') ?? [];
+  const raw = header<readonly string[]>(email, 'header:Received:all') ?? [];
+  return raw.map((text) => text.replace(/\s+/g, ' ').trim());
 }
