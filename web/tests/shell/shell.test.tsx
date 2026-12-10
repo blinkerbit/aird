@@ -210,7 +210,10 @@ describe('frame', () => {
     expect(links).toEqual(['/chat', '/mail', '/files']);
     expect(screen.getByRole('link', { name: 'shelltest.mail' }).getAttribute('aria-current')).toBe('page');
     act(() => setBadge('mail', 3));
-    expect(screen.getByRole('link', { name: 'shelltest.mail, 3' })).toBeTruthy();
+    // The visible text must sit inside the spoken name (axe: label-content-name-mismatch).
+    expect(screen.getByRole('link', { name: 'shelltest.mail, 3' }).textContent).toBe('shelltest.mail 3');
+    act(() => setBadge('mail', 120));
+    expect(screen.getByRole('link', { name: 'shelltest.mail, 99+' }).textContent).toBe('shelltest.mail 99+');
   });
 
   it('changes the theme from the account menu', async () => {
