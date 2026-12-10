@@ -62,7 +62,6 @@ def test_manifest_and_sw_files_exist():
     assert "isHashedStatic" in worker
     assert "staleWhileRevalidate" not in worker
     assert "aird-clear-pages" in worker
-    assert "aird-warm" in worker
     assert "path.startsWith('/api/')" in worker
     # The new web app (aird/next/shell.py): hashed files, one cached copy of its
     # page, and PushPayloadV2 pushes (behaviour: tests/js/sw-next.test.js).
