@@ -160,6 +160,13 @@ function checkHeaderForms(args: Args): void {
   }
 }
 
+/** An Email to create that sets a header in a form its header doesn't take is refused (invalidProperties). */
+function badHeaderKeys(email: Args): Args | undefined {
+  const bad = Object.keys(email).filter((key) => headerFormProblem(key) !== null);
+  if (!bad.length) return undefined;
+  return { type: 'invalidProperties', properties: bad, description: bad.map((key) => `${key}: ${headerFormProblem(key) ?? ''}`).join('; ') };
+}
+
 /** Methods Stalwart 1.2.2 doesn't have (asked on staging, 2026-12-10): they answer unknownMethod. */
 const MISSING_METHODS: ReadonlySet<string> = new Set([
   'Thread/query',
@@ -565,7 +572,7 @@ export class FakeJmap {
     const notCreated: Args = {};
     const createdIds: string[] = [];
     for (const [creationId, value] of create) {
-      const error = refused(creationId);
+      const error = refused(creationId) ?? (type === 'Email' ? badHeaderKeys(value as Args) : undefined);
       if (error) {
         notCreated[creationId] = error;
         continue;

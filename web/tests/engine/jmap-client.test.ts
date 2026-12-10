@@ -205,4 +205,20 @@ describe('header forms', () => {
       list: [{ id: 'e1', subject: 'Hi' }],
     });
   });
+
+  it('refuses to create an email that sets a header in a form it does not take', async () => {
+    const { server, client } = setup();
+    const before = server.all('Email').length;
+    const answer = await client.call('Email/set', {
+      accountId: 'a1',
+      create: {
+        ok: { subject: 'Read receipt', 'header:Disposition-Notification-To:asAddresses': [{ email: 'ana@example.com' }], 'header:Importance:asText': 'high', 'header:X-Priority:asText': '1' },
+        bad: { subject: 'Nope', 'header:Subject:asAddresses': [{ email: 'x@example.com' }] },
+      },
+    });
+    expect(Object.keys(answer.created ?? {})).toEqual(['ok']);
+    expect(answer).toMatchObject({ notCreated: { bad: { type: 'invalidProperties', properties: ['header:Subject:asAddresses'] } } });
+    expect(server.all('Email')).toHaveLength(before + 1);
+    expect(server.all('Email').some((email) => email.subject === 'Nope')).toBe(false);
+  });
 });
