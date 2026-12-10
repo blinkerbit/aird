@@ -4,6 +4,7 @@
 // the person allows them, tracking pixels are dropped and counted, cid:
 // images come from the message itself, and no remote font loads.
 import { createFrameSanitizer, type FrameSanitizer } from '@lib/sanitize';
+import { deceptiveLink } from './links';
 
 export type ImagePolicy =
   /** Hold remote images back (they show as a placeholder). */
@@ -28,6 +29,10 @@ export interface Cleaned {
   readonly blocked: number;
   /** Tracking pixels dropped. */
   readonly trackers: number;
+  /** cid: references the body makes (lower case, "cid:…"), loaded or not. */
+  readonly cids: readonly string[];
+  /** Links whose text names another site than the one they go to. */
+  readonly deceptive: number;
 }
 
 /** The cid: an inline image without a Content-ID gets in the assembled body. */
@@ -40,6 +45,11 @@ const TRACKER_LABELS = /(?:^|\.)(?:pixel|track|open)\.[a-z.]+$/i;
 const isTrackerHost = (host: string) => TRACKER_SERVICES.test(host) || TRACKER_LABELS.test(host);
 const TRACKER_PATH = /\/(?:open|track|pixel|beacon|wf\/open)(?:[./?]|$)/i;
 const MAX_REMOTE = 200;
+/**
+ * What a known tracker's src becomes in the sanitizer, so the pass after can
+ * find the picture and drop it (were it missed, it's a blank pixel).
+ */
+const TRACKER_MARK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 /** Attributes that would let a message take focus or keys, or be edited in place. */
 const STRIP_ATTR = ['contenteditable', 'tabindex', 'accesskey', 'autofocus'];
 
@@ -73,6 +83,7 @@ export function isHiddenImage(el: Element): boolean {
 interface Pass {
   options: CleanOptions;
   remote: Set<string>;
+  cids: Set<string>;
   blocked: number;
   trackers: number;
 }
@@ -81,12 +92,15 @@ let current: Pass | null = null;
 let sanitizer: FrameSanitizer | null = null;
 
 function image(pass: Pass, value: string): string | null {
-  if (/^cid:/i.test(value)) return pass.options.inline(value.toLowerCase());
+  if (/^cid:/i.test(value)) {
+    pass.cids.add(value.toLowerCase());
+    return pass.options.inline(value.toLowerCase());
+  }
   if (/^data:image\//i.test(value)) return value;
   if (!/^https?:\/\//i.test(value)) return null;
   if (isTrackerUrl(value)) {
     pass.trackers += 1;
-    return null;
+    return TRACKER_MARK;
   }
   if (pass.remote.size < MAX_REMOTE) pass.remote.add(value);
   if (pass.options.images.kind === 'block') {
@@ -111,7 +125,7 @@ function frameSanitizer(): FrameSanitizer {
 
 /** Clean a message's HTML for the reading frame. */
 export function cleanHtml(html: string, options: CleanOptions): Cleaned {
-  const pass: Pass = { options, remote: new Set(), blocked: 0, trackers: 0 };
+  const pass: Pass = { options, remote: new Set(), cids: new Set(), blocked: 0, trackers: 0 };
   current = pass;
   let text: string;
   try {
@@ -121,7 +135,9 @@ export function cleanHtml(html: string, options: CleanOptions): Cleaned {
   }
   const doc = new DOMParser().parseFromString(text, 'text/html');
   for (const img of doc.querySelectorAll('img')) {
-    if (isHiddenImage(img)) {
+    if (img.getAttribute('src') === TRACKER_MARK) {
+      img.remove(); // counted when its URL was seen
+    } else if (isHiddenImage(img)) {
       if (!img.hasAttribute('src') && pass.blocked > 0) pass.blocked -= 1;
       pass.trackers += 1;
       img.remove();
@@ -133,6 +149,8 @@ export function cleanHtml(html: string, options: CleanOptions): Cleaned {
   for (const el of doc.querySelectorAll(STRIP_ATTR.map((name) => `[${name}]`).join(','))) {
     for (const name of STRIP_ATTR) el.removeAttribute(name);
   }
+  let deceptive = 0;
+  for (const link of doc.querySelectorAll('a[href]')) if (deceptiveLink(link.getAttribute('href') ?? '', link.textContent ?? '')) deceptive += 1;
   const css = [...doc.querySelectorAll('style')]
     .map((node) => {
       const sheet = node.textContent ?? '';
@@ -140,7 +158,7 @@ export function cleanHtml(html: string, options: CleanOptions): Cleaned {
       return sheet;
     })
     .join('\n');
-  return { html: doc.body.innerHTML, css, remote: [...pass.remote], blocked: pass.blocked, trackers: pass.trackers };
+  return { html: doc.body.innerHTML, css, remote: [...pass.remote], blocked: pass.blocked, trackers: pass.trackers, cids: [...pass.cids], deceptive };
 }
 
 /** Remote image URLs in a message (to sign them before showing). */

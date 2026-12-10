@@ -27,6 +27,8 @@ export interface MailRoute {
   readonly reader: 'full' | null;
   /** 'new', 'mailto:…', or a draft id to continue. */
   readonly compose: string | null;
+  /** A popped-out window (?solo=1): only the composer or reader, no folders or list. */
+  readonly solo?: boolean;
 }
 
 const SCOPES: readonly SearchScope[] = ['mail', 'everything', 'folder'];
@@ -43,6 +45,7 @@ export function readRoute(query: Readonly<Record<string, string>>): MailRoute {
     emailAccount: query.emailAccount || null,
     reader: query.reader === 'full' ? 'full' : null,
     compose: query.compose || null,
+    solo: query.solo === '1',
   };
 }
 
@@ -61,6 +64,7 @@ export function routeUrl(route: Partial<MailRoute>): string {
   put('emailAccount', route.emailAccount);
   put('reader', route.reader);
   put('compose', route.compose);
+  if (route.solo) params.set('solo', '1');
   const text = params.toString();
   return text ? `/mail?${text}` : '/mail';
 }

@@ -1,104 +1,104 @@
 // One message's body in the reader: fetched, cleaned, images resolved (inline
-// cid: images as data: URLs within a size cap, remote ones through the proxy
+// cid: images as blob: URLs within a size cap, remote ones through the proxy
 // when allowed), then shown in the sandboxed frame.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { getEngine } from '@engine';
 import { Button } from '@kit/button';
 import { Skeleton, ErrorState } from '@kit/states';
 import { Icon } from '@kit/icons';
 import { confirmDialog } from '@kit/dialog';
+import { toast } from '@kit/toast';
 import { t, getSetting, navigate, theme } from '@shell';
 import { THEMES } from '@kit/tokens';
 import type { MailLinkCheck } from '@contracts/wire.generated';
-import { loadBody, type Body } from '../data/bodies';
+import { loadBody, type Body, type InlinePart } from '../data/bodies';
 import { cleanHtml, inlineCid, type Cleaned } from './sanitize';
 import { MessageFrame, type FrameLook } from './frame';
-import { signImages, trustSender } from './images';
+import { remoteImagesChoice, signImages, trustSender } from './images';
+import { deceptiveLink, hostOf } from './links';
 import { composeValue } from '../state/compose-route';
-import { go, readRoute } from '../state/route';
 import { mailView } from '../state/context';
+import { openComposer } from '../state/windows';
+import { plural } from '../i18n';
 
 /** Inline images over this size stay out (they download as attachments instead). */
 const INLINE_CAP = 5_000_000;
 const INLINE_TOTAL_CAP = 20_000_000;
+/** Pictures the frame may show from the message itself (no SVG: it is a document, not a picture). */
+const INLINE_TYPES = /^image\/(?:png|gif|jpe?g|webp|avif|bmp)$/i;
 
-async function inlineImages(account: string, body: Body): Promise<ReadonlyMap<string, string>> {
-  const out = new Map<string, string>();
+/** The inline parts worth loading, by index: pictures, each under the cap, all under the total cap. */
+export function inlinePlan(parts: readonly InlinePart[]): number[] {
+  const out: number[] = [];
   let total = 0;
-  for (const [index, part] of body.inline.entries()) {
-    if (!part.type.startsWith('image/') || part.size > INLINE_CAP || total + part.size > INLINE_TOTAL_CAP) continue;
+  parts.forEach((part, index) => {
+    if (!INLINE_TYPES.test(part.type) || part.size > INLINE_CAP || total + part.size > INLINE_TOTAL_CAP) return;
     total += part.size;
+    out.push(index);
+  });
+  return out;
+}
+
+/** The names the body may use for an inline part: its Content-ID, and its place among the inline parts. */
+const refsOf = (part: InlinePart, index: number): string[] => [inlineCid(index), ...(part.cid ? [`cid:${part.cid}`.toLowerCase()] : [])];
+
+/** Download the inline pictures as blob: URLs, keyed by every name the body may use (none once `live` says stop). */
+async function inlineImages(account: string, body: Body, made: string[], live: () => boolean): Promise<ReadonlyMap<string, string>> {
+  const out = new Map<string, string>();
+  for (const index of inlinePlan(body.inline)) {
+    const part = body.inline[index];
+    if (!part || !live()) continue;
     try {
       const blob = await getEngine().download(account, part.blobId, part.name ?? 'image', part.type);
-      const url = await dataUrlOf(blob);
-      if (!url.startsWith('data:image/')) continue;
-      if (part.cid) out.set(`cid:${part.cid}`.toLowerCase(), url);
-      out.set(inlineCid(index), url);
+      if (!live()) continue;
+      // The type the message claims, not what the server guessed: only pictures pass.
+      const url = URL.createObjectURL(blob.type === part.type ? blob : new Blob([blob], { type: part.type }));
+      made.push(url);
+      for (const ref of refsOf(part, index)) out.set(ref, url);
     } catch {
-      // A missing inline image shows as its alt text.
+      // A missing inline image shows as its alt text (and stays an attachment).
     }
   }
   return out;
 }
 
+/**
+ * The blob ids of the inline parts the body shows: referenced by the body and
+ * loaded (while loading, the ones that will load), so they aren't offered again
+ * as attachments.
+ */
+export function shownInline(parts: readonly InlinePart[], cids: readonly string[], loaded: ReadonlyMap<string, string> | null): ReadonlySet<string> {
+  const refs = new Set(cids);
+  const planned = new Set(inlinePlan(parts));
+  const out = new Set<string>();
+  parts.forEach((part, index) => {
+    const names = refsOf(part, index);
+    if (!names.some((name) => refs.has(name))) return;
+    if (loaded ? names.some((name) => loaded.has(name)) : planned.has(index)) out.add(part.blobId);
+  });
+  return out;
+}
+
+function themeIsDark(): boolean {
+  return THEMES.find((one) => one.id === theme.value)?.dark ?? false;
+}
+
 export function frameLook(): FrameLook {
-  const dark = getSetting<boolean>('mail.reader_dark') && (THEMES.find((one) => one.id === theme.value)?.dark ?? false);
   return {
-    dark,
+    dark: getSetting<boolean>('mail.reader_dark') && themeIsDark(),
     textSize: getSetting<number>('mail.reader_text_size') ?? 100,
     fit: getSetting<string>('mail.reader_width') !== 'natural',
     myFont: getSetting<boolean>('mail.reader_my_font'),
+    myColours: getSetting<boolean>('mail.reader_my_colours') === true,
     mono: getSetting<boolean>('mail.mono_plain'),
+    still: getSetting<boolean>('mail.reader_still_images') === true,
   };
 }
 
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return '';
-  }
-}
+/** Whether the app has a dark theme on (the per-message light/dark toggle only makes sense then). */
+export const darkTheme = themeIsDark;
 
-function dataUrlOf(blob: Blob): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => reject(reader.error ?? new Error('read failed'));
-    reader.readAsDataURL(blob);
-  });
-}
-
-const HOST_CHAR = /[a-z0-9.-]/i;
-
-/**
- * The site a link's text names when the text starts with one ("example.com/offer",
- * "https://www.example.com"); null for other text. The last part must have a letter,
- * so "2.0 release notes" isn't taken for a site.
- */
-export function siteNamed(text: string): string | null {
-  const rest = text.trim().replace(/^https?:\/\//i, '');
-  let end = 0;
-  while (end < rest.length && HOST_CHAR.test(rest.charAt(end))) end += 1;
-  const labels: string[] = [];
-  for (const label of rest.slice(0, end).toLowerCase().split('.')) {
-    if (!label) break;
-    labels.push(label);
-  }
-  if (labels.length < 2 || !/[a-z]/.test(labels[labels.length - 1] ?? '')) return null;
-  return labels.join('.').replace(/^www\./, '');
-}
-
-/** The link's text claims a different site than the link goes to. */
-export function deceptiveLink(href: string, text: string): string | null {
-  const shown = siteNamed(text);
-  if (!shown) return null;
-  const real = hostOf(href);
-  if (!real || real === shown || real.endsWith(`.${shown}`) || shown.endsWith(`.${real}`)) return null;
-  return real;
-}
-
-async function checkAndOpen(url: string, text: string): Promise<void> {
+export async function checkAndOpen(url: string, text: string): Promise<void> {
   const real = deceptiveLink(url, text);
   let body = real ? t('mail.link.mismatch', { shown: text.trim(), real }) : t('mail.link.checkBody', { url });
   try {
@@ -118,44 +118,68 @@ export interface MessageBodyProps {
   /** Spoken frame title. */
   readonly title: string;
   readonly junk: boolean;
+  /** Marked as phishing: links don't open, pictures stay held. */
+  readonly phishing?: boolean;
   /** Show remote images now (setting, trusted sender, or the person asked). */
   readonly showImages: boolean;
   readonly onShowImages: () => void;
   readonly plain: boolean;
+  /** This message's own look (its light/dark toggle, reader view) over the settings. */
+  readonly look?: Partial<FrameLook>;
   readonly onDocument?: (doc: Document | null) => void;
   readonly onHover?: (url: string | null) => void;
+  /** The blob ids of inline pictures the body shows (null until the body is in). */
+  readonly onInlineShown?: (blobIds: ReadonlySet<string> | null) => void;
+  /** The body as loaded (for invitations, travel cards). */
+  readonly onBody?: (body: Body | null) => void;
 }
 
 export function MessageBody(props: Readonly<MessageBodyProps>) {
   const { account, emailId, sender, junk, showImages, plain } = props;
+  const phishing = props.phishing === true;
   const [body, setBody] = useState<Body | null>(null);
   const [failed, setFailed] = useState(false);
-  const [inline, setInline] = useState<ReadonlyMap<string, string>>(new Map());
+  const [inline, setInline] = useState<ReadonlyMap<string, string> | null>(null);
   const [proxied, setProxied] = useState<ReadonlyMap<string, string | null> | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
+    const made: string[] = [];
     setBody(null);
     setFailed(false);
+    setInline(null);
     loadBody(account, emailId).then(
       (loaded) => {
         if (!live) return;
         setBody(loaded);
-        if (loaded.inline.length) void inlineImages(account, loaded).then((map) => live && setInline(map));
+        if (loaded.inline.length) void inlineImages(account, loaded, made, () => live).then((map) => live && setInline(map));
+        else setInline(new Map());
       },
       () => live && setFailed(true),
     );
     return () => {
       live = false;
+      for (const url of made) URL.revokeObjectURL(url);
     };
   }, [account, emailId, attempt]);
 
+  useEffect(() => {
+    props.onBody?.(body);
+  }, [body]);
+
   const source = sourceOf(body, plain);
-  const first: Cleaned | null = body ? cleanHtml(source, { images: { kind: 'block' }, inline: (ref) => inline.get(ref.toLowerCase()) ?? null }) : null;
+  const resolve = (ref: string) => inline?.get(ref.toLowerCase()) ?? null;
+  const first: Cleaned | null = useMemo(() => (body ? cleanHtml(source, { images: { kind: 'block' }, inline: resolve }) : null), [body, source, inline]);
+  const shown = body && first ? shownInline(body.inline, first.cids, inline) : null;
+  const shownKey = shown ? [...shown].sort((a, b) => a.localeCompare(b)).join(',') : null;
 
   useEffect(() => {
-    if (!first || !showImages || !first.remote.length) return;
+    props.onInlineShown?.(shown);
+  }, [shownKey]);
+
+  useEffect(() => {
+    if (!first || !showImages || phishing || !first.remote.length) return undefined;
     let live = true;
     signImages(first.remote).then(
       (map) => live && setProxied(map),
@@ -164,15 +188,24 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
     return () => {
       live = false;
     };
-  }, [body, showImages]);
+  }, [body, showImages, phishing]);
 
   if (failed) return <ErrorState title={t('mail.reader.bodyFailed')} onRetry={() => setAttempt((count) => count + 1)} />;
   if (!body || !first) return <Skeleton lines={5} />;
-  const cleaned = showImages && proxied ? cleanHtml(source, { images: { kind: 'proxy', map: proxied }, inline: (ref) => inline.get(ref.toLowerCase()) ?? null }) : first;
+  const loadRemote = showImages && !phishing && proxied;
+  const cleaned = loadRemote ? cleanHtml(source, { images: { kind: 'proxy', map: proxied }, inline: resolve }) : first;
+  const settings = frameLook();
+  // Fixed width applies to plain text: the plain view, or a message that only has text.
+  const mono = (plain || !body.rich) && settings.mono;
 
   return (
     <div class="mail-body">
-      {!showImages && first.blocked > 0 ? <ImagesHeld count={first.blocked} junk={junk} sender={sender} onShow={props.onShowImages} /> : null}
+      {!loadRemote && !phishing && first.blocked > 0 ? <ImagesHeld count={first.blocked} junk={junk} sender={sender} onShow={props.onShowImages} /> : null}
+      {first.deceptive > 0 && !phishing ? (
+        <p class="mail-safety-note" role="note">
+          <Icon name="link" size={14} /> {plural('mail.safety.deceptiveLinks', first.deceptive)}
+        </p>
+      ) : null}
       {first.trackers > 0 ? (
         <p class="mail-trackers" title={t('mail.images.trackersHint')}>
           <Icon name="shield-check" size={14} /> {t('mail.images.trackers', { count: first.trackers })}
@@ -183,11 +216,12 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
         html={cleaned.html}
         css={plain ? '' : cleaned.css}
         title={props.title}
-        look={{ ...frameLook(), mono: plain && frameLook().mono }}
+        look={{ ...settings, mono, ...props.look }}
         quoteLabel={t('mail.reader.showQuoted')}
+        stillLabel={t('mail.reader.stillPicture')}
         onHover={props.onHover}
         onDocument={props.onDocument}
-        onLink={(url, text) => openLink(url, text, junk)}
+        onLink={(url, text) => openLink(url, text, junk, phishing)}
       />
     </div>
   );
@@ -203,12 +237,16 @@ function sourceOf(body: Body | null, plain: boolean): string {
 /**
  * A click on a link in a message. Mail links open the composer, Aird links open here,
  * and links that look like a trick (or any link in junk, when link checks are on) get
- * a check first. Returns true when handled; false lets the browser open it in a new tab.
+ * a check first; in a message marked as phishing no link opens. Returns true when
+ * handled; false lets the browser open it in a new tab.
  */
-function openLink(url: string, text: string, junk: boolean): boolean {
+export function openLink(url: string, text: string, junk: boolean, phishing = false): boolean {
+  if (phishing) {
+    toast({ message: t('mail.banner.phishingLinks'), tone: 'warning' });
+    return true;
+  }
   if (url.toLowerCase().startsWith('mailto:')) {
-    const view = mailView.peek();
-    go(view?.route ?? readRoute({}), { compose: composeValue({ mode: 'mailto', account: null, emailId: null, mailto: url }) });
+    openComposer(composeValue({ mode: 'mailto', account: null, emailId: null, mailto: url }), mailView.peek()?.route ?? null);
     return true;
   }
   if (url.startsWith(location.origin)) {
@@ -228,16 +266,20 @@ interface ImagesHeldProps {
   readonly onShow: () => void;
 }
 
-/** "Pictures from this sender are hidden" with Show, and Always show for this sender. */
+/** "Pictures from this sender are hidden" with Show, and Always show for this sender (not when pictures are off in settings). */
 function ImagesHeld({ count, junk, sender, onShow }: ImagesHeldProps) {
+  const blocked = remoteImagesChoice() === 'block';
+  let text = t('mail.images.held', { count });
+  if (junk) text = t('mail.images.heldJunk');
+  else if (blocked) text = t('mail.images.heldBlocked');
   return (
     <div class="mail-banner mail-banner-info" role="status">
       <Icon name="image-off" size={16} />
-      <span class="mail-banner-text">{junk ? t('mail.images.heldJunk') : t('mail.images.held', { count })}</span>
+      <span class="mail-banner-text">{text}</span>
       <Button size="xs" variant="soft" onClick={onShow}>
-        {t('mail.images.show')}
+        {blocked ? t('mail.images.showOnce') : t('mail.images.show')}
       </Button>
-      {!junk && sender ? (
+      {!junk && !blocked && sender ? (
         <Button
           size="xs"
           variant="ghost"

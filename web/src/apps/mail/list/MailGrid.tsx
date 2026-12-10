@@ -3,8 +3,9 @@
 // Only the rows on screen are in the page, so 10,000 messages scroll smoothly.
 // Keyboard: arrows, Home/End, Page Up/Down, Space ticks, Enter opens, Right and
 // Left open and close a conversation (or fold a header), Shift extends, Ctrl+A
-// ticks everything loaded, Escape clears, the menu key opens the row's menu.
-import type { ComponentChildren, TargetedKeyboardEvent } from 'preact';
+// ticks everything loaded, Escape clears, the menu key opens the row's (or the
+// section's) menu. On touch, pulling down at the top refreshes.
+import type { ComponentChildren, TargetedKeyboardEvent, TargetedTouchEvent } from 'preact';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import type { Selection } from '@kit/list';
 import { useVirtualizer } from '@kit/list';
@@ -22,6 +23,11 @@ export interface GridSwipe {
   readonly icon: IconName;
   readonly tone?: Tone;
   readonly run: (item: GridRowItem) => unknown;
+}
+
+export interface GridSwipes {
+  readonly start?: GridSwipe | null;
+  readonly end?: GridSwipe | null;
 }
 
 export interface GridRowState {
@@ -44,20 +50,27 @@ export interface MailGridProps {
   readonly onExpand: (key: string, open: boolean) => void;
   readonly onFold: (key: string, folded: boolean) => void;
   readonly onContextMenu?: (item: GridRowItem, at: { x: number; y: number } | HTMLElement) => void;
+  /** A section heading's menu (Archive all); null when that heading has none. */
+  readonly onHeaderMenu?: (item: GridHeaderItem, at: { x: number; y: number } | HTMLElement) => boolean;
   readonly onDragStart?: (item: GridRowItem, event: DragEvent) => void;
-  readonly swipe?: { readonly start?: GridSwipe | null; readonly end?: GridSwipe | null };
+  readonly swipe?: GridSwipes;
   /** Items first..last (inclusive) are on screen. */
   readonly onRange?: (first: number, last: number) => void;
-  /** Pull to refresh / scrolled to the very top. */
+  /** Pull to refresh (touch): settles when the list is fresh again. */
+  readonly onRefresh?: () => Promise<unknown>;
   readonly empty?: ComponentChildren;
   readonly class?: string;
   /** The scroll element, for focusing and scrolling from outside. */
   readonly gridRef?: (el: HTMLDivElement | null) => void;
 }
 
-const HEADER_HEIGHT = 34;
-const MEMBER_HEIGHT = 44;
+/** Heading and conversation-member heights in px; mail.css ("Rows") and MailRow.tsx HEIGHTS must agree (heights.test.ts checks). */
+export const HEADER_HEIGHT = 34;
+export const MEMBER_HEIGHT = 44;
 const LONG_PRESS_MS = 500;
+/** How far to pull (after damping) before letting go refreshes. */
+export const PULL_TRIGGER = 64;
+const PULL_MAX = 96;
 
 const isRow = (item: ListItem | undefined): item is GridRowItem => item?.kind === 'row' || item?.kind === 'member';
 const navigable = (item: ListItem) => item.kind !== 'hole';
@@ -66,14 +79,84 @@ function coarsePointer(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 }
 
+interface Pull {
+  /** Damped distance pulled, px. */
+  readonly distance: number;
+  readonly refreshing: boolean;
+}
+
+/** Pull down at the very top to refresh: the list follows the finger, and a spinner says when it is armed and working. */
+function usePullToRefresh(scroller: { readonly current: HTMLDivElement | null }, onRefresh: (() => Promise<unknown>) | undefined) {
+  const [pull, setPull] = useState<Pull>({ distance: 0, refreshing: false });
+  const origin = useRef<number | null>(null);
+  const latest = useRef(pull);
+  latest.current = pull;
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
+  if (!onRefresh) return { pull, handlers: {} };
+  const handlers = {
+    onTouchStart: (event: TargetedTouchEvent<HTMLDivElement>) => {
+      const touch = event.touches[0];
+      origin.current = touch && event.touches.length === 1 && (scroller.current?.scrollTop ?? 0) <= 0 && !latest.current.refreshing ? touch.clientY : null;
+    },
+    onTouchMove: (event: TargetedTouchEvent<HTMLDivElement>) => {
+      const touch = event.touches[0];
+      if (origin.current === null || !touch) return;
+      const dy = touch.clientY - origin.current;
+      if (dy <= 0 || (scroller.current?.scrollTop ?? 0) > 0) {
+        if (latest.current.distance) setPull({ distance: 0, refreshing: false });
+        return;
+      }
+      setPull({ distance: Math.min(PULL_MAX, dy / 2), refreshing: false });
+    },
+    onTouchEnd: () => {
+      const armed = latest.current.distance >= PULL_TRIGGER;
+      origin.current = null;
+      if (!armed) {
+        if (latest.current.distance) setPull({ distance: 0, refreshing: false });
+        return;
+      }
+      setPull({ distance: PULL_TRIGGER, refreshing: true });
+      void onRefresh()
+        .catch(() => undefined)
+        .finally(() => {
+          if (live.current) setPull({ distance: 0, refreshing: false });
+        });
+    },
+    onTouchCancel: () => {
+      origin.current = null;
+      if (!latest.current.refreshing && latest.current.distance) setPull({ distance: 0, refreshing: false });
+    },
+  };
+  return { pull, handlers };
+}
+
+function PullIndicator({ pull }: Readonly<{ pull: Pull }>) {
+  if (!pull.distance && !pull.refreshing) return null;
+  const armed = pull.refreshing || pull.distance >= PULL_TRIGGER;
+  return (
+    <div class={cx('mail-pull', armed && 'mail-pull-armed', pull.refreshing && 'mail-pull-busy')} style={{ height: `${pull.distance}px` }} aria-hidden="true">
+      <span class="mail-pull-icon" style={pull.refreshing ? undefined : { transform: `rotate(${Math.round((pull.distance / PULL_TRIGGER) * 270)}deg)` }}>
+        <Icon name="refresh-cw" size={18} />
+      </span>
+    </div>
+  );
+}
+
 export function MailGrid(props: Readonly<MailGridProps>) {
-  const { items, selection, label, rowHeight, total, renderRow, renderHeader, onOpen, onExpand, onFold, onContextMenu, onDragStart, swipe, onRange, empty, gridRef } = props;
+  const { items, selection, label, rowHeight, total, renderRow, renderHeader, onOpen, onExpand, onFold, onContextMenu, onHeaderMenu, onDragStart, swipe, onRange, empty, gridRef } = props;
   const baseId = useId();
   const scroller = useRef<HTMLDivElement | null>(null);
   const keys = useMemo(() => items.map((item) => item.key), [items]);
   const rowKeys = useMemo(() => items.filter(isRow).map((item) => item.key), [items]);
   const navKeys = useMemo(() => items.filter(navigable).map((item) => item.key), [items]);
   const indexOf = (key: string | null) => (key === null ? -1 : keys.indexOf(key));
+  const { pull, handlers: pullHandlers } = usePullToRefresh(scroller, props.onRefresh);
 
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -119,9 +202,11 @@ export function MailGrid(props: Readonly<MailGridProps>) {
   const pageRows = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 600) / rowHeight) - 1);
 
   const openMenu = () => {
-    if (!isRow(activeItem) || !onContextMenu) return false;
+    if (!activeItem || activeItem.kind === 'hole') return false;
     const row = scroller.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(activeItem.key)}"]`);
     if (!row) return false;
+    if (activeItem.kind === 'header') return onHeaderMenu?.(activeItem, row) ?? false;
+    if (!onContextMenu) return false;
     onContextMenu(activeItem, row);
     return true;
   };
@@ -198,6 +283,7 @@ export function MailGrid(props: Readonly<MailGridProps>) {
   if (!items.length && empty) return <div class={cx('mail-grid mail-grid-empty', props.class)}>{empty}</div>;
 
   const draggable = !!onDragStart && !coarsePointer();
+  const shifted = pull.distance ? { transform: `translateY(${pull.distance}px)` } : {};
 
   return (
     <div
@@ -205,11 +291,12 @@ export function MailGrid(props: Readonly<MailGridProps>) {
         scroller.current = el;
         gridRef?.(el);
       }}
-      class={cx('mail-grid', props.class)}
+      class={cx('mail-grid', pull.distance > 0 && !pull.refreshing && 'mail-grid-pulling', props.class)}
       role="treegrid"
       aria-label={label}
       aria-multiselectable="true"
       aria-rowcount={total ?? items.length}
+      aria-busy={pull.refreshing || undefined}
       aria-activedescendant={activeIndex >= 0 ? `${baseId}-${activeIndex}` : undefined}
       tabIndex={0}
       onKeyDown={onKeyDown}
@@ -218,8 +305,10 @@ export function MailGrid(props: Readonly<MailGridProps>) {
         const firstRow = navKeys.find((key) => rowKeys.includes(key)) ?? navKeys[0];
         if (firstRow !== undefined) selection.setActive(firstRow);
       }}
+      {...pullHandlers}
     >
-      <div class="mail-grid-inner" style={{ height: `${virtualizer.getTotalSize()}px` }}>
+      <PullIndicator pull={pull} />
+      <div class="mail-grid-inner" style={{ height: `${virtualizer.getTotalSize()}px`, ...shifted }}>
         {virtualItems.map((virtual) => {
           const item = items[virtual.index];
           if (!item) return null;
@@ -253,6 +342,11 @@ export function MailGrid(props: Readonly<MailGridProps>) {
                 onClick={() => {
                   selection.setActive(item.key);
                   onFold(item.key, !item.folded);
+                }}
+                onContextMenu={(event) => {
+                  if (!onHeaderMenu) return;
+                  selection.setActive(item.key);
+                  if (onHeaderMenu(item, { x: event.clientX, y: event.clientY })) event.preventDefault();
                 }}
               >
                 <div role="gridcell" class="mail-header-cell">
@@ -310,7 +404,7 @@ interface GridRowProps {
   readonly measure: (el: HTMLElement | null) => void;
   readonly active: boolean;
   readonly selected: boolean;
-  readonly swipe?: { readonly start?: GridSwipe | null; readonly end?: GridSwipe | null };
+  readonly swipe?: GridSwipes;
   readonly draggable: boolean;
   readonly onDragStart?: (item: GridRowItem, event: DragEvent) => void;
   readonly onClick: (event: MouseEvent) => void;
@@ -330,10 +424,24 @@ function SwipeBackground({ action, state }: Readonly<{ action: GridSwipe | null 
   );
 }
 
-/** A row's swipe handling, made once (only when the row can be swiped). */
-function makeTracker(swipe: GridRowProps['swipe'], width: () => number, onChange: (state: SwipeState) => void, run: (side: SwipeSide) => void): ReturnType<typeof swipeTracker> | null {
-  if (!swipe?.start && !swipe?.end) return null;
-  return swipeTracker({ width, enabled: (side: SwipeSide) => !!swipe[side], onChange, onCommit: run });
+/**
+ * A row's swipe handling. It reads the swipe settings each time a swipe
+ * starts and ends, so changing them in Settings reaches rows already on
+ * screen (they keep their tracker for as long as they stay mounted).
+ */
+export function rowSwiper(swipes: { readonly current: GridSwipes | undefined }, width: () => number, onChange: (state: SwipeState) => void, item: () => GridRowItem) {
+  const tracker = swipeTracker({
+    width,
+    enabled: (side: SwipeSide) => !!swipes.current?.[side],
+    onChange,
+    onCommit: (side) => void swipes.current?.[side]?.run(item()),
+  });
+  return {
+    ...tracker,
+    down(event: PointerEvent) {
+      if (swipes.current?.start || swipes.current?.end) tracker.down(event);
+    },
+  };
 }
 
 function GridRow(props: Readonly<GridRowProps>) {
@@ -344,8 +452,10 @@ function GridRow(props: Readonly<GridRowProps>) {
   const pressed = useRef(false);
   const latest = useRef(item);
   latest.current = item;
-  const tracker = useRef<ReturnType<typeof swipeTracker> | null>(null);
-  tracker.current ??= makeTracker(swipe, () => el.current?.offsetWidth ?? 320, setState, (side) => void swipe?.[side]?.run(latest.current));
+  const swipes = useRef(swipe);
+  swipes.current = swipe;
+  const tracker = useRef<ReturnType<typeof rowSwiper> | null>(null);
+  tracker.current ??= rowSwiper(swipes, () => el.current?.offsetWidth ?? 320, setState, () => latest.current);
   useEffect(() => () => clearTimeout(press.current), []);
   const action = state.offset > 0 ? swipe?.start : swipe?.end;
   const member = item.kind === 'member';

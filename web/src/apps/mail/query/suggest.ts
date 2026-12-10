@@ -1,34 +1,37 @@
-// Values the search box offers as people type: people (Aird users and those
-// written to lately), folders for in:, tags for tag:.
-import { getEngine } from '@engine';
+// Values the search box offers as people type: people (those written to
+// lately, contacts and Aird users), folders for in:, tags for tag:.
 import type { ValueSuggester, ValueSuggestion } from '@query';
-import { getSetting } from '@shell';
+import { getSetting, peopleSearch } from '@shell';
 import { mailboxSets } from '../state/context';
 import { mailboxIcon, mailboxName } from '../data/mailboxes';
 import type { MailTagDef } from '../settings/defs';
 
-interface UserHit {
-  readonly username: string;
-  readonly display_name?: string;
-  readonly email?: string;
-}
-
 const LIMIT = 8;
 
-async function people(prefix: string, signal: AbortSignal): Promise<ValueSuggestion[]> {
+/** People written to lately whose name or address has the prefix. */
+export function recentPeople(prefix: string): ValueSuggestion[] {
   const lower = prefix.toLowerCase();
-  const recent = (getSetting<readonly { email: string; name?: string }[]>('mail.recent_recipients') ?? [])
+  return (getSetting<readonly { email: string; name?: string }[]>('mail.recent_recipients') ?? [])
     .filter((item) => item.email.toLowerCase().includes(lower) || (item.name ?? '').toLowerCase().includes(lower))
     .slice(0, LIMIT)
     .map((item): ValueSuggestion => ({ value: item.email, label: item.name || item.email, ...(item.name ? { detail: item.email } : {}), icon: 'user' }));
-  if (prefix.length < 2) return recent;
+}
+
+async function people(prefix: string, signal: AbortSignal): Promise<ValueSuggestion[]> {
+  const recent = recentPeople(prefix);
+  if (prefix.trim().length < 2) return recent;
   try {
-    const found = await getEngine().http.get<{ users?: readonly UserHit[] } | readonly UserHit[]>(`/api/users/search?q=${encodeURIComponent(prefix)}`, { signal });
-    const users = Array.isArray(found) ? (found as readonly UserHit[]) : ((found as { users?: readonly UserHit[] }).users ?? []);
-    const more = users.map((user): ValueSuggestion => ({ value: user.email ?? user.username, label: user.display_name || user.username, detail: user.email ?? user.username, icon: 'user' }));
+    const hits = await peopleSearch.search(null, prefix, { limit: LIMIT, signal });
+    const found = hits.flatMap((hit): ValueSuggestion[] => {
+      const address = hit.person?.email ?? hit.person?.username;
+      if (!address) return [];
+      const name = hit.person?.name ?? hit.title;
+      return [{ value: address, label: name || address, ...(name && name !== address ? { detail: address } : {}), icon: 'user' }];
+    });
     const seen = new Set(recent.map((item) => item.value.toLowerCase()));
-    return [...recent, ...more.filter((item) => !seen.has(item.value.toLowerCase()))].slice(0, LIMIT);
+    return [...recent, ...found.filter((item) => !seen.has(item.value.toLowerCase()))].slice(0, LIMIT);
   } catch {
+    // Contacts and the directory both down: what was written to lately still helps.
     return recent;
   }
 }

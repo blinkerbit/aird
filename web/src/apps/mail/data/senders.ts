@@ -2,7 +2,7 @@
 // objects (x:BlockedSender, x:SafeSender, x:MaskedEmail). They have no
 // /changes, so the page keeps the last list it read and re-reads after a change.
 import { signal } from '@preact/signals';
-import { getEngine } from '@engine';
+import { stalwartJmap } from './stalwart';
 
 export type SenderList = 'x:BlockedSender' | 'x:SafeSender';
 
@@ -31,7 +31,7 @@ function setError(method: string, result: Record<string, unknown> | undefined, f
 }
 
 export async function readSenders(list: SenderList, account: string): Promise<readonly SenderEntry[]> {
-  const [result] = await getEngine().jmap([[`${list}/get`, { accountId: account, ids: null }]]);
+  const [result] = await stalwartJmap([[`${list}/get`, { accountId: account, ids: null }]]);
   const entries = ((result?.list as readonly SenderEntry[] | undefined) ?? []).map((item) => ({ id: item.id, address: item.address }));
   senderLists.value = new Map(senderLists.value).set(`${list}\n${account}`, entries);
   return entries;
@@ -42,26 +42,26 @@ export async function addSenders(list: SenderList, account: string, addresses: r
   const fresh = [...new Set(addresses.map((address) => address.trim().toLowerCase()))].filter((address) => address && !known.has(address));
   if (!fresh.length) return;
   const create = Object.fromEntries(fresh.map((address, index) => [`s${index}`, { address }]));
-  const [result] = await getEngine().jmap([[`${list}/set`, { accountId: account, create }]]);
+  const [result] = await stalwartJmap([[`${list}/set`, { accountId: account, create }]]);
   setError(`${list}/set`, result, 'notCreated');
   await readSenders(list, account);
 }
 
 export async function removeSenders(list: SenderList, account: string, ids: readonly string[]): Promise<void> {
   if (!ids.length) return;
-  const [result] = await getEngine().jmap([[`${list}/set`, { accountId: account, destroy: ids }]]);
+  const [result] = await stalwartJmap([[`${list}/set`, { accountId: account, destroy: ids }]]);
   setError(`${list}/set`, result, 'notDestroyed');
   await readSenders(list, account);
 }
 
 export async function readMasked(account: string): Promise<readonly MaskedEmail[]> {
-  const [result] = await getEngine().jmap([['x:MaskedEmail/get', { accountId: account, ids: null }]]);
+  const [result] = await stalwartJmap([['x:MaskedEmail/get', { accountId: account, ids: null }]]);
   return (result?.list as readonly MaskedEmail[] | undefined) ?? [];
 }
 
 /** A new random address that delivers here. */
 export async function createMasked(account: string, fields: { description?: string; forDomain?: string }): Promise<MaskedEmail | null> {
-  const [result] = await getEngine().jmap([['x:MaskedEmail/set', { accountId: account, create: { m: fields } }]]);
+  const [result] = await stalwartJmap([['x:MaskedEmail/set', { accountId: account, create: { m: fields } }]]);
   setError('x:MaskedEmail/set', result, 'notCreated');
   const created = (result?.created as Record<string, MaskedEmail> | undefined)?.m;
   if (!created) return null;
@@ -70,11 +70,11 @@ export async function createMasked(account: string, fields: { description?: stri
 }
 
 export async function updateMasked(account: string, id: string, patch: Record<string, unknown>): Promise<void> {
-  const [result] = await getEngine().jmap([['x:MaskedEmail/set', { accountId: account, update: { [id]: patch } }]]);
+  const [result] = await stalwartJmap([['x:MaskedEmail/set', { accountId: account, update: { [id]: patch } }]]);
   setError('x:MaskedEmail/set', result, 'notUpdated');
 }
 
 export async function destroyMasked(account: string, id: string): Promise<void> {
-  const [result] = await getEngine().jmap([['x:MaskedEmail/set', { accountId: account, destroy: [id] }]]);
+  const [result] = await stalwartJmap([['x:MaskedEmail/set', { accountId: account, destroy: [id] }]]);
   setError('x:MaskedEmail/set', result, 'notDestroyed');
 }

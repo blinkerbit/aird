@@ -1,16 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_ACTIONS, EMPTY_CONDITIONS, type MailRule, type RuleActions, type RuleCondition } from '../query/rules';
-import { countMatches, runOnExisting, type RunScope } from './rules';
+import { countMatches, createRules, managedScript, rulesByAccount, runOnExisting, type RunScope } from './rules';
 import type { Email } from './types';
 
 // The engine as far as running a rule needs it: the ids a search finds, the
 // messages it has, and the changes sent to it.
-const fake = vi.hoisted(() => ({ found: [] as string[], totals: [] as unknown[], filters: [] as unknown[], emails: new Map<string, unknown>(), changes: [] as unknown[] }));
+const fake = vi.hoisted(() => ({
+  found: [] as string[],
+  totals: [] as unknown[],
+  filters: [] as unknown[],
+  emails: new Map<string, unknown>(),
+  changes: [] as unknown[],
+  // Rules and Sieve scripts: what the server answers, and what was sent.
+  answers: new Map<string, Record<string, unknown>>(),
+  sent: [] as [string, Record<string, unknown>][],
+}));
 
 vi.mock('@engine', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getEngine: () => ({
     jmap: (calls: readonly [string, { filter: unknown }][]) => {
+      const answer = fake.answers.get(calls[0]?.[0] ?? '');
+      if (answer) {
+        fake.sent.push(...(calls as readonly [string, Record<string, unknown>][]));
+        return Promise.resolve([answer]);
+      }
       fake.filters.push(...calls.map((call) => call[1].filter));
       // A count answers each call with the next total; a search with the ids found.
       if (fake.totals.length) return Promise.resolve(calls.map(() => ({ total: fake.totals.shift() })));
@@ -40,6 +54,8 @@ beforeEach(() => {
   fake.emails.clear();
   for (const email of EMAILS) fake.emails.set(email.id, email);
   fake.changes.length = 0;
+  fake.answers.clear();
+  fake.sent.length = 0;
 });
 
 const LABELLED: RuleCondition = { '@type': 'Keyword', keywords: { $label_x: true } };
@@ -118,5 +134,34 @@ describe('countMatches', () => {
     expect([...counts]).toEqual([['r1', null], ...rules.filter((item) => item.id !== 'r1').map((item, index) => [item.id, index === 16 ? null : index])]);
     expect(fake.filters).toHaveLength(17);
     expect(fake.filters[0]).toEqual({ operator: 'AND', conditions: [{ hasKeyword: '$label_x' }, { inMailboxOtherThan: ['trash'] }] });
+  });
+});
+
+describe('createRules', () => {
+  it('makes several rules in one request, and names the ones the server turned down with its reason', async () => {
+    fake.answers.set('x:MailRule/set', { created: { r0: { id: 'x1' }, r2: { id: 'x3' } }, notCreated: { r1: { type: 'invalidProperties', description: 'Too many forward addresses', properties: ['actions'] } } });
+    fake.answers.set('x:MailRule/get', { list: [{ id: 'x1', name: 'One', position: 0 }, { id: 'x3', name: 'Three', position: 2 }] });
+    const make = (name: string, position: number) => ({ ...rule({ stopProcessing: true }), name, position });
+    const result = await createRules('a1', [make('One', 0), make('Two', 1), make('Three', 2)]);
+    expect(result).toEqual({ made: ['x1', 'x3'], refused: [{ name: 'Two', reason: 'Too many forward addresses: actions' }] });
+    const [method, args] = fake.sent[0] ?? [];
+    expect(method).toBe('x:MailRule/set');
+    expect(Object.keys(args?.create as object)).toEqual(['r0', 'r1', 'r2']);
+    // The list is read again after.
+    expect(rulesByAccount.value.get('a1')?.map((item) => item.name)).toEqual(['One', 'Three']);
+  });
+
+  it('sends nothing for nothing', async () => {
+    expect(await createRules('a1', [])).toEqual({ made: [], refused: [] });
+    expect(fake.sent).toEqual([]);
+  });
+});
+
+describe('managedScript', () => {
+  it('finds the script Stalwart writes from the rules, active or not', async () => {
+    fake.answers.set('SieveScript/get', { list: [{ id: 's1', name: 'bulwark', blobId: 'b1', isActive: true }, { id: 's2', name: 'managed', blobId: 'b2', isActive: false }] });
+    expect(await managedScript('a1')).toEqual({ id: 's2', name: 'managed', blobId: 'b2' });
+    fake.answers.set('SieveScript/get', { list: [{ id: 's1', name: 'bulwark', blobId: 'b1', isActive: true }] });
+    expect(await managedScript('a1')).toBeNull();
   });
 });

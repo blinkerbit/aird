@@ -11,7 +11,7 @@ import { getSetting, navigate, t } from '@shell';
 import { currentLanguage } from '@lib/i18n';
 import { formatInstant } from '@lib/time';
 import { mailboxName, type MailboxSet } from './data/mailboxes';
-import { applyUpdates, deleteForever, markJunk, messagesFor, moveTo, removeFromFolder, setKeyword, setKeywords, type Done, type Scope } from './data/mutate';
+import { applyUpdates, deleteForever, markJunk, messagesFor, moveTo, removeFromFolder, restoreFromTrash, setKeyword, setKeywords, transferTo, type Done, type Scope } from './data/mutate';
 import { loadRecords } from './data/load';
 import { DETAIL_PROPS } from './data/props';
 import { loadBody, textToHtml } from './data/bodies';
@@ -20,8 +20,13 @@ import { KEYWORD, has, whereOf, type Email } from './data/types';
 import { forget, listSelection, mailboxSets, mailView, remember, rowKey, scopesFor, splitKey, takeLast, undoStack, type MailView } from './state/context';
 import { go, place, readRoute, routeUrl, type MailRoute } from './state/route';
 import { composeValue, type ComposeMode } from './state/compose-route';
+import { openComposer, popOutMessage } from './state/windows';
 import { actPrefs } from './state/prefs';
 import { membersOf } from './list/threads';
+import { AccountPicker } from './list/AccountPicker';
+import { messageLink } from './list/drag';
+import { refreshList } from './list/refresh';
+import { calendarAccount } from './reader/calendar';
 import { ask } from './pickers/host';
 import { FolderPicker } from './pickers/FolderPicker';
 import { TagPicker, type TriState } from './pickers/TagPicker';
@@ -100,6 +105,8 @@ function editing(): boolean {
 
 function combine(dones: readonly (Done | null)[]): Done {
   const list = dones.filter((done): done is Done => !!done);
+  // Undo works only while every part still can (deletions for good, once sent, can't come back).
+  const until = list.map((done) => done.until).filter((at): at is number => at !== undefined);
   return {
     handles: list.flatMap((done) => done.handles),
     count: list.reduce((sum, done) => sum + done.count, 0),
@@ -107,6 +114,7 @@ function combine(dones: readonly (Done | null)[]): Done {
       for (const done of [...list].reverse()) await done.undo();
     },
     done: Promise.all(list.map((done) => done.done)).then((all) => all.flat()),
+    ...(until.length ? { until: Math.min(...until) } : {}),
   };
 }
 
@@ -238,16 +246,18 @@ async function archive(ctx: ActionContext): Promise<ActionResult> {
   return finish(label, combine(dones), t('mail.done.archived', { what: what(count) }), leavesView(view) ? refs(ctx).map(keyOf) : []);
 }
 
-async function deleteMail(ctx: ActionContext, single: boolean): Promise<ActionResult | void> {
-  const label = t(single ? 'mail.action.deleteMessage' : 'mail.action.delete');
+async function deleteMail(ctx: ActionContext, single: boolean, always = false): Promise<ActionResult | void> {
+  let label = t('mail.action.delete');
+  if (single) label = t('mail.action.deleteMessage');
+  else if (always) label = t('mail.action.deleteForever');
   const view = mailView.value;
   const list = refs(ctx);
   const count = list.length;
   const scopes: Scope[] = scopesFor(list, view).map((scope) => (single ? { ...scope, conversations: false } : scope));
   const role = viewRole();
   const mode = actPrefs().deleteMode;
-  const removed = leavesView(view) || single ? list.map(keyOf) : [];
-  const forever = mode === 'permanent' || role === 'trash' || role === 'junk' || list.every((ref) => inRole(ref, 'trash'));
+  const removed = leavesView(view) || single || always ? list.map(keyOf) : [];
+  const forever = always || mode === 'permanent' || role === 'trash' || role === 'junk' || list.every((ref) => inRole(ref, 'trash'));
   if (forever) {
     const ok = await confirmDialog({
       title: t('mail.confirm.deleteForeverTitle'),
@@ -264,28 +274,56 @@ async function deleteMail(ctx: ActionContext, single: boolean): Promise<ActionRe
     const dones = await Promise.all(scopes.map((scope) => deleteForever(scope, label)));
     return finish(label, combine(dones), plural('mail.done.draftsDiscarded', count), removed);
   }
+  // Deleting several asks first (they can come back from Trash, but a slip of the hand moves a lot).
+  if (count > 1) {
+    const ok = await confirmDialog({ title: t('mail.confirm.deleteTitle'), body: plural('mail.confirm.delete', count, { what: what(count) }), confirmLabel: t('mail.action.delete'), danger: true });
+    if (!ok) return undefined;
+  }
   const dones: Done[] = [];
   for (const scope of scopes) {
     const set = setFor(scope.account);
     const trash = await special(set, 'trash');
-    dones.push(await moveTo(scope, trash, label, set.byId, mode === 'trashRead' ? { keywords: { [KEYWORD.seen]: true } } : {}));
+    // Each message notes the folders it left, so Restore can put it back.
+    dones.push(await moveTo(scope, trash, label, set.byId, { remember: true, ...(mode === 'trashRead' ? { keywords: { [KEYWORD.seen]: true } } : {}) }));
   }
   return finish(label, combine(dones), t('mail.done.deleted', { what: what(count) }), removed);
 }
 
-async function junk(ctx: ActionContext, isJunk: boolean): Promise<ActionResult> {
-  const label = t(isJunk ? 'mail.action.spam' : 'mail.action.notSpam');
+/** Put mail in Trash back in the folders it was deleted from (the Inbox when those are gone). */
+async function restore(ctx: ActionContext): Promise<ActionResult> {
+  const label = t('mail.action.restore');
+  const view = mailView.value;
+  const dones: Done[] = [];
+  for (const scope of scopesFor(refs(ctx), view)) {
+    const set = setFor(scope.account);
+    const trash = set.byRole.get('trash')?.id;
+    const inbox = set.byRole.get('inbox')?.id;
+    if (!trash || !inbox) throw new Error(t('mail.error.noInbox'));
+    dones.push(await restoreFromTrash(scope, trash, inbox, set.byId, label));
+  }
+  const count = refs(ctx).length;
+  return finish(label, combine(dones), t('mail.done.restored', { what: what(count) }), leavesView(view) ? refs(ctx).map(keyOf) : []);
+}
+
+/** Every ticked message is in Trash (or Trash is what's listed). */
+const inTrash = (ctx: ActionContext): boolean => anyMail(ctx) && (viewRole() === 'trash' || refs(ctx).every((ref) => inRole(ref, 'trash')));
+
+async function junk(ctx: ActionContext, isJunk: boolean, phishing = false): Promise<ActionResult> {
+  let label = t(isJunk ? 'mail.action.spam' : 'mail.action.notSpam');
+  if (phishing) label = t('mail.action.reportPhishing');
   const view = mailView.value;
   const dones: Done[] = [];
   for (const scope of scopesFor(refs(ctx), view)) {
     const set = setFor(scope.account);
     if (isJunk && !set.byRole.get('junk')) await special(set, 'junk');
-    const done = await markJunk(scope, isJunk, set.byRole, set.byId, label);
+    // Phishing is junk said louder: $phishing as well trains the filter and tells the server's reporting.
+    const done = await markJunk(scope, isJunk, set.byRole, set.byId, label, phishing);
     if (!done) throw new Error(t(isJunk ? 'mail.error.noJunk' : 'mail.error.noInbox'));
     dones.push(done);
   }
   const count = refs(ctx).length;
-  const message = isJunk ? t('mail.done.spam', { what: what(count) }) : t('mail.done.notSpam', { what: what(count) });
+  let message = isJunk ? t('mail.done.spam', { what: what(count) }) : t('mail.done.notSpam', { what: what(count) });
+  if (phishing) message = t('mail.done.phishing', { what: what(count) });
   return finish(label, combine(dones), message, leavesView(view) ? refs(ctx).map(keyOf) : []);
 }
 
@@ -361,7 +399,8 @@ async function snoozeScope(scope: Scope, label: string, dones: Done[]): Promise<
   const emails = await messagesFor(scope, scope.folder ? 'folder' : 'all');
   const update = new Map<string, Record<string, unknown>>();
   for (const email of emails) {
-    const patch: Record<string, unknown> = { [`mailboxIds/${snoozed}`]: true, 'keywords/$snoozed': true };
+    // $wassnoozed stays when the timer brings it back, so the Inbox lists it at the top (list/snoozed.ts).
+    const patch: Record<string, unknown> = { [`mailboxIds/${snoozed}`]: true, 'keywords/$snoozed': true, [`keywords/${KEYWORD.wasSnoozed}`]: true };
     if (from && from !== snoozed && has(email.mailboxIds, from)) patch[`mailboxIds/${from}`] = null;
     update.set(email.id, patch);
   }
@@ -427,7 +466,8 @@ async function unsnooze(ctx: ActionContext): Promise<ActionResult> {
     const emails = await messagesFor(scope, 'all');
     const update = new Map<string, Record<string, unknown>>();
     for (const email of emails) {
-      const patch: Record<string, unknown> = { [`mailboxIds/${inbox}`]: true, 'keywords/$snoozed': null };
+      // Brought back by hand: it goes where it was, not to the top.
+      const patch: Record<string, unknown> = { [`mailboxIds/${inbox}`]: true, 'keywords/$snoozed': null, [`keywords/${KEYWORD.wasSnoozed}`]: null };
       if (snoozed && has(email.mailboxIds, snoozed)) patch[`mailboxIds/${snoozed}`] = null;
       update.set(email.id, patch);
       moved.add(`${scope.account}\n${email.id}`);
@@ -514,11 +554,9 @@ async function block(ctx: ActionContext): Promise<ActionResult | void> {
 
 // -- Writing ------------------------------------------------------------------------
 
-function openCompose(mode: ComposeMode, account: string | null, emailId: string | null): void {
-  const value = composeValue({ mode, account, emailId });
-  const view = mailView.value;
-  if (view) go(view.route, { compose: value });
-  else navigate(routeUrl({ compose: value }));
+/** Every composer opens through openComposer, so the compose-window setting applies. */
+function openCompose(mode: ComposeMode, account: string | null, emailId: string | null, emailIds?: readonly string[]): void {
+  openComposer(composeValue({ mode, account, emailId, ...(emailIds ? { emailIds } : {}) }), mailView.value?.route ?? null);
 }
 
 function composeFor(ctx: ActionContext, mode: ComposeMode): Promise<void> {
@@ -661,6 +699,67 @@ function roleBox(route: MailRoute, role: string): Partial<MailRoute> | null {
   return box ? { account: route.account, box: box.id } : null;
 }
 
+// -- The list's extras -----------------------------------------------------------------
+
+/** Move or copy mail into a folder of another mailbox (an account of one's own, or a shared or group mailbox). */
+async function toAccount(ctx: ActionContext, move: boolean): Promise<ActionResult | void> {
+  const list = refs(ctx);
+  const from = accountOf(list[0] ?? { kind: 'mail.email', id: '' });
+  const title = t(move ? 'mail.action.moveToAccount' : 'mail.action.copyToAccount');
+  const target = await ask<string>((done) => <AccountPicker title={title} exclude={from} onDone={done} />);
+  if (!target) return undefined;
+  const set = setFor(target);
+  const folder = await ask<string>((done) => <FolderPicker title={title} set={set} exclude={new Set()} confirmLabel={title} onDone={done} />);
+  if (!folder) return undefined;
+  const view = mailView.value;
+  const dones = await Promise.all(scopesFor(list, view).map((scope) => transferTo(scope, target, folder, move, title)));
+  const name = mailboxName(set.byId.get(folder)) || t('mail.folder.theFolder');
+  const message = t(move ? 'mail.done.moved' : 'mail.done.copied', { what: what(list.length), folder: name });
+  return finish(title, combine(dones), message, move && leavesView(view) ? list.map(keyOf) : []);
+}
+
+/** The draft to edit for a row: the message itself, or the newest draft in its conversation. */
+function draftOf(ref: EntityRef): string | null {
+  if (has(emailOf(accountOf(ref), ref.id)?.keywords, KEYWORD.draft)) return ref.id;
+  let newest: Email | null = null;
+  for (const email of shownEmails(ref)) {
+    if (has(email.keywords, KEYWORD.draft) && (email.receivedAt ?? '') >= (newest?.receivedAt ?? '')) newest = email;
+  }
+  return newest?.id ?? null;
+}
+
+/** Shift+J / Shift+K: tick the next (or previous) row too, as Shift+arrow does in the list. */
+function extendSelection(delta: 1 | -1): Promise<void> {
+  const view = mailView.value;
+  const selection = listSelection.value;
+  if (!view?.listed.length || !selection) return Promise.resolve();
+  const keys = view.listed;
+  const active = selection.active.peek() ?? (view.open ? rowKey(view.open.account, view.open.id) : null);
+  const at = active ? keys.indexOf(active) : -1;
+  const start = at < 0 ? keys[0] : active;
+  if (!start) return Promise.resolve();
+  // Tick where it starts (that is the anchor), then reach out from it.
+  if (!selection.isSelected(start)) selection.toggle(start);
+  const next = at < 0 ? undefined : keys[Math.min(Math.max(at + delta, 0), keys.length - 1)];
+  if (next) selection.extendTo(next, keys);
+  return Promise.resolve();
+}
+
+async function copyLink(ctx: ActionContext): Promise<ActionResult | void> {
+  const ref = refs(ctx)[0];
+  if (!ref) return undefined;
+  await navigator.clipboard.writeText(messageLink(accountOf(ref), ref.id));
+  return { message: t('mail.done.linkCopied') };
+}
+
+/** Search for mail from this row's sender (all mail, not one folder). */
+function findFrom(ctx: ActionContext): Promise<void> {
+  const ref = refs(ctx)[0];
+  const sender = ref ? emailOf(accountOf(ref), ref.id)?.from?.[0]?.email : undefined;
+  if (sender) go(currentRoute(), { q: `from:${sender}`, scope: 'mail', view: null, email: null, emailAccount: null, reader: null });
+  return Promise.resolve();
+}
+
 // -- The definitions ------------------------------------------------------------------
 
 export const MAIL_ACTIONS: readonly ActionDef[] = [
@@ -674,11 +773,29 @@ export const MAIL_ACTIONS: readonly ActionDef[] = [
   { id: 'mail.forward', label: 'mail.action.forward', icon: 'forward', shortcut: 'f', group: 'write', when: oneMail, run: (ctx) => composeFor(ctx, 'forward') },
   { id: 'mail.redirect', label: 'mail.action.redirect', icon: 'corner-up-right', group: 'write', when: oneMail, run: (ctx) => composeFor(ctx, 'redirect') },
   { id: 'mail.editAsNew', label: 'mail.action.editAsNew', icon: 'copy', group: 'write', when: oneMail, run: (ctx) => composeFor(ctx, 'editAsNew') },
+  {
+    id: 'mail.editDraft',
+    label: 'mail.action.editDraft',
+    icon: 'square-pen',
+    group: 'write',
+    when: (ctx) => oneMail(ctx) && refs(ctx).some((ref) => draftOf(ref) !== null),
+    run: (ctx) => {
+      const ref = refs(ctx)[0];
+      const draft = ref ? draftOf(ref) : null;
+      if (ref && draft) openCompose('draft', accountOf(ref), draft);
+      return Promise.resolve();
+    },
+  },
 
   // Organising
   { id: 'mail.archive', label: 'mail.action.archive', icon: 'archive', shortcut: 'e', group: 'organise', bulk: true, swipe: true, rule: 'moveTo', when: (ctx) => anyMail(ctx) && viewRole() !== 'archive', run: archive },
   { id: 'mail.delete', label: 'mail.action.delete', icon: 'trash', shortcut: ['#', 'delete'], group: 'organise', bulk: true, swipe: true, danger: true, rule: 'discard', when: anyMail, run: (ctx) => deleteMail(ctx, false) },
   { id: 'mail.deleteMessage', label: 'mail.action.deleteMessage', icon: 'trash', group: 'organise', danger: true, when: oneMail, run: (ctx) => deleteMail(ctx, true) },
+  { id: 'mail.deleteForever', label: 'mail.action.deleteForever', icon: 'trash-2', group: 'organise', danger: true, when: (ctx) => anyMail(ctx) && !inTrash(ctx) && viewRole() !== 'junk', run: (ctx) => deleteMail(ctx, false, true) },
+  { id: 'mail.restore', label: 'mail.action.restore', icon: 'undo-2', group: 'organise', bulk: true, when: inTrash, run: restore },
+  { id: 'mail.reportPhishing', label: 'mail.action.reportPhishing', icon: 'triangle-alert', group: 'organise', bulk: true, when: (ctx) => anyMail(ctx) && viewRole() !== 'junk', run: (ctx) => junk(ctx, true, true) },
+  { id: 'mail.moveToAccount', label: 'mail.action.moveToAccount', icon: 'folder-input', group: 'organise', bulk: true, when: (ctx) => oneAccount(ctx) && mailboxSets.value.size > 1, run: (ctx) => toAccount(ctx, true) },
+  { id: 'mail.copyToAccount', label: 'mail.action.copyToAccount', icon: 'copy-plus', group: 'organise', bulk: true, when: (ctx) => oneAccount(ctx) && mailboxSets.value.size > 1, run: (ctx) => toAccount(ctx, false) },
   { id: 'mail.spam', label: 'mail.action.spam', icon: 'shield-alert', shortcut: '!', group: 'organise', bulk: true, swipe: true, when: (ctx) => anyMail(ctx) && viewRole() !== 'junk', run: (ctx) => junk(ctx, true) },
   { id: 'mail.notSpam', label: 'mail.action.notSpam', icon: 'shield-check', group: 'organise', bulk: true, when: (ctx) => anyMail(ctx) && (viewRole() === 'junk' || refs(ctx).some((ref) => inRole(ref, 'junk') || has(emailOf(accountOf(ref), ref.id)?.keywords, KEYWORD.junk))), run: (ctx) => junk(ctx, false) },
   { id: 'mail.move', label: 'mail.action.move', icon: 'folder-input', shortcut: 'v', group: 'organise', bulk: true, swipe: true, rule: 'moveTo', when: oneAccount, run: (ctx) => moveOrCopy(ctx, false) },
@@ -750,7 +867,21 @@ export const MAIL_ACTIONS: readonly ActionDef[] = [
     when: oneMail,
     run: (ctx) => {
       const ref = refs(ctx)[0];
-      if (ref) globalThis.open(routeUrl({ account: accountOf(ref), email: ref.id, reader: 'full' }), '_blank', 'noopener');
+      if (ref) popOutMessage(accountOf(ref), ref.id);
+      return Promise.resolve();
+    },
+  },
+  {
+    id: 'mail.forwardAttached',
+    label: 'mail.action.forwardAttached',
+    icon: 'paperclip',
+    group: 'write',
+    bulk: true,
+    when: (ctx) => anyMail(ctx) && oneAccount(ctx),
+    run: (ctx) => {
+      const list = refs(ctx);
+      const first = list[0];
+      if (first) openCompose('attach', accountOf(first), first.id, list.map((ref) => ref.id));
       return Promise.resolve();
     },
   },
@@ -768,6 +899,35 @@ export const MAIL_ACTIONS: readonly ActionDef[] = [
   },
   { id: 'mail.download', label: 'mail.action.download', icon: 'download', group: 'tools', bulk: true, when: anyMail, run: download },
   { id: 'mail.showOriginal', label: 'mail.action.showOriginal', icon: 'file-code', group: 'tools', when: oneMail, run: showOriginal },
+  { id: 'mail.copyLink', label: 'mail.action.copyLink', icon: 'link', group: 'tools', when: oneMail, run: copyLink },
+  {
+    id: 'mail.createEvent',
+    label: 'mail.action.createEvent',
+    icon: 'calendar-plus',
+    group: 'tools',
+    when: (ctx) => oneMail(ctx) && !!calendarAccount(),
+    run: async (ctx) => {
+      const ref = refs(ctx)[0];
+      const email = ref ? (emailOf(accountOf(ref), ref.id) ?? (await detailOf(ref))) : null;
+      if (!ref || !email) return;
+      // The reader's "turn into an event" dialog, loaded when first used.
+      const { turnIntoEvent } = await import('./reader/turn-into');
+      await turnIntoEvent(accountOf(ref), email);
+    },
+  },
+  { id: 'mail.findFrom', label: 'mail.action.findFrom', icon: 'search', group: 'sender', when: (ctx) => oneMail(ctx) && refs(ctx).some((ref) => !!emailOf(accountOf(ref), ref.id)?.from?.[0]?.email), run: findFrom },
+  {
+    id: 'mail.refresh',
+    label: 'mail.action.refresh',
+    icon: 'refresh-cw',
+    shortcut: 'f5',
+    group: 'tools',
+    when: onList,
+    run: async () => {
+      const done = await refreshList();
+      return done ? { message: t('mail.done.refreshed') } : undefined;
+    },
+  },
   { id: 'mail.translate', label: 'mail.action.translate', icon: 'languages', group: 'tools', when: (ctx) => oneMail(ctx) && canTranslate(), run: translate },
 
   // Moving around
@@ -815,6 +975,8 @@ export const MAIL_ACTIONS: readonly ActionDef[] = [
     },
   },
   { id: 'mail.selectAll', label: 'mail.action.selectAll', icon: 'list-checks', shortcut: '* a', group: 'select', when: (ctx) => onList(ctx) && !!mailView.value?.listed.length, run: () => selectWhere(() => true) },
+  { id: 'mail.selectNext', label: 'mail.action.selectNext', icon: 'chevron-down', shortcut: 'shift+j', group: 'select', when: (ctx) => onList(ctx) && !!mailView.value?.listed.length, run: () => extendSelection(1) },
+  { id: 'mail.selectPrevious', label: 'mail.action.selectPrevious', icon: 'chevron-up', shortcut: 'shift+k', group: 'select', when: (ctx) => onList(ctx) && !!mailView.value?.listed.length, run: () => extendSelection(-1) },
   {
     id: 'mail.selectNone',
     label: 'mail.action.selectNone',

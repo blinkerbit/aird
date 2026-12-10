@@ -1,6 +1,7 @@
 // The list column: search box, toolbar or bulk bar, and the message list for
 // where Mail is (a folder, a view across accounts, a tag, a saved search or a
 // search). Opening a row puts its conversation in the reader.
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getEngine, type LiveQuery, type QuerySpec } from '@engine';
 import { createSelection, type Selection } from '@kit/list';
@@ -11,40 +12,55 @@ import { toast } from '@kit/toast';
 import { useBreakpoint } from '@kit/layout';
 import { cx } from '@kit/cx';
 import { Icon } from '@kit/icons';
-import { QueryInput } from '@query';
 import { getAction, runAction, actionContext, useActions, setSelection } from '@actions';
 import type { MessageKey } from '@contracts/ui';
-import { t, setSetting, getSetting } from '@shell';
+import { t, setSetting, useMe } from '@shell';
 import type { PlainDate } from '@lib/time';
 import { formatDate } from '@lib/time';
 import type { MailAccount } from '../data/accounts';
 import type { MailboxSet } from '../data/mailboxes';
 import { mailboxName } from '../data/mailboxes';
-import { planList, sectionSpec, type ListPlan } from '../data/list';
-import { whereOf, type Email } from '../data/types';
-import { MAIL_FIELDS } from '../query/fields';
-import { suggestMailValues } from '../query/suggest';
+import { planList, sectionSpec, type ListPlan, type Section } from '../data/list';
+import { whereOf, type Email, type EmailBodyPart } from '../data/types';
+import { downloadUrl, startDownload } from '../reader/attachments-data';
+import { PreviewDialog, previewKind, type PreviewTarget } from '../reader/preview';
+import { useListTotal } from '../reader/nav';
+import { inboxLayout, setInboxLayout, type InboxLayout } from '../state/prefs';
+import { splitKey } from '../state/context';
+import { MAX_EVERYTHING, useEverything, type Everything } from './everything';
+import { useRowExtras } from './extras';
+import { loadPeople } from './people';
+import { onRefresh, refreshAll } from './refresh';
+import { InboxTabPanel, InboxTabs } from './InboxTabs';
+import { EmptyBanner, emptiable, emptyToTrash } from './emptying';
+import { settleReturned } from './snoozed';
+import { refreshScheduledKeys, scheduledKeys } from './ScheduledPane';
+import { openSortDialog } from './settings';
+import { archivable, archiveSection, categoriesFailed, categoryFailure, effectiveSettings, SECTION_LABEL, SectionHeading, SectionsNotice } from './sections';
+import { LoadedAnnouncer, loadedText, RangeLabel } from './counts';
+import { dragRows } from './drag';
+import { MailSearch, SearchBar } from '../query/SearchBox';
 import { go, type MailRoute } from '../state/route';
 import { listSelection, mailView, refsFor, rowKey } from '../state/context';
 import { foldedGroups, listSettings, lookPrefs, setFolded, tagRefs } from '../state/prefs';
 import type { ListAction, SortChoice, Density, RowShape } from '../settings/defs';
-import { buildItems, findCode, type ListItem, type Slot } from './model';
+import { buildItems, findCode, rowSpan, type ListItem, type Slot } from './model';
 import { MailGrid, type GridHeaderItem, type GridRowItem, type GridSwipe, type MailGridProps } from './MailGrid';
 import { MailRow, rowHeight, type RowCommand, type RowEnv } from './MailRow';
 import { membersOf, threadsVersion, useVisibleThreads } from './threads';
 
 interface SlotSpec {
   readonly account: string;
-  readonly section: 'pinned' | 'unread' | 'rest' | null;
+  readonly section: Section | null;
   readonly spec: QuerySpec;
 }
 
-function slotSpecs(plan: ListPlan | null): SlotSpec[] {
+/** One query per account, or per account and section (sections side by side, accounts within each). */
+export function slotSpecs(plan: ListPlan | null): SlotSpec[] {
   if (!plan) return [];
-  return plan.parts.flatMap((part): SlotSpec[] =>
-    plan.sections.length
-      ? [...plan.sections, 'rest' as const].map((section) => ({ account: part.account, section, spec: sectionSpec(part.spec, section, plan.sections) }))
-      : [{ account: part.account, section: null, spec: part.spec }],
+  if (!plan.sections.length) return plan.parts.map((part) => ({ account: part.account, section: null, spec: part.spec }));
+  return [...plan.sections, 'rest' as const].flatMap((section) =>
+    plan.parts.map((part) => ({ account: part.account, section, spec: sectionSpec(part.spec, section, plan.sections, plan.people) })),
   );
 }
 
@@ -109,7 +125,8 @@ function emptyFor(plan: ListPlan | null, route: MailRoute): { icon: string; titl
 
 function groupLabel(key: string, date?: PlainDate): string {
   if (key === 'weekday' && date) return formatDate(date, { weekday: 'long' });
-  return t(`mail.group.${key}` as MessageKey);
+  const section = SECTION_LABEL[key];
+  return section ? t(section) : t(`mail.group.${key}` as MessageKey);
 }
 
 export interface ListPaneProps {
@@ -155,15 +172,6 @@ function copyCode(item: GridRowItem): void {
   );
 }
 
-/** Rows dragged onto a folder (or out of Aird): entity refs, and a line of text. */
-function dragRows(keys: readonly string[], event: DragEvent): void {
-  const data = event.dataTransfer;
-  if (!data) return;
-  data.setData('application/x-aird-entities+json', JSON.stringify({ refs: refsFor(keys) }));
-  data.setData('text/plain', t('mail.drag.count', { count: keys.length }));
-  data.effectAllowed = 'copyMove';
-}
-
 /** Unread conversations in the folder shown (one folder only, not a search). */
 function unreadIn(plan: ListPlan | null, sets: ReadonlyMap<string, MailboxSet>): number | undefined {
   const part = plan && !plan.searching && plan.parts.length === 1 ? plan.parts[0] : undefined;
@@ -175,11 +183,35 @@ const SORTS = ['newest', 'oldest', 'unread', 'starred', 'sender', 'subject', 'si
 const DENSITIES = ['xcompact', 'compact', 'regular', 'nopics', 'comfortable'] as const satisfies readonly Density[];
 const SHAPES = ['stacked', 'oneline', 'columns'] as const satisfies readonly RowShape[];
 
+const LAYOUTS: readonly { readonly value: InboxLayout; readonly label: MessageKey }[] = [
+  { value: 'plain', label: 'mail.layout.plain' },
+  { value: 'sections', label: 'mail.layout.sections' },
+  { value: 'tabs', label: 'mail.layout.tabs' },
+];
+
+/** View menu entries for this place: the Inbox's layout, and emptying a folder into Trash. */
+function placeEntries(plan: ListPlan | null, sets: ReadonlyMap<string, MailboxSet>): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  if (plan?.role === 'inbox' && !plan.searching) {
+    const layout = inboxLayout();
+    entries.push({
+      id: 'layout',
+      label: t('mail.layout.label'),
+      items: LAYOUTS.map((item) => ({ id: `layout-${item.value}`, label: t(item.label), checked: layout === item.value, run: () => setInboxLayout(item.value) })),
+    });
+  }
+  const folder = emptiable(plan, sets);
+  if (folder) entries.push({ kind: 'separator' }, { id: 'empty', label: t('mail.emptying.folderMenu', { folder: folder.name }), icon: 'trash', danger: true, run: () => void emptyToTrash(plan, sets) });
+  return entries;
+}
+
 /** The view options menu: conversations, grouping, preview, density, row shape and sort order. */
-function viewMenu(): MenuEntry[] {
+function viewMenu(plan: ListPlan | null = null, sets: ReadonlyMap<string, MailboxSet> = new Map()): MenuEntry[] {
   const settings = listSettings();
   const look = lookPrefs();
   const toggle = (id: string, label: MessageKey, key: string, on: boolean): MenuEntry => ({ id, label: t(label), checked: on, run: () => void setSetting(key, !on) });
+  const sorts: MenuEntry[] = SORTS.map((choice) => ({ id: `sort-${choice}`, label: t(`mail.sort.${choice}`), checked: settings.sort === choice, run: () => void setSetting('mail.sort', choice) }));
+  sorts.push({ kind: 'separator' }, { id: 'sort-custom', label: t('mail.sort.customMenu'), checked: settings.sort === 'custom', run: () => void openSortDialog() });
   return [
     toggle('conversations', 'mail.list.conversations', 'mail.conversations', settings.conversations),
     toggle('group', 'mail.list.groupByDate', 'mail.group_by_date', look.groupByDate),
@@ -197,18 +229,16 @@ function viewMenu(): MenuEntry[] {
       label: t('mail.list.rowShape'),
       items: SHAPES.map((value) => ({ id: `shape-${value}`, label: t(`mail.shape.${value}`), checked: look.shape === value, run: () => void setSetting('mail.row_shape', value) })),
     },
-    {
-      id: 'sort',
-      label: t('mail.list.sortBy'),
-      items: SORTS.map((choice) => ({ id: `sort-${choice}`, label: t(`mail.sort.${choice}`), checked: settings.sort === choice, run: () => void setSetting('mail.sort', choice) })),
-    },
+    { id: 'sort', label: t('mail.list.sortBy'), items: sorts },
+    ...placeEntries(plan, sets),
   ];
 }
 
-function rowEnv(plan: ListPlan | null, route: MailRoute, sets: ReadonlyMap<string, MailboxSet>, phone: boolean, me: ReadonlySet<string>, run: RowEnv['run']): RowEnv {
+function rowEnv(plan: ListPlan | null, route: MailRoute, sets: ReadonlyMap<string, MailboxSet>, phone: boolean, me: ReadonlySet<string>, run: RowEnv['run'], extra: Pick<RowEnv, 'myPicture' | 'scheduled' | 'openFile'> = {}): RowEnv {
   const settings = listSettings();
   const look = lookPrefs();
   return {
+    ...extra,
     conversations: settings.conversations,
     role: plan?.role ?? null,
     density: look.density,
@@ -236,24 +266,40 @@ interface BulkProps {
   readonly total: number;
   readonly selection: Selection;
   readonly phone: boolean;
+  /** "Select all N in this folder" (null where it doesn't apply). */
+  readonly everything: Everything | null;
+  readonly specs: readonly QuerySpec[];
 }
 
-/** With rows ticked: how many, "select all loaded", and the actions for them. */
-function BulkBar({ count, listed, total, selection, phone }: BulkProps) {
+/** "Select all 1,234 here": shown once every loaded row is ticked and more are listed. */
+function EverythingLink({ everything, specs, total, count }: Readonly<{ everything: Everything; specs: readonly QuerySpec[]; total: number; count: number }>) {
+  if (everything.keys) return <span class="mail-bulk-note">{t('mail.bulk.allPicked', { count: everything.keys.length.toLocaleString() })}</span>;
+  if (total <= count) return null;
+  return (
+    <Button size="xs" variant="link" busy={everything.busy} onClick={() => everything.pick(specs).catch(() => toast({ message: t('mail.bulk.selectFailed'), tone: 'error' }))}>
+      {t(total > MAX_EVERYTHING ? 'mail.bulk.selectFirst' : 'mail.bulk.selectEverything', { count: Math.min(total, MAX_EVERYTHING).toLocaleString() })}
+    </Button>
+  );
+}
+
+/** With rows ticked: how many, "select all loaded" (then all in the folder), and the actions for them. */
+function BulkBar({ count, listed, total, selection, phone, everything, specs }: BulkProps) {
   const bulk = useActions({ bulk: true, section: 'mail' });
   const room = phone ? 3 : 7;
   const allTicked = listed.length > 0 && count >= listed.length;
+  const shown = everything?.keys?.length ?? count;
   return (
     <div class="mail-bulk" role="toolbar" aria-label={t('mail.bulk.label')}>
       <IconButton icon="x" label={t('mail.bulk.clear')} onClick={() => selection.clear()} />
       <span class="mail-bulk-count" aria-live="polite">
-        {t('mail.bulk.count', { count })}
+        {t('mail.bulk.count', { count: shown })}
       </span>
       {!allTicked && total > count ? (
         <Button size="xs" variant="link" onClick={() => selection.selectAll(listed)}>
           {t('mail.bulk.selectLoaded', { count: listed.length })}
         </Button>
       ) : null}
+      {allTicked && everything ? <EverythingLink everything={everything} specs={specs} total={total} count={count} /> : null}
       <span class="mail-bulk-actions">
         {bulk.slice(0, room).map((action) => (
           <IconButton key={action.def.id} icon={action.def.icon ?? 'circle'} label={action.label} shortcut={action.keys.join(' ')} busy={action.running} onClick={() => action.run()} />
@@ -275,13 +321,16 @@ interface ListBarProps {
   readonly stale: boolean;
   readonly listed: readonly string[];
   readonly selection: Selection;
-  readonly queries: readonly LiveQuery[];
+  readonly refresh: () => Promise<void>;
   readonly phone: boolean;
   readonly onCompose: () => void;
+  /** "1–50 of 1,234". */
+  readonly range: ComponentChildren;
+  readonly menu: () => MenuEntry[];
 }
 
-/** With nothing ticked: tick all, the list's name and unread count, refresh, view options. */
-function ListBar({ title, unread, stale, listed, selection, queries, phone, onCompose }: ListBarProps) {
+/** With nothing ticked: tick all, the list's name and unread count, where in the list, refresh, view options. */
+function ListBar({ title, unread, stale, listed, selection, refresh, phone, onCompose, range, menu }: ListBarProps) {
   return (
     <div class="mail-list-bar">
       <span class="mail-list-check">
@@ -291,20 +340,14 @@ function ListBar({ title, unread, stale, listed, selection, queries, phone, onCo
         <span class="truncate">{title}</span>
         {unread ? <span class="mail-list-unread">{t('mail.list.unreadCount', { count: unread })}</span> : null}
       </h1>
+      {range}
       {stale ? (
         <span class="mail-stale" title={t('mail.list.staleHint')}>
           {t('mail.list.stale')}
         </span>
       ) : null}
-      <IconButton
-        icon="refresh-cw"
-        label={t('mail.list.refresh')}
-        onClick={async () => {
-          queries.forEach((query) => query.refresh());
-          await new Promise((resolve) => setTimeout(resolve, 400));
-        }}
-      />
-      <MenuButton icon="sliders-horizontal" label={t('mail.list.viewOptions')} entries={viewMenu()} />
+      <IconButton icon="refresh-cw" label={t('mail.list.refresh')} shortcut="F5" onClick={refresh} />
+      <MenuButton icon="sliders-horizontal" label={t('mail.list.viewOptions')} entries={menu()} />
       {phone ? <IconButton icon="square-pen" label={t('mail.compose.new')} onClick={onCompose} variant="primary" /> : null}
     </div>
   );
@@ -318,18 +361,6 @@ function SearchProblems({ plan }: Readonly<{ plan: ListPlan | null }>) {
     <div class="mail-problems" role="status">
       {t('mail.search.unsupported', { terms })}
     </div>
-  );
-}
-
-function GroupHeader({ item }: Readonly<{ item: GridHeaderItem }>) {
-  return (
-    <span class="mail-header-label">
-      <span class={cx('mail-fold', item.folded && 'mail-fold-closed')} aria-hidden="true">
-        ▾
-      </span>
-      <span>{item.label}</span>
-      {item.count === null ? null : <span class="mail-header-count">{item.count}</span>}
-    </span>
   );
 }
 
@@ -405,12 +436,12 @@ function useFirstRowsMark(shown: boolean): void {
 }
 
 /** Keep the actions' context and the screen state (what's listed, what's open) current. */
-function useListState(route: MailRoute, plan: ListPlan | null, accounts: readonly MailAccount[], selection: Selection, listed: readonly string[], openKey: string | null): void {
+function useListState(route: MailRoute, plan: ListPlan | null, accounts: readonly MailAccount[], selection: Selection, listed: readonly string[], openKey: string | null, everything: readonly string[] | null = null): void {
   const conversations = listSettings().conversations;
   const selected = selection.selected.value;
   useEffect(() => {
-    setSelection(refsFor(actionKeys(selected, openKey)));
-  }, [selected, openKey]);
+    setSelection(refsFor(everything ?? actionKeys(selected, openKey)));
+  }, [selected, openKey, everything]);
   useEffect(() => {
     listSelection.value = selection;
     return () => {
@@ -431,8 +462,9 @@ function useListState(route: MailRoute, plan: ListPlan | null, accounts: readonl
 export function ListPane({ route, accounts, sets, me, onMenu, onCompose }: Readonly<ListPaneProps>) {
   const size = useBreakpoint();
   const phone = size === 'phone';
-  const settings = listSettings();
+  const settings = effectiveSettings(listSettings());
   const look = lookPrefs();
+  const myself = useMe();
   const plan = planList(route, accounts, sets, settings);
   const specs = slotSpecs(plan);
   const queries = useLiveQueries(specs.map((slot) => slot.spec));
@@ -472,17 +504,46 @@ export function ListPane({ route, accounts, sets, me, onMenu, onCompose }: Reado
   );
 
   const loading = !plan || views.some((view) => view.status === 'loading' && !view.ids.length);
-  const failed = views.find((view) => view.status === 'error' && !view.ids.length);
+  // A section above the rest that fails leaves the rest listed; the list fails when the rest does
+  // (unless kinds of mail are what failed: then the Inbox is about to become one list again).
+  const sectionsBroken = categoryFailure(plan, specs, views);
+  const failed = sectionsBroken ? undefined : views.find((view, index) => view.status === 'error' && !view.ids.length && (specs[index]?.section ?? 'rest') === 'rest');
   const listed = useMemo(() => items.filter((item): item is GridRowItem => item.kind === 'row' || item.kind === 'member').map((item) => item.key), [items]);
   const openKey = route.email ? rowKey(route.emailAccount ?? plan?.account ?? route.account ?? '', route.email) : null;
-  useListState(route, plan, accounts, selection, listed, openKey);
+  const everything = useEverything(selection, listed);
+  useListState(route, plan, accounts, selection, listed, openKey, everything.keys);
   // A new place starts with nothing ticked.
   useEffect(() => {
     selection.clear();
     setExpanded(new Set());
   }, [route.account, route.box, route.view, route.q, route.scope]);
   useVisibleThreads(visible, settings.conversations);
+  useRowExtras(visible);
   useFirstRowsMark(!loading && listed.length > 0);
+  // Contacts give senders their photos and the Inbox its People section.
+  useEffect(() => void loadPeople(), []);
+  // Sent and Drafts mark what is waiting to be sent later.
+  const scheduledView = plan?.role === 'sent' || plan?.role === 'drafts';
+  useEffect(() => {
+    if (scheduledView) void refreshScheduledKeys(accounts);
+  }, [scheduledView, plan?.account]);
+  // Mail back from snooze stops floating at the top once it has been opened and left.
+  const lastOpen = useRef<string | null>(null);
+  useEffect(() => {
+    const before = lastOpen.current;
+    lastOpen.current = openKey;
+    if (!before || before === openKey) return;
+    const { account, id } = splitKey(before);
+    settleReturned(account, id, settings.conversations);
+  }, [openKey]);
+  // The server can't sort into kinds of mail: back to one Inbox (SectionsNotice says why).
+  useEffect(() => {
+    if (sectionsBroken) categoriesFailed.value = true;
+  }, [sectionsBroken]);
+  const refresh = () => refreshAll(queries, sets.values());
+  useEffect(() => onRefresh(refresh), [queries, sets]);
+  const [span, setSpan] = useState<{ from: number; to: number } | null>(null);
+  const [preview, setPreview] = useState<PreviewTarget | null>(null);
 
   const onRange = (first: number, last: number) => {
     const { want, keys } = rangeNeeds(items, first, last);
@@ -491,6 +552,8 @@ export function ListPane({ route, accounts, sets, me, onMenu, onCompose }: Reado
       else queries[slot]?.show(from, to + 30);
     }
     setVisible((old) => (old.join('|') === keys.join('|') ? old : keys));
+    const next = rowSpan(items, first, last);
+    setSpan((old) => (old?.from === next?.from && old?.to === next?.to ? old : next));
   };
 
   const open = (item: GridRowItem, how: 'click' | 'key' | 'double') => {
@@ -523,46 +586,84 @@ export function ListPane({ route, accounts, sets, me, onMenu, onCompose }: Reado
     return { label: t(`mail.action.${choice}`), icon: shown.icon, tone: shown.tone, run: (item) => runOn(id, [item.key]) };
   };
 
-  const env = rowEnv(plan, route, sets, phone, me, run);
+  /** An attachment chip: preview what the page can show, download the rest. */
+  const openFile = (account: string, part: EmailBodyPart) => {
+    if (!part.blobId) return;
+    const name = part.name || t('mail.list.unnamedFile');
+    const type = part.type ?? 'application/octet-stream';
+    if (previewKind(type, name, part.size ?? 0)) setPreview({ account, blobId: part.blobId, name, type, size: part.size ?? 0 });
+    else startDownload(downloadUrl(account, part.blobId, name), name);
+  };
+  const env = rowEnv(plan, route, sets, phone, me, run, { myPicture: myself?.user.avatarUrl || undefined, scheduled: scheduledView ? scheduledKeys.value : undefined, openFile });
   const count = selection.selected.value.size;
   const title = plan?.title ?? t('mail.title');
   const total = slots.reduce((sum, slot) => sum + (slot.total ?? 0), 0);
+  useListTotal(total);
   const empty = emptyFor(plan, route);
+  const unread = unreadIn(plan, sets);
   const showMenu = (item: GridRowItem, at: { x: number; y: number } | HTMLElement) => {
     const entries = contextEntries(keysFor(selection, item));
     if (at instanceof HTMLElement) menu.openFrom(at, entries, t('mail.list.rowMenu'));
     else menu.openAt(at, entries, t('mail.list.rowMenu'));
   };
+  /** Archive everything in a section of the Inbox (the heading's button and menu). */
+  const archiveAll = (item: GridHeaderItem) => {
+    const section: Section | null = item.section ?? null;
+    if (!section) return;
+    void archiveSection(
+      item.label,
+      specs.filter((slot) => slot.section === section).map((slot) => slot.spec),
+      settings.conversations,
+      (keys) => runOn('mail.archive', keys),
+    );
+  };
+  const headerMenu = (item: GridHeaderItem, at: { x: number; y: number } | HTMLElement): boolean => {
+    if (!archivable(item, plan)) return false;
+    const entries: MenuEntry[] = [
+      { id: 'archive-all', label: t('mail.sections.archiveAll'), icon: 'archive', run: () => archiveAll(item) },
+      { id: 'fold', label: t(item.folded ? 'mail.sections.unfold' : 'mail.sections.fold'), run: () => setFolded(item.key, !item.folded) },
+    ];
+    if (at instanceof HTMLElement) menu.openFrom(at, entries, item.label);
+    else menu.openAt(at, entries, item.label);
+    return true;
+  };
+  const place = `${route.account ?? ''}|${route.box ?? ''}|${route.view ?? ''}|${route.q}|${route.scope}`;
 
   return (
     <div class="mail-list-pane" data-density={look.density} data-shape={shape}>
       <div class="mail-list-head">
         {size === 'desktop' ? null : <IconButton icon="menu" label={t('mail.sidebar.open')} onClick={onMenu} />}
-        <QueryInput
-          class="mail-search"
-          label={t('mail.search.label')}
-          placeholder={t('mail.search.placeholder')}
-          value={route.q}
-          onValue={() => undefined}
-          onSubmit={(text) => go(route, { q: text.trim(), email: null, emailAccount: null })}
-          fields={MAIL_FIELDS}
-          suggest={suggestMailValues}
-          chips={false}
-          size="sm"
-        />
+        <MailSearch route={route} plan={plan} sets={sets} />
       </div>
+      <SearchBar route={route} plan={plan} />
       {count > 0 ? (
-        <BulkBar count={count} listed={listed} total={total} selection={selection} phone={phone} />
+        <BulkBar count={count} listed={listed} total={total} selection={selection} phone={phone} everything={plan?.searching ? null : everything} specs={plan?.parts.map((part) => part.spec) ?? []} />
       ) : (
-        <ListBar title={title} unread={unreadIn(plan, sets)} stale={views.some((view) => view.stale)} listed={listed} selection={selection} queries={queries} phone={phone} onCompose={onCompose} />
+        <ListBar
+          title={title}
+          unread={unread}
+          stale={views.some((view) => view.stale)}
+          listed={listed}
+          selection={selection}
+          refresh={refresh}
+          phone={phone}
+          onCompose={onCompose}
+          range={<RangeLabel span={span} total={total} />}
+          menu={() => viewMenu(plan, sets)}
+        />
       )}
+      <InboxTabs route={route} plan={plan} />
       <SearchProblems plan={plan} />
+      <SectionsNotice plan={plan} />
+      <EmptyBanner plan={plan} total={total} />
+      <LoadedAnnouncer place={place} loaded={!loading && !!plan} text={loadedText(title, total, settings.conversations, unread)} />
       {shape === 'columns' && !loading && !failed ? <ColumnsHead /> : null}
+      <InboxTabPanel route={route} plan={plan}>
       <ListBody
         failed={failed}
         loading={loading}
         height={height}
-        onRetry={() => queries.forEach((query) => query.refresh())}
+        onRetry={() => void refresh()}
         grid={{
           items,
           selection,
@@ -573,26 +674,70 @@ export function ListPane({ route, accounts, sets, me, onMenu, onCompose }: Reado
             grid.current = el;
           },
           renderRow: (item, state) => <MailRow item={item} state={state} env={env} />,
-          renderHeader: (item) => <GroupHeader item={item} />,
+          renderHeader: (item) => <SectionHeading item={item} onArchiveAll={archivable(item, plan) ? () => archiveAll(item) : undefined} />,
           onOpen: open,
           onExpand: (key, isOpen) => toggleExpand(key, isOpen),
           onFold: (key, isFolded) => setFolded(key, isFolded),
           onContextMenu: showMenu,
+          onHeaderMenu: headerMenu,
           onDragStart: (item, event) => dragRows(keysFor(selection, item), event),
           swipe: { start: swipeFor(look.swipeStart), end: swipeFor(look.swipeEnd) },
           onRange,
+          onRefresh: refresh,
           empty: <EmptyState icon={empty.icon} title={t(empty.title)} body={empty.body ? t(empty.body) : undefined} />,
         }}
       />
+      </InboxTabPanel>
       {menu.element}
+      {preview ? <PreviewDialog target={preview} onClose={() => setPreview(null)} /> : null}
     </div>
   );
 }
 
+/** The row menu, in groups: write, file away, mark, find and share, the message itself. Actions that don't apply stay out. */
+export const ROW_MENU: readonly (string | null)[] = [
+  'mail.editDraft',
+  'mail.reply',
+  'mail.replyAll',
+  'mail.forward',
+  'mail.editAsNew',
+  null,
+  'mail.restore',
+  'mail.archive',
+  'mail.delete',
+  'mail.deleteForever',
+  'mail.move',
+  'mail.copy',
+  'mail.moveToAccount',
+  'mail.copyToAccount',
+  null,
+  'mail.toggleRead',
+  'mail.toggleStar',
+  'mail.togglePin',
+  'mail.tag',
+  'mail.snooze',
+  'mail.unsnooze',
+  'mail.spam',
+  'mail.notSpam',
+  'mail.reportPhishing',
+  null,
+  'mail.openNewWindow',
+  'mail.createEvent',
+  'mail.copyLink',
+  'mail.findFrom',
+  'mail.filterLike',
+  'mail.mute',
+  'mail.blockSender',
+  null,
+  'mail.download',
+  'mail.print',
+  'mail.showOriginal',
+];
+
 /** The row menu: every Mail action that applies to these rows. */
 function contextEntries(keys: readonly string[]): MenuEntry[] {
   const ctx = { ...actionContext.value, selection: refsFor(keys) };
-  const ids = ['mail.reply', 'mail.replyAll', 'mail.forward', null, 'mail.archive', 'mail.delete', 'mail.toggleRead', 'mail.toggleStar', 'mail.togglePin', 'mail.snooze', 'mail.move', 'mail.tag', 'mail.spam', null, 'mail.mute', 'mail.blockSender', 'mail.filterLike', 'mail.openNewWindow', 'mail.download', 'mail.print'];
+  const ids = ROW_MENU;
   const entries: MenuEntry[] = [];
   for (const id of ids) {
     if (id === null) {
@@ -611,12 +756,4 @@ function contextEntries(keys: readonly string[]): MenuEntry[] {
     entries.push({ id, label: t(def.label), icon: def.icon, danger: def.danger, run: () => void runAction(def, ctx) });
   }
   return entries;
-}
-
-/** Remember what was searched (on this device) for the search box's history. */
-export function rememberSearch(text: string): void {
-  const value = text.trim();
-  if (!value) return;
-  const recent = getSetting<readonly string[]>('mail.recent_searches') ?? [];
-  void setSetting('mail.recent_searches', [value, ...recent.filter((item) => item !== value)].slice(0, 12));
 }

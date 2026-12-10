@@ -2,6 +2,7 @@
 // through the engine, so they land in the cache and every view stays in step.
 import { EngineError, getEngine } from '@engine';
 import type { DataRecord, Where } from '@engine';
+import { t } from '@shell';
 import { MEMBER_PROPS } from './props';
 import type { Email, Thread } from './types';
 import { whereOf } from './types';
@@ -26,7 +27,7 @@ export async function loadRecords<T extends DataRecord>(where: Where, ids: reado
       };
       stop = watch.state.subscribe((state) => {
         if (state.status === 'ready') finish(null);
-        else if (state.status === 'error') finish(EngineError.fromInfo(state.error ?? { code: 'internal', message: 'Load failed.' }));
+        else if (state.status === 'error') finish(EngineError.fromInfo(state.error ?? { code: 'internal', message: t('mail.list.failed') }));
       });
       if (settled) stop();
     });

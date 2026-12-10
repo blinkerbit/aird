@@ -4,7 +4,7 @@ import { t } from '@shell';
 import { andFilters, compileMailText, type JmapFilter } from '../query/jmap';
 import type { MailRoute } from '../state/route';
 import type { MailAccount } from './accounts';
-import { mailboxResolver, planList, tagResolver, type ListSettings } from './list';
+import { BILL_WORDS, CATEGORIES, inboxTabs, isCategory, mailboxResolver, MAX_PEOPLE, planList, sectionsOf, sectionSpec, tagResolver, type ListSettings } from './list';
 import type { MailboxSet } from './mailboxes';
 import { ROW_PROPS } from './props';
 import type { Mailbox } from './types';
@@ -92,15 +92,16 @@ describe('planList', () => {
       title: t('mail.role.inbox'),
       problems: [],
       searching: false,
-      sections: ['pinned', 'unread'],
+      sections: ['snoozed', 'pinned', 'unread'],
       role: 'inbox',
       account: 'a1',
+      people: [],
     });
   });
 
   it('sorts other folders newest first unless asked to sort everywhere', () => {
     const work = planList(route({ box: 'work' }), ACCOUNTS, SETS, SETTINGS);
-    expect(work).toMatchObject({ parts: [{ spec: spec('a1', { inMailbox: 'work' }, NEWEST), folder: 'work' }], byDate: true, title: 'Work', sections: [], role: null });
+    expect(work).toMatchObject({ parts: [{ spec: spec('a1', { inMailbox: 'work' }, NEWEST), folder: 'work' }], byDate: true, title: 'Work', sections: ['pinned'], role: null });
     const custom: ListSettings = { ...SETTINGS, sortEverywhere: true, sort: 'custom', sortLevels: [{ property: 'from', isAscending: true }] };
     expect(planList(route({ box: 'work' }), ACCOUNTS, SETS, custom)?.parts[0]?.spec.sort).toEqual([{ property: 'from', isAscending: true }]);
     expect(planList(route({ box: 'gone' }), ACCOUNTS, SETS, SETTINGS)).toMatchObject({ parts: [{ spec: spec('a1', { inMailbox: 'gone' }, NEWEST), folder: 'gone' }], title: t('mail.role.inbox'), role: null });
@@ -122,12 +123,13 @@ describe('planList', () => {
     expect(planList(route({ box: 'work', q }), ACCOUNTS, SETS, SETTINGS)).toEqual({
       parts: [{ account: 'a1', spec: spec('a1', andFilters({ inMailboxOtherThan: ['ju1', 'tr1'] }, search.filter), NEWEST), folder: null }],
       byDate: true,
-      title: 'Work',
+      title: t('mail.search.results'),
       problems: search.problems,
       searching: true,
-      sections: [],
+      sections: ['pinned'],
       role: null,
       account: 'a1',
+      people: [],
     });
     expect(planList(route({ box: 'work', q, scope: 'folder' }), ACCOUNTS, SETS, SETTINGS)?.parts).toEqual([
       { account: 'a1', spec: spec('a1', andFilters({ inMailbox: 'work' }, search.filter), NEWEST), folder: 'work' },
@@ -146,9 +148,10 @@ describe('planList', () => {
       title: t('mail.view.inboxes'),
       problems: [],
       searching: false,
-      sections: [],
+      sections: ['snoozed', 'pinned', 'unread'],
       role: 'inbox',
       account: 'a1',
+      people: [],
     });
     expect(planList(route({ view: 'all:inboxes' }), ACCOUNTS, new Map([['a1', A1]]), SETTINGS)).toBeNull();
     expect(planList(route({ view: 'all:inboxes' }), ACCOUNTS, new Map([['a1', A1], ['a2', boxSet('a2', [], 'loading')]]), SETTINGS)).toBeNull();
@@ -156,7 +159,7 @@ describe('planList', () => {
       parts: [{ account: 'a1', spec: spec('a1', { inMailbox: 'se1' }, NEWEST), folder: 'se1' }],
       byDate: true,
       title: t('mail.view.sent'),
-      sections: [],
+      sections: ['pinned'],
       role: 'sent',
     });
     expect(planList(route({ view: 'all:drafts' }), ACCOUNTS, SETS, SETTINGS)).toBeNull();
@@ -189,20 +192,105 @@ describe('planList', () => {
       parts: [{ spec: spec('a1', { hasKeyword: '$label_work' }, NEWEST), folder: null }],
       title: 'Work',
       role: null,
-      sections: [],
+      sections: ['pinned'],
     });
     expect(planList(route({ view: 'tag:$other' }), ACCOUNTS, SETS, SETTINGS)?.title).toBe('$other');
     expect(planList(route({ view: 'saved:s1' }), ACCOUNTS, SETS, SETTINGS)).toMatchObject({
-      parts: [{ spec: spec('a1', compiled(A1, 'from:ana').filter, NEWEST), folder: null }],
+      parts: [{ spec: spec('a1', andFilters({ inMailboxOtherThan: ['ju1', 'tr1'] }, compiled(A1, 'from:ana').filter), NEWEST), folder: null }],
       title: 'From Ana',
     });
     expect(planList(route({ view: 'tab:t1' }), ACCOUNTS, SETS, SETTINGS)).toMatchObject({
       parts: [{ spec: spec('a1', andFilters({ inMailbox: 'in1' }, compiled(A1, 'from:news').filter), NEWEST), folder: 'in1' }],
       title: 'Updates',
-      sections: [],
+      sections: ['pinned'],
     });
     expect(planList(route({ view: 'saved:gone' }), ACCOUNTS, SETS, SETTINGS)).toMatchObject({ parts: [{ folder: 'in1' }], role: 'inbox' });
     const searched = planList(route({ view: 'tag:$label_work', q: 'from:bo' }), ACCOUNTS, SETS, SETTINGS);
     expect(searched?.parts).toEqual([{ account: 'a1', spec: spec('a1', andFilters({ hasKeyword: '$label_work' }, compiled(A1, 'from:bo').filter), NEWEST), folder: null }]);
+  });
+});
+
+describe('sections', () => {
+  const PLAIN: ListSettings = { ...SETTINGS, unreadFirst: false, pinnedOnTop: false };
+
+  it('puts mail back from snooze on top of the Inbox, and pinned mail on top of every list and of search results', () => {
+    expect(sectionsOf(PLAIN, false, 'inbox')).toEqual(['snoozed']);
+    expect(sectionsOf(PLAIN, false, null)).toEqual([]);
+    expect(sectionsOf(SETTINGS, false, 'inbox')).toEqual(['snoozed', 'pinned', 'unread']);
+    expect(sectionsOf(SETTINGS, false, 'sent')).toEqual(['pinned']);
+    expect(sectionsOf(SETTINGS, true, 'inbox')).toEqual(['pinned']);
+    expect(sectionsOf(PLAIN, true, 'inbox')).toEqual([]);
+  });
+
+  it("sorts the Inbox into kinds of mail instead of Unread, People only when there are people to know", () => {
+    const sorted: ListSettings = { ...SETTINGS, inboxSections: true };
+    expect(sectionsOf(sorted, false, 'inbox')).toEqual(['snoozed', 'pinned', 'invitations', 'bills', 'newsletters']);
+    expect(sectionsOf({ ...sorted, people: ['ana@example.com'] }, false, 'inbox')).toEqual(['snoozed', 'pinned', ...CATEGORIES]);
+    expect(sectionsOf({ ...sorted, people: ['ana@example.com'] }, false, 'archive')).toEqual(['pinned']);
+    expect(CATEGORIES.every((kind) => isCategory(kind))).toBe(true);
+    expect(isCategory('pinned')).toBe(false);
+    expect(isCategory(null)).toBe(false);
+  });
+
+  it('plans the People section with at most MAX_PEOPLE addresses', () => {
+    const many = Array.from({ length: MAX_PEOPLE + 5 }, (_, index) => `p${index}@example.com`);
+    const plan = planList(route(), ACCOUNTS, SETS, { ...SETTINGS, inboxSections: true, people: many });
+    expect(plan?.sections).toContain('people');
+    expect(plan?.people).toHaveLength(MAX_PEOPLE);
+    expect(planList(route(), ACCOUNTS, SETS, { ...SETTINGS, people: many })?.people).toEqual([]);
+  });
+
+  it('narrows the query to a section, leaving out what the sections before it show', () => {
+    const base = spec('a1', { inMailbox: 'in1' }, NEWEST);
+    const sections = ['snoozed', 'pinned', 'unread'] as const;
+    expect(sectionSpec(base, 'snoozed', sections).filter).toEqual(andFilters({ inMailbox: 'in1' }, { someInThreadHaveKeyword: '$wassnoozed' }));
+    expect(sectionSpec(base, 'pinned', sections).filter).toEqual(andFilters({ inMailbox: 'in1' }, { noneInThreadHaveKeyword: '$wassnoozed' }, { someInThreadHaveKeyword: '$pinned' }));
+    expect(sectionSpec(base, 'unread', sections).filter).toEqual(
+      andFilters(
+        { inMailbox: 'in1' },
+        { noneInThreadHaveKeyword: '$wassnoozed' },
+        { noneInThreadHaveKeyword: '$pinned' },
+        { operator: 'NOT', conditions: [{ allInThreadHaveKeyword: '$seen' }] },
+      ),
+    );
+    expect(sectionSpec(base, 'rest', sections).filter).toEqual(
+      andFilters({ inMailbox: 'in1' }, { noneInThreadHaveKeyword: '$wassnoozed' }, { noneInThreadHaveKeyword: '$pinned' }, { allInThreadHaveKeyword: '$seen' }),
+    );
+    // Without conversations, each message on its own.
+    const single = { ...base, args: { collapseThreads: false } };
+    expect(sectionSpec(single, 'pinned', ['pinned']).filter).toEqual(andFilters({ inMailbox: 'in1' }, { hasKeyword: '$pinned' }));
+    expect(sectionSpec(single, 'rest', ['pinned', 'unread']).filter).toEqual(andFilters({ inMailbox: 'in1' }, { notKeyword: '$pinned' }, { hasKeyword: '$seen' }));
+  });
+
+  it('sorts kinds of mail by headers, subjects and known senders, each once', () => {
+    const base = spec('a1', { inMailbox: 'in1' }, NEWEST);
+    const sections = ['invitations', 'people', 'bills', 'newsletters'] as const;
+    const people = ['ana@example.com', 'bo@example.com'];
+    const bills = sectionSpec(base, 'bills', sections, people).filter as { conditions: JmapFilter[] };
+    // In the Inbox, not an invitation, not from someone known, and a bill.
+    expect(bills.conditions).toHaveLength(4);
+    expect(bills.conditions[0]).toEqual({ inMailbox: 'in1' });
+    expect(bills.conditions[3]).toEqual({ operator: 'OR', conditions: BILL_WORDS.map((word) => ({ subject: word })) });
+    const fromPeople = sectionSpec(base, 'people', sections, people).filter as { conditions: JmapFilter[] };
+    expect(JSON.stringify(fromPeople.conditions.at(-1))).toContain('"from":"bo@example.com"');
+    expect(JSON.stringify(fromPeople.conditions.at(-1))).toContain('List-Id');
+    const newsletters = JSON.stringify(sectionSpec(base, 'newsletters', sections, people).filter);
+    expect(newsletters).toContain('List-Unsubscribe');
+    // Updates: none of them.
+    const rest = sectionSpec(base, 'rest', sections, people).filter as { conditions: JmapFilter[] };
+    expect(rest.conditions).toHaveLength(5);
+    expect(rest.conditions.slice(1).every((condition) => (condition as { operator?: string }).operator === 'NOT')).toBe(true);
+  });
+
+  it('lists Primary as the Inbox without what the tabs show', () => {
+    const tabs: ListSettings = { ...SETTINGS, inboxTabs: true };
+    expect(inboxTabs(tabs).map((saved) => saved.id)).toEqual(['t1']);
+    expect(inboxTabs(SETTINGS)).toEqual([]);
+    expect(inboxTabs({ ...tabs, inboxSections: true })).toEqual([]);
+    expect(planList(route(), ACCOUNTS, SETS, tabs)?.parts[0]?.spec.filter).toEqual(
+      andFilters({ inMailbox: 'in1' }, { operator: 'NOT', conditions: [compiled(A1, 'from:news').filter as JmapFilter] }),
+    );
+    // Other folders are left alone.
+    expect(planList(route({ box: 'work' }), ACCOUNTS, SETS, tabs)?.parts[0]?.spec.filter).toEqual({ inMailbox: 'work' });
   });
 });

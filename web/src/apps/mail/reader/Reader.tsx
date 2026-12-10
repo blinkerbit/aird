@@ -3,8 +3,8 @@
 // fold to a line, and a long middle folds to "N more". Each message has its
 // sender details, banners (junk, forged sender, images, unsubscribe), body,
 // attachments and its own reply buttons.
-import type { Ref } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren, Ref, VNode } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { getEngine, useRecord } from '@engine';
 import { Avatar } from '@kit/avatar';
 import { Button, IconButton } from '@kit/button';
@@ -16,28 +16,38 @@ import { toast } from '@kit/toast';
 import { cx } from '@kit/cx';
 import { colorFor, toneClass } from '@kit/tokens';
 import { useBreakpoint } from '@kit/layout';
-import { getAction, runAction, actionContext } from '@actions';
+import { getAction, runAction, actionContext, shortcutLabels } from '@actions';
 import type { ActionContext, ActionDef } from '@contracts/actions';
-import type { MailUnsubscribe } from '@contracts/wire.generated';
-import { t, getSetting } from '@shell';
+import { t, getSetting, setSetting } from '@shell';
 import { DETAIL_PROPS } from '../data/props';
-import { has, KEYWORD, SYSTEM_KEYWORDS, whereOf, type Email, type EmailAddress, type Thread } from '../data/types';
+import type { Body } from '../data/bodies';
+import { has, KEYWORD, SYSTEM_KEYWORDS, whereOf, type Email, type EmailAddress, type EmailBodyPart, type Thread } from '../data/types';
 import type { MailboxSet } from '../data/mailboxes';
 import { mailboxName } from '../data/mailboxes';
 import { applyUpdates } from '../data/mutate';
 import { useWatch } from '../data/watch';
 import { go, type MailRoute } from '../state/route';
 import { mailView, refsFor, rowKey } from '../state/context';
-import { composeValue, type ComposeMode } from '../state/compose-route';
+import type { ComposeMode } from '../state/compose-route';
+import { popOutMessage } from '../state/windows';
 import { actPrefs, tagRefs } from '../state/prefs';
 import { addressLabel, fullTime, shortTime } from '../list/MailRow';
-import { MessageBody } from './MessageBody';
+import { darkTheme, MessageBody } from './MessageBody';
 import { Attachments } from './Attachments';
 import { visibleAttachments } from './attachments-data';
-import { importance, listInfo, listName, looksForged, receiptTo, authResults } from './headers';
+import { importance, listInfo, listName, looksForged, verifiedSender } from './headers';
 import { showImagesFor } from './images';
-import { printMessage, readAloud, stopReading } from './tools';
+import { printMessage, readAloud, speaking, stopReading } from './tools';
+import { canTranslate, isTranslated } from './translate';
 import { setFrameDoc } from './docs';
+import { MessageDetails } from './details';
+import { Person, useContactsFor } from './people';
+import { FirstTimeNote, OfflineBanner, PhishingBanner, ReceiptBanner, ScheduledBanner, receiptAsker, reportPhishing, unsubscribe } from './banners';
+import { PhoneBar, Position } from './nav';
+import { ReplyArea, replyTo } from './reply';
+import { ReadAloudBar } from './aloud';
+import { maskOn, ReadingMask } from './mask';
+import type { FrameLook } from './frame';
 
 export interface ReaderProps {
   readonly route: MailRoute;
@@ -54,59 +64,9 @@ function people(list: readonly EmailAddress[] | null | undefined, me: ReadonlySe
   return (list ?? []).map((address) => (me.has(address.email.toLowerCase()) ? t('mail.list.me') : addressLabel(address))).join(', ');
 }
 
+/** Reply, forward and the rest open the composer the way the settings ask (docked in the reader for replies). */
 function compose(route: MailRoute, mode: ComposeMode, account: string, emailId: string): void {
-  go(route, { compose: composeValue({ mode, account, emailId }) });
-}
-
-/** When it was sent (by the sender's clock), else when it arrived. */
-function dateLine(email: Email): string {
-  const when = email.sentAt ?? email.receivedAt;
-  return when ? fullTime(Date.parse(when)) : '';
-}
-
-function DetailsTable({ email, me }: Readonly<{ email: Email; me: ReadonlySet<string> }>) {
-  const auth = authResults(email);
-  const rows: [string, string][] = [
-    [t('mail.details.from'), (email.from ?? []).map((a) => `${addressLabel(a)} <${a.email}>`).join(', ')],
-    [t('mail.details.replyTo'), (email.replyTo ?? []).map((a) => a.email).join(', ')],
-    [t('mail.details.to'), people(email.to, me)],
-    [t('mail.details.cc'), people(email.cc, me)],
-    [t('mail.details.bcc'), people(email.bcc, me)],
-    [t('mail.details.date'), dateLine(email)],
-    [t('mail.details.subject'), email.subject ?? ''],
-    [t('mail.details.security'), [auth.spf && `SPF ${auth.spf}`, auth.dkim && `DKIM ${auth.dkim}`, auth.dmarc && `DMARC ${auth.dmarc}`].filter(Boolean).join(' · ')],
-  ];
-  return (
-    <dl class="mail-details">
-      {rows
-        .filter(([, value]) => value)
-        .map(([label, value]) => (
-          <div key={label} class="mail-details-row">
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-    </dl>
-  );
-}
-
-async function unsubscribe(account: string, email: Email): Promise<void> {
-  const answer = await getEngine().http.post<MailUnsubscribe>('/api/mail/unsubscribe', { accountId: account, emailId: email.id });
-  if (answer.done) {
-    toast({ message: t('mail.unsubscribe.done'), tone: 'success' });
-    return;
-  }
-  if (answer.mailto) {
-    const view = mailView.peek();
-    if (view) go(view.route, { compose: composeValue({ mode: 'mailto', account: null, emailId: null, mailto: answer.mailto }) });
-    return;
-  }
-  if (answer.url) {
-    globalThis.open(answer.url, '_blank', 'noopener,noreferrer');
-    toast({ message: t('mail.unsubscribe.manual'), tone: 'info' });
-    return;
-  }
-  toast({ message: t('mail.unsubscribe.failed', { reason: answer.reason }), tone: 'error' });
+  replyTo(route, mode, account, emailId);
 }
 
 interface CardProps {
@@ -122,16 +82,56 @@ interface CardProps {
 
 type RunAction = (id: string) => void;
 
+/** How one message is shown, over the settings: light or dark (null: as set), reader view. */
+interface CardLook {
+  readonly dark: boolean | null;
+  readonly readerView: boolean;
+}
+
 interface MenuState {
   readonly plain: boolean;
   readonly setPlain: (on: boolean) => void;
   readonly frameDoc: { readonly current: Document | null };
+  readonly look: CardLook;
+  readonly setLook: (look: CardLook) => void;
+  /** Inline pictures the body shows (left out of the printed attachment list). */
+  readonly shown: ReadonlySet<string> | null;
+  readonly set: MailboxSet | undefined;
+}
+
+/** Light or dark for this message, when the app is dark (the per-message toggle). */
+function darkEntry(view: MenuState): MenuEntry[] {
+  if (!darkTheme()) return [];
+  const dark = view.look.dark ?? getSetting<boolean>('mail.reader_dark') === true;
+  return [{ id: 'dark', label: dark ? t('mail.reader.showLight') : t('mail.reader.showDark'), icon: dark ? 'sun' : 'moon', run: () => view.setLook({ ...view.look, dark: !dark }) }];
+}
+
+/** Translate, or say why not: the browser has no built-in translator. */
+function translateEntry(view: MenuState, run: RunAction): MenuEntry {
+  const supported = canTranslate();
+  const translated = !!view.frameDoc.current && isTranslated(view.frameDoc.current);
+  return {
+    id: 'translate',
+    label: translated ? t('mail.translate.showOriginal') : t('mail.action.translate'),
+    icon: 'languages',
+    disabled: !supported,
+    ...(supported ? {} : { hint: t('mail.translate.unsupported') }),
+    run: () => run('mail.translate'),
+  };
+}
+
+/** Turn the message into a calendar event (its dialog loads when asked for). */
+async function turnInto(account: string, email: Email): Promise<void> {
+  const { turnIntoEvent } = await import('./turn-into');
+  await turnIntoEvent(account, email);
 }
 
 /** The message's own menu: the ways to reply, how to view it, and the rarer actions. */
 function cardMenu(route: MailRoute, account: string, email: Email, view: MenuState, run: RunAction): MenuEntry[] {
   const from = email.from?.[0];
   const reply = (mode: ComposeMode) => () => compose(route, mode, account, email.id);
+  const key = rowKey(account, email.id);
+  const reading = speaking.value?.key === key;
   return [
     { id: 'reply', label: t('mail.action.reply'), icon: 'reply', run: reply('reply') },
     { id: 'replyAll', label: t('mail.action.replyAll'), icon: 'reply-all', run: reply('replyAll') },
@@ -149,12 +149,18 @@ function cardMenu(route: MailRoute, account: string, email: Email, view: MenuSta
       },
     },
     { id: 'plain', label: view.plain ? t('mail.reader.showFormatted') : t('mail.reader.showPlain'), icon: 'type', run: () => view.setPlain(!view.plain) },
-    { id: 'print', label: t('mail.action.print'), icon: 'printer', run: () => printMessage(account, email, view.frameDoc.current) },
-    { id: 'aloud', label: t('mail.action.readAloud'), icon: 'volume-2', run: () => readAloud(view.frameDoc.current, email) },
-    { id: 'translate', label: t('mail.action.translate'), icon: 'languages', run: () => run('mail.translate') },
+    { id: 'readerView', label: t('mail.reader.readerView'), icon: 'book-open-text', checked: view.look.readerView, run: () => view.setLook({ ...view.look, readerView: !view.look.readerView }) },
+    ...darkEntry(view),
+    { id: 'mask', label: t('mail.reader.readingMask'), icon: 'scan-line', checked: getSetting<boolean>('mail.reading_mask') === true, run: () => setSetting('mail.reading_mask', getSetting<boolean>('mail.reading_mask') !== true) },
+    ...(route.solo ? [] : [{ id: 'window', label: t('mail.action.openNewWindow'), icon: 'external-link', run: () => popOutMessage(account, email.id) }]),
+    { id: 'print', label: t('mail.action.print'), icon: 'printer', shortcut: shortcutLabels(getAction('mail.print')?.shortcut).join(' '), run: () => printMessage(account, email, view.frameDoc.current, view.shown) },
+    { id: 'aloud', label: reading ? t('mail.aloud.stop') : t('mail.action.readAloud'), icon: reading ? 'square-stop' : 'volume-2', run: () => readAloud(view.frameDoc.current, email, key) },
+    translateEntry(view, run),
+    { id: 'event', label: t('mail.turnInto.menu'), icon: 'calendar-plus', run: () => turnInto(account, email) },
     { id: 'original', label: t('mail.action.showOriginal'), icon: 'file-code', run: () => run('mail.showOriginal') },
     { id: 'eml', label: t('mail.action.download'), icon: 'download', run: () => run('mail.download') },
     { kind: 'separator' },
+    { id: 'phishing', label: t('mail.phishing.report'), icon: 'shield-alert', danger: true, disabled: has(email.keywords, KEYWORD.phishing), run: () => reportPhishing(account, email, view.set) },
     { id: 'filter', label: t('mail.action.filterLike'), icon: 'filter', run: () => run('mail.filterLike') },
     { id: 'block', label: t('mail.action.blockSender', { sender: addressLabel(from) }), icon: 'ban', danger: true, run: () => run('mail.blockSender') },
     { id: 'delete', label: t('mail.action.deleteMessage'), icon: 'trash', danger: true, run: () => run('mail.deleteMessage') },
@@ -195,20 +201,69 @@ interface WhoProps {
   readonly me: ReadonlySet<string>;
   readonly details: boolean;
   readonly onDetails: () => void;
+  readonly set: MailboxSet | undefined;
 }
 
-/** Sender, their address, Unsubscribe, who else it went to (opens the details) and the mailing list. */
-function CardWho({ account, email, me, details, onDetails }: WhoProps) {
+const domainOf = (address: string | undefined) => (address ?? '').split('@').pop()?.toLowerCase() ?? '';
+
+/** Badges by the sender: from outside the organisation, verified by the mail server (or not), and importance. */
+function SenderBadges({ email, me }: Readonly<{ email: Email; me: ReadonlySet<string> }>) {
+  const from = email.from?.[0]?.email;
+  const own = new Set([...me].map(domainOf));
+  const external = !!from && own.size > 0 && !own.has(domainOf(from));
+  const verified = verifiedSender(email);
+  const forged = !verified && looksForged(email);
+  const level = importance(email);
+  return (
+    <span class="mail-card-badges">
+      {external ? (
+        <Tooltip label={t('mail.badge.externalHint', { domain: domainOf(from) })}>
+          <span class="mail-badge" data-tone="info" tabIndex={0}>
+            {t('mail.badge.external')}
+          </span>
+        </Tooltip>
+      ) : null}
+      {verified ? (
+        <Tooltip label={t('mail.badge.verifiedHint', { domain: domainOf(from) })}>
+          <span class="mail-badge" data-tone="success" tabIndex={0}>
+            <Icon name="badge-check" size={12} /> {t('mail.badge.verified')}
+          </span>
+        </Tooltip>
+      ) : null}
+      {forged ? (
+        <span class="mail-badge" data-tone="error">
+          <Icon name="triangle-alert" size={12} /> {t('mail.badge.unverified')}
+        </span>
+      ) : null}
+      {level ? (
+        <span class="mail-badge" data-tone={level === 'high' ? 'warning' : 'neutral'}>
+          {level === 'high' ? <Icon name="alert-circle" size={12} /> : null} {level === 'high' ? t('mail.state.highPriority') : t('mail.badge.lowImportance')}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Sender (a name that opens their card), their address, badges, Unsubscribe, who else it went to (opens the details) and the mailing list. */
+function CardWho({ account, email, me, details, onDetails, set }: WhoProps) {
   const from = email.from?.[0];
   const name = addressLabel(from);
   const list = listInfo(email);
   const listLabel = list ? listName(list) : null;
-  const leave = () => void unsubscribe(account, email).catch(() => toast({ message: t('mail.unsubscribe.error'), tone: 'error' }));
+  const leave = () => void unsubscribe(account, email, set).catch(() => toast({ message: t('mail.unsubscribe.error'), tone: 'error' }));
+  useContactsFor([...(email.from ?? []), ...(email.replyTo ?? []), ...(email.to ?? []).slice(0, 8), ...(email.cc ?? []).slice(0, 8)]);
   return (
     <div class="mail-card-who-block">
       <div class="mail-card-line">
-        <span class="mail-card-name">{name || t('mail.list.unknownSender')}</span>
+        {from ? (
+          <Person person={from} class="mail-card-name">
+            {name || t('mail.list.unknownSender')}
+          </Person>
+        ) : (
+          <span class="mail-card-name">{t('mail.list.unknownSender')}</span>
+        )}
         {from?.email && from.email !== name ? <span class="mail-card-address">&lt;{from.email}&gt;</span> : null}
+        <SenderBadges email={email} me={me} />
         {list ? (
           <button type="button" class="mail-unsub" onClick={leave}>
             {t('mail.unsubscribe.button')}
@@ -238,7 +293,6 @@ function CardTools({ route, account, email, menu, run }: ToolsProps) {
   const starred = has(email.keywords, KEYWORD.flagged);
   return (
     <div class="mail-card-tools">
-      {importance(email) === 'high' ? <Icon name="alert-circle" size={16} label={t('mail.state.highPriority')} class="text-warning" /> : null}
       {at ? (
         <Tooltip label={fullTime(at)}>
           <time class="mail-card-time" dateTime={email.receivedAt}>
@@ -278,20 +332,24 @@ function CardTags({ email }: Readonly<{ email: Email }>) {
   );
 }
 
-/** The person asking for a read receipt, while it hasn't been answered and receipts aren't turned off. */
-function receiptAsker(email: Email): string | null {
-  const receipt = receiptTo(email);
-  if (!receipt || has(email.keywords, KEYWORD.mdnSent) || getSetting<string>('mail.receipts') === 'never') return null;
-  return addressLabel(receipt);
+interface BannerProps {
+  readonly account: string;
+  readonly email: Email;
+  readonly junk: boolean;
+  readonly phishing: boolean;
+  readonly run: RunAction;
+  readonly set: MailboxSet | undefined;
+  readonly me: ReadonlySet<string>;
 }
 
-/** Junk, a forged sender, a read-receipt request. */
-function CardBanners({ account, email, junk, run }: Readonly<{ account: string; email: Email; junk: boolean; run: RunAction }>) {
-  const asker = receiptAsker(email);
-  const ignoreReceipt = () => applyUpdates(account, new Map([[email.id, { [`keywords/${KEYWORD.mdnSent}`]: true }]]), t('mail.banner.receiptIgnored'));
+/** Phishing, junk, a forged sender, a scheduled send, being offline, a read-receipt request, a first-time sender. */
+function CardBanners({ account, email, junk, phishing, run, set, me }: Readonly<BannerProps>) {
+  const asker = receiptAsker(email, getSetting<string>('mail.receipts'));
   return (
     <>
-      {junk ? (
+      <OfflineBanner />
+      {phishing ? <PhishingBanner account={account} email={email} /> : null}
+      {junk && !phishing ? (
         <div class="mail-banner mail-banner-warning" role="status">
           <Icon name="shield-alert" size={16} />
           <span class="mail-banner-text">{t('mail.banner.junk')}</span>
@@ -306,32 +364,55 @@ function CardBanners({ account, email, junk, run }: Readonly<{ account: string; 
           <span class="mail-banner-text">{t('mail.banner.forged', { address: email.from?.[0]?.email ?? '' })}</span>
         </div>
       ) : null}
-      {asker ? (
-        <div class="mail-banner mail-banner-info" role="status">
-          <Icon name="mail-check" size={16} />
-          <span class="mail-banner-text">{t('mail.banner.receipt', { name: asker })}</span>
-          <Button size="xs" variant="ghost" onClick={ignoreReceipt}>
-            {t('mail.banner.receiptIgnore')}
-          </Button>
-        </div>
-      ) : null}
+      <ScheduledBanner account={account} email={email} set={set} />
+      {asker ? <ReceiptBanner account={account} email={email} asker={asker} /> : null}
+      {junk || phishing ? null : <FirstTimeNote account={account} email={email} me={me} />}
     </>
   );
 }
+
+/** A part of the reader loaded only when a message needs it (an invitation, travel cards). */
+function useModule<T>(load: () => Promise<T>, when: boolean): T | null {
+  const [module, setModule] = useState<T | null>(null);
+  useEffect(() => {
+    if (!when || module) return undefined;
+    let live = true;
+    void load().then((loaded) => live && setModule(loaded));
+    return () => {
+      live = false;
+    };
+  }, [when]);
+  return module;
+}
+
+/** The calendar part of a message (an invitation, an .ics file), if any. */
+const calendarPartOf = (email: Email): EmailBodyPart | undefined =>
+  (email.attachments ?? []).find((part) => !!part.blobId && (/^(?:text\/calendar|application\/ics)$/i.test(part.type ?? '') || /\.ics$/i.test(part.name ?? '')));
+
+/** The message's own look over the settings. */
+const lookOver = (look: CardLook): Partial<FrameLook> => ({ ...(look.dark === null ? {} : { dark: look.dark }), ...(look.readerView ? { readerView: true } : {}) });
 
 function MessageCard({ route, account, email, expanded, onToggle, me, set, focus }: Readonly<CardProps>) {
   const [details, setDetails] = useState(false);
   const [images, setImages] = useState(false);
   const [plain, setPlain] = useState(() => getSetting<boolean>('mail.plain_view') === true);
+  const [look, setLook] = useState<CardLook>({ dark: null, readerView: false });
   const [hover, setHover] = useState<string | null>(null);
+  const [shown, setShown] = useState<ReadonlySet<string> | null>(null);
+  const [body, setBody] = useState<Body | null>(null);
   const frameDoc = useRef<Document | null>(null);
   const card = useRef<HTMLElement>(null);
   const from = email.from?.[0];
   const junkBox = set?.byRole.get('junk')?.id;
   const junk = has(email.keywords, KEYWORD.junk) || (!!junkBox && has(email.mailboxIds, junkBox));
-  const showImages = images || showImagesFor(from?.email, junk);
-  const inlineCids = useMemo(() => new Set<string>(), [email.id]);
-  const attachments = visibleAttachments(email.attachments, inlineCids);
+  const phishing = has(email.keywords, KEYWORD.phishing);
+  const showImages = !phishing && (images || showImagesFor(from?.email, junk));
+  // Pictures the body shows aren't offered again as attachments.
+  const attachments = visibleAttachments(email.attachments, shown);
+  const calendarPart = calendarPartOf(email);
+  const invite = useModule(() => import('./invite'), expanded && !!calendarPart && !junk && !phishing);
+  // Travel and order cards only for senders the mail server vouched for.
+  const travel = useModule(() => import('./cards'), !!body && /application\/ld\+json/i.test(body.html) && verifiedSender(email) && !junk && !phishing);
 
   useEffect(() => {
     if (focus) card.current?.scrollIntoView({ block: 'nearest' });
@@ -346,27 +427,33 @@ function MessageCard({ route, account, email, expanded, onToggle, me, set, focus
 
   const name = addressLabel(from);
   return (
-    <article ref={card} class={cx('mail-card', junk && 'mail-card-junk')} aria-label={t('mail.reader.messageFrom', { name })}>
+    <article ref={card} class={cx('mail-card', (junk || phishing) && 'mail-card-junk')} aria-label={t('mail.reader.messageFrom', { name })}>
       <header class="mail-card-head">
         <button type="button" class="mail-card-avatar" onClick={onToggle} aria-expanded="true" aria-label={t('mail.reader.collapse')}>
           <Avatar person={{ name, email: from?.email }} size={36} />
         </button>
-        <CardWho account={account} email={email} me={me} details={details} onDetails={() => setDetails(!details)} />
-        <CardTools route={route} account={account} email={email} menu={cardMenu(route, account, email, { plain, setPlain, frameDoc }, run)} run={run} />
+        <CardWho account={account} email={email} me={me} details={details} onDetails={() => setDetails(!details)} set={set} />
+        <CardTools route={route} account={account} email={email} menu={cardMenu(route, account, email, { plain, setPlain, frameDoc, look, setLook, shown, set }, run)} run={run} />
       </header>
-      {details ? <DetailsTable email={email} me={me} /> : null}
+      {details ? <MessageDetails email={email} /> : null}
       <CardTags email={email} />
-      <CardBanners account={account} email={email} junk={junk} run={run} />
+      <CardBanners account={account} email={email} junk={junk} phishing={phishing} run={run} set={set} me={me} />
+      {invite && calendarPart ? <invite.InviteCard account={account} part={calendarPart} /> : null}
+      {travel && body ? <travel.TravelCards html={body.html} /> : null}
       <MessageBody
         account={account}
         emailId={email.id}
         sender={from?.email}
         title={t('mail.reader.messageFrom', { name })}
         junk={junk}
+        phishing={phishing}
         showImages={showImages}
         onShowImages={() => setImages(true)}
         plain={plain}
+        look={lookOver(look)}
         onHover={setHover}
+        onInlineShown={setShown}
+        onBody={setBody}
         onDocument={(doc) => {
           frameDoc.current = doc;
           setFrameDoc(rowKey(account, email.id), doc);
@@ -445,39 +532,32 @@ interface BarProps {
   readonly next: string | undefined;
   readonly onOpen: (key: string | undefined) => void;
   readonly onClose: () => void;
+  readonly listed: readonly string[];
+  readonly openKey: string;
 }
 
-/** Back, the message's actions, newer/older, and split/full view. */
-function ReaderBar({ route, ctx, prev, next, onOpen, onClose }: BarProps) {
+/** Back, the message's actions (with their names when asked), "3 of 120", newer/older, and split/full view. */
+function ReaderBar({ route, ctx, prev, next, onOpen, onClose, listed, openKey }: BarProps) {
   const phone = useBreakpoint() === 'phone';
   const full = route.reader === 'full';
+  const labels = !phone && getSetting<boolean>('mail.toolbar_labels') === true;
   return (
-    <div class="mail-reader-bar" role="toolbar" aria-label={t('mail.reader.toolbar')}>
+    <div class="mail-reader-bar" role="toolbar" aria-label={t('mail.reader.toolbar')} data-labels={labels ? '' : undefined}>
       <IconButton icon={phone ? 'arrow-left' : 'x'} label={t('mail.reader.back')} shortcut="U" onClick={onClose} />
-      {toolbarFor(ctx).map((def) => (
-        <IconButton key={def.id} icon={def.icon ?? 'circle'} label={t(def.label)} onClick={() => void runAction(def, ctx)} />
-      ))}
+      {toolbarFor(ctx).map((def) =>
+        labels ? (
+          <Button key={def.id} size="sm" variant="ghost" icon={def.icon ?? 'circle'} onClick={() => void runAction(def, ctx)}>
+            {t(def.label)}
+          </Button>
+        ) : (
+          <IconButton key={def.id} icon={def.icon ?? 'circle'} label={t(def.label)} onClick={() => void runAction(def, ctx)} />
+        ),
+      )}
       <span class="flex-1" />
+      <Position listed={listed} rowKey={openKey} />
       <IconButton icon="chevron-up" label={t('mail.reader.newer')} shortcut="K" disabled={!prev} onClick={() => onOpen(prev)} />
       <IconButton icon="chevron-down" label={t('mail.reader.older')} shortcut="J" disabled={!next} onClick={() => onOpen(next)} />
       {phone ? null : <IconButton icon={full ? 'minimize-2' : 'maximize-2'} label={full ? t('mail.reader.split') : t('mail.reader.full')} onClick={() => go(route, { reader: full ? null : 'full' })} />}
-    </div>
-  );
-}
-
-/** Reply, Reply all and Forward under the conversation (to its newest message). */
-function ReplyBar({ route, account, emailId }: Readonly<{ route: MailRoute; account: string; emailId: string }>) {
-  return (
-    <div class="mail-reader-reply">
-      <Button variant="secondary" icon="reply" onClick={() => compose(route, 'reply', account, emailId)}>
-        {t('mail.action.reply')}
-      </Button>
-      <Button variant="secondary" icon="reply-all" onClick={() => compose(route, 'replyAll', account, emailId)}>
-        {t('mail.action.replyAll')}
-      </Button>
-      <Button variant="secondary" icon="forward" onClick={() => compose(route, 'forward', account, emailId)}>
-        {t('mail.action.forward')}
-      </Button>
     </div>
   );
 }
@@ -582,6 +662,7 @@ export function Reader({ route, account, emailId, sets, me, onClose }: Readonly<
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [middleOpen, setMiddleOpen] = useState(false);
   const opened = useRef<string | null>(null);
+  const phone = useBreakpoint() === 'phone';
 
   useEffect(() => {
     const conversation = `${account}\n${email?.threadId ?? emailId}`;
@@ -598,35 +679,66 @@ export function Reader({ route, account, emailId, sets, me, onClose }: Readonly<
   if (email === null) return <EmptyState icon="mail-x" title={t('mail.reader.gone')} body={t('mail.reader.goneHint')} action={<Button onClick={onClose}>{t('mail.reader.back')}</Button>} />;
   if (!email) return <div class="mail-reader"><Skeleton lines={8} avatar /></div>;
 
-  const { prev, next } = neighbours(viewing?.listed ?? [], rowKey(account, emailId));
-  const ctx = { ...actionContext.value, selection: refsFor([rowKey(account, emailId)]) };
+  const openKey = rowKey(account, emailId);
+  const listed = viewing?.listed ?? [];
+  const { prev, next } = neighbours(listed, openKey);
+  const ctx = { ...actionContext.value, selection: refsFor([openKey]) };
   const someJunk = !!junkBox && members.length > 1 && members.some((item) => has(item.mailboxIds, junkBox));
+  const newest = members.at(-1) ?? email;
+  const open = (key: string | undefined) => openRow(route, key, viewing?.account ?? account);
+  const bar = <ReaderBar route={route} ctx={ctx} prev={prev} next={next} onOpen={open} onClose={onClose} listed={listed} openKey={openKey} />;
+  const phoneBar = phone ? <PhoneBar prev={prev} next={next} onOpen={open} onReply={(mode) => compose(route, mode, account, newest.id)} /> : null;
 
   return (
-    <div class="mail-reader" data-full={route.reader === 'full' ? '' : undefined}>
-      <ReaderBar route={route} ctx={ctx} prev={prev} next={next} onOpen={(key) => openRow(route, key, viewing?.account ?? account)} onClose={onClose} />
-      <div class="mail-reader-scroll">
-        <ReaderHead email={email} set={set} count={members.length} />
-        {someJunk ? <p class="mail-reader-note">{t('mail.reader.someJunk')}</p> : null}
-        <ConversationCards
-          route={route}
-          account={account}
-          emailId={emailId}
-          members={members}
-          expanded={expanded}
-          onToggle={(id) => setExpanded((old) => toggled(old, id))}
-          middle={foldedMiddle(members, expanded, middleOpen)}
-          onOpenMiddle={() => setMiddleOpen(true)}
-          me={me}
-          set={set}
-        />
-        {deleted.length > 0 && !showHidden ? (
-          <button type="button" class="mail-more-pill" onClick={() => setShowHidden(true)}>
-            {t('mail.reader.deletedHidden', { count: deleted.length })}
-          </button>
-        ) : null}
-        <ReplyBar route={route} account={account} emailId={members.at(-1)?.id ?? emailId} />
-      </div>
+    <ReaderLayout route={route} bar={bar} phoneBar={phoneBar}>
+      <ReaderHead email={email} set={set} count={members.length} />
+      {someJunk ? <p class="mail-reader-note">{t('mail.reader.someJunk')}</p> : null}
+      <ConversationCards
+        route={route}
+        account={account}
+        emailId={emailId}
+        members={members}
+        expanded={expanded}
+        onToggle={(id) => setExpanded((old) => toggled(old, id))}
+        middle={foldedMiddle(members, expanded, middleOpen)}
+        onOpenMiddle={() => setMiddleOpen(true)}
+        me={me}
+        set={set}
+      />
+      {deleted.length > 0 && !showHidden ? (
+        <button type="button" class="mail-more-pill" onClick={() => setShowHidden(true)}>
+          {t('mail.reader.deletedHidden', { count: deleted.length })}
+        </button>
+      ) : null}
+      <ReplyArea route={route} account={account} emailId={newest.id} name={addressLabel(newest.from?.[0])} sets={sets} />
+    </ReaderLayout>
+  );
+}
+
+interface LayoutProps {
+  readonly route: MailRoute;
+  readonly bar: VNode;
+  /** The bar along the bottom on phones (null elsewhere). */
+  readonly phoneBar: VNode | null;
+  readonly children: ComponentChildren;
+}
+
+/**
+ * The reader around the messages: the toolbar (at the top, or the bottom on
+ * tablets and desktops when asked), the read-aloud bar, the reading mask, a
+ * comfortable column when asked, and the phone bar.
+ */
+function ReaderLayout({ route, bar, phoneBar, children }: LayoutProps) {
+  const bottom = !phoneBar && getSetting<string>('mail.toolbar_position') === 'bottom';
+  const column = getSetting<string>('mail.reader_column') === 'comfortable' ? 'comfortable' : undefined;
+  return (
+    <div class="mail-reader" data-full={route.reader === 'full' ? '' : undefined} data-column={column} data-toolbar={bottom ? 'bottom' : undefined}>
+      {bottom ? null : bar}
+      <ReadAloudBar />
+      {maskOn() ? <ReadingMask /> : null}
+      <div class="mail-reader-scroll">{children}</div>
+      {bottom ? bar : null}
+      {phoneBar}
     </div>
   );
 }

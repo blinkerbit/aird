@@ -5,7 +5,7 @@
 import type { QueryCompiler, QueryNode } from '@contracts/query';
 import { addDays, localTimeZone, toInstant, todayIn } from '@lib/time';
 import type { PlainDate } from '@lib/time';
-import { ageStart, parseAge, parseQuery, parseQueryDate, parseSize } from '@query';
+import { ageStart, parseAge, parseQuery, parseQueryDate, parseSize, termsOf } from '@query';
 import { KEYWORD } from '../data/types';
 import { MAIL_FIELD_NAMES } from './fields';
 
@@ -19,8 +19,29 @@ export interface MailQueryContext {
   readonly mailbox: (name: string) => string | null;
   /** The keyword for a tag name (tags are keywords on mail). */
   readonly tag: (name: string) => string;
+  /** Every tag's keyword, for has:notags (mail with none of them). */
+  readonly tagKeywords?: readonly string[];
   readonly timeZone?: string;
   readonly today?: PlainDate;
+}
+
+/** has: values meaning "none of my tags" (Gmail's spelling included). */
+const NO_TAGS = new Set(['notags', 'notag', 'nouserlabels', 'nolabels']);
+
+/**
+ * The search names a folder (in:work, in:trash, in:anywhere) outside a "not":
+ * then it decides where to look, and the usual "not in Junk or Trash" scope
+ * steps aside (in:trash finds mail in Trash). A folder that isn't there
+ * (a problem when compiled) decides nothing.
+ */
+export function mentionsFolder(node: QueryNode | null, problems: readonly CompileProblem[] = []): boolean {
+  if (problems.some((problem) => problem.reason === 'unknownFolder')) return false;
+  return termsOf(node).some(({ term, negated }) => term.field === 'in' && !negated);
+}
+
+/** mentionsFolder() for typed text. */
+export function namesFolder(text: string): boolean {
+  return mentionsFolder(parseQuery(text, { fields: MAIL_FIELD_NAMES }).node);
 }
 
 export type ProblemReason = 'unknownFolder' | 'badDate' | 'badSize' | 'badValue' | 'unsupported';
@@ -138,6 +159,16 @@ class Compiler {
     return { header: at < 0 ? [name] : [name, term.value.slice(at + 1)] };
   }
 
+  #has(term: Term): JmapFilter | null {
+    const value = term.value.toLowerCase();
+    if (value.startsWith('attach')) return { hasAttachment: true };
+    if (!NO_TAGS.has(value)) return this.#problem(term, 'badValue');
+    const keywords = this.ctx.tagKeywords ?? [];
+    if (!keywords.length) return null;
+    const any: JmapFilter = keywords.length === 1 ? { hasKeyword: keywords[0] } : { operator: 'OR', conditions: keywords.map((keyword) => ({ hasKeyword: keyword })) };
+    return { operator: 'NOT', conditions: [any] };
+  }
+
   #in(term: Term): JmapFilter | null {
     const value = term.value.toLowerCase();
     if (value === 'anywhere' || value === 'all') return null;
@@ -159,7 +190,7 @@ class Compiler {
       case 'is':
         return this.#is(term);
       case 'has':
-        return term.value.toLowerCase().startsWith('attach') ? { hasAttachment: true } : this.#problem(term, 'badValue');
+        return this.#has(term);
       case 'in':
         return this.#in(term);
       case 'tag':
