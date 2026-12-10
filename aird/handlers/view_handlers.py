@@ -217,6 +217,36 @@ def _raw_mode_allows_same_origin_frame(mime_type: str, abspath: str) -> bool:
     return browser_media_kind(os.path.basename(abspath)) is not None
 
 
+#: Types a browser runs as a page of this site when opened directly (scripts,
+#: forms, links): HTML, XHTML, SVG and any other XML, and saved web pages.
+_RAW_PAGE_TYPES = frozenset(
+    {
+        "text/html",
+        "application/xhtml+xml",
+        "application/xml",
+        "text/xml",
+        "text/xsl",
+        "message/rfc822",
+        "multipart/related",
+    }
+)
+
+
+def _raw_mode_sandbox(mime_type: str) -> str | None:
+    """The Content-Security-Policy for a raw file a browser would run as a page, else None.
+
+    Someone else may have uploaded the file, so it opens in a sandbox: no
+    script, an origin of its own (no cookies, no API calls), nothing fetched;
+    inline styles and data: pictures still show. It is chat's ``_FILE_CSP``
+    plus those two. SVG stays embeddable in our own pages, like other images.
+    """
+    kind = mime_type.split(";", 1)[0].strip().lower()
+    if kind not in _RAW_PAGE_TYPES and not kind.endswith("+xml"):
+        return None
+    ancestors = "'self'" if kind == "image/svg+xml" else "'none'"
+    return f"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox; frame-ancestors {ancestors}"
+
+
 async def _serve_raw_mode(handler, abspath):
     """Serve raw file content (inline) for client-side consumption."""
     try:
@@ -238,6 +268,9 @@ async def _serve_raw_mode(handler, abspath):
             logging.debug("mimetypes.guess_type failed for raw serve", exc_info=True)
         handler.set_header("Content-Type", mime_type)
         handler.set_header("Content-Disposition", "inline")
+        sandbox = _raw_mode_sandbox(mime_type)
+        if sandbox:
+            handler.set_header("Content-Security-Policy", sandbox)
         if _raw_mode_allows_same_origin_frame(mime_type, abspath):
             # Default DENY would block the web app's own <iframe>/<embed> previews.
             handler.set_header("X-Frame-Options", "SAMEORIGIN")
