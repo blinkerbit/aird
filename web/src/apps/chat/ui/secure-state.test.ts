@@ -84,6 +84,16 @@ describe('starting an Enhanced Secure Chat', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('stops waiting when the start throws, and passes the error on', async () => {
+    fake.start.mockRejectedValueOnce(new Error('keys not ready'));
+    await expect(startSecure('hal')).rejects.toThrow('keys not ready');
+    expect(toasts.value).toEqual([]);
+    serverNames('r7', 'hal');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('opens it from the dock on another page too', async () => {
     globalThis.history.replaceState(null, '', '/files/');
     await startSecure('fay');
