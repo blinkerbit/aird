@@ -111,13 +111,15 @@ def _zone(name: str) -> tzinfo | None:
         return None
 
 
+def known_zone(name: Any) -> tzinfo | None:
+    """The zone called *name*, or None for no name or one zoneinfo does not know."""
+    return _zone(name.strip()) if isinstance(name, str) and name.strip() else None
+
+
 def resolve_zone(name: Any, fallback: tzinfo) -> tzinfo:
     """The zone called *name*, or *fallback* for floating times and names zoneinfo does not know."""
-    if isinstance(name, str) and name.strip():
-        found = _zone(name.strip())
-        if found is not None:
-            return found
-    return fallback
+    found = known_zone(name)
+    return fallback if found is None else found
 
 
 def to_utc(local: datetime, zone: tzinfo) -> datetime:

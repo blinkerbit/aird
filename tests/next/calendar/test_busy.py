@@ -106,6 +106,9 @@ def test_floating_and_all_day_events_use_the_zone_given():
     ]
     found = busy_from(events, DAY, DAY + timedelta(days=2), zone="Asia/Kolkata")
     assert spans(found) == [(at(3, 30), at(4, 30), False), (at(18, 30), at(18, 30, day=11), False)]
+    in_new_york = [dict(event, calendarIds={"x": True}) for event in events]  # a calendar with its own zone wins
+    found = busy_from(in_new_york, DAY, DAY + timedelta(days=3), zone="Asia/Kolkata", zones={"x": "America/New_York"})
+    assert spans(found) == [(at(14), at(15), False), (at(5, day=11), at(5, day=12), False)]
 
 
 def test_busy_times_are_clipped_to_the_range():
@@ -231,13 +234,18 @@ def test_the_persons_addresses_come_from_their_identities(fake, clock):
     assert [b.start.hour for b in found] == [4, 8]
 
 
-def test_floating_events_fall_back_to_the_default_calendars_zone(fake, clock):
+def test_floating_events_use_their_calendars_zone_then_the_one_given(fake, clock):
     fake.calendars["b"]["timeZone"] = "Asia/Kolkata"
-    fake.add_event("f", uid="f", start="2026-12-10T12:00:00", duration="PT1H")
-    found = BusyReader(jmap_for(fake)).busy_times("ana", DAY, DAY + timedelta(days=1))
-    assert (at(6, 30), at(7, 30), False) in spans(found)
-    found = BusyReader(jmap_for(fake)).busy_times("ana", DAY, DAY + timedelta(days=1), zone="Europe/London")
-    assert (at(12), at(13), False) in spans(found)
+    fake.calendars["a"] = {**fake.calendars["b"], "id": "a", "isDefault": False, "timeZone": None}
+    fake.calendars["n"] = {**fake.calendars["b"], "id": "n", "isDefault": False, "timeZone": "Not/AZone"}
+    fake.add_event("f", uid="f", start="2026-12-10T12:00:00", duration="PT1H")  # in b
+    fake.add_event("g", uid="g", start="2026-12-10T15:00:00", duration="PT1H", calendarIds={"a": True})
+    fake.add_event("h", uid="h", start="2026-12-10T18:00:00", duration="PT1H", calendarIds={"n": True})
+    reader = BusyReader(jmap_for(fake))
+    found = set(spans(reader.busy_times("ana", DAY, DAY + timedelta(days=1))))
+    assert {(at(6, 30), at(7, 30), False), (at(9, 30), at(10, 30), False), (at(12, 30), at(13, 30), False)} <= found
+    found = set(spans(reader.busy_times("ana", DAY, DAY + timedelta(days=1), zone="Europe/London")))
+    assert {(at(6, 30), at(7, 30), False), (at(15), at(16), False), (at(18), at(19), False)} <= found  # f keeps b's zone
 
 
 def test_failures(fake, clock):

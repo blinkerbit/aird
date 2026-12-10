@@ -79,7 +79,8 @@ Hosts get live notifications `booking.new`, `booking.rescheduled` and
   emails itself.
 * Free/busy is `aird.next.calendar.busy.busy_times`: the host's own events, read
   as the host and expanded by Aird. Floating and all-day events (a day off) are
-  placed in the page's time zone, declined meetings and cancelled or free
+  placed in their calendar's time zone, or the page's when the calendar has
+  none (Stalwart would use UTC), declined meetings and cancelled or free
   instances leave the time open, and calendars marked `includeInAvailability:
   "none"` (ICS feeds) never block a slot. Slot listings may use a copy up to 15
   seconds old; the check before holding a time asks Stalwart for changes first,

@@ -127,9 +127,9 @@ class StalwartHostCalendar:
     """:class:`HostCalendar` on Stalwart, as the host (:class:`aird.next.calendar.jmap.PersonJmap`).
 
     Free/busy comes from the host's own events, expanded by Aird
-    (:mod:`aird.next.calendar.busy`), so a day off lands in the page's time zone
-    and declined meetings leave the time open; Stalwart's
-    ``Principal/getAvailability`` puts all-day events in UTC and counts declines.
+    (:mod:`aird.next.calendar.busy`): Stalwart's ``Principal/getAvailability``
+    puts a day off in UTC when the calendar has no time zone (Aird uses the
+    page's), ignores plural ``recurrenceRules`` and counts declined meetings.
     """
 
     def __init__(

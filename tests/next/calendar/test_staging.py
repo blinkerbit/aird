@@ -96,6 +96,14 @@ def test_busy_times_on_stalwart(host):
     create(jmap, session, made, uid=f"free-{run}", title="Free", start="2027-03-17T09:00:00", timeZone="Etc/UTC", duration="PT1H", freeBusyStatus="free")
     create(jmap, session, made, uid=f"maybe-{run}", title="Maybe", start="2027-03-18T09:00:00", timeZone="Etc/UTC", duration="PT1H", status="tentative")
     create(jmap, session, made, uid=f"off-{run}", title="Day off", start="2027-03-19T00:00:00", duration="P1D", showWithoutTime=True)
+    create(jmap, session, made, uid=f"plural-{run}", title="RFC 8984 rules", start="2027-03-01T07:00:00", timeZone="Etc/UTC",
+           duration="PT30M", recurrenceRules=[{"@type": "RecurrenceRule", "frequency": "weekly"}])  # fmt: skip
+    got = jmap.request(session, [("Calendar/set", {"accountId": session.account_id, "create": {"k": {
+        "name": f"Travel {run}", "timeZone": "America/New_York", "includeInAvailability": "all"}}}, "c")])  # fmt: skip
+    travel = got["Calendar/set"]["created"]["k"]["id"]
+    made["calendars"].append(travel)
+    create(jmap, session, made, uid=f"trip-{run}", title="Away", start="2027-03-24T00:00:00", duration="P1D", showWithoutTime=True,
+           calendarIds={travel: True})  # fmt: skip
     create(jmap, session, made, uid=f"declined-{run}", title="Declined", start="2027-03-22T12:00:00", timeZone="Etc/UTC", duration="PT1H",
            organizerCalendarAddress="mailto:boss@example.com",
            participants={"o": {"@type": "Participant", "calendarAddress": "mailto:boss@example.com", "roles": {"owner": True}},
@@ -105,15 +113,25 @@ def test_busy_times_on_stalwart(host):
     found = BusyReader(jmap).busy_times("host", utc(start), utc(end), zone="Asia/Kolkata")
     ours = sorted((b.start, b.end, b.uid.rsplit("-", 1)[0], b.tentative) for b in found if b.uid and b.uid.endswith(run))
     assert ours == [
+        (utc("2027-03-15T07:00:00Z"), utc("2027-03-15T07:30:00Z"), "plural", False),
         (utc("2027-03-16T04:30:00Z"), utc("2027-03-16T05:30:00Z"), "weekly", False),  # a series from 2019
         (utc("2027-03-18T09:00:00Z"), utc("2027-03-18T10:00:00Z"), "maybe", True),
-        (utc("2027-03-18T18:30:00Z"), utc("2027-03-19T18:30:00Z"), "off", False),  # the whole day, in the host's zone
+        (utc("2027-03-18T18:30:00Z"), utc("2027-03-19T18:30:00Z"), "off", False),  # the whole day, in the zone given
+        (utc("2027-03-22T07:00:00Z"), utc("2027-03-22T07:30:00Z"), "plural", False),
+        (utc("2027-03-24T04:00:00Z"), utc("2027-03-25T04:00:00Z"), "trip", False),  # in its calendar's zone
+        (utc("2027-03-29T07:00:00Z"), utc("2027-03-29T07:30:00Z"), "plural", False),
         (utc("2027-03-30T09:30:00Z"), utc("2027-03-30T10:30:00Z"), "weekly", False),  # moved; 23 March excluded
     ]
 
-    # Stalwart agrees on repeats, exclusions, moves, free and tentative. It differs on a day off (UTC
-    # midnight to midnight, without the host's zone) and lists a declined meeting as "unavailable".
-    print("Principal/getAvailability:", availability(jmap, session, start, end, run))
+    # Stalwart agrees on repeats, exclusions, moves, free, tentative and a calendar's own zone. On a
+    # calendar without a zone (the default) it puts a day off in UTC, it lists a declined meeting, and it
+    # keeps RFC 8984's plural recurrenceRules but treats that event as a single one (1 March only).
+    theirs = availability(jmap, session, start, end, run)
+    print("Principal/getAvailability:", theirs)
+    assert ("2027-03-24T04:00:00Z", "2027-03-25T04:00:00Z", "confirmed", "trip") in theirs
+    assert ("2027-03-19T00:00:00Z", "2027-03-20T00:00:00Z", "confirmed", "off") in theirs
+    assert ("2027-03-22T12:00:00Z", "2027-03-22T13:00:00Z", "unavailable", "declined") in theirs
+    assert not [row for row in theirs if row[3] == "plural"]
 
 
 def ics(run: str, version: int) -> bytes:
