@@ -8,9 +8,11 @@ import type { PlainDate } from '@lib/time';
 import { t } from '@shell';
 import { useCal } from './context';
 import { longDay, spanText, timeRange } from './format';
-import { joinLink, placeName } from './model/links';
+import { isHtmlDescription, joinLink, placeName } from './model/links';
+import { RichText } from '@kit/rich-text';
 import { byDay, isoKey } from './model/occurrences';
 import type { Occurrence } from './model/occurrences';
+import type { CalendarEvent } from './model/types';
 import { addressOf, guests } from './model/people';
 import { rulesOf } from './model/recur';
 import { describeRules } from './model/repeat';
@@ -114,7 +116,14 @@ function EventSheet({ occurrence }: Readonly<{ occurrence: Occurrence }>) {
           </ul>
         </>
       ) : null}
-      {event.description ? <p class="cal-print-notes">{event.description}</p> : null}
+      <PrintNotes event={event} />
     </>
   );
+}
+
+/** An event's description: HTML ones (from Outlook and Google invites) through RichText. */
+function PrintNotes({ event }: Readonly<{ event: CalendarEvent }>) {
+  if (!event.description) return null;
+  if (isHtmlDescription(event)) return <RichText html={event.description} class="cal-print-notes cal-rich" />;
+  return <p class="cal-print-notes">{event.description}</p>;
 }

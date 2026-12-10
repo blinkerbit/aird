@@ -93,9 +93,16 @@ function peopleOf(cal: CalendarCtx, occurrence: Occurrence | null, draft: Draft,
   return list;
 }
 
-/** Days of busy times fetched around the event: the grid's days and the suggestions' fortnight. */
+/**
+ * Busy times are asked for by the week the event is in: from a day before it
+ * to three weeks on, which covers the grid's days and the suggestions'
+ * fortnight, so moving the event within the week asks nothing new.
+ */
+const WEEK_MS = 7 * DAY_MS;
 const BUSY_BEFORE_MS = DAY_MS;
-const BUSY_AFTER_MS = 16 * DAY_MS;
+const BUSY_AFTER_MS = 3 * WEEK_MS;
+/** Asked a moment after the guests or the week change: the server answers 30 asks a minute. */
+const BUSY_WAIT_MS = 400;
 
 /**
  * Guests' busy times from Aird's calendar server while the grid is open (busy
@@ -105,16 +112,21 @@ const BUSY_AFTER_MS = 16 * DAY_MS;
 function useGuestBusy(addresses: readonly string[], around: number, open: boolean): GuestBusy {
   const [found, setFound] = useState<GuestBusy>(new Map());
   const key = addresses.join(',');
-  const day = Math.floor(around / DAY_MS) * DAY_MS;
+  const week = Math.floor(around / WEEK_MS) * WEEK_MS;
   useEffect(() => {
     if (!open || !addresses.length) return;
     const controller = new AbortController();
-    void fetchBusy(addresses, day - BUSY_BEFORE_MS, day + BUSY_AFTER_MS, controller.signal).then(
-      (busy) => setFound(busy),
-      () => setFound(new Map()),
-    );
-    return () => controller.abort();
-  }, [key, day, open]);
+    const timer = setTimeout(() => {
+      void fetchBusy(addresses, week - BUSY_BEFORE_MS, week + BUSY_AFTER_MS, controller.signal).then(
+        (busy) => setFound(busy),
+        () => setFound(new Map()),
+      );
+    }, BUSY_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [key, week, open]);
   return found;
 }
 

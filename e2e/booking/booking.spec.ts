@@ -12,10 +12,6 @@ const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
 const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
-// Until the foundation fixes it: once /sw.js controls a tab, it re-fetches page
-// loads with Sec-Fetch-Dest: empty, and the server answers new-UI-only URLs
-// with 404 (reported to the foundation). Remove serviceWorkers: 'block' then.
-test.use({ serviceWorkers: 'block' });
 
 /** Cancel what is still open on the page, then delete it (its meeting types go with it). */
 async function cleanUp(page: Page, pageId: string): Promise<void> {
@@ -33,7 +29,7 @@ async function cleanUp(page: Page, pageId: string): Promise<void> {
 
 /** As a guest who never signed in: open the link, take the first free time, book it. */
 async function bookAsGuest(browser: Browser, link: string, guest: { name: string; email: string }): Promise<void> {
-  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: tls, serviceWorkers: 'block' });
+  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: tls });
   try {
     const page = await context.newPage();
     await page.goto(link);

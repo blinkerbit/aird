@@ -5,6 +5,7 @@ import { addDays, compareDates, daysBetween, toInstant, zonedParts } from '@lib/
 import type { PlainDate, PlainTime } from '@lib/time';
 import type { CalendarInfo, Slot } from './context';
 import { newUid } from './model/edit';
+import { descriptionText, isHtmlDescription } from './model/links';
 import { addressOf, isOptional, mailto, newGuest, organizerAddress, participantKey } from './model/people';
 import { eventZone, rulesOf, rulesProps } from './model/recur';
 import { DAY_MS, durationMinutes, durationOfMinutes, endInstant, formatLocal, MINUTE_MS, parseDuration, parseLocal } from './model/time';
@@ -166,7 +167,7 @@ export function draftOf(event: CalendarEvent, calendarKey: string, displayZone: 
     calendarKey,
     location: location?.name ?? '',
     link: virtual?.uri ?? '',
-    description: event.description ?? '',
+    description: descriptionText(event),
     guests,
     rules: [...rulesOf(event)],
     useDefaultAlerts: Boolean(event.useDefaultAlerts),
@@ -360,7 +361,8 @@ type SameCheck = (before: unknown, value: unknown, draft: Draft, original: Calen
 /** Properties whose stored form differs from the editor's without the meaning changing. */
 const SAME_AS: Readonly<Partial<Record<string, SameCheck>>> = {
   calendarIds: (_before, value, _draft, original) => Boolean(original.calendarIds?.[Object.keys(value as Record<string, boolean>)[0] ?? '']),
-  description: (before, value) => (before ?? '') === value,
+  // An HTML description is edited as its text.
+  description: (_before, value, _draft, original) => descriptionText(original) === value,
   duration: (before, value, draft, original) => durationMinutes(before as string) === durationMinutes(value as string) && Boolean(original.showWithoutTime) === draft.allDay,
   start: (before, value) => typeof before === 'string' && before.slice(0, 19) === value,
   useDefaultAlerts: (before, value) => Boolean(before) === value,
@@ -379,6 +381,8 @@ export function changedProps(draft: Draft, original: CalendarEvent, ctx: BuildCo
     const before = stored[key];
     if (!SAME_AS[key]?.(before, value, draft, original) && !same(before, value)) out[key] = value;
   }
+  // An HTML description that was edited is plain text now.
+  if ('description' in out && isHtmlDescription(original)) out.descriptionContentType = 'text/plain';
   return out;
 }
 

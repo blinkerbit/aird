@@ -14,10 +14,7 @@ const baseURL = stagingBaseURL();
 const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
 // Times below are read in UTC, so the week is the same wherever the test runs.
-// Until the foundation fixes it: once /sw.js controls a tab, it re-fetches page
-// loads with Sec-Fetch-Dest: empty, and the server answers new-UI-only URLs
-// with 404 (reported to the foundation). Remove serviceWorkers: 'block' then.
-test.use({ timezoneId: 'UTC', locale: 'en-US', serviceWorkers: 'block' });
+test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 test.beforeAll(async ({ playwright }) => switchOn(playwright, ['calendar']));
 
@@ -29,6 +26,7 @@ interface EventRow {
   readonly id: string;
   readonly title?: string;
   readonly participants?: Record<string, { calendarAddress?: string; participationStatus?: string }>;
+  readonly recurrenceRule?: { readonly frequency?: string } | null;
   readonly recurrenceRules?: unknown[] | null;
   readonly recurrenceOverrides?: Record<string, { title?: string }> | null;
 }
@@ -83,7 +81,7 @@ function addDays(date: string, days: number): string {
 }
 
 async function signedIn(browser: Browser, who: Person, next: string): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: tls, timezoneId: 'UTC', locale: 'en-US', serviceWorkers: 'block' });
+  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: tls, timezoneId: 'UTC', locale: 'en-US' });
   const page = await context.newPage();
   await signIn(page, who, next);
   return { context, page };
@@ -183,9 +181,11 @@ test('ana makes a weekly event and changes one week only', async ({ browser }) =
     await expect(editor).toBeHidden();
     await expect(block(page, title)).toHaveCount(1);
 
-    // One event on the server, repeating; the next week shows it too.
+    // One event on the server, repeating by the one rule Stalwart repeats by
+    // (it keeps a recurrenceRules list but ignores it); the next week shows it too.
     const [series] = await eventsTitled(page, account, title);
-    expect(series?.recurrenceRules?.length).toBe(1);
+    expect(series?.recurrenceRule?.frequency).toBe('weekly');
+    expect(series?.recurrenceRules ?? null).toBeNull();
     await page.goto(`/calendar?view=week&date=${nextWeek}`);
     await expect(block(page, title)).toHaveCount(1);
 

@@ -4,7 +4,7 @@
 // the server has it, so the screens can say so instead of failing.
 import { signal } from '@preact/signals';
 import { getEngine, isEngineError } from '@engine';
-import type { FreeBusy } from '@contracts/wire.generated';
+import type { CalendarImportUrlRequest, CalendarImportUrlResult, CalendarSubscription, CalendarSubscriptionCreate, CalendarSubscriptionList, CalendarSubscriptionUpdate, FreeBusy } from '@contracts/wire.generated';
 import type { BusyBlock } from './model/freebusy';
 import { DAY_MS } from './model/time';
 
@@ -83,35 +83,26 @@ export async function principalsByIds(ids: readonly string[]): Promise<Principal
 
 // ---- subscriptions ----------------------------------------------------------
 
-export interface Subscription {
-  readonly id: string;
-  readonly url: string;
-  readonly name: string;
-  readonly account: string;
-  readonly calendarId: string;
-  readonly refreshMinutes: number;
-  readonly lastFetched?: string | null;
-  readonly lastError?: string | null;
-}
+export type Subscription = Readonly<CalendarSubscription>;
 
 export const subscriptions = signal<readonly Subscription[] | null>(null);
 
 export async function loadSubscriptions(): Promise<void> {
   try {
-    const reply = await call('subscriptions', () => getEngine().http.get<{ subscriptions?: Subscription[] }>('/api/calendar/subscriptions'));
+    const reply = await call('subscriptions', () => getEngine().http.get<Partial<CalendarSubscriptionList>>('/api/calendar/subscriptions'));
     subscriptions.value = reply.subscriptions ?? [];
   } catch {
     subscriptions.value = null;
   }
 }
 
-export async function subscribe(input: { url: string; name: string; refreshMinutes: number; color?: string | null }): Promise<Subscription> {
-  const made = await call('subscriptions', () => getEngine().http.post<Subscription>('/api/calendar/subscriptions', input));
+export async function subscribe(input: CalendarSubscriptionCreate): Promise<Subscription> {
+  const made = await call('subscriptions', () => getEngine().http.post<CalendarSubscription>('/api/calendar/subscriptions', input));
   void loadSubscriptions();
   return made;
 }
 
-export async function changeSubscription(id: string, patch: { name?: string; refreshMinutes?: number }): Promise<void> {
+export async function changeSubscription(id: string, patch: CalendarSubscriptionUpdate): Promise<void> {
   await call('subscriptions', () => getEngine().http.patch(`/api/calendar/subscriptions/${encodeURIComponent(id)}`, patch));
   void loadSubscriptions();
 }
@@ -141,7 +132,8 @@ export function feedUrl(text: string): string | null {
 
 /** Fetches a feed on the server into the account's blobs, for CalendarEvent/parse. */
 export async function importFromUrl(url: string, account: string): Promise<string> {
-  const reply = await call('import', () => getEngine().http.post<{ blobId: string }>('/api/calendar/import-url', { url, account }));
+  const request: CalendarImportUrlRequest = { url, account };
+  const reply = await call('import', () => getEngine().http.post<CalendarImportUrlResult>('/api/calendar/import-url', request));
   return reply.blobId;
 }
 

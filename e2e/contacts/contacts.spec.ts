@@ -10,10 +10,6 @@ const baseURL = stagingBaseURL();
 // The kit's TLS edge has a certificate from Caddy's internal CA (see staging/smoke.spec.ts).
 const tls = baseURL.startsWith('https:');
 if (tls) test.use({ ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } });
-// Until the foundation fixes it: once /sw.js controls a tab, it re-fetches page
-// loads with Sec-Fetch-Dest: empty, and the server answers new-UI-only URLs
-// with 404 (reported to the foundation). Remove serviceWorkers: 'block' then.
-test.use({ serviceWorkers: 'block' });
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:contacts'];
 

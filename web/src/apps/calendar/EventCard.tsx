@@ -12,6 +12,7 @@ import { Icon } from '@kit/icons';
 import { MenuButton } from '@kit/menu';
 import type { MenuEntry } from '@kit/menu';
 import { Popover } from '@kit/popover';
+import { RichText } from '@kit/rich-text';
 import type { Anchor } from '@kit/popover';
 import { toast } from '@kit/toast';
 import { toneClass } from '@kit/tokens';
@@ -23,7 +24,7 @@ import { alertDrafts } from './draft';
 import type { AlertDraft } from './draft';
 import { spanText, zoneCity } from './format';
 import type { AirdCopy } from './model/links';
-import { joinLink, linkify, mapLink, placeName } from './model/links';
+import { isHtmlDescription, joinLink, linkify, mapLink, placeName } from './model/links';
 import type { Occurrence } from './model/occurrences';
 import { addressOf, answerCounts, guests, iOrganize, isOptional, myStatus, newGuest, organizerAddress, participantKey } from './model/people';
 import { eventZone, isRecurring, rulesOf } from './model/recur';
@@ -111,7 +112,7 @@ function CardBody(props: Readonly<EventCardProps>) {
         </Row>
       ) : null}
       <GuestsRow occurrence={occurrence} />
-      {description ? <DescriptionRow text={description} /> : null}
+      {description ? <DescriptionRow text={description} html={isHtmlDescription(event)} /> : null}
       <AttachmentsRow occurrence={occurrence} />
       <RemindersRow occurrence={occurrence} />
       {canAnswer ? <RsvpFooter occurrence={occurrence} status={status} /> : null}
@@ -271,7 +272,15 @@ function GuestsRow({ occurrence }: Readonly<{ occurrence: Occurrence }>) {
   );
 }
 
-function DescriptionRow({ text }: Readonly<{ text: string }>) {
+/** The description row: HTML ones (from Outlook and Google invites) through the kit's RichText. */
+export function DescriptionRow({ text, html }: Readonly<{ text: string; html: boolean }>) {
+  if (html) {
+    return (
+      <Row icon="file-text" label={t('calendar.editor.description')}>
+        <RichText html={text} class="cal-card-description cal-rich" />
+      </Row>
+    );
+  }
   return (
     <Row icon="file-text" label={t('calendar.editor.description')}>
       <p class="cal-card-description">
