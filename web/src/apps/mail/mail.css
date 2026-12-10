@@ -1,0 +1,5 @@
+/* Styles for the mail section only. Prefer Tailwind/daisyUI classes and kit
+   components; use theme tokens (var(--color-…), var(--motion-…)), never raw colours. */
+.mail-screen {
+  min-height: 100%;
+}
