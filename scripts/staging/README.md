@@ -41,6 +41,12 @@ Sign in as a seeded person by opening
    - The launcher, `aird_launch.py`, refuses a checkout whose Aird ignores
      `AIRD_BIND_ADDRESS`, because it would listen on every interface. That covers
      `main` today and branches cut before aird-next `60e5053`: merge aird-next first.
+   - The launcher and the seed also refuse to start unless `AIRD_MAIL_ENV` names
+     the kit's own `mail.env`, and the seed unless `aird` comes from the checkout.
+     Without that, Aird's mail settings fall back to the server's
+     `/opt/aird-home/mail.env`: production's, with the live Stalwart admin token.
+     Aird stops that fallback in staging since aird-next `9c104a4`; the kit does
+     not rely on it.
    - It has its own HOME, data and root under the state folder.
    - Klipy and Brevo keys are blank. So is LiveKit, which makes calls answer 503,
      unless `up.sh` ran with `AIRD_STAGING_FAKE_LIVEKIT=1` (see **Calls** below).
@@ -210,7 +216,9 @@ Nothing here prints a secret. They live in files with mode 600:
   - `fakeauth.json`, `caddy.env`: the fake outpost's cookie key, and the shared secret for the edge.
   - `info.json`: no secrets.
 
-The production Stalwart's token (`/opt/aird-home/mail.env`) is never used.
+The production Stalwart's token (`/opt/aird-home/mail.env`) is never used. Only
+Aird and the seed run Aird's code, and both refuse to start without the kit's own
+`AIRD_MAIL_ENV` (see step 3 of [What `up.sh` does](#what-upsh-does)).
 
 ## No outbound mail or connections
 
@@ -367,6 +375,9 @@ Notes for the foundation session. None of these files belong to the staging kit.
 - Aird prepares the database before its workers fork (`60e5053`). The kit has
   dropped its own pre-init; two fresh starts on aird-next logged no race.
 - The JMAP client waits out Stalwart's `maxConcurrentRequests` error (`af40644`).
+- Aird's mail settings read the server's `mail.env` only in a production install
+  (`9c104a4`). The kit also refuses to start Aird or the seed without its own
+  `AIRD_MAIL_ENV`.
 
 ### Facts other sessions should know
 
