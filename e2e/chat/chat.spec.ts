@@ -1,7 +1,7 @@
 // Normal chat between two browsers in the new UI: an encrypted message each
 // way, read receipts, a reply, a reaction, an edit and typing.
 import { test } from '@playwright/test';
-import { expect, chooseChatUi, directChatId, composer, seat, send, unique, type Seat } from './helpers';
+import { expect, chooseChatUi, directChatId, composer, seat, send, unique, message, type Seat } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -31,11 +31,11 @@ test.describe('chat between two people', () => {
     await expect(composer(ana.page)).toBeVisible();
     const hello = unique('hello from ana');
     await send(ana.page, hello);
-    await expect(ben.page.getByText(hello)).toBeVisible({ timeout: 20_000 });
-    await expect(ana.page.getByText('Seen')).toBeVisible({ timeout: 15_000 });
+    await expect(message(ben.page, hello)).toBeVisible({ timeout: 20_000 });
+    await expect(message(ana.page, 'Seen', { exact: true })).toBeVisible({ timeout: 15_000 });
     const back = unique('hi ana');
     await send(ben.page, back);
-    await expect(ana.page.getByText(back)).toBeVisible({ timeout: 20_000 });
+    await expect(message(ana.page, back)).toBeVisible({ timeout: 20_000 });
   });
 
   test('reply, react, edit and typing reach the other side', async ({}, testInfo) => {
@@ -46,7 +46,7 @@ test.describe('chat between two people', () => {
     await expect(bubble).toBeVisible({ timeout: 20_000 });
     await bubble.hover();
     await bubble.getByRole('button', { name: 'Reply' }).click();
-    await expect(ben.page.getByText(question).nth(1)).toBeVisible();
+    await expect(ben.page.locator('.chat-contextbar', { hasText: 'Replying to' })).toContainText(question);
     await composer(ben.page).pressSequentially('sure');
     await expect(ana.page.getByText(/Ben.* is typing…/)).toBeVisible({ timeout: 10_000 });
     await composer(ben.page).press('Enter');
@@ -61,7 +61,7 @@ test.describe('chat between two people', () => {
     const edited = `${question} (edited)`;
     await composer(ana.page).fill(edited);
     await composer(ana.page).press('Enter');
-    await expect(ben.page.getByText(edited)).toBeVisible({ timeout: 20_000 });
+    await expect(message(ben.page, edited)).toBeVisible({ timeout: 20_000 });
     await expect(ben.page.locator('.chat-msg', { hasText: edited }).getByText('edited', { exact: true })).toBeVisible();
   });
 

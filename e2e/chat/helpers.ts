@@ -1,6 +1,6 @@
 // Shared steps for chat's end-to-end tests: switch people to the new chat,
 // give each person their own browser, find their direct chat.
-import { expect as playwrightExpect, type Browser, type BrowserContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
+import { expect as playwrightExpect, type Browser, type BrowserContext, type Locator, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 import { signIn, signInRequest, xsrfToken } from '../staging/auth';
 import { stagingBaseURL, type Person } from '../staging/kit';
 
@@ -56,6 +56,19 @@ export async function directChatId(page: Page, peer: Person): Promise<string> {
 }
 
 /** The new chat's message box. */
+/**
+ * Text inside the open thread's message log. The conversation list previews
+ * the newest message too, so a page-wide getByText finds it twice.
+ */
+export function message(page: Page, text: string | RegExp, options: { readonly exact?: boolean } = {}): Locator {
+  return page.getByRole('log', { name: 'Messages' }).getByText(text, options);
+}
+
+/** The same on the classic chat page. */
+export function classicMessage(page: Page, text: string): Locator {
+  return page.locator('#chatMessages').getByText(text);
+}
+
 export function composer(page: Page) {
   return page.getByRole('textbox', { name: /^Message / });
 }
