@@ -36,3 +36,7 @@ declare module '@legacy/chat-calls.js' {
 }
 
 declare module '@legacy/chat-secret.js';
+
+// Loaded for what they put on globalThis (AirdOneDriveFe, AirdChatKeyBackup); see key-backup.ts.
+declare module '@legacy/onedrive-fe/index.js';
+declare module '@legacy/chat-key-backup.js';

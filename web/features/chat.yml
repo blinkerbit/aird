@@ -2044,11 +2044,15 @@ items:
       - A
     status: done
     test: >-
-      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › offers OneDrive only where the page
-      has it
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › backs up to OneDrive and restores
+      from it, for people who have it; web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup ›
+      signs in to OneDrive with the dialog closed, then opens it again;
+      web/src/lib/legacy/chat/key-backup.test.ts › OneDrive key backup › loads OneDrive and the
+      backup module once, and says which folder it uses
     note: >-
-      Shown where the OneDrive code is loaded; otherwise the dialog links to the classic page. Asked
-      the foundation to load it in the shell.
+      For people with the OneDrive browser plugin the dialog loads OneDrive and backs up to the
+      saved folder; OneDrive's own sign-in runs with the dialog closed, then the dialog opens again.
+      Choosing another folder stays on Profile and the classic page.
     detail: |-
       - Saves the key to the configured OneDrive folder, by default Aird/chat-keys
         (chat-key-backup.js:142-163).
@@ -2060,9 +2064,12 @@ items:
       - A
     status: done
     test: >-
-      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › offers OneDrive only where the page
-      has it
-    note: "As for backup: OneDrive where loaded, else a link to the classic page."
+      web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup › backs up to OneDrive and restores
+      from it, for people who have it; web/src/apps/chat/ui/dialogs/misc.test.tsx › key backup ›
+      says what went wrong when the key is not in OneDrive
+    note: >-
+      Restores from the saved OneDrive folder for people with the OneDrive browser plugin. Browsing
+      OneDrive for another key file stays on the classic page.
     detail: |-
       - "Restore from mapped OneDrive folder" (shown when a folder is mapped) or "Browse OneDrive
         for key file" (templates/chat.html:36-47; chat-key-backup.js:165-254).
@@ -2098,8 +2105,9 @@ items:
     status: dropped
     test: null
     note: >-
-      Needs the OneDrive browser code, which new pages do not load yet (asked the foundation);
-      /chat?ui=old still restores.
+      New pages load OneDrive only when the key dialog opens, after this browser has its key: the
+      old module's restore reports success when OneDrive isn't signed in, which leaves a fresh
+      browser with no key (reported to the foundation). Restoring from the key dialog works.
     detail: |-
       - With no identity in the browser, the key is restored from the configured OneDrive path and
         the page reloads (chat-key-backup.js:207-219; chat-e2e.js:95-102).
@@ -4071,8 +4079,8 @@ items:
     status: dropped
     test: null
     note: >-
-      Needs OneDrive in the shell before chat-e2e starts (asked the foundation); behaviour unchanged
-      from today's other pages.
+      Needs the automatic restore before chat-e2e makes a key, which waits on the restore bug in
+      chat.keybackup.auto-restore; unchanged from today's other pages.
     detail: |-
       - chat-e2e starts on every page. In a fresh profile where key backup is not loaded, it makes
         and publishes a new identity (chat-e2e.js:83-147).

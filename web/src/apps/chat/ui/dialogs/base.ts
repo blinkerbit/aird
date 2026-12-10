@@ -22,6 +22,9 @@ export interface ChatSearchHit {
   readonly messageId: string;
 }
 
+/** What the key backup dialog asks its host to do next: sign in to OneDrive, then open it again. */
+export type KeyBackupNext = 'onedrive-sign-in' | undefined;
+
 /** How sending to one conversation went (forward, send to chat). */
 export interface Outcome {
   readonly ok: boolean;
