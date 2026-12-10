@@ -10,7 +10,7 @@ import { RowCheck, type RowState } from '@kit/list';
 import { t } from '@lib/i18n';
 import { favoriteSet } from '../data/favorites';
 import { fullDate, listDate, sizeText } from '../data/format';
-import { tagColor } from '../data/tags';
+import { shownTags } from '../data/tags';
 import type { FileEntry, Folder } from '../data/types';
 import { EntryIcon } from './EntryIcon';
 
@@ -56,29 +56,30 @@ function Marks({ entry }: Readonly<{ entry: FileEntry }>) {
 
 /** The entry's tags (its own and those on a folder above), as chips; a click filters by that tag. */
 function Tags({ entry, folder, onTag, max }: Readonly<{ entry: FileEntry; folder: Folder | null; onTag: (tag: string) => void; max: number }>) {
-  if (!entry.tags.length) return null;
-  const tags = [...entry.tags].sort((a, b) => a.localeCompare(b));
+  const tags = shownTags(entry, folder).toSorted((a, b) => a.name.localeCompare(b.name));
+  if (!tags.length) return null;
   const shown = tags.slice(0, max);
   const more = tags.length - shown.length;
+  const names = tags.map((tag) => tag.name);
   return (
     <span class="files-tags">
-      <span class="sr-only">{t('files.row.tags', { tags: tags.join(', ') })}</span>
+      <span class="sr-only">{t('files.row.tags', { tags: names.join(', ') })}</span>
       {shown.map((tag) => (
         <span
-          key={tag}
+          key={tag.name}
           class="files-tag"
           aria-hidden="true"
-          title={t('files.row.filterByTag', { tag })}
+          title={t('files.row.filterByTag', { tag: tag.name })}
           onClick={(event) => {
             stop(event);
-            onTag(tag);
+            onTag(tag.name);
           }}
         >
-          <Chip label={tag} color={tagColor(folder?.tagColors[tag] ?? '')} size="sm" />
+          <Chip label={tag.name} color={tag.color} size="sm" />
         </span>
       ))}
       {more > 0 ? (
-        <span class="files-tag-more" aria-hidden="true" title={tags.slice(max).join(', ')}>
+        <span class="files-tag-more" aria-hidden="true" title={names.slice(max).join(', ')}>
           {t('files.row.moreTags', { count: more })}
         </span>
       ) : null}

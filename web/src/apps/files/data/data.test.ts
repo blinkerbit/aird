@@ -1,8 +1,11 @@
 // The rules behind the list: order, type filters, free names, what an upload
 // does about names already taken, and how the server's rows are read.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stopEngine } from '@engine';
+import { startTestEngine } from '@engine/testing';
 import { applyClashChoice, clashesIn } from '../uploads';
 import { categoryOf, filterFromQuery, filterToQuery, isEditable, parseExtensions, passes, previewOf } from './kinds';
+import { folderState, loadFolder, resetFoldersForTests } from './folders';
 import { freeName } from './ops';
 import { changeable, isMountRoot } from './refs';
 import { nextSort, parseSort, sortEntries, sortSetting } from './sort';
@@ -133,5 +136,31 @@ describe('server rows', () => {
   it('cleans route paths', () => {
     expect(cleanPath('/a//b/./../c/')).toBe('a/b/c');
     expect(cleanPath(undefined)).toBe('');
+  });
+});
+
+describe('reading folders', () => {
+  afterEach(() => {
+    stopEngine();
+    resetFoldersForTests();
+  });
+
+  it('reads again when asked to while a read that may predate the change is on its way', async () => {
+    const { server } = startTestEngine();
+    let calls = 0;
+    const first: { reply?: (body: unknown) => void } = {};
+    server.route('GET', '/api/files/', () => {
+      calls += 1;
+      if (calls === 1) return new Promise((resolve) => (first.reply = resolve));
+      return { files: [{ name: 'tagged.txt', is_dir: false, size_bytes: 1, modified_timestamp: 1, tags: ['plan'] }], tag_colors: {} };
+    });
+    const reading = loadFolder('');
+    // Something changed meanwhile; both forced reads share one more read.
+    const forced = [loadFolder('', true), loadFolder('', true)];
+    await vi.waitFor(() => expect(calls).toBe(1));
+    first.reply?.({ files: [], tag_colors: {} });
+    await Promise.all([reading, ...forced]);
+    expect(calls).toBe(2);
+    expect(folderState('').value.folder?.entries.map((entry) => `${entry.name} ${entry.tags.join(',')}`)).toEqual(['tagged.txt plan']);
   });
 });

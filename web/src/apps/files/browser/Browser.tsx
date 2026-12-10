@@ -22,6 +22,7 @@ import { filterFromQuery, filterToQuery, isFiltering, passes, type TypeFilter } 
 import { folderLabel } from '../data/ops';
 import { allowed, entryUrl, folderUrl, refOf, writableAt } from '../data/refs';
 import { nextSort, parseSort, sortEntries, sortSetting, type SortKey, type SortOrder } from '../data/sort';
+import { fileTags, shownTags, type TagsState } from '../data/tags';
 import { baseName, type FileEntry, type Folder } from '../data/types';
 import { startUploads } from '../uploads';
 import { Crumbs } from './Crumbs';
@@ -104,9 +105,9 @@ function useStarredSource(): Source {
   };
 }
 
-function matches(entry: FileEntry, filter: TypeFilter, tag: string, name: string): boolean {
+function matches(entry: FileEntry, filter: TypeFilter, tag: string, name: string, tags: TagsState): boolean {
   if (!passes(filter, entry)) return false;
-  if (tag && !entry.tags.includes(tag)) return false;
+  if (tag && !shownTags(entry, null, tags).some((shown) => shown.name === tag)) return false;
   return !name || entry.name.toLowerCase().includes(name);
 }
 
@@ -174,13 +175,15 @@ interface EmptyProps {
   readonly filtering: boolean;
   readonly total: number;
   readonly hidden: number;
+  /** A tag filter waits for the person's tag list. */
+  readonly waiting: boolean;
   readonly onClear: () => void;
   readonly onShowHidden: () => void;
 }
 
 /** Why there is nothing to show, and the way on. */
-function Nothing({ source, starred, folder, filtering, total, hidden, onClear, onShowHidden }: Readonly<EmptyProps>) {
-  if (source.status === 'loading') return <Skeleton lines={8} avatar class="files-skeleton" />;
+function Nothing({ source, starred, folder, filtering, total, hidden, waiting, onClear, onShowHidden }: Readonly<EmptyProps>) {
+  if (source.status === 'loading' || waiting) return <Skeleton lines={8} avatar class="files-skeleton" />;
   if (source.status === 'missing')
     return (
       <EmptyState
@@ -499,7 +502,11 @@ function BrowserView({ folder, starred, query, source }: Readonly<BrowserProps &
   const all = source.entries;
   const visible = showHidden ? all : all.filter((entry) => !entry.name.startsWith('.'));
   const hidden = all.length - visible.length;
-  const entries = useMemo(() => sortEntries(visible.filter((entry) => matches(entry, filter, tag, needle)), order), [visible, filter.categories.join(), filter.extensions.join(), tag, needle, order.key, order.descending]);
+  const tags = fileTags.value;
+  const entries = useMemo(
+    () => sortEntries(visible.filter((entry) => matches(entry, filter, tag, needle, tags)), order),
+    [visible, filter.categories.join(), filter.extensions.join(), tag, needle, order.key, order.descending, tags],
+  );
   const keys = entries.map((entry) => entry.path);
   const selected = selection.selected.value;
   const picked = entries.filter((entry) => selected.has(entry.path));
@@ -545,7 +552,17 @@ function BrowserView({ folder, starred, query, source }: Readonly<BrowserProps &
         {entries.length ? (
           <Collection view={view} phone={phone} entries={entries} selection={selection} label={listLabel(starred, folder)} tapTicks={tapTicks} onOpen={open} onMenu={menu.show} cell={cell} />
         ) : (
-          <Nothing source={source} starred={starred} folder={folder} filtering={filters.filtering} total={visible.length} hidden={hidden} onClear={filters.clear} onShowHidden={() => setShowHidden(true)} />
+          <Nothing
+            source={source}
+            starred={starred}
+            folder={folder}
+            filtering={filters.filtering}
+            total={visible.length}
+            hidden={hidden}
+            waiting={tag !== '' && (tags.status === 'idle' || tags.status === 'loading')}
+            onClear={filters.clear}
+            onShowHidden={() => setShowHidden(true)}
+          />
         )}
       </div>
       {entries.length ? <Foot count={entries.length} hidden={showHidden ? 0 : hidden} onShowHidden={() => setShowHidden(true)} onRefresh={starred ? null : source.retry} busy={source.status === 'loading'} /> : null}
