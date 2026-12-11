@@ -35,9 +35,10 @@ function endOf(start: string, minutes: number): string {
 
 /** How the booking stands, with Reschedule and Cancel when they're allowed. */
 function Overview({ view, zone, onMode }: Readonly<{ view: BookingGuestView; zone: string; onMode: (mode: Mode) => void }>) {
-  if (view.state === 'cancelled' || view.state === 'expired') {
+  if (view.state === 'cancelled' || view.state === 'declined' || view.state === 'expired') {
     const when = view.cancelledAt ? formatInstant(Date.parse(view.cancelledAt), { dateStyle: 'medium', timeStyle: 'short' }) : '';
     let text = t('public-booking.manage.expired');
+    if (view.state === 'declined') text = t('public-booking.manage.declined', { host: view.host.name, when });
     if (view.state === 'cancelled') {
       text = view.cancelledBy === 'guest' ? t('public-booking.manage.cancelledByYou', { when }) : t('public-booking.manage.cancelledByHost', { host: view.host.name, when });
     }
@@ -64,7 +65,7 @@ function Overview({ view, zone, onMode }: Readonly<{ view: BookingGuestView; zon
         ) : null}
         {view.canCancel ? (
           <Button variant="ghost" icon="x" onClick={() => onMode({ name: 'cancel' })}>
-            {t('public-booking.manage.cancel')}
+            {view.state === 'requested' ? t('public-booking.manage.withdraw') : t('public-booking.manage.cancel')}
           </Button>
         ) : null}
       </div>
@@ -97,13 +98,13 @@ function CancelForm({ view, zone, onCancel, onBack }: Readonly<{ view: BookingGu
   return (
     <section class="bk-confirm-move" aria-labelledby="bk-cancel-title">
       <h2 id="bk-cancel-title" class="bk-step-title" tabIndex={-1}>
-        {t('public-booking.manage.cancelTitle')}
+        {view.state === 'requested' ? t('public-booking.manage.withdrawTitle') : t('public-booking.manage.cancelTitle')}
       </h2>
       <p>{whenText(view.start, view.end, zone)}</p>
       <TextArea label={t('public-booking.manage.reason')} hint={t('public-booking.manage.reasonHint', { host: view.host.name })} value={reason} onValue={setReason} rows={3} maxLength={500} />
       <div class="bk-actions">
         <Button variant="danger" icon="x" onClick={() => onCancel(reason.trim())}>
-          {t('public-booking.manage.cancelConfirm')}
+          {view.state === 'requested' ? t('public-booking.manage.withdraw') : t('public-booking.manage.cancelConfirm')}
         </Button>
         <Button variant="ghost" icon="arrow-left" onClick={onBack}>
           {t('public-booking.manage.keep')}

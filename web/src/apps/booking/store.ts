@@ -228,7 +228,17 @@ export function bookingById(id: string | null | undefined): BookingHostView | nu
   return extraBookings.value.get(id) ?? null;
 }
 
-/** Upcoming bookings that still need something: confirmed or waiting for the guest. */
+/** Whether a booking no longer holds its time: cancelled, or a request the owner declined. */
+export function isCalledOff(booking: BookingHostView): boolean {
+  return booking.state === 'cancelled' || booking.state === 'declined';
+}
+
+/** Upcoming bookings that still need something: confirmed, or waiting for the guest or the owner. */
 export function upcomingCount(now = Date.now()): number {
-  return bookings.value.upcoming.list.filter((item) => item.state !== 'cancelled' && Date.parse(item.end) > now).length;
+  return bookings.value.upcoming.list.filter((item) => !isCalledOff(item) && Date.parse(item.end) > now).length;
+}
+
+/** Requests waiting for the owner to approve or decline, still ahead. */
+export function requestCount(now = Date.now()): number {
+  return bookings.value.upcoming.list.filter((item) => item.state === 'requested' && Date.parse(item.start) > now).length;
 }

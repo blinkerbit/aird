@@ -104,8 +104,13 @@ def test_availability_is_replaced_whole(world, conn):
         "exceptions": [{"date": "2026-12-25", "intervals": []}],
     }
     saved = check_wire("BookingAvailability", service.put_availability(conn, fakes.HOST, created["id"], hours))
-    assert saved == hours
-    assert check_wire("BookingAvailability", service.get_availability(conn, fakes.HOST, created["id"])) == hours
+    assert saved == {**hours, "version": 2}
+    assert check_wire("BookingAvailability", service.get_availability(conn, fakes.HOST, created["id"])) == saved
+    # A save made on the copy before is refused; the reply's version is the one to send next.
+    with pytest.raises(BookingError) as info:
+        service.put_availability(conn, fakes.HOST, created["id"], {**hours, "version": 1})
+    assert (info.value.status, info.value.detail) == (409, "version")
+    assert service.put_availability(conn, fakes.HOST, created["id"], {**hours, "version": 2})["version"] == 3
 
 
 # --- guests: pages and slots ------------------------------------------------------------

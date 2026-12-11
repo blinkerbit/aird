@@ -11,6 +11,7 @@ import { toasts, Toaster } from '@kit/toast';
 import actions, { shareablePage } from './actions';
 import { bookingQuery, fieldOf } from './api';
 import { availabilityDraft, availabilityInput, intervalDraft, intervalProblem } from './availability';
+import { canAnswer, canCancel } from './BookingDetail';
 import BookingScreen from './BookingScreen';
 import { shownBookings } from './BookingsPane';
 import { resetCalendars } from './calendars';
@@ -42,6 +43,7 @@ function typeOf(more: Partial<BookingType> = {}): BookingType {
     location: { kind: 'meet' },
     questions: [],
     secret: false,
+    requireApproval: false,
     active: true,
     position: 10,
     url: '/book/ana/intro',
@@ -193,6 +195,57 @@ describe('booking screen', () => {
     expect(await screen.findByText('You cancelled. Reason: I am ill')).toBeTruthy();
   });
 
+  it('approves a request, showing it waits and then that it went through', async () => {
+    const { server } = startTestEngine();
+    const approvals: unknown[] = [];
+    server.route('GET', '/api/book/my/pages', () => ({ pages: [pageOf()] }));
+    server.route('GET', '/api/book/my/bookings', () => ({ bookings: [] }));
+    server.route('GET', '/api/book/my/bookings/b1', () => bookingOf({ state: 'requested', needsApproval: true, location: { kind: 'meet' } }));
+    server.route('POST', '/api/book/my/bookings/b1/approve', ({ body }) => {
+      approvals.push(body);
+      return bookingOf({ needsApproval: true, eventId: 'ev1' });
+    });
+    screenAt({ booking: 'b1' });
+
+    expect(await screen.findByText(/Bo Guest asked for this time/)).toBeTruthy();
+    expect(screen.getAllByText('Needs your approval').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Cancel booking/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+
+    await waitFor(() => expect(approvals).toEqual([{}]));
+    expect(await screen.findByText("Approved. We've sent Bo Guest the invite.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull());
+    expect(screen.getByRole('button', { name: /Cancel booking/ })).toBeTruthy();
+  });
+
+  it('declines a request with a note, and says why when it no longer can', async () => {
+    const { server } = startTestEngine();
+    const declines: unknown[] = [];
+    let refused = true;
+    server.route('GET', '/api/book/my/pages', () => ({ pages: [pageOf()] }));
+    server.route('GET', '/api/book/my/bookings', () => ({ bookings: [] }));
+    server.route('GET', '/api/book/my/bookings/b1', () => bookingOf({ state: 'requested', needsApproval: true }));
+    server.route('POST', '/api/book/my/bookings/b1/decline', ({ body }) => {
+      declines.push(body);
+      if (refused) refuse(409, { error: 'conflict', detail: 'already_started' });
+      return bookingOf({ state: 'declined', needsApproval: true, cancelledAt: '2026-12-10T08:00:00Z', cancelledBy: 'host', cancelReason: 'Away' });
+    });
+    screenAt({ booking: 'b1' });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Decline/ }));
+    let dialog = await screen.findByRole('dialog', { name: 'Decline the request from Bo Guest?' });
+    fireEvent.input(within(dialog).getByLabelText(/Reason/), { target: { value: ' Away ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Decline request/ }));
+    expect(await screen.findByText("This request's time has passed, so it can't be answered any more.")).toBeTruthy();
+
+    refused = false;
+    dialog = screen.getByRole('dialog', { name: 'Decline the request from Bo Guest?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Decline request/ }));
+    await waitFor(() => expect(declines).toEqual([{ reason: 'Away' }, { reason: 'Away' }]));
+    expect(await screen.findByText("Declined. We've told Bo Guest.")).toBeTruthy();
+    expect(await screen.findByText('You declined this request. Reason: Away')).toBeTruthy();
+  });
+
   it('says when a linked booking is gone', async () => {
     const { server } = startTestEngine();
     server.route('GET', '/api/book/my/pages', () => ({ pages: [] }));
@@ -261,6 +314,9 @@ describe('meeting types', () => {
     const input = typeInput({ ...draft, detail: ' 1 Main St ' });
     expect(input).toMatchObject({ title: 'Site visit', minNoticeMinutes: 2880, location: { kind: 'in_person', detail: '1 Main St' }, questions: [] });
     expect(input).not.toHaveProperty('slug');
+    expect(input.requireApproval).toBe(false);
+    expect(typeDraft(typeOf({ requireApproval: true })).requireApproval).toBe(true);
+    expect(typeInput({ ...draft, detail: 'x', requireApproval: true }).requireApproval).toBe(true);
   });
 
   it('reorders by tens, sending only the types that moved', () => {
@@ -290,17 +346,26 @@ describe('bookings lists', () => {
     bookingOf({ id: 'soon', start: '2026-12-11T09:00:00Z', end: '2026-12-11T09:30:00Z' }),
     bookingOf({ id: 'done', start: '2026-12-01T09:00:00Z', end: '2026-12-01T09:30:00Z' }),
     bookingOf({ id: 'off', state: 'cancelled', start: '2026-12-12T09:00:00Z', end: '2026-12-12T09:30:00Z' }),
+    bookingOf({ id: 'asked', state: 'requested', start: '2026-12-13T09:00:00Z', end: '2026-12-13T09:30:00Z' }),
+    bookingOf({ id: 'no', state: 'declined', start: '2026-12-14T09:00:00Z', end: '2026-12-14T09:30:00Z' }),
   ];
 
   it('shows upcoming soonest first, past latest first, and cancelled apart', () => {
-    expect(shownBookings(list, 'upcoming', now).map((item) => item.id)).toEqual(['soon', 'later']);
+    expect(shownBookings(list, 'upcoming', now).map((item) => item.id)).toEqual(['soon', 'asked', 'later']);
     expect(shownBookings(list, 'past', now).map((item) => item.id)).toEqual(['done']);
-    expect(shownBookings(list, 'cancelled', now).map((item) => item.id)).toEqual(['off']);
+    expect(shownBookings(list, 'cancelled', now).map((item) => item.id)).toEqual(['no', 'off']);
+  });
+
+  it('knows which requests the owner can still answer', () => {
+    expect(canAnswer(bookingOf({ state: 'requested', start: '2026-12-13T09:00:00Z' }), now)).toBe(true);
+    expect(canAnswer(bookingOf({ state: 'requested', start: '2026-12-01T09:00:00Z' }), now)).toBe(false);
+    expect(canAnswer(bookingOf({ state: 'confirmed' }), now)).toBe(false);
+    expect(canCancel(bookingOf({ state: 'requested', start: '2026-12-13T09:00:00Z', end: '2026-12-13T09:30:00Z' }), now)).toBe(false);
   });
 
   it('asks the server for the right window, and links to each place', () => {
     expect(bookingQuery('upcoming', now)).toEqual({ from: '2026-12-09T08:00:00Z', to: '2027-12-11T08:00:00Z' });
-    expect(bookingQuery('cancelled', now)).toMatchObject({ state: 'cancelled' });
+    expect(bookingQuery('cancelled', now)).toMatchObject({ state: 'cancelled,declined' });
     expect(bookingUrl({ page: 'p1' })).toBe('/booking?page=p1');
     expect(bookingUrl({ booking: 'b1' })).toBe('/booking?booking=b1');
     expect(bookingUrl({ view: 'bookings', filter: 'past' })).toBe('/booking?view=bookings&filter=past');

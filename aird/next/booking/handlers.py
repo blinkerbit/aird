@@ -10,6 +10,8 @@ Owner API (signed in, plugin ``booking``), under ``/api/book/my/``::
     GET                /api/book/my/bookings[?from=&to=&state=]
     GET                /api/book/my/bookings/<bookingId>
     POST               /api/book/my/bookings/<bookingId>/cancel
+    POST               /api/book/my/bookings/<bookingId>/approve
+    POST               /api/book/my/bookings/<bookingId>/decline
 
 Public API (no sign-in), under ``/api/book/``::
 
@@ -179,6 +181,17 @@ class MyBookingCancelHandler(_Owner):
         await self.answer(lambda: service.cancel_by_host(self.username, booking_id, body))
 
 
+class MyBookingApproveHandler(_Owner):
+    async def post(self, booking_id: str) -> None:
+        await self.answer(lambda: service.approve(self.username, booking_id))
+
+
+class MyBookingDeclineHandler(_Owner):
+    async def post(self, booking_id: str) -> None:
+        body = self.json_body()
+        await self.answer(lambda: service.decline(self.username, booking_id, body))
+
+
 # --- public API --------------------------------------------------------------------
 
 
@@ -264,35 +277,34 @@ def shell_assets(handler: BaseHandler) -> str:
         return ""
 
 
-def shell_stylesheet() -> str:
-    """The app's stylesheet alone, for a guest page shown without the app; empty if the helper fails."""
-    from aird.next.core.assets import app_stylesheet_tag
-
-    try:
-        return str(app_stylesheet_tag())
-    except Exception:
-        logger.exception("booking shell: asset helper failed")
-        return ""
-
-
 NOSCRIPT = "This booking page needs JavaScript. Turn it on, or ask the host for another way to meet."
-#: A link that doesn't work, in plain markup and the guest app's own words (its "missing" view).
-MISSING = (
-    '<main class="bk-guest"><div class="bk-card bk-center">'
-    "<h1 class=\"bk-title\">This booking link doesn't work</h1>"
-    "<p class=\"text-fg-muted\">The page may have moved, or it isn't taking bookings right now. "
-    "Ask the person who sent it for a new link.</p>"
-    "</div></main>"
+#: The 404 page's words: the guest app's own "missing" view (public-booking.missing.*).
+MISSING_TITLE = "This booking link doesn't work"
+MISSING_BODY = (
+    "The page may have moved, or it isn't taking bookings right now. Ask the person who sent it for a new link."
+)
+#: The 404 page's look, inline (the CSP allows inline styles); light and dark.
+MISSING_STYLE = (
+    ":root{color-scheme:light dark}"
+    "body{margin:0;background:#f5f5f7;color:#111;font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}"
+    "main{max-width:32rem;margin:0 auto;padding:18vh 16px 0}"
+    "h1{margin:0 0 8px;font-size:1.375rem;line-height:1.3}p{margin:0;color:#555}"
+    "@media (prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}}"
 )
 
 
 class GuestShellHandler(BaseHandler):
-    """``/book/...``: a minimal HTML page that the guest booking app takes over; a link that doesn't work says so itself."""
+    """``/book/...``: a minimal HTML page that the guest booking app takes over.
+
+    An address with nothing to book (an unknown page or meeting type, one that is
+    switched off, or booking itself off) gets a plain 404 page instead: its words
+    are in the HTML and it loads no script.
+    """
 
     def initialize(self, view: str) -> None:
         self.view = view
 
-    def _page(self, status: int, title: str, attrs: dict[str, str]) -> None:
+    def _begin(self, status: int) -> None:
         self.set_status(status)
         self.set_header("Content-Type", "text/html; charset=utf-8")
         self.set_header("Cache-Control", "no-store")
@@ -300,39 +312,51 @@ class GuestShellHandler(BaseHandler):
         self.set_header("Referrer-Policy", "no-referrer")
         self.set_header("X-Robots-Tag", "noindex, nofollow")
         self._set_csp_header()
-        self.xsrf_token  # sets the _xsrf cookie the guest app sends back as X-XSRFToken
-        data = "".join(f' data-{key}="{html.escape(value, quote=True)}"' for key, value in attrs.items())
-        if status == 200:
-            head, inside, after = shell_assets(self), "", f"<noscript>{html.escape(NOSCRIPT)}</noscript>"
-        else:
-            # No app for a link that doesn't work: the page says so itself, with or without JavaScript.
-            head, inside, after = shell_stylesheet(), MISSING, ""
-        self.finish(
+
+    def _head(self, title: str) -> str:
+        return (
             "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             '<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">'
-            f"<title>{html.escape(title)}</title>{head}</head>"
-            f'<body><div id="app" data-section="booking"{data}>{inside}</div>{after}</body></html>'
+            f"<title>{html.escape(title)}</title>"
+        )
+
+    def _page(self, title: str, attrs: dict[str, str]) -> None:
+        self._begin(200)
+        self.xsrf_token  # sets the _xsrf cookie the guest app sends back as X-XSRFToken
+        data = "".join(f' data-{key}="{html.escape(value, quote=True)}"' for key, value in attrs.items())
+        self.finish(
+            f"{self._head(title)}{shell_assets(self)}</head>"
+            f'<body><div id="app" data-section="booking"{data}></div>'
+            f"<noscript>{html.escape(NOSCRIPT)}</noscript></body></html>"
+        )
+
+    def _missing(self) -> None:
+        self._begin(404)
+        self.finish(
+            f"{self._head('Not found - Aird')}<style>{MISSING_STYLE}</style></head>"
+            '<body><main id="app" data-section="booking" data-view="missing">'
+            f"<h1>{html.escape(MISSING_TITLE)}</h1><p>{html.escape(MISSING_BODY)}</p></main></body></html>"
         )
 
     def get(self, *args: str) -> None:
         if not flags.enabled(flags.BOOKING):
-            self._page(404, "Not found - Aird", {"view": "missing"})
+            self._missing()
             return
         if self.view in ("manage", "confirm"):
-            self._page(200, "Your booking - Aird", {"view": self.view})
+            self._page("Your booking - Aird", {"view": self.view})
             return
         page, mtype = (args + ("",))[:2]
         try:
             with db.session() as conn:
-                found = service.public_page(conn, page)
+                found = service.guest_page(conn, page, mtype)
         except BookingError:
-            self._page(404, "Not found - Aird", {"view": "missing"})
+            self._missing()
             return
         attrs = {"view": "type" if mtype else "page", "page": found["slug"]}
         if mtype:
-            attrs["type"] = mtype
-        self._page(200, f"{found['title']} - Aird", attrs)
+            attrs["type"] = found["type"]
+        self._page(f"{found['title']} - Aird", attrs)
 
 
 def routes() -> list[tuple[str, type, dict[str, Any]] | tuple[str, type]]:
@@ -345,6 +369,8 @@ def routes() -> list[tuple[str, type, dict[str, Any]] | tuple[str, type]]:
         (r"/api/book/my/bookings", MyBookingsHandler),
         (rf"/api/book/my/bookings/{ID}", MyBookingHandler),
         (rf"/api/book/my/bookings/{ID}/cancel", MyBookingCancelHandler),
+        (rf"/api/book/my/bookings/{ID}/approve", MyBookingApproveHandler),
+        (rf"/api/book/my/bookings/{ID}/decline", MyBookingDeclineHandler),
         (rf"/api/book/pages/{SLUG}", PublicPageHandler),
         (rf"/api/book/pages/{SLUG}/types/{SLUG}", PublicTypeHandler),
         (rf"/api/book/pages/{SLUG}/types/{SLUG}/slots", PublicSlotsHandler),

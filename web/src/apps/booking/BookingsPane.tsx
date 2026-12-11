@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import type { BookingHostView } from '@contracts/wire.generated';
 import { isEngineError } from '@engine';
 import { Panes } from '@kit/layout';
+import { Icon } from '@kit/icons';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { TabPanel, Tabs } from '@kit/tabs';
 import { formatInstant } from '@lib/time';
@@ -12,7 +13,7 @@ import { BookingDetail } from './BookingDetail';
 import { STATE_LABEL, STATE_TONE } from './format';
 import { DetailLoading, DetailMissing, RowLink } from './parts';
 import { bookingUrl, FILTERS } from './routes';
-import { bookingById, bookings, linkErrors, loadBookings, openBooking } from './store';
+import { bookingById, bookings, isCalledOff, linkErrors, loadBookings, openBooking, requestCount } from './store';
 
 const FILTER_LABEL = {
   upcoming: 'booking.bookings.upcoming',
@@ -31,11 +32,11 @@ export function shownBookings(list: readonly BookingHostView[], filter: BookingF
   const ended = (item: BookingHostView) => Date.parse(item.end) <= now;
   switch (filter) {
     case 'past':
-      return list.filter((item) => item.state !== 'cancelled' && ended(item)).sort((a, b) => b.start.localeCompare(a.start));
+      return list.filter((item) => !isCalledOff(item) && ended(item)).sort((a, b) => b.start.localeCompare(a.start));
     case 'cancelled':
-      return list.filter((item) => item.state === 'cancelled').sort((a, b) => b.start.localeCompare(a.start));
+      return list.filter(isCalledOff).sort((a, b) => b.start.localeCompare(a.start));
     default:
-      return list.filter((item) => item.state !== 'cancelled' && !ended(item)).sort((a, b) => a.start.localeCompare(b.start));
+      return list.filter((item) => !isCalledOff(item) && !ended(item)).sort((a, b) => a.start.localeCompare(b.start));
   }
 }
 
@@ -69,12 +70,29 @@ function BookingRows({ filter, selected }: Readonly<{ filter: BookingFilter; sel
                   {formatInstant(start, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · {item.title}
                 </span>
               </span>
-              {item.state === 'confirmed' ? null : <span class={`booking-chip ${STATE_TONE[item.state]}`}>{t(STATE_LABEL[item.state])}</span>}
+              {item.state === 'confirmed' ? null : (
+                <span class={`booking-chip ${STATE_TONE[item.state]}`}>
+                  {item.state === 'requested' ? <Icon name="clock" size={14} /> : null}
+                  {t(STATE_LABEL[item.state])}
+                </span>
+              )}
             </RowLink>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** How many requests wait for the owner, beside the list's title. */
+function RequestsWaiting() {
+  const count = requestCount();
+  if (!count) return null;
+  return (
+    <span class="booking-chip kit-tone-indigo" role="status">
+      <Icon name="clock" size={14} />
+      {count === 1 ? t('booking.bookings.oneRequest') : t('booking.bookings.requests', { count })}
+    </span>
   );
 }
 
@@ -104,6 +122,7 @@ export function BookingsPane({ bookingId, filter, online }: Readonly<{ bookingId
         <div class="booking-list-pane">
           <div class="booking-list-head">
             <h2 class="booking-list-title">{t('booking.bookings.title')}</h2>
+            <RequestsWaiting />
           </div>
           <Tabs
             idBase="booking-filter"

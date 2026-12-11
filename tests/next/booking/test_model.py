@@ -70,6 +70,31 @@ def test_time_zones():
             model.time_zone(bad)
 
 
+def test_old_zone_names_are_taken_as_the_current_ones():
+    """Chrome still reports Asia/Calcutta; booking stores and sends Asia/Kolkata."""
+    from aird.next.booking import timeutil
+
+    assert model.time_zone("Asia/Calcutta") == "Asia/Kolkata"
+    assert model.time_zone("Europe/Kiev") == "Europe/Kyiv"
+    assert timeutil.zone_name("America/Buenos_Aires") == "America/Argentina/Buenos_Aires"
+    assert timeutil.zone("Asia/Calcutta") is not None and timeutil.zone("Asia/Calcutta").key == "Asia/Kolkata"
+    assert timeutil.zone_name("Mars/Olympus") is None and timeutil.zone("Mars/Olympus") is None
+    assert timeutil.zone_name(None) is None and timeutil.zone_name("Asia/Calcutta\n") is None
+    for old, current in timeutil.RENAMED_ZONES.items():
+        assert timeutil.zone_name(old) == current and timeutil.zone_name(current) == current
+
+
+def test_old_zone_names_are_the_same_table_as_the_web_apps():
+    import re
+    from pathlib import Path
+
+    from aird.next.booking import timeutil
+
+    source = (Path(__file__).resolve().parents[3] / "web/src/lib/time/index.ts").read_text(encoding="utf-8")
+    table = source.split("export const RENAMED_ZONES", 1)[1].split("};", 1)[0]
+    assert dict(re.findall(r"'([^']+)': '([^']+)'", table)) == dict(timeutil.RENAMED_ZONES)
+
+
 def test_weekly_hours_and_exceptions():
     weekly = model.weekly({"mon": [{"start": "09:00", "end": "12:00"}, {"start": "13:00", "end": "24:00"}], "tue": []})
     assert weekly[0] == ((540, 720), (780, 1440)) and weekly[1] == () and len(weekly) == 7

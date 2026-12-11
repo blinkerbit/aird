@@ -161,9 +161,11 @@ def email_address(value: object, field: str = "email") -> str:
 
 
 def time_zone(value: object, field: str = "timeZone") -> str:
-    if timeutil.zone(value) is None:
+    """The zone's current IANA name; an old name (``Asia/Calcutta``) gives the new one."""
+    name = timeutil.zone_name(value)
+    if name is None:
         raise Invalid(field, "not a known time zone")
-    return str(value)
+    return name
 
 
 # --- availability -------------------------------------------------------------
@@ -316,6 +318,8 @@ class TypeFields:
     secret: bool
     active: bool
     position: int
+    #: Approve first: each booking waits for the host to approve or decline it.
+    require_approval: bool = False
 
     def rules(self) -> SlotRules:
         return SlotRules(
@@ -372,6 +376,7 @@ def type_fields(data: Mapping[str, Any], current: TypeFields | None = None) -> T
         secret=secret,
         active=pick("active", "active", lambda: _bool(data, "active", True)),
         position=pick("position", "position", lambda: _int(data, "position", 0, 0, 1000)),
+        require_approval=pick("requireApproval", "require_approval", lambda: _bool(data, "requireApproval", False)),
     )
 
 

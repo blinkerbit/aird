@@ -120,9 +120,16 @@ class BookingApiTest(tornado.testing.AsyncHTTPTestCase):
         assert response.code == 409 and data == {"error": "conflict", "detail": "version"}
 
         response, hours = self.call(f"/api/book/my/pages/{page['id']}/availability", expect="BookingAvailability")
+        assert hours["version"] == 2
         hours["weekly"]["sat"] = [{"start": "10:00", "end": "12:00"}]
         response, saved = self.call(f"/api/book/my/pages/{page['id']}/availability", "PUT", hours, expect="BookingAvailability")
         assert response.code == 200 and saved["weekly"]["sat"] == [{"start": "10:00", "end": "12:00"}]
+        # The reply's version is what the next save sends; the copy it replaced is refused.
+        assert saved["version"] == 3
+        response, data = self.call(f"/api/book/my/pages/{page['id']}/availability", "PUT", hours)
+        assert response.code == 409 and data == {"error": "conflict", "detail": "version"}
+        response, again = self.call(f"/api/book/my/pages/{page['id']}/availability", "PUT", saved, expect="BookingAvailability")
+        assert response.code == 200 and again["version"] == 4
         response, data = self.call(f"/api/book/my/pages/{page['id']}/availability", "PUT", {"timeZone": "UTC"})
         assert response.code == 400 and data["error"] == "bad_request"
 
@@ -151,6 +158,33 @@ class BookingApiTest(tornado.testing.AsyncHTTPTestCase):
         response, data = self.call(f"/api/book/my/bookings/{booked['id']}/cancel", "POST", {"reason": "Away"}, expect="BookingHostView")
         assert data["state"] == "cancelled" and data["cancelledBy"] == "host" and data["cancelReason"] == "Away"
         response, data = self.call("/api/book/my/bookings?state=nope")
+        assert response.code == 400
+
+    def test_owner_approves_and_declines_requests(self):
+        _, mtype = self.setup_page()
+        response, data = self.call(f"/api/book/my/types/{mtype['id']}", "PATCH", {"requireApproval": True, "version": 1}, expect="BookingType")
+        assert data["requireApproval"] is True
+        response, first = self.book()
+        assert response.code == 202 and first["state"] == "requested" and "icsUrl" not in first
+        response, second = self.book(THU_1100, email="cy@guest.example")
+        assert response.code == 202
+
+        for action in ("approve", "decline"):
+            path = f"/api/book/my/bookings/{first['id']}/{action}"
+            response, data = self.call(path, "POST", {}, xsrf=False)
+            assert response.code == 403 and data == {"error": "xsrf_stale"}
+            response, data = self.call(path, "POST", {}, user="bo")
+            assert response.code == 404 and data == {"error": "not_found"}
+            response, data = self.call(path, "POST", {}, user=None)
+            assert response.code == 401
+
+        response, data = self.call(f"/api/book/my/bookings/{first['id']}/approve", "POST", {}, expect="BookingHostView")
+        assert response.code == 200 and data["state"] == "confirmed" and data["needsApproval"] is True
+        response, data = self.call(f"/api/book/my/bookings/{second['id']}/decline", "POST", {"reason": "Busy"}, expect="BookingHostView")
+        assert response.code == 200 and data["state"] == "declined" and data["cancelReason"] == "Busy"
+        response, data = self.call(f"/api/book/my/bookings/{second['id']}/approve", "POST", {})
+        assert response.code == 409 and data == {"error": "conflict", "detail": "not_requested"}
+        response, data = self.call(f"/api/book/my/bookings/{second['id']}/decline", "POST", {"reason": 5})
         assert response.code == 400
 
     def test_owner_writes_need_xsrf_and_sane_bodies(self):
@@ -312,8 +346,9 @@ class BookingApiTest(tornado.testing.AsyncHTTPTestCase):
         assert b'<script type="module" src="/next/booking.js" nonce="' in response.body
 
     def test_a_link_that_does_not_work_says_so_without_the_app(self):
-        """A 404 loads no app, so its message is in the page itself, styled by the app's stylesheet alone."""
-        self.setup_page()
+        """A 404 loads no script and no stylesheet: its words and look are in the page itself."""
+        page, _ = self.setup_page()
+        self.call(f"/api/book/my/pages/{page['id']}/types", "POST", {"title": "Hidden", "slug": "hidden", "active": False}, expect="BookingType")
         script = '<script type="module" src="/next/booking.js"></script>'
         sheet = '<link rel="stylesheet" href="/static/app/app-test.css">'
         with (
@@ -321,11 +356,18 @@ class BookingApiTest(tornado.testing.AsyncHTTPTestCase):
             mock.patch("aird.next.core.assets.app_stylesheet_tag", lambda: sheet),
         ):
             mistyped = self.call("/book/nobody", user=None, raw=True)
+            no_type = self.call("/book/ana/nothing", user=None, raw=True)
+            type_off = self.call("/book/ana/hidden", user=None, raw=True)
+            working = self.call("/book/ana/intro", user=None, raw=True)
             self.flags_on.clear()
             switched_off = self.call("/book/ana", user=None, raw=True)
-        for response in (mistyped, switched_off):
+        assert working.code == 200 and script.encode() in working.body
+        for response in (mistyped, no_type, type_off, switched_off):
             body = response.body.decode()
             assert response.code == 404 and 'data-view="missing"' in body
-            assert "<h1 class=\"bk-title\">This booking link doesn't work</h1>" in body
+            assert "<h1>This booking link doesn&#x27;t work</h1>" in body
             assert "Ask the person who sent it for a new link." in body
-            assert sheet in body and "<script" not in body and "<noscript>" not in body
+            assert "<style>" in body and "prefers-color-scheme:dark" in body
+            assert "<script" not in body and "<noscript>" not in body and "<link" not in body
+            assert response.headers["Cache-Control"] == "no-store" and "noindex" in response.headers["X-Robots-Tag"]
+            assert "Content-Security-Policy" in response.headers

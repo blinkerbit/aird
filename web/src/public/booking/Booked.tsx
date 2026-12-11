@@ -1,6 +1,6 @@
 // A booking as the guest sees it once made: when and where, add-to-calendar
 // links, and where to change it. A booking waiting for email confirmation says
-// to check the inbox instead.
+// to check the inbox instead; a request waits for the host to approve it.
 import type { ComponentChildren } from 'preact';
 import type { BookingGuestView } from '@contracts/wire.generated';
 import { Icon } from '@kit/icons';
@@ -88,6 +88,28 @@ export function Booked({ view, zone, heading, manageLink = true }: Readonly<{ vi
         <p>{t('public-booking.done.checkEmailBody', { email: view.guest.email })}</p>
         {until ? <p class="text-fg-muted">{t('public-booking.done.holdUntil', { time: until })}</p> : null}
         <Summary view={view} zone={zone} />
+      </section>
+    );
+  }
+  if (view.state === 'requested') {
+    return (
+      <section class="bk-done" aria-labelledby="bk-done-title">
+        <span class="bk-done-icon bk-done-wait" aria-hidden="true">
+          <Icon name="clock" size={28} />
+        </span>
+        <h2 id="bk-done-title" class="bk-done-title" tabIndex={-1}>
+          {t('public-booking.done.requested', { host: view.host.name })}
+        </h2>
+        <p>{t('public-booking.done.requestedBody', { email: view.guest.email, host: view.host.name })}</p>
+        <Summary view={view} zone={zone} />
+        {manageLink && view.manageUrl ? (
+          <p class="text-sm">
+            {t('public-booking.done.changeRequest')}{' '}
+            <a class="bk-link" href={view.manageUrl}>
+              {t('public-booking.done.manageRequest')}
+            </a>
+          </p>
+        ) : null}
       </section>
     );
   }
