@@ -22,7 +22,7 @@ function BookAgain({ view }: Readonly<{ view: BookingGuestView }>) {
 /** Before confirming: the booking, and Confirm (or why it can't be). */
 function Pending({ view, zone, token, onDone }: Readonly<{ view: BookingGuestView; zone: string; token: string; onDone: (view: BookingGuestView) => void }>) {
   const [failure, setFailure] = useState<string | null>(null);
-  const open = view.state === 'unconfirmed' || view.state === 'confirmed';
+  const open = view.state === 'unconfirmed' || view.state === 'requested' || view.state === 'confirmed';
   const confirm = async () => {
     setFailure(null);
     try {
@@ -59,7 +59,7 @@ function Pending({ view, zone, token, onDone }: Readonly<{ view: BookingGuestVie
         </>
       ) : null}
       <Button variant="primary" size="lg" icon="check" onClick={confirm}>
-        {view.state === 'confirmed' ? t('public-booking.confirm.show') : t('public-booking.confirm.button')}
+        {view.state === 'unconfirmed' ? t('public-booking.confirm.button') : t('public-booking.confirm.show')}
       </Button>
     </>
   );
@@ -98,7 +98,7 @@ export function ConfirmView({ token }: Readonly<{ token: string }>) {
         <h1 class="bk-title">{view.title}</h1>
       </header>
       <div class="bk-main">
-        {done ? <Booked view={done} zone={zone} heading={t('public-booking.confirm.done')} /> : <Pending view={view} zone={zone} token={token} onDone={setDone} />}
+        {done ? <Booked view={done} zone={zone} heading={done.state === 'confirmed' ? t('public-booking.confirm.done') : undefined} /> : <Pending view={view} zone={zone} token={token} onDone={setDone} />}
       </div>
     </div>
   );

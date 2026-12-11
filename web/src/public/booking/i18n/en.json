@@ -20,6 +20,8 @@
   "location.inPerson": "In person",
   "location.custom": "Details after booking",
 
+  "facts.approval": "{host} approves each booking",
+
   "pick.day": "Pick a day",
   "pick.time": "Pick a time",
   "pick.times": "Free times",
@@ -53,6 +55,7 @@
   "form.phone": "That doesn't look like a phone number.",
   "form.choice": "Pick one of the choices.",
   "form.invalid": "Check this.",
+  "form.request": "Request this time",
 
   "done.booked": "You're booked",
   "done.bookedBody": "We've sent the details to {email}. {host} has it in their calendar.",
@@ -61,6 +64,10 @@
   "done.holdUntil": "We hold the time until {time}.",
   "done.change": "Need to change it?",
   "done.manage": "Reschedule or cancel",
+  "done.requested": "Requested — waiting for {host}",
+  "done.requestedBody": "{host} approves each booking. The time is held for you until they answer; we'll email {email} either way.",
+  "done.changeRequest": "Changed your mind?",
+  "done.manageRequest": "Cancel your request",
 
   "summary.what": "What",
   "summary.meeting": "{title} with {host}",
@@ -100,6 +107,9 @@
   "manage.cancelledByHost": "{host} cancelled this booking {when}.",
   "manage.expired": "This booking wasn't confirmed in time, so it was let go.",
   "manage.bookAgain": "Book another time with {host}",
+  "manage.withdraw": "Cancel request",
+  "manage.withdrawTitle": "Cancel your request?",
+  "manage.declined": "{host} declined this request {when}. The time wasn't booked.",
 
   "confirm.title": "Confirm your booking",
   "confirm.button": "Confirm booking",

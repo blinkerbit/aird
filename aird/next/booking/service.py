@@ -694,14 +694,14 @@ def list_bookings(conn: sqlite3.Connection, owner: str, query: Mapping[str, str]
     end = parse_iso(query.get("to")) if query.get("to") else (start or now) + timedelta(days=366)
     if start is None or end is None or end <= start:
         raise BookingError(400, "bad_request", "from and to are times such as 2026-12-15T00:00:00Z")
-    state = query.get("state") or ""
-    if state and state not in db.STATES:
+    states = [item for item in (query.get("state") or "").split(",") if item]
+    if any(item not in db.STATES for item in states) or len(states) > len(db.STATES):
         raise BookingError(400, "bad_request", "state: unknown")
     sql = "SELECT * FROM booking_bookings WHERE host = ? AND starts_at >= ? AND starts_at < ?"
     args: list[Any] = [owner, to_iso(start), to_iso(end)]
-    if state:
-        sql += " AND state = ?"
-        args.append(state)
+    if states:
+        sql += f" AND state IN ({', '.join('?' for _ in states)})"
+        args.extend(states)
     else:
         sql += " AND state IN ('unconfirmed','requested','confirmed','cancelled','declined')"
     sql += " ORDER BY starts_at, rowid LIMIT 500"

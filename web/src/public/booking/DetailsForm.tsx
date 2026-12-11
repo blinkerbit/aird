@@ -171,7 +171,7 @@ export function DetailsForm({ info, page, type, start, end, zone, onBack, onBook
         </p>
       ) : null}
       <Button type="submit" variant="primary" size="lg" icon="check" block onClick={submit}>
-        {t('public-booking.form.book')}
+        {info.requireApproval ? t('public-booking.form.request') : t('public-booking.form.book')}
       </Button>
     </form>
   );

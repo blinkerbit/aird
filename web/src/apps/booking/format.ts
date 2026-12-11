@@ -16,8 +16,10 @@ export const LOCATION_ICON = { meet: 'video', phone: 'phone', in_person: 'map-pi
 export const STATE_LABEL: Readonly<Record<BookingHostState, `booking.${string}`>> = {
   holding: 'booking.state.holding',
   unconfirmed: 'booking.state.unconfirmed',
+  requested: 'booking.state.requested',
   confirmed: 'booking.state.confirmed',
   cancelled: 'booking.state.cancelled',
+  declined: 'booking.state.declined',
   expired: 'booking.state.expired',
   failed: 'booking.state.failed',
 };
@@ -25,8 +27,10 @@ export const STATE_LABEL: Readonly<Record<BookingHostState, `booking.${string}`>
 export const STATE_TONE: Readonly<Record<BookingHostState, string>> = {
   holding: 'kit-tone-amber',
   unconfirmed: 'kit-tone-amber',
+  requested: 'kit-tone-indigo',
   confirmed: 'kit-tone-green',
   cancelled: 'kit-tone-neutral',
+  declined: 'kit-tone-neutral',
   expired: 'kit-tone-neutral',
   failed: 'kit-tone-red',
 };

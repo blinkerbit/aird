@@ -33,6 +33,12 @@ function TypeIntro({ info }: Readonly<{ info: BookingPublicType }>) {
           <Icon name={LOCATION_ICON[kind]} size={16} />
           {t(LOCATION_KEY[kind])}
         </li>
+        {info.requireApproval ? (
+          <li>
+            <Icon name="check" size={16} />
+            {t('public-booking.facts.approval', { host: info.host.name })}
+          </li>
+        ) : null}
       </ul>
       {info.description ? <p class="bk-description">{info.description}</p> : null}
     </header>
