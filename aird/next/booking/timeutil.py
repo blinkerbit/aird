@@ -1,7 +1,9 @@
 """Instants, dates and time zones as booking stores and sends them.
 
 Instants are UTC ``YYYY-MM-DDTHH:MM:SSZ`` strings (they sort as text), dates are
-``YYYY-MM-DD`` and wall-clock times are ``HH:MM``. Time zones are IANA names.
+``YYYY-MM-DD`` and wall-clock times are ``HH:MM``. Time zones are IANA names;
+an old name a browser still reports (Chrome says ``Asia/Calcutta``) is taken as
+the current one (:data:`RENAMED_ZONES`), which is what booking stores and sends.
 """
 
 from __future__ import annotations
@@ -9,9 +11,36 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+from types import MappingProxyType
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 UTC = timezone.utc
+
+#: Zones IANA renamed whose old names browsers still report, and their current
+#: names. The same table as ``RENAMED_ZONES`` in ``web/src/lib/time/index.ts``.
+RENAMED_ZONES = MappingProxyType(
+    {
+        "Africa/Asmera": "Africa/Asmara",
+        "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+        "America/Catamarca": "America/Argentina/Catamarca",
+        "America/Coral_Harbour": "America/Atikokan",
+        "America/Cordoba": "America/Argentina/Cordoba",
+        "America/Godthab": "America/Nuuk",
+        "America/Indianapolis": "America/Indiana/Indianapolis",
+        "America/Jujuy": "America/Argentina/Jujuy",
+        "America/Louisville": "America/Kentucky/Louisville",
+        "America/Mendoza": "America/Argentina/Mendoza",
+        "Asia/Calcutta": "Asia/Kolkata",
+        "Asia/Katmandu": "Asia/Kathmandu",
+        "Asia/Rangoon": "Asia/Yangon",
+        "Asia/Saigon": "Asia/Ho_Chi_Minh",
+        "Atlantic/Faeroe": "Atlantic/Faroe",
+        "Europe/Kiev": "Europe/Kyiv",
+        "Pacific/Enderbury": "Pacific/Kanton",
+        "Pacific/Ponape": "Pacific/Pohnpei",
+        "Pacific/Truk": "Pacific/Chuuk",
+    }
+)
 
 _ZONE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+){0,2}$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -78,11 +107,25 @@ def _known_zones() -> frozenset[str]:
     return frozenset(available_timezones()) | {"UTC"}
 
 
-@lru_cache(maxsize=512)
-def zone(name: object) -> ZoneInfo | None:
-    """The IANA zone *name*, or None when it is not a known zone."""
-    if not isinstance(name, str) or not _ZONE_NAME.match(name) or name not in _known_zones():
+def zone_name(name: object) -> str | None:
+    """The current IANA name for zone *name* (an old name gives its new one), or None when it is not a known zone."""
+    if not isinstance(name, str) or not _ZONE_NAME.match(name):
         return None
+    known = _known_zones()
+    current = RENAMED_ZONES.get(name, name)
+    if current in known:
+        return current
+    return name if name in known else None  # a zone database older than the rename
+
+
+def zone(name: object) -> ZoneInfo | None:
+    """The zone *name* names (old names included), or None when it is not a known zone."""
+    current = zone_name(name)
+    return None if current is None else _zone(current)
+
+
+@lru_cache(maxsize=512)
+def _zone(name: str) -> ZoneInfo | None:
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError):
