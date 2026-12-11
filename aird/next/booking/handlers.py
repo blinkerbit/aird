@@ -10,6 +10,8 @@ Owner API (signed in, plugin ``booking``), under ``/api/book/my/``::
     GET                /api/book/my/bookings[?from=&to=&state=]
     GET                /api/book/my/bookings/<bookingId>
     POST               /api/book/my/bookings/<bookingId>/cancel
+    POST               /api/book/my/bookings/<bookingId>/approve
+    POST               /api/book/my/bookings/<bookingId>/decline
 
 Public API (no sign-in), under ``/api/book/``::
 
@@ -179,6 +181,17 @@ class MyBookingCancelHandler(_Owner):
         await self.answer(lambda: service.cancel_by_host(self.username, booking_id, body))
 
 
+class MyBookingApproveHandler(_Owner):
+    async def post(self, booking_id: str) -> None:
+        await self.answer(lambda: service.approve(self.username, booking_id))
+
+
+class MyBookingDeclineHandler(_Owner):
+    async def post(self, booking_id: str) -> None:
+        body = self.json_body()
+        await self.answer(lambda: service.decline(self.username, booking_id, body))
+
+
 # --- public API --------------------------------------------------------------------
 
 
@@ -264,27 +277,7 @@ def shell_assets(handler: BaseHandler) -> str:
         return ""
 
 
-def shell_stylesheet() -> str:
-    """The app's stylesheet alone, for a guest page shown without the app; empty if the helper fails."""
-    from aird.next.core.assets import app_stylesheet_tag
-
-    try:
-        return str(app_stylesheet_tag())
-    except Exception:
-        logger.exception("booking shell: asset helper failed")
-        return ""
-
-
 NOSCRIPT = "This booking page needs JavaScript. Turn it on, or ask the host for another way to meet."
-#: A link that doesn't work, in plain markup and the guest app's own words (its "missing" view).
-MISSING = (
-    '<main class="bk-guest"><div class="bk-card bk-center">'
-    "<h1 class=\"bk-title\">This booking link doesn't work</h1>"
-    "<p class=\"text-fg-muted\">The page may have moved, or it isn't taking bookings right now. "
-    "Ask the person who sent it for a new link.</p>"
-    "</div></main>"
-)
-
 #: The 404 page's words: the guest app's own "missing" view (public-booking.missing.*).
 MISSING_TITLE = "This booking link doesn't work"
 MISSING_BODY = (
@@ -311,7 +304,7 @@ class GuestShellHandler(BaseHandler):
     def initialize(self, view: str) -> None:
         self.view = view
 
-    def _headers(self, status: int) -> None:
+    def _begin(self, status: int) -> None:
         self.set_status(status)
         self.set_header("Content-Type", "text/html; charset=utf-8")
         self.set_header("Cache-Control", "no-store")
@@ -329,7 +322,7 @@ class GuestShellHandler(BaseHandler):
         )
 
     def _page(self, title: str, attrs: dict[str, str]) -> None:
-        self._headers(200)
+        self._begin(200)
         self.xsrf_token  # sets the _xsrf cookie the guest app sends back as X-XSRFToken
         data = "".join(f' data-{key}="{html.escape(value, quote=True)}"' for key, value in attrs.items())
         self.finish(
@@ -339,7 +332,7 @@ class GuestShellHandler(BaseHandler):
         )
 
     def _missing(self) -> None:
-        self._headers(404)
+        self._begin(404)
         self.finish(
             f"{self._head('Not found - Aird')}<style>{MISSING_STYLE}</style></head>"
             '<body><main id="app" data-section="booking" data-view="missing">'
@@ -376,6 +369,8 @@ def routes() -> list[tuple[str, type, dict[str, Any]] | tuple[str, type]]:
         (r"/api/book/my/bookings", MyBookingsHandler),
         (rf"/api/book/my/bookings/{ID}", MyBookingHandler),
         (rf"/api/book/my/bookings/{ID}/cancel", MyBookingCancelHandler),
+        (rf"/api/book/my/bookings/{ID}/approve", MyBookingApproveHandler),
+        (rf"/api/book/my/bookings/{ID}/decline", MyBookingDeclineHandler),
         (rf"/api/book/pages/{SLUG}", PublicPageHandler),
         (rf"/api/book/pages/{SLUG}/types/{SLUG}", PublicTypeHandler),
         (rf"/api/book/pages/{SLUG}/types/{SLUG}/slots", PublicSlotsHandler),

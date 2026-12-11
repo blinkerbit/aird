@@ -117,6 +117,24 @@ def test_cancellation_and_reminder_wording():
     assert "Reason: Sick" in note.text and "Bo Guest cancelled their meeting" in note.text
 
 
+def test_approve_first_wording():
+    requested = emails.guest_requested(details())
+    assert requested.ics is None and requested.subject.startswith("Requested: Intro call with Ana Rao")
+    assert "Ana Rao will approve or decline your request" in requested.text
+    assert "Cancel your request: https://aird.example/book/manage/bk_x.sig" in requested.text
+    assert "Our secret merger" not in requested.text + requested.html  # never the guest's answers
+    approved = emails.guest_approved(details(), ics.render(invite(), "REQUEST"))
+    assert approved.ics_method == "REQUEST" and approved.subject.startswith("Approved:") and "Ana Rao approved your meeting" in approved.text
+    declined = emails.guest_declined(details(), "Away that week")
+    assert declined.ics is None and declined.subject.startswith("Declined:")
+    assert "Note from Ana Rao: Away that week" in declined.text and "https://aird.example/book/ana" in declined.text
+    assert "manage" not in declined.text
+    host = emails.host_requested(details(), "https://aird.example/booking?booking=bk_abc")
+    assert host.to == "ana@aird.example" and host.reply_to == "bo@guest.example" and host.subject.startswith("Approval needed: Bo Guest")
+    assert "Approve or decline in Aird: https://aird.example/booking?booking=bk_abc" in host.text
+    assert "Topic: Our secret merger" in host.text
+
+
 def test_message_structure():
     message = parsed(emails.guest_booked(details(), ics.render(invite(), "REQUEST")))
     assert message["From"].addresses[0].display_name == "Ana Rao via Aird"
@@ -141,6 +159,10 @@ def test_line_breaks_in_names_never_make_new_headers(field):
         emails.guest_booked(details(**{field: evil}), ics.render(invite(), "REQUEST")),
         emails.host_booked(details(**{field: evil}), "https://aird.example/x"),
         emails.guest_confirm_request(details(**{field: evil}), "https://aird.example/book/confirm/x", 30),
+        emails.guest_requested(details(**{field: evil})),
+        emails.guest_approved(details(**{field: evil}), ics.render(invite(), "REQUEST")),
+        emails.guest_declined(details(**{field: evil}), "No"),
+        emails.host_requested(details(**{field: evil}), "https://aird.example/x"),
     ):
         message = parsed(mail)
         assert message.get_all("Bcc") is None and message.get_all("X-Evil") is None

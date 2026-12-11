@@ -187,9 +187,20 @@ def _guest_buttons(details: Details) -> list[tuple[str, str]]:
     ]
 
 
-def _guest_mail(kind: str, details: Details, subject: str, heading: str, ics: str | None, method: str | None) -> Outgoing:
-    lines = _guest_lines(details)
-    buttons = _guest_buttons(details) if kind != "guest.cancelled" else [("Book another time", details.page_url)]
+def _guest_mail(
+    kind: str,
+    details: Details,
+    subject: str,
+    heading: str,
+    ics: str | None,
+    method: str | None,
+    *,
+    lines: list[tuple[str, str]] | None = None,
+    buttons: list[tuple[str, str]] | None = None,
+) -> Outgoing:
+    lines = lines if lines is not None else _guest_lines(details)
+    if buttons is None:
+        buttons = _guest_buttons(details) if kind != "guest.cancelled" else [("Book another time", details.page_url)]
     return Outgoing(
         kind=kind,
         to=details.guest_email,
@@ -231,6 +242,35 @@ def guest_cancelled(details: Details, ics: str, by_host: bool) -> Outgoing:
     subject = _subject("Cancelled:", details.title, "with", details.host_name, "on", when(details.start, details.end, details.guest_zone))
     heading = f"{details.host_name} cancelled this meeting" if by_host else "Your meeting is cancelled"
     return _guest_mail("guest.cancelled", details, subject, heading, ics, "CANCEL")
+
+
+def guest_requested(details: Details) -> Outgoing:
+    """Approve first: the request is in, and the time is held until the host answers."""
+    subject = _subject("Requested:", details.title, "with", details.host_name, "on", when(details.start, details.end, details.guest_zone))
+    lines = _guest_lines(details) + [("Status", f"Waiting for {details.host_name} to approve")]
+    buttons = [("Cancel your request", details.manage_url)]
+    return _guest_mail(
+        "guest.requested", details, subject, f"{details.host_name} will approve or decline your request", None, None,
+        lines=lines, buttons=buttons,
+    )
+
+
+def guest_approved(details: Details, ics: str) -> Outgoing:
+    subject = _subject("Approved:", details.title, "with", details.host_name, "on", when(details.start, details.end, details.guest_zone))
+    return _guest_mail("guest.approved", details, subject, f"{details.host_name} approved your meeting", ics, "REQUEST")
+
+
+def guest_declined(details: Details, reason: str = "") -> Outgoing:
+    """The host declined the request; *reason* is the host's own note (never text the guest typed)."""
+    subject = _subject("Declined:", details.title, "with", details.host_name, "on", when(details.start, details.end, details.guest_zone))
+    lines = _guest_lines(details)
+    if reason:
+        lines.append((f"Note from {details.host_name}", reason))
+    buttons = [("Book another time", details.page_url)]
+    return _guest_mail(
+        "guest.declined", details, subject, f"{details.host_name} declined your request", None, None,
+        lines=lines, buttons=buttons,
+    )
 
 
 def how_soon(minutes_left: int) -> str:
@@ -275,6 +315,23 @@ def guest_confirm_request(details: Details, confirm_url: str, minutes: int) -> O
 def host_booked(details: Details, manage_url: str) -> Outgoing:
     subject = _subject("New booking:", details.guest_name, "–", details.title, "on", when(details.start, details.end, details.host_zone))
     return _host_mail("host.booked", details, subject, f"{details.guest_name} booked time with you", manage_url)
+
+
+def host_requested(details: Details, manage_url: str) -> Outgoing:
+    """Approve first: a guest asked for a time; it is held until the host approves or declines."""
+    subject = _subject("Approval needed:", details.guest_name, "–", details.title, "on", when(details.start, details.end, details.host_zone))
+    heading = f"{details.guest_name} asked to book time with you"
+    lines = _host_lines(details) + [("Status", "Held for you until you approve or decline")]
+    buttons = [("Approve or decline in Aird", manage_url)]
+    return Outgoing(
+        kind="host.requested",
+        to=details.host_email,
+        subject=subject,
+        text=_text(heading, lines, buttons, HOST_FOOT),
+        html=_html(heading, lines, buttons, HOST_FOOT),
+        reply_to=details.guest_email,
+        from_name=BRAND,
+    )
 
 
 def host_rescheduled(details: Details, manage_url: str, by_host: bool = False) -> Outgoing:
