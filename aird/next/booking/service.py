@@ -20,6 +20,13 @@ How a booking is made (:func:`book`):
 
 With email confirmation on, step 5 waits until the guest follows the link in
 the confirmation email; meanwhile the slot is held for ``CONFIRM_HOLD``.
+
+A meeting type that asks the host to approve first ("approve first") stops
+before step 5 too: the booking is ``requested`` (after the guest's email
+confirmation, when the page wants one) and holds its slot until the host
+approves it (:func:`approve`, then step 5) or declines it (:func:`decline`),
+or until its start passes, when it expires. Only approved bookings reach the
+host's calendar.
 """
 
 from __future__ import annotations
@@ -46,7 +53,7 @@ from aird.next.booking.hostcal import (
     pad,
 )
 from aird.next.booking.rooms import MeetRooms, Room, Rooms
-from aird.next.booking.timeutil import local_day_start, now_utc, parse_date, parse_iso, to_iso, zone
+from aird.next.booking.timeutil import local_day_start, now_utc, parse_date, parse_iso, to_iso, zone, zone_name
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +197,11 @@ class MeetingType:
     fields: model.TypeFields
 
 
+def _current_zone(name: str) -> str:
+    """A stored zone under its current name (rows saved before old names were mapped)."""
+    return zone_name(name) or name
+
+
 def _page(row: sqlite3.Row) -> Page:
     return Page(
         id=row["id"],
@@ -201,7 +213,7 @@ def _page(row: sqlite3.Row) -> Page:
             title=row["title"],
             description=row["description"],
             slug=row["slug"],
-            time_zone=row["time_zone"],
+            time_zone=_current_zone(row["time_zone"]),
             weekly=model.weekly(json.loads(row["weekly"])),
             exceptions=model.exceptions(json.loads(row["exceptions"])),
             require_confirmation=bool(row["require_confirmation"]),
@@ -234,6 +246,7 @@ def _type(row: sqlite3.Row) -> MeetingType:
             secret=bool(row["secret"]),
             active=bool(row["active"]),
             position=int(row["position"]),
+            require_approval=bool(row["require_approval"]),
         ),
     )
 
@@ -284,6 +297,7 @@ def type_json(mtype: MeetingType, page_slug: str) -> dict[str, Any]:
         "location": dict(f.location),
         "questions": [dict(q) for q in f.questions],
         "secret": f.secret,
+        "requireApproval": f.require_approval,
         "active": f.active,
         "position": f.position,
         "url": f"/book/{page_slug}/{f.slug}",
@@ -293,12 +307,17 @@ def type_json(mtype: MeetingType, page_slug: str) -> dict[str, Any]:
     }
 
 
-def availability_json(page: Page) -> dict[str, Any]:
+def _hours_json(page: Page) -> dict[str, Any]:
     return {
         "timeZone": page.fields.time_zone,
         "weekly": model.weekly_json(page.fields.weekly),
         "exceptions": model.exceptions_json(page.fields.exceptions),
     }
+
+
+def availability_json(page: Page) -> dict[str, Any]:
+    """The page's hours, with its version: what the next PUT sends back to refuse a stale write."""
+    return {**_hours_json(page), "version": page.version}
 
 
 def page_json(page: Page, types: list[MeetingType]) -> dict[str, Any]:
@@ -308,7 +327,7 @@ def page_json(page: Page, types: list[MeetingType]) -> dict[str, Any]:
         "slug": f.slug,
         "title": f.title,
         "description": f.description,
-        **availability_json(page),
+        **_hours_json(page),
         "requireEmailConfirmation": f.require_confirmation,
         "active": f.active,
         "calendarId": f.calendar_id,
@@ -455,7 +474,7 @@ def put_availability(conn: sqlite3.Connection, owner: str, page_id: str, data: M
 
 def _open_bookings(conn: sqlite3.Connection, column: str, value: str, now: datetime) -> int:
     row = conn.execute(
-        f"SELECT COUNT(*) FROM booking_bookings WHERE {column} = ? AND state IN ('holding','unconfirmed','confirmed') "
+        f"SELECT COUNT(*) FROM booking_bookings WHERE {column} = ? AND state IN {db.HOLDING_SQL} "
         "AND ends_at > ?",
         (value, to_iso(now)),
     ).fetchone()
@@ -504,13 +523,13 @@ def create_type(conn: sqlite3.Connection, owner: str, page_id: str, data: Mappin
         try:
             conn.execute(
                 "INSERT INTO booking_types (id, page_id, slug, title, description, duration, buffer_before, buffer_after, "
-                "min_notice, horizon_days, step, daily_cap, location, questions, secret, active, position, version, "
-                "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
+                "min_notice, horizon_days, step, daily_cap, location, questions, secret, require_approval, active, "
+                "position, version, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
                 (
                     type_id, page.id, slug_value, fields.title, fields.description, fields.duration,
                     fields.buffer_before, fields.buffer_after, fields.min_notice, fields.horizon_days, fields.step,
                     fields.daily_cap, json.dumps(fields.location), json.dumps(fields.questions), int(fields.secret),
-                    int(fields.active), fields.position, stamp, stamp,
+                    int(fields.require_approval), int(fields.active), fields.position, stamp, stamp,
                 ),
             )
         except sqlite3.IntegrityError:
@@ -532,13 +551,13 @@ def update_type(conn: sqlite3.Connection, owner: str, type_id: str, data: Mappin
             cursor = conn.execute(
                 "UPDATE booking_types SET slug = ?, title = ?, description = ?, duration = ?, buffer_before = ?, "
                 "buffer_after = ?, min_notice = ?, horizon_days = ?, step = ?, daily_cap = ?, location = ?, "
-                "questions = ?, secret = ?, active = ?, position = ?, version = version + 1, updated_at = ? "
-                "WHERE id = ? AND version = ?",
+                "questions = ?, secret = ?, require_approval = ?, active = ?, position = ?, version = version + 1, "
+                "updated_at = ? WHERE id = ? AND version = ?",
                 (
                     fields.slug, fields.title, fields.description, fields.duration, fields.buffer_before,
                     fields.buffer_after, fields.min_notice, fields.horizon_days, fields.step, fields.daily_cap,
-                    json.dumps(fields.location), json.dumps(fields.questions), int(fields.secret), int(fields.active),
-                    fields.position, stamp, type_id, mtype.version,
+                    json.dumps(fields.location), json.dumps(fields.questions), int(fields.secret),
+                    int(fields.require_approval), int(fields.active), fields.position, stamp, type_id, mtype.version,
                 ),
             )
             if cursor.rowcount != 1:
@@ -571,9 +590,15 @@ def _guest_state(row: sqlite3.Row, now: datetime) -> str:
         return "confirmed"  # being created; the reply that ends the request says confirmed or fails
     if state == "unconfirmed" and (parse_iso(row["hold_until"]) or now) <= now:
         return "expired"
+    if state == "requested" and _started(row, now):
+        return "expired"
     if state == "failed":
         return "cancelled"
     return state
+
+
+def _started(row: sqlite3.Row, now: datetime) -> bool:
+    return (parse_iso(row["starts_at"]) or now) <= now
 
 
 def _join_url(row: sqlite3.Row, base: str) -> str:
@@ -602,7 +627,7 @@ def guest_view(row: sqlite3.Row, *, now: datetime, token: str | None = None) -> 
         "state": state,
         "start": row["starts_at"],
         "end": row["ends_at"],
-        "timeZone": row["guest_time_zone"],
+        "timeZone": _current_zone(row["guest_time_zone"]),
         "title": row["type_title"],
         "durationMinutes": int(row["duration"]),
         "host": {"name": svc.host_name(row["host"])},
@@ -610,15 +635,16 @@ def guest_view(row: sqlite3.Row, *, now: datetime, token: str | None = None) -> 
         "guest": {"name": row["guest_name"], "email": row["guest_email"]},
         "location": _location_view(row, base),
         "canReschedule": state == "confirmed" and start > now and int(row["reschedule_count"]) < limits.MAX_RESCHEDULES,
-        "canCancel": state in ("confirmed", "unconfirmed") and start > now,
+        "canCancel": state in ("confirmed", "unconfirmed", "requested") and start > now,
     }
     if state == "unconfirmed":
         view["holdExpiresAt"] = row["hold_until"]
         view["location"] = {"kind": json.loads(row["location"])["kind"]}
     if token and state != "unconfirmed":
         view["manageUrl"] = f"/book/manage/{token}"
-        view["icsUrl"] = f"/api/book/manage/{token}/event.ics"
-    if state == "cancelled" and row["cancelled_at"]:
+        if state not in ("requested", "declined"):  # nothing in a calendar until the host approves
+            view["icsUrl"] = f"/api/book/manage/{token}/event.ics"
+    if state in ("cancelled", "declined") and row["cancelled_at"]:
         view["cancelledAt"] = row["cancelled_at"]
         view["cancelledBy"] = row["cancelled_by"] or "host"
     return view
@@ -629,6 +655,8 @@ def host_view(row: sqlite3.Row, *, now: datetime) -> dict[str, Any]:
     state = row["state"]
     if state == "unconfirmed" and (parse_iso(row["hold_until"]) or now) <= now:
         state = "expired"
+    if state == "requested" and _started(row, now):
+        state = "expired"
     view: dict[str, Any] = {
         "id": row["id"],
         "state": state,
@@ -638,10 +666,11 @@ def host_view(row: sqlite3.Row, *, now: datetime) -> dict[str, Any]:
         "durationMinutes": int(row["duration"]),
         "page": {"id": row["page_id"], "slug": row["page_slug"], "title": row["page_title"]},
         "type": {"id": row["type_id"], "slug": row["type_slug"], "title": row["type_title"]},
-        "guest": {"name": row["guest_name"], "email": row["guest_email"], "timeZone": row["guest_time_zone"]},
+        "guest": {"name": row["guest_name"], "email": row["guest_email"], "timeZone": _current_zone(row["guest_time_zone"])},
         "answers": json.loads(row["answers"]),
         "location": _location_view(row, base),
         "rescheduleCount": int(row["reschedule_count"]),
+        "needsApproval": bool(row["needs_approval"]),
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
     }
@@ -665,16 +694,16 @@ def list_bookings(conn: sqlite3.Connection, owner: str, query: Mapping[str, str]
     end = parse_iso(query.get("to")) if query.get("to") else (start or now) + timedelta(days=366)
     if start is None or end is None or end <= start:
         raise BookingError(400, "bad_request", "from and to are times such as 2026-12-15T00:00:00Z")
-    state = query.get("state") or ""
-    if state and state not in db.STATES:
+    states = [item for item in (query.get("state") or "").split(",") if item]
+    if any(item not in db.STATES for item in states) or len(states) > len(db.STATES):
         raise BookingError(400, "bad_request", "state: unknown")
     sql = "SELECT * FROM booking_bookings WHERE host = ? AND starts_at >= ? AND starts_at < ?"
     args: list[Any] = [owner, to_iso(start), to_iso(end)]
-    if state:
-        sql += " AND state = ?"
-        args.append(state)
+    if states:
+        sql += f" AND state IN ({', '.join('?' for _ in states)})"
+        args.extend(states)
     else:
-        sql += " AND state IN ('unconfirmed','confirmed','cancelled')"
+        sql += " AND state IN ('unconfirmed','requested','confirmed','cancelled','declined')"
     sql += " ORDER BY starts_at, rowid LIMIT 500"
     rows = conn.execute(sql, args).fetchall()
     return {"bookings": [host_view(row, now=now) for row in rows]}
@@ -725,6 +754,18 @@ def public_page(conn: sqlite3.Connection, slug_value: str) -> dict[str, Any]:
     }
 
 
+def guest_page(conn: sqlite3.Connection, slug_value: str, type_slug: str = "") -> dict[str, str]:
+    """What a ``/book/<page>[/<type>]`` address shows, for its HTML shell; :class:`BookingError` when nothing.
+
+    A meeting type must be active too; a secret one counts (its link is how it is booked).
+    """
+    if type_slug:
+        page, mtype = _public_type(conn, slug_value, type_slug)
+        return {"slug": page.fields.slug, "type": mtype.fields.slug, "title": page.fields.title}
+    page = _public_page(conn, slug_value)
+    return {"slug": page.fields.slug, "title": page.fields.title}
+
+
 def _needs_phone(mtype: MeetingType) -> bool:
     return mtype.fields.location["kind"] == "phone" and not mtype.fields.location.get("detail")
 
@@ -742,6 +783,7 @@ def public_type(conn: sqlite3.Connection, slug_value: str, type_slug: str) -> di
         "minNoticeMinutes": f.min_notice,
         "horizonDays": f.horizon_days,
         "requireEmailConfirmation": page.fields.require_confirmation,
+        "requireApproval": f.require_approval,
         "privacy": privacy_note(name),
     }
 
@@ -751,7 +793,7 @@ def _held(
 ) -> list[Held]:
     rows = conn.execute(
         "SELECT starts_at, ends_at, block_start, block_end FROM booking_bookings "
-        "WHERE host = ? AND state IN ('holding','unconfirmed','confirmed') "
+        f"WHERE host = ? AND state IN {db.HOLDING_SQL} "
         "AND (state != 'unconfirmed' OR hold_until > ?) AND block_start < ? AND block_end > ? AND id != ?",
         (host, to_iso(now), to_iso(end), to_iso(start), exclude),
     ).fetchall()
@@ -768,7 +810,7 @@ def _taken(
 ) -> dict[date, int]:
     rows = conn.execute(
         "SELECT local_date, COUNT(*) FROM booking_bookings WHERE type_id = ? "
-        "AND state IN ('holding','unconfirmed','confirmed') AND (state != 'unconfirmed' OR hold_until > ?) "
+        f"AND state IN {db.HOLDING_SQL} AND (state != 'unconfirmed' OR hold_until > ?) "
         "AND local_date >= ? AND local_date <= ? AND id != ? GROUP BY local_date",
         (type_id, to_iso(now), first.isoformat(), last.isoformat(), exclude),
     ).fetchall()
@@ -776,9 +818,9 @@ def _taken(
 
 
 def _range(query: Mapping[str, str], now: datetime) -> tuple[str, datetime, datetime, date, date]:
-    tz_name = query.get("tz") or query.get("timeZone") or "UTC"
+    tz_name = zone_name(query.get("tz") or query.get("timeZone") or "UTC")
     tz = zone(tz_name)
-    if tz is None:
+    if tz_name is None or tz is None:
         raise BookingError(400, "bad_request", "tz: not a known time zone")
     today = now.astimezone(tz).date()
     first = parse_date(query["from"]) if query.get("from") else today
@@ -893,7 +935,7 @@ def _conflict(
 ) -> bool:
     """Whether a hold of this host overlaps: its meeting meets our block, or its block meets our meeting."""
     row = conn.execute(
-        "SELECT 1 FROM booking_bookings WHERE host = ? AND state IN ('holding','unconfirmed','confirmed') "
+        f"SELECT 1 FROM booking_bookings WHERE host = ? AND state IN {db.HOLDING_SQL} "
         "AND (state != 'unconfirmed' OR hold_until > ?) AND id != ? "
         "AND ((starts_at < ? AND ends_at > ?) OR (block_start < ? AND block_end > ?)) LIMIT 1",
         (host, to_iso(now), exclude, to_iso(block[1]), to_iso(block[0]), to_iso(end), to_iso(start)),
@@ -902,8 +944,12 @@ def _conflict(
 
 
 def _expire_holds(conn: sqlite3.Connection, now: datetime, host: str | None = None) -> int:
-    sql = "UPDATE booking_bookings SET state = 'expired', updated_at = ? WHERE state = 'unconfirmed' AND hold_until <= ?"
-    args: list[Any] = [to_iso(now), to_iso(now)]
+    """Let go of unconfirmed holds that ran out, and requests the host left unanswered until their start."""
+    sql = (
+        "UPDATE booking_bookings SET state = 'expired', updated_at = ? "
+        "WHERE ((state = 'unconfirmed' AND hold_until <= ?) OR (state = 'requested' AND starts_at <= ?))"
+    )
+    args: list[Any] = [to_iso(now), to_iso(now), to_iso(now)]
     if host is not None:
         sql += " AND host = ?"
         args.append(host)
@@ -1052,8 +1098,9 @@ async def book(slug_value: str, type_slug: str, data: Mapping[str, Any], *, ip: 
     booking_id = tokens.new_id("bk")
     manage_nonce = tokens.new_nonce()
     confirm = page.fields.require_confirmation
+    approval = mtype.fields.require_approval
     confirm_nonce = tokens.new_nonce() if confirm else None
-    state = "unconfirmed" if confirm else "holding"
+    state = "unconfirmed" if confirm else "requested" if approval else "holding"
     hold_until = to_iso(now + CONFIRM_HOLD) if confirm else None
     local_date = start.astimezone(schedule.zone).date()
     stamp = to_iso(now)
@@ -1070,7 +1117,7 @@ async def book(slug_value: str, type_slug: str, data: Mapping[str, Any], *, ip: 
                 if (
                     conn.execute(
                         "SELECT COUNT(*) FROM booking_bookings WHERE guest_email = ? AND host = ? "
-                        "AND state IN ('holding','unconfirmed','confirmed') AND ends_at > ?",
+                        f"AND state IN {db.HOLDING_SQL} AND ends_at > ?",
                         (form.email, page.owner, to_iso(now)),
                     ).fetchone()[0]
                     >= limits.MAX_OPEN_PER_GUEST_PER_HOST
@@ -1081,15 +1128,15 @@ async def book(slug_value: str, type_slug: str, data: Mapping[str, Any], *, ip: 
                     "INSERT INTO booking_bookings (id, page_id, type_id, host, state, starts_at, ends_at, block_start, "
                     "block_end, local_date, hold_until, guest_name, guest_email, guest_time_zone, guest_phone, answers, "
                     "page_slug, page_title, type_slug, type_title, duration, location, host_time_zone, calendar_id, uid, "
-                    "sequence, manage_nonce, confirm_nonce, created_at, updated_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)",
+                    "sequence, needs_approval, manage_nonce, confirm_nonce, created_at, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?)",
                     (
                         booking_id, page.id, mtype.id, page.owner, state, to_iso(start), to_iso(end),
                         to_iso(block[0]), to_iso(block[1]), local_date.isoformat(), hold_until, form.name,
                         form.email, form.time_zone, form.phone, json.dumps(form.answers), page.fields.slug,
                         page.fields.title, mtype.fields.slug, mtype.fields.title, mtype.fields.duration,
                         json.dumps(mtype.fields.location), page.fields.time_zone, page.fields.calendar_id, uid,
-                        manage_nonce, confirm_nonce, stamp, stamp,
+                        int(approval), manage_nonce, confirm_nonce, stamp, stamp,
                     ),
                 )
         except sqlite3.IntegrityError:
@@ -1105,11 +1152,39 @@ async def book(slug_value: str, type_slug: str, data: Mapping[str, Any], *, ip: 
             _set_state(booking_id, "failed")
             raise BookingError(503, "unavailable", "confirmation_email_not_sent")
         return 202, guest_view(row, now=now)
+    if approval:
+        return 202, await _requested(row)
     return 201, await _finalize(booking_id)
 
 
-async def _finalize(booking_id: str) -> dict[str, Any]:
-    """Create the room and the host's event for a booking in "holding", then confirm it."""
+async def _requested(row: sqlite3.Row) -> dict[str, Any]:
+    """A booking now waiting for the host: tell the guest and the host. Nothing goes in a calendar yet."""
+    svc = services()
+    host = row["host"]
+    token = tokens.sign(tokens.MANAGE, row["id"], row["manage_nonce"])
+    details = _details(row, manage_url=f"/book/manage/{token}")
+    await _send(emails.guest_requested(details))
+    await _send(emails.host_requested(details, f"{svc.base_url()}{_host_manage_path(row)}"))
+    start, end = parse_iso(row["starts_at"]), parse_iso(row["ends_at"])
+    assert start is not None and end is not None
+    svc.notify(
+        host,
+        kind="booking.requested",
+        title=model.one_line(f"Approve or decline: {row['guest_name']}", 200),
+        body=emails.when(start, end, row["host_time_zone"]),
+        url=_host_manage_path(row),
+        entity={"kind": "booking.booking", "id": row["id"], "title": _event_title_for_host(row)},
+    )
+    return guest_view(row, now=svc.now(), token=token)
+
+
+async def _finalize(booking_id: str, *, approved: bool = False) -> dict[str, Any]:
+    """Create the room and the host's event for a booking in "holding", then confirm it.
+
+    *approved*: the host just approved a request. It goes back to "requested" if
+    the event can't be made (the host can try again), the guest hears it was
+    approved, and the host gets no email or notification about their own click.
+    """
     svc = services()
     with db.session() as conn:
         row = _booking(conn, booking_id)
@@ -1130,7 +1205,7 @@ async def _finalize(booking_id: str) -> dict[str, Any]:
         ref = await svc.calendar.create_event(host, spec)
     except HostCalendarError as exc:
         logger.warning("booking: host event was not created (%s)", exc.reason)
-        _set_state(booking_id, "failed")
+        _set_state(booking_id, "requested" if approved else "failed")
         if room:
             _end_room(host, room.id)
         raise BookingError(503, "unavailable", "host_calendar_unavailable") from None
@@ -1162,9 +1237,13 @@ async def _finalize(booking_id: str) -> dict[str, Any]:
     svc.freebusy.forget(host)
     token = tokens.sign(tokens.MANAGE, booking_id, row["manage_nonce"])
     details = _details(row, manage_url=f"/book/manage/{token}")
-    await _send(emails.guest_booked(details, ics.render(_invite(row, details), "REQUEST")))
-    await _send(emails.host_booked(details, f"{svc.base_url()}{_host_manage_path(row)}"))
+    invite = ics.render(_invite(row, details), "REQUEST")
     reminders.schedule_for(svc.timers, booking_id, host, start, int(row["sequence"]), now)
+    if approved:
+        await _send(emails.guest_approved(details, invite))
+        return guest_view(row, now=now, token=token)
+    await _send(emails.guest_booked(details, invite))
+    await _send(emails.host_booked(details, f"{svc.base_url()}{_host_manage_path(row)}"))
     svc.notify(
         host,
         kind="booking.new",
@@ -1232,7 +1311,7 @@ async def confirm(token: str, *, ip: str) -> dict[str, Any]:
     with db.session() as conn:
         row = _by_token(conn, tokens.CONFIRM, token)
         _manage_limits(conn, row, ip)
-    if row["state"] == "confirmed":
+    if row["state"] in ("confirmed", "requested"):
         return guest_view(row, now=now, token=tokens.sign(tokens.MANAGE, row["id"], row["manage_nonce"]))
     if row["state"] != "unconfirmed" or (parse_iso(row["hold_until"]) or now) <= now:
         raise BookingError(409, "conflict", "hold_expired")
@@ -1242,15 +1321,20 @@ async def confirm(token: str, *, ip: str) -> dict[str, Any]:
     if Intervals(calendar).overlaps(block[0], block[1]):
         _set_state(row["id"], "failed")
         raise BookingError(409, "conflict", "slot_taken")
+    next_state = "requested" if row["needs_approval"] else "holding"
     with db.session() as conn:
         with db.write(conn):
             cursor = conn.execute(
-                "UPDATE booking_bookings SET state = 'holding', hold_until = NULL, updated_at = ? "
+                "UPDATE booking_bookings SET state = ?, hold_until = NULL, updated_at = ? "
                 "WHERE id = ? AND state = 'unconfirmed' AND hold_until > ?",
-                (to_iso(now), row["id"], to_iso(now)),
+                (next_state, to_iso(now), row["id"], to_iso(now)),
             )
+        current = _booking(conn, row["id"])
     if cursor.rowcount != 1:
         raise BookingError(409, "conflict", "hold_expired")
+    if row["needs_approval"]:
+        assert current is not None
+        return await _requested(current)
     return await _finalize(row["id"])
 
 
@@ -1263,8 +1347,10 @@ def manage_view(token: str) -> dict[str, Any]:
 def manage_ics(token: str) -> str:
     with db.session() as conn:
         row = _by_token(conn, tokens.MANAGE, token)
+    if row["state"] == "requested":
+        raise BookingError(409, "conflict", "not_active")  # nothing to put in a calendar until the host approves
     details = _details(row, manage_url=f"/book/manage/{token}")
-    cancelled = row["state"] in ("cancelled", "failed", "expired")
+    cancelled = row["state"] in ("cancelled", "declined", "failed", "expired")
     return ics.render(_invite(row, details, cancelled=cancelled), "CANCEL" if cancelled else "PUBLISH")
 
 
@@ -1429,7 +1515,7 @@ async def _cancel(row: sqlite3.Row, *, by: str, reason: str) -> sqlite3.Row:
         with db.write(conn):
             cursor = conn.execute(
                 "UPDATE booking_bookings SET state = 'cancelled', cancelled_at = ?, cancelled_by = ?, "
-                "cancel_reason = ?, updated_at = ? WHERE id = ? AND state IN ('holding','unconfirmed','confirmed')",
+                f"cancel_reason = ?, updated_at = ? WHERE id = ? AND state IN {db.HOLDING_SQL}",
                 (to_iso(now), by, reason or None, to_iso(now), row["id"]),
             )
         done = _booking(conn, row["id"])
@@ -1441,6 +1527,19 @@ async def _cancel(row: sqlite3.Row, *, by: str, reason: str) -> sqlite3.Row:
     await _remove_event(done)
     if done["meet_id"]:
         _end_room(host, done["meet_id"])
+    if row["state"] == "requested" and by != "host":
+        details = _details(done)
+        await _send(emails.host_cancelled(details, f"{svc.base_url()}{_host_manage_path(done)}", False, reason))
+        start, end = parse_iso(done["starts_at"]), parse_iso(done["ends_at"])
+        assert start is not None and end is not None
+        svc.notify(
+            host,
+            kind="booking.cancelled",
+            title=model.one_line(f"Request withdrawn: {done['guest_name']}", 200),
+            body=emails.when(start, end, done["host_time_zone"]),
+            url=_host_manage_path(done),
+            entity={"kind": "booking.booking", "id": done["id"], "title": _event_title_for_host(done)},
+        )
     if row["state"] == "confirmed":
         details = _details(done)
         await _send(emails.guest_cancelled(details, ics.render(_invite(done, details, cancelled=True), "CANCEL"), by == "host"))
@@ -1485,8 +1584,74 @@ async def cancel_by_host(owner: str, booking_id: str, data: Mapping[str, Any]) -
         row = _booking(conn, booking_id)
     if row is None or row["host"] != owner:
         raise _not_found()
+    if row["state"] == "requested":
+        return await decline(owner, booking_id, data)  # turning down a request is declining it
     done = await _cancel(row, by="host", reason=_reason(data))
     return host_view(done, now=services().now())
+
+
+def _own_request(owner: str, booking_id: str) -> sqlite3.Row:
+    with db.session() as conn:
+        row = _booking(conn, booking_id)
+    if row is None or row["host"] != owner:
+        raise _not_found()
+    return row
+
+
+def _check_open_request(row: sqlite3.Row, now: datetime) -> None:
+    if row["state"] != "requested":
+        raise BookingError(409, "conflict", "not_requested")
+    if _started(row, now):
+        raise BookingError(409, "conflict", "already_started")
+
+
+async def approve(owner: str, booking_id: str) -> dict[str, Any]:
+    """Approve first: the host approves a request. It is booked like any other (event, room, emails)."""
+    svc = services()
+    now = svc.now()
+    row = _own_request(owner, booking_id)
+    if row["state"] == "confirmed" and row["needs_approval"]:
+        return host_view(row, now=now)  # approved already (a second click)
+    _check_open_request(row, now)
+    with db.session() as conn:
+        with db.write(conn):
+            cursor = conn.execute(
+                "UPDATE booking_bookings SET state = 'holding', updated_at = ? "
+                "WHERE id = ? AND state = 'requested' AND starts_at > ?",
+                (to_iso(now), booking_id, to_iso(now)),
+            )
+    if cursor.rowcount != 1:
+        raise BookingError(409, "conflict", "changed")
+    await _finalize(booking_id, approved=True)
+    with db.session() as conn:
+        done = _booking(conn, booking_id)
+    assert done is not None
+    return host_view(done, now=svc.now())
+
+
+async def decline(owner: str, booking_id: str, data: Mapping[str, Any]) -> dict[str, Any]:
+    """Approve first: the host declines a request. The time is free again and the guest is told."""
+    svc = services()
+    now = svc.now()
+    reason = _reason(data)
+    row = _own_request(owner, booking_id)
+    if row["state"] == "declined":
+        return host_view(row, now=now)  # declined already (a second click)
+    _check_open_request(row, now)
+    with db.session() as conn:
+        with db.write(conn):
+            cursor = conn.execute(
+                "UPDATE booking_bookings SET state = 'declined', cancelled_at = ?, cancelled_by = 'host', "
+                "cancel_reason = ?, updated_at = ? WHERE id = ? AND state = 'requested'",
+                (to_iso(now), reason or None, to_iso(now), booking_id),
+            )
+        done = _booking(conn, booking_id)
+    assert done is not None
+    if cursor.rowcount != 1:
+        raise BookingError(409, "conflict", "changed")
+    svc.freebusy.forget(owner)
+    await _send(emails.guest_declined(_details(done), reason))
+    return host_view(done, now=now)
 
 
 # --- timers and upkeep ----------------------------------------------------------------

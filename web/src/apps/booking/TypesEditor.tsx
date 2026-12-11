@@ -118,6 +118,12 @@ export function TypesEditor({ page, online }: Readonly<{ page: BookingPage; onli
                         {t('booking.type.secret')}
                       </span>
                     ) : null}
+                    {type.requireApproval ? (
+                      <span class="booking-meta">
+                        <Icon name="check" size={14} />
+                        {t('booking.type.approval')}
+                      </span>
+                    ) : null}
                     {type.questions.length ? (
                       <span class="booking-meta">
                         <Icon name="list-checks" size={14} />

@@ -20,12 +20,14 @@ Wire types are in `tests/next/booking/wire_booking.json` until they move into
 | `GET /api/book/my/pages` | | `BookingPageList` |
 | `POST /api/book/my/pages` | `title`, `timeZone`, optional `slug` (default: from the username), `description`, `weekly` (default Mon–Fri 09:00–17:00), `exceptions`, `requireEmailConfirmation`, `active`, `calendarId` | 201 `BookingPage`; 409 `slug_taken` |
 | `GET PATCH DELETE /api/book/my/pages/<id>` | PATCH: any page fields, optional `version` | `BookingPage`; 409 `version`; DELETE: `BookingDeleted`, 409 `open_bookings` |
-| `GET PUT /api/book/my/pages/<id>/availability` | `timeZone`, `weekly`, `exceptions` (all three), optional `version` | `BookingAvailability` |
-| `POST /api/book/my/pages/<id>/types` | `title`, optional `slug`, `description`, `durationMinutes` (30), `bufferBeforeMinutes`, `bufferAfterMinutes`, `minNoticeMinutes` (240), `horizonDays` (60), `slotStepMinutes`, `dailyCap`, `location` `{kind: meet\|phone\|in_person\|custom, detail}`, `questions`, `secret`, `active`, `position` | 201 `BookingType` |
+| `GET PUT /api/book/my/pages/<id>/availability` | `timeZone`, `weekly`, `exceptions` (all three), optional `version` | `BookingAvailability` (with the page's `version`, which the next PUT sends); 409 `version` |
+| `POST /api/book/my/pages/<id>/types` | `title`, optional `slug`, `description`, `durationMinutes` (30), `bufferBeforeMinutes`, `bufferAfterMinutes`, `minNoticeMinutes` (240), `horizonDays` (60), `slotStepMinutes`, `dailyCap`, `location` `{kind: meet\|phone\|in_person\|custom, detail}`, `questions`, `secret`, `requireApproval`, `active`, `position` | 201 `BookingType` |
 | `PATCH DELETE /api/book/my/types/<id>` | PATCH: any type fields, optional `version` | `BookingType`; DELETE: `BookingDeleted`, 409 `open_bookings` |
-| `GET /api/book/my/bookings?from=&to=&state=` | | `BookingList` (default: from a day ago, a year ahead; unconfirmed, confirmed and cancelled) |
+| `GET /api/book/my/bookings?from=&to=&state=` | | `BookingList` (default: from a day ago, a year ahead; unconfirmed, requested, confirmed, cancelled and declined; `state` may list several, `cancelled,declined`) |
 | `GET /api/book/my/bookings/<id>` | | `BookingHostView` |
-| `POST /api/book/my/bookings/<id>/cancel` | optional `reason` | `BookingHostView` |
+| `POST /api/book/my/bookings/<id>/cancel` | optional `reason` | `BookingHostView` (a request is declined) |
+| `POST /api/book/my/bookings/<id>/approve` | | `BookingHostView` (`confirmed`); 409 `not_requested`, `already_started`, `changed`; 503 `host_calendar_unavailable` (still requested) |
+| `POST /api/book/my/bookings/<id>/decline` | optional `reason` (in the email to the guest) | `BookingHostView` (`declined`); 409 `not_requested`, `already_started` |
 
 Validation errors are `400 bad_request` with `detail` `"<field>: <problem>"`.
 
@@ -39,7 +41,7 @@ page sets, and must come from this site (`Origin`, `Sec-Fetch-Site`).
 | `GET /api/book/pages/<page>` | | `BookingPublicPage` (active, listed types; privacy note) |
 | `GET /api/book/pages/<page>/types/<type>` | | `BookingPublicType` (questions; `asksPhone` means the form needs `phone`) |
 | `GET /api/book/pages/<page>/types/<type>/slots?from=&to=&tz=` | | `BookingSlots`, grouped by date in `tz`, at most 42 days |
-| `POST /api/book/pages/<page>/types/<type>/bookings` | `BookingRequest`: `start`, `name`, `email`, `timeZone`, `answers` `{id: text}`, `phone`, `website` (hidden, keep empty) | 201 `BookingGuestView` (with `manageUrl`, `icsUrl`); 202 when the page wants email confirmation (`unconfirmed`, `holdExpiresAt`, link emailed) |
+| `POST /api/book/pages/<page>/types/<type>/bookings` | `BookingRequest`: `start`, `name`, `email`, `timeZone`, `answers` `{id: text}`, `phone`, `website` (hidden, keep empty) | 201 `BookingGuestView` (with `manageUrl`, `icsUrl`); 202 when the page wants email confirmation (`unconfirmed`, `holdExpiresAt`, link emailed), or when the type has `requireApproval` (`requested`, with `manageUrl`, no `icsUrl`) |
 | `GET POST /api/book/confirm/<token>` | | `BookingGuestView`; POST confirms; 409 `hold_expired`, `slot_taken` |
 | `GET /api/book/manage/<token>` | | `BookingGuestView` |
 | `GET /api/book/manage/<token>/slots?from=&to=&tz=` | | `BookingSlots` (the booking's own time stays offered) |
@@ -62,8 +64,8 @@ The token is only in the address (`location.pathname`), never in the HTML.
 The page sends `Referrer-Policy: no-referrer` and `noindex`. Its script and
 style tags come from `aird.next.core.assets.public_entry_tags(handler, "booking")`.
 
-Hosts get live notifications `booking.new`, `booking.rescheduled` and
-`booking.cancelled` (entity `booking.booking`), linking to
+Hosts get live notifications `booking.new`, `booking.requested`,
+`booking.rescheduled` and `booking.cancelled` (entity `booking.booking`), linking to
 `/booking?booking=<id>`; `/booking` is the owner app.
 
 ## How it works
@@ -94,6 +96,19 @@ Hosts get live notifications `booking.new`, `booking.rescheduled` and
   before. The queue may run one late or twice, so a reminder says how far off
   the meeting really is, a very late one gives way to the next, and each goes
   out once.
+* Approve first (`requireApproval` on a meeting type, like Calendly's
+  "requires confirmation"): a booking becomes `requested` (after the guest's
+  email confirmation, if the page wants one), holds its time and puts nothing
+  in the host's calendar. The guest and host are emailed (`guest.requested`,
+  `host.requested`) and the host notified. Approving makes the event, room,
+  reminders and the `guest.approved` invite; declining frees the time and sends
+  `guest.declined` with the host's note. A request still unanswered when its
+  start passes expires like an unconfirmed hold. The guest may withdraw it.
+* Time zones an old name names (`Asia/Calcutta`) are stored and sent under the
+  current name (`timeutil.RENAMED_ZONES`, the web app's table too); rows saved
+  before show the current name.
+* `/book/...` addresses with nothing to book answer a 404 page with its words
+  and style inline and no script.
 * Limits per IP, page, guest address and recipient address
   (`limits.py`), at most 3 open bookings per guest with one host (10 overall),
   5 reschedules per booking, optional email confirmation (30-minute hold), a

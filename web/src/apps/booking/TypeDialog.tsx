@@ -1,6 +1,6 @@
 // Creating or changing a meeting type: its name and link, length, place,
 // gaps, notice, booking window, start-time step, daily cap, questions, and
-// whether it is secret or on.
+// whether it is secret, needs the owner's approval, or is on.
 import { useEffect, useState } from 'preact/hooks';
 import type { BookingLocationKind, BookingPage, BookingType } from '@contracts/wire.generated';
 import { isEngineError } from '@engine';
@@ -35,6 +35,7 @@ export interface TypeDraft {
   dailyCap: number;
   questions: QuestionDraft[];
   secret: boolean;
+  requireApproval: boolean;
   active: boolean;
 }
 
@@ -65,6 +66,7 @@ export function typeDraft(type: BookingType | null): TypeDraft {
     dailyCap: type?.dailyCap ?? 0,
     questions: questionDrafts(type?.questions ?? []),
     secret: type?.secret ?? false,
+    requireApproval: type?.requireApproval ?? false,
     active: type?.active ?? true,
   };
 }
@@ -109,6 +111,7 @@ export function typeInput(draft: TypeDraft): api.TypeInput {
     dailyCap: draft.dailyCap,
     questions: questionInputs(draft.questions),
     secret: draft.secret,
+    requireApproval: draft.requireApproval,
     active: draft.active,
   };
 }
@@ -289,6 +292,7 @@ export function TypeDialog({ page, type, open, onClose }: Readonly<{ page: Booki
 
         <Block title={t('booking.type.accessTitle')}>
           <Check variant="switch" label={t('booking.type.secretLabel')} description={t('booking.type.secretHint')} checked={draft.secret} onChange={(value) => set('secret', value)} />
+          <Check variant="switch" label={t('booking.type.approvalLabel')} description={t('booking.type.approvalHint')} checked={draft.requireApproval} onChange={(value) => set('requireApproval', value)} />
           <Check variant="switch" label={t('booking.type.activeLabel')} description={t('booking.type.activeHint')} checked={draft.active} onChange={(value) => set('active', value)} />
         </Block>
       </div>

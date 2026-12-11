@@ -786,7 +786,7 @@
       "required": [
         "id", "pageId", "slug", "title", "description", "durationMinutes", "bufferBeforeMinutes",
         "bufferAfterMinutes", "minNoticeMinutes", "horizonDays", "slotStepMinutes", "dailyCap", "location",
-        "questions", "secret", "active", "position", "url", "version", "createdAt", "updatedAt"
+        "questions", "secret", "requireApproval", "active", "position", "url", "version", "createdAt", "updatedAt"
       ],
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
@@ -804,6 +804,7 @@
         "location": { "$ref": "#/definitions/BookingLocation" },
         "questions": { "type": "array", "maxItems": 10, "items": { "$ref": "#/definitions/BookingQuestion" } },
         "secret": { "type": "boolean", "description": "Not listed on the page; bookable by its link (a random slug unless one is given)." },
+        "requireApproval": { "type": "boolean", "description": "Approve first: each booking is requested, holding its time, until the host approves or declines it." },
         "active": { "type": "boolean" },
         "position": { "type": "integer", "minimum": 0, "maximum": 1000 },
         "url": { "type": "string", "pattern": "^/book/" },
@@ -908,7 +909,7 @@
       "additionalProperties": false,
       "required": [
         "slug", "title", "description", "durationMinutes", "location", "url", "page", "host", "questions",
-        "asksPhone", "minNoticeMinutes", "horizonDays", "requireEmailConfirmation", "privacy"
+        "asksPhone", "minNoticeMinutes", "horizonDays", "requireEmailConfirmation", "requireApproval", "privacy"
       ],
       "properties": {
         "slug": { "type": "string", "maxLength": 48 },
@@ -933,6 +934,7 @@
         "minNoticeMinutes": { "type": "integer", "minimum": 0 },
         "horizonDays": { "type": "integer", "minimum": 1 },
         "requireEmailConfirmation": { "type": "boolean" },
+        "requireApproval": { "type": "boolean", "description": "The host approves each booking first: booking makes a request (202, state requested)." },
         "privacy": { "$ref": "#/definitions/BookingPrivacy" }
       }
     },
@@ -998,11 +1000,12 @@
     "BookingGuestState": {
       "title": "BookingGuestState",
       "type": "string",
-      "enum": ["unconfirmed", "confirmed", "cancelled", "expired"]
+      "description": "requested: waiting for the host to approve (the time is held); declined: the host said no.",
+      "enum": ["unconfirmed", "requested", "confirmed", "cancelled", "declined", "expired"]
     },
     "BookingGuestView": {
       "title": "BookingGuestView",
-      "description": "A booking as its guest sees it: 201 from booking, 202 (state unconfirmed, no links) when email confirmation is on, and the confirm and manage endpoints. manageUrl and icsUrl are pages and files on this site.",
+      "description": "A booking as its guest sees it: 201 from booking, 202 (state unconfirmed, no links) when email confirmation is on or 202 (state requested, manageUrl but no icsUrl) when the host approves first, and the confirm and manage endpoints. manageUrl and icsUrl are pages and files on this site. cancelledAt is also when a request was declined.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1059,11 +1062,11 @@
     "BookingHostState": {
       "title": "BookingHostState",
       "type": "string",
-      "enum": ["holding", "unconfirmed", "confirmed", "cancelled", "expired", "failed"]
+      "enum": ["holding", "unconfirmed", "requested", "confirmed", "cancelled", "declined", "expired", "failed"]
     },
     "BookingHostView": {
       "title": "BookingHostView",
-      "description": "A booking as its host sees it (GET /api/book/my/bookings[/<id>], POST .../cancel).",
+      "description": "A booking as its host sees it (GET /api/book/my/bookings[/<id>], POST .../cancel, .../approve, .../decline). needsApproval: its meeting type asked the host to approve it; a declined request has cancelledAt, cancelledBy host and the cancelReason the host gave.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1143,6 +1146,7 @@
         },
         "eventId": { "type": "string", "maxLength": 256 },
         "rescheduleCount": { "type": "integer", "minimum": 0 },
+        "needsApproval": { "type": "boolean" },
         "createdAt": { "$ref": "#/definitions/BookingInstant" },
         "updatedAt": { "$ref": "#/definitions/BookingInstant" },
         "cancelledAt": { "$ref": "#/definitions/BookingInstant" },

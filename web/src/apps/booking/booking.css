@@ -144,6 +144,9 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.booking-chip > .kit-icon {
+  margin-inline-end: 0.25rem;
+}
 .booking-date {
   display: flex;
   width: 2.75rem;
@@ -214,6 +217,13 @@
   flex-shrink: 0;
   margin-top: 0.125rem;
   color: var(--fg-info);
+}
+/* A request waiting for the owner stands out from the other notes. */
+.booking-note-request {
+  background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+}
+.booking-note-request > .kit-icon {
+  color: var(--color-primary);
 }
 .booking-part[hidden] {
   display: none;
