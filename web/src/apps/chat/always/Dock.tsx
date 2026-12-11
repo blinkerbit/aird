@@ -1,13 +1,14 @@
 // Chat beside any page (the old dock): a button that opens the side panel with
 // the conversation list, then a conversation with its composer. Wide screens
-// and pages other than /chat, once the app knows who is signed in.
+// and pages other than /chat, once the app knows who is signed in. The button
+// hides while that panel is open.
 import { useSignal } from '@preact/signals';
 import type { ComponentType } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { useLocation } from 'preact-iso/router';
 import { Icon } from '@kit/icons';
 import { Spinner } from '@kit/states';
-import { openPanel, t, useMe } from '@shell';
+import { openPanel, panel, t, useMe } from '@shell';
 import { dockId } from '../data/store';
 import { useWide } from './media';
 import { dockOpener, unreadTotal } from './runtime';
@@ -46,16 +47,17 @@ export function Dock() {
   const who = useMe();
   const { path } = useLocation();
   const wide = useWide();
-  const show = who !== null && wide && !(path === '/chat' || path.startsWith('/chat/'));
+  const available = who !== null && wide && !(path === '/chat' || path.startsWith('/chat/'));
+  const sideOpen = panel.value?.key === DOCK_KEY;
   useEffect(() => {
-    dockOpener.value = show
+    dockOpener.value = available
       ? (convId: string) => {
           openDock(convId);
           return true;
         }
       : null;
-  }, [show]);
-  if (!show) return null;
+  }, [available]);
+  if (!available || sideOpen) return null;
   const unread = unreadTotal.value;
   return (
     <button type="button" class="chat-dock-fab" onClick={() => openDock()} aria-label={unread ? t('chat.dock.openUnread', { count: unread }) : t('chat.dock.open')}>

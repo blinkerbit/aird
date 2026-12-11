@@ -2,9 +2,9 @@
 import { fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me } from '@contracts/wire.generated';
-import { openPanel } from '@shell';
+import { openPanel, panel } from '@shell';
 import { dockId } from '../data/store';
-import { Dock } from './Dock';
+import { Dock, DOCK_KEY } from './Dock';
 import { useWide } from './media';
 import { dockOpener, unreadTotal } from './runtime';
 
@@ -27,11 +27,13 @@ describe('Dock', () => {
     where.path = '/mail';
     where.who = person();
     vi.mocked(useWide).mockReturnValue(true);
+    panel.value = null;
   });
 
   afterEach(() => {
     unreadTotal.value = 0;
     dockId.value = '';
+    panel.value = null;
   });
 
   it('opens the chat panel from other pages, with the unread count', () => {
@@ -44,6 +46,17 @@ describe('Dock', () => {
     expect(typeof dockOpener.value).toBe('function');
     dockOpener.value?.('c7');
     expect(dockId.value).toBe('c7');
+  });
+
+  it('hides while the side chat is open, and stays available for a different panel', () => {
+    panel.value = { key: DOCK_KEY, title: 'Messages', render: () => null };
+    const open = render(<Dock />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(typeof dockOpener.value).toBe('function');
+    open.unmount();
+    panel.value = { key: 'outbox', title: 'Outbox', render: () => null };
+    render(<Dock />);
+    expect(screen.getByRole('button', { name: 'Open chat' })).toBeTruthy();
   });
 
   it('stays away on the chat page, on narrow screens and until it knows who is signed in', () => {

@@ -161,7 +161,7 @@
 
 /* ── GIF ───────────────────────────────────────────────────────────────── */
 
-.chat-gif {
+.chat-picker.chat-gif {
   inline-size: min(24rem, 100%);
   block-size: min(28rem, 70dvh);
 }

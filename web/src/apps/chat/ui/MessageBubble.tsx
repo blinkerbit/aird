@@ -11,7 +11,6 @@ import { confirmDialog } from '@kit/dialog';
 import { useLongPress } from '@kit/gestures';
 import { Icon } from '@kit/icons';
 import { Menu, MenuButton, type MenuEntry } from '@kit/menu';
-import { reducedMotion } from '@kit/motion';
 import { pointAnchor, Popover } from '@kit/popover';
 import { toast } from '@kit/toast';
 import { navigate, t } from '@shell';
@@ -24,6 +23,7 @@ import { dropLocal, me, memberName, type LocalSend, type Thread } from '../data/
 import type { Attachment, Conversation, Message } from '../data/types';
 import { composerFor, stopUpload } from './composer-state';
 import { openForward, openImageViewer } from './dialogs/host';
+import { LoopGif } from './LoopGif';
 import { selectMode } from './MessageList';
 import { EmojiPicker, FileBrowserDialog } from './pickers';
 import { richText } from './rich-text';
@@ -135,12 +135,7 @@ function AttachmentView({ c, m, att, index, images, onSave }: Readonly<{ c: Conv
 function GifView({ m }: Readonly<{ m: Message }>) {
   const gif = m.metadata?.klipy;
   if (!gif?.url) return null;
-  const still = reducedMotion() && gif.preview ? gif.preview : gif.url;
-  return (
-    <a class="chat-gif" href={gif.page || gif.url} target="_blank" rel="noopener noreferrer">
-      <img src={still} alt={gif.title || 'GIF'} loading="lazy" decoding="async" {...(gif.width ? { width: gif.width } : {})} {...(gif.height ? { height: gif.height } : {})} />
-    </a>
-  );
+  return <LoopGif src={gif.url} href={gif.page || gif.url} alt={gif.title || 'GIF'} {...(gif.width ? { width: gif.width } : {})} {...(gif.height ? { height: gif.height } : {})} />;
 }
 
 function CardView({ m }: Readonly<{ m: Message }>) {
@@ -613,7 +608,7 @@ export function LocalBubble({ l, c }: Readonly<{ l: LocalSend; c: Conversation }
     <div class={`chat-msg chat-msg-mine chat-msg-first chat-msg-last chat-msg-local ${failed ? 'chat-msg-failed' : ''}`} data-local-id={l.id}>
       <div class="chat-msg-stack">
         <div class="chat-bubble chat-bubble-mine">
-          {l.gifUrl ? <img class="chat-gif" src={l.gifUrl} alt={l.body} /> : null}
+          {l.gifUrl ? <LoopGif src={l.gifUrl} alt={l.body || 'GIF'} /> : null}
           <LocalFiles l={l} />
           {l.kind !== 'gif' && bodyText(l.body) ? <div class="chat-msg-text">{richText(l.body)}</div> : null}
           {uploading ? <progress class="progress progress-primary w-full" value={l.progress} max={1} aria-label={localStatus(l)} /> : null}

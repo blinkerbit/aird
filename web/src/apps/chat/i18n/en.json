@@ -261,6 +261,8 @@
   "msg.failed": "Something went wrong. Try again.",
   "msg.forward": "Forward",
   "msg.forwarded": "Forwarded",
+  "msg.gifPause": "Pause GIF",
+  "msg.gifPlay": "Play GIF",
   "msg.jumpToReply": "Go to {name}'s message",
   "msg.listDone": "{done}/{total} done",
   "msg.meetEnded": "Ended",
