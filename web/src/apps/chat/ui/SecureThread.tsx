@@ -20,6 +20,7 @@ import { bodyText, toEditable } from '../data/format';
 import { Composer, type ComposerTarget, type Draft } from './Composer';
 import { composerFor, stageFiles, type ReplyTarget } from './composer-state';
 import { useFileDrop } from './composer/drop';
+import { LoopGif } from './LoopGif';
 import { QUICK_REACTIONS } from './MessageBubble';
 import { richText } from './rich-text';
 import { secureAccept, secureClose, secureDecline, secureEnd, secureLoaded, secureReady, secureRooms, secureShow, secureStatus, secureTyping } from './secure-state';
@@ -158,12 +159,7 @@ function secureStatusText(m: SecureMessage, latestMine: boolean): string {
 }
 
 function SecureGifView({ gif }: Readonly<{ gif: SecureGif }>) {
-  const size = { ...(gif.w ? { width: gif.w } : {}), ...(gif.h ? { height: gif.h } : {}) };
-  return (
-    <a class="chat-gif" href={gif.p || gif.u} target="_blank" rel="noopener noreferrer">
-      <img src={gif.u} alt={gif.n || 'GIF'} {...size} />
-    </a>
-  );
+  return <LoopGif src={gif.u} href={gif.p || gif.u} alt={gif.n || 'GIF'} {...(gif.w ? { width: gif.w } : {})} {...(gif.h ? { height: gif.h } : {})} />;
 }
 
 function SecureContent({ m, onJump }: Readonly<{ m: SecureMessage; onJump: (id: string) => void }>) {

@@ -27,7 +27,7 @@ export { getSetting, setSetting, useSetting } from './settings';
 export { signOut } from './sign-out';
 export { pickFiles, pickFolder } from './files-pick';
 export type { PickedFile, PickFilesOptions, PickFolderOptions } from './files-pick';
-export { closePanel, navigate, openPanel, setBadge } from './state';
+export { closePanel, navigate, openPanel, panel, setBadge } from './state';
 export type { PanelSpec } from './state';
 export { setTheme, theme } from './theme';
 import type { Me } from '@contracts/wire.generated';
