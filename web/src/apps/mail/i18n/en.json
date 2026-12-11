@@ -216,6 +216,7 @@
   "compose.loadFailed": "Couldn't open this draft.",
   "compose.loading": "Loading…",
   "compose.loadingEditor": "Loading the editor…",
+  "compose.needDraft": "Start a message in this tile first.",
   "compose.new": "New message",
   "compose.newTitle": "New message",
   "compose.noIdentity": "There's no address to send from.",

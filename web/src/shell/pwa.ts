@@ -2,7 +2,7 @@
 // it, follows its "open this page" messages, and clears its cached pages on
 // sign-out.
 import { isBusy } from '@lib/busy';
-import { navigate } from './state';
+import { openLink } from './state';
 
 /** How often a waiting update asks again while work runs (as the old pages did). */
 const BUSY_RETRY_MS = 5000;
@@ -20,7 +20,7 @@ export function startServiceWorker(): void {
   const sw = worker();
   if (!sw) return;
   sw.addEventListener('message', (event: MessageEvent<{ type?: string; url?: string }>) => {
-    if (event.data?.type === 'aird-navigate' && typeof event.data.url === 'string') navigate(event.data.url);
+    if (event.data?.type === 'aird-navigate' && typeof event.data.url === 'string') openLink(event.data.url);
   });
   const register = () => {
     sw.register('/sw.js', { scope: '/', updateViaCache: 'none' })

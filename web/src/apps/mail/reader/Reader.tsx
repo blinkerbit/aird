@@ -472,9 +472,26 @@ function MessageCard({ route, account, email, expanded, onToggle, me, set, focus
 /** Deleted: in Trash and nowhere else. */
 const onlyIn = (email: Email, box: string | undefined) => !!box && has(email.mailboxIds, box) && Object.keys(email.mailboxIds ?? {}).length === 1;
 
-/** Messages that start open: the one asked for, unread ones and drafts, and the newest. */
-function startOpen(members: readonly Email[], emailId: string): Set<string> {
-  const open = new Set<string>([emailId]);
+/** How long after opening a conversation what starts open may still change as its messages load. */
+const SETTLE_MS = 3000;
+
+/** Whether two messages are in a folder together. */
+function shareFolder(one: Email, other: Email): boolean {
+  return Object.keys(one.mailboxIds ?? {}).some((box) => has(other.mailboxIds, box));
+}
+
+/**
+ * Messages that start open: the one asked for, unread ones and drafts, and the
+ * newest. A list row stands for its conversation's newest message in that
+ * folder; when a newer message shares a folder with the one asked for, the row
+ * was out of date (the reply arrived as it was clicked), so the older one
+ * doesn't stay open just for being asked for.
+ */
+export function startOpen(members: readonly Email[], emailId: string): Set<string> {
+  const open = new Set<string>();
+  const at = members.findIndex((item) => item.id === emailId);
+  const asked = members[at];
+  if (!asked || !members.slice(at + 1).some((later) => shareFolder(later, asked))) open.add(emailId);
   for (const item of members) if (!has(item.keywords, KEYWORD.seen) || has(item.keywords, KEYWORD.draft)) open.add(item.id);
   const last = members.at(-1);
   if (last) open.add(last.id);
@@ -664,14 +681,28 @@ export function Reader({ route, account, emailId, sets, me, onClose }: Readonly<
   const opened = useRef<string | null>(null);
   const phone = useBreakpoint() === 'phone';
 
+  // Which messages start open is worked out when a conversation opens, and
+  // again while it is still loading (its other messages, a reply the list
+  // hadn't shown yet), until the person opens or folds one or it settles.
+  const complete = all.length === memberIds.length;
+  const touched = useRef(false);
+  const openedAt = useRef(0);
   useEffect(() => {
     const conversation = `${account}\n${email?.threadId ?? emailId}`;
-    if (!members.length || opened.current === conversation) return;
-    opened.current = conversation;
+    const stamp = `${conversation}\n${emailId}\n${memberIds.join(',')}\n${complete ? 'all' : 'some'}`;
+    if (!members.length || opened.current === stamp) return;
+    const same = opened.current?.startsWith(`${conversation}\n${emailId}\n`) ?? false;
+    const settled = touched.current || Date.now() - openedAt.current > SETTLE_MS;
+    opened.current = stamp;
+    if (same && settled) return;
+    if (!same) {
+      openedAt.current = Date.now();
+      touched.current = false;
+      setMiddleOpen(false);
+      setShowHidden(false);
+    }
     setExpanded(startOpen(members, emailId));
-    setMiddleOpen(false);
-    setShowHidden(false);
-  }, [members.length, emailId, email?.threadId]);
+  }, [members.length, emailId, email?.threadId, complete, memberIds.join(',')]);
   useMarkRead(account, emailId, members, expanded);
   useEffect(() => () => stopReading(), [emailId]);
 
@@ -699,9 +730,15 @@ export function Reader({ route, account, emailId, sets, me, onClose }: Readonly<
         emailId={emailId}
         members={members}
         expanded={expanded}
-        onToggle={(id) => setExpanded((old) => toggled(old, id))}
+        onToggle={(id) => {
+          touched.current = true;
+          setExpanded((old) => toggled(old, id));
+        }}
         middle={foldedMiddle(members, expanded, middleOpen)}
-        onOpenMiddle={() => setMiddleOpen(true)}
+        onOpenMiddle={() => {
+          touched.current = true;
+          setMiddleOpen(true);
+        }}
         me={me}
         set={set}
       />

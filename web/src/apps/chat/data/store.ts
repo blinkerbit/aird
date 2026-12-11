@@ -3,6 +3,7 @@
 // per conversation. The chat screen, the dock and the always-on layer share
 // it; the socket and polling keep it fresh (sync.ts).
 import { batch, signal, type Signal } from '@preact/signals';
+import { conversationsOnScreen } from '@shell';
 import { chatApi } from './api';
 import { decryptMessages, decryptPreview, keyArrived, texts, textOf } from './decrypt';
 import type { Conversation, Message, Pin, Receipt, Reaction } from './types';
@@ -91,9 +92,19 @@ export function loadedThreads(): Thread[] {
   return [...threads.values()].filter((t) => t.status.value !== 'idle');
 }
 
-/** Threads someone is looking at (chat screen or dock). */
+function windowLive(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus();
+}
+
+/**
+ * Threads someone is looking at: the chat screen, the dock, and on a wide
+ * screen every chat tile on screen while the window is visible and focused
+ * (they are read too: receipts, catching up, no unread growing). Calls and
+ * shortcuts use only the focused chat (activeId).
+ */
 export function viewedIds(): string[] {
-  return [...new Set([activeId.value, dockId.value].filter(Boolean))];
+  const tiles = conversationsOnScreen();
+  return [...new Set([activeId.value, dockId.value, ...(tiles.length && windowLive() ? tiles : [])].filter(Boolean))];
 }
 
 export function conversation(id: string): Conversation | undefined {

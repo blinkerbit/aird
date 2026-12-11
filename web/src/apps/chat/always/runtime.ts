@@ -5,7 +5,7 @@
 import { signal } from '@preact/signals';
 import { getEngine } from '@engine';
 import { toast } from '@kit/toast';
-import { navigate, setBadge, t } from '@shell';
+import { conversationsOnScreen, openLink, setBadge, t } from '@shell';
 import { readRaw, writeRaw } from '@lib/storage';
 import { callsEnabled, callsLoaded, initCallsEngine, type CallsContext } from '@lib/legacy/chat/calls';
 import { firstKeyMayStart, hasStoredIdentity, initE2E } from '@lib/legacy/chat/e2e';
@@ -64,13 +64,15 @@ export function onChatPage(): boolean {
 /** Whether the person is looking at this conversation right now (no toast or push for it). */
 export function viewing(convId: string): boolean {
   if (!convId || !pageLive()) return false;
+  if (conversationsOnScreen().includes(convId)) return true;
   if (dockShown.value && dockId.value === convId) return true;
   return onChatPage() && activeId.value === convId;
 }
 
 function openChat(convId: string): void {
   if (!onChatPage() && dockOpener.value?.(convId)) return;
-  navigate(`/chat?c=${encodeURIComponent(convId)}`);
+  // On a wide screen: the tile already showing it, else a chat tile, else a new one.
+  openLink(`/chat?c=${encodeURIComponent(convId)}`);
 }
 
 // ---- Service worker ----------------------------------------------------------
@@ -92,9 +94,14 @@ function viewedNow(): string {
 }
 
 function reportViewing(): void {
-  const id = viewedNow();
-  worker()?.postMessage({ type: 'aird-viewing-chat', conversation_id: id });
-  if (!id && viewTimer) {
+  // Hidden or in the background: nothing is being read, so the worker keeps every notification.
+  const live = pageLive();
+  const tiled = live ? conversationsOnScreen() : [];
+  const open = viewedNow();
+  if (!live) worker()?.postMessage({ type: 'aird-viewing-chat', conversation_id: '', visible: false });
+  else if (tiled.length) worker()?.postMessage({ type: 'aird-viewing-chat', conversation_id: open || tiled[0] || '', conversation_ids: tiled, visible: true });
+  else worker()?.postMessage({ type: 'aird-viewing-chat', conversation_id: open });
+  if (!open && !tiled.length && viewTimer) {
     clearInterval(viewTimer);
     viewTimer = null;
   }
@@ -162,7 +169,7 @@ function onNotify(frame: ChatFrame): void {
   const url = str(frame['url']);
   showToast(str(frame['sender']), str(frame['preview']), () => {
     if (convId && frame['kind'] !== 'collab') openChat(convId);
-    else if (url) navigate(url);
+    else if (url) openLink(url);
   });
 }
 
@@ -198,7 +205,7 @@ function onEnhancedRequest(frame: ChatFrame): void {
   }
   if (!pageLive()) return;
   remember(ENHANCED_SEEN_KEY, roomId);
-  showToast(from, str(frame['preview']) || t('chat.notify.secureRequest'), () => navigate(`/chat?secure=${encodeURIComponent(roomId)}`));
+  showToast(from, str(frame['preview']) || t('chat.notify.secureRequest'), () => openLink(`/chat?secure=${encodeURIComponent(roomId)}`));
 }
 
 function onChatRequest(frame: ChatFrame): void {
@@ -206,7 +213,7 @@ function onChatRequest(frame: ChatFrame): void {
   const convId = str(frame['conversation_id']);
   const preview = str(frame['preview']);
   if ((from && from === username) || !preview || !convId || viewing(convId)) return;
-  showToast(from, preview, () => navigate(`/chat?c=${encodeURIComponent(convId)}`));
+  showToast(from, preview, () => openLink(`/chat?c=${encodeURIComponent(convId)}`));
 }
 
 // ---- Calls -------------------------------------------------------------------
@@ -449,7 +456,7 @@ export function startAlways(user: string, options: AlwaysOptions = {}): () => vo
     onRefocus();
   };
   const onVisible = (): void => {
-    reportViewing();
+    keepViewingFresh();
     if (pageLive()) onRefocus();
   };
   globalThis.addEventListener('focus', onFocus);

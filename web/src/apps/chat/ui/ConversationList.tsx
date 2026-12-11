@@ -12,7 +12,7 @@ import { createSelection, VirtualList } from '@kit/list';
 import { Menu, type MenuEntry } from '@kit/menu';
 import { pointAnchor } from '@kit/popover';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
-import { navigate, t } from '@shell';
+import { beginDrag, endDrag, navigate, t } from '@shell';
 import type { CallState } from '@lib/legacy/chat/calls';
 import type { SecureRoom } from '@lib/legacy/chat/secret';
 import { chatApi } from '../data/api';
@@ -67,7 +67,12 @@ function ConversationRow({ c, active, call }: Readonly<{ c: Conversation; active
   const online = c.kind === 'dm' ? presence.value.get(c.peer_username) : undefined;
   const inCall = call !== null && call.conversationId === c.id && call.phase !== 'idle';
   return (
-    <div class={`chat-row ${active ? 'chat-row-open' : ''} ${c.unread > 0 ? 'chat-row-unread' : ''}`}>
+    <div
+      class={`chat-row ${active ? 'chat-row-open' : ''} ${c.unread > 0 ? 'chat-row-unread' : ''}`}
+      draggable
+      onDragStart={(event) => beginDrag({ kind: 'chat', id: c.id, title: conversationName(c), quote: previewOf(c) }, event)}
+      onDragEnd={() => endDrag()}
+    >
       <Avatar person={person} size={40} label="" {...(online === undefined ? {} : { presence: online ? 'online' : 'offline' })} />
       <div class="chat-row-main">
         <div class="chat-row-top">

@@ -11,6 +11,7 @@ import { actionContext, actionsFor, createShortcuts, loadSectionActions, runActi
 import type { Binding } from '@actions';
 import { isEngineError, startEngine } from '@engine';
 import { DialogHost } from '@kit/dialog';
+import { useBreakpoint } from '@kit/layout/breakpoint';
 import { EmptyState, ErrorState } from '@kit/states';
 import { Toaster, toast } from '@kit/toast';
 import { isBusy } from '@lib/busy';
@@ -22,7 +23,22 @@ import { chatSocketTransport } from './live';
 import { startNotices } from './notices';
 import { startServiceWorker } from './pwa';
 import { loadSettings, registerSettings } from './settings';
-import { bindRouter, boot, linkTarget, loadMe, mayUse, me, movedTo, navigate, readBoot, sectionAt, sections, usableSection } from './state';
+import { bindRouter, boot, linkTarget, loadMe, mayUse, me, movedTo, navigate, noteAddress, readBoot, sectionAt, sections, usableSection, wideWorkspace } from './state';
+
+// Tiles load only on a wide screen (phones never need them). The chunk hands
+// navigation to the tiles before the view mounts; the view then adopts the
+// address as it is by then (a link or Back taken while it loaded included).
+const Workspace = lazy(() =>
+  Promise.all([import('./workspace'), import('./workspace-view')])
+    .then(([tiles, view]) => {
+      tiles.installWorkspace();
+      return { default: view.WorkspaceView };
+    })
+    .catch(() => {
+      if (reloadOnce()) return new Promise<never>(() => undefined);
+      return { default: ChunkFailed };
+    }),
+);
 
 const RELOADED_KEY = 'shell.reloadedFor';
 
@@ -119,6 +135,7 @@ function RouterBridge() {
     return () => bindRouter(null);
   }, [route]);
   useEffect(() => {
+    noteAddress(url);
     const moved = movedTo(url + globalThis.location.hash);
     if (moved && moved !== url) route(moved, true);
     const section = sectionAt(path);
@@ -216,22 +233,31 @@ function AlwaysOn() {
   );
 }
 
-export function App() {
-  useShortcuts();
-  useLinks();
+function MainScreens({ wide }: Readonly<{ wide: boolean }>) {
+  if (wide) return <Workspace />;
   const routes = sections.value.flatMap((section) =>
     section.routes.map((route) => ({ key: `${section.id}:${route.path}`, path: route.path, component: screen(route.load) })),
   );
+  return (
+    <Screens>
+      <Router>
+        {[...routes.map((route) => <Route key={route.key} path={route.path} component={route.component} />), <Route key="404" default component={NotFound} />]}
+      </Router>
+    </Screens>
+  );
+}
+
+export function App() {
+  useShortcuts();
+  useLinks();
+  const wide = useBreakpoint() !== 'phone';
+  wideWorkspace.value = wide;
   return (
     <LocationProvider scope={NO_LINKS}>
       <RouterBridge />
       <AppFrame>
         <ErrorBoundary>
-          <Screens>
-            <Router>
-              {[...routes.map((route) => <Route key={route.key} path={route.path} component={route.component} />), <Route key="404" default component={NotFound} />]}
-            </Router>
-          </Screens>
+          <MainScreens wide={wide} />
         </ErrorBoundary>
       </AppFrame>
       <CommandBarHost />

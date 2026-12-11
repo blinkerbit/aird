@@ -39,6 +39,16 @@ test.describe('chat links and always-on', () => {
     test.skip(testInfo.project.name !== 'desktop', 'the dock is for wide screens');
     await ana.page.goto('/meet');
     const fab = ana.page.locator('.chat-dock-fab');
+    // The earlier test left a chat tile open: the dock stays hidden while one is.
+    const tiles = ana.page.locator('[data-tile]');
+    await expect(tiles.first()).toBeVisible({ timeout: 20_000 });
+    const chatTile = tiles.filter({ has: ana.page.getByRole('listbox', { name: 'Conversations' }) });
+    if ((await tiles.count()) > 1) {
+      await expect(chatTile).toHaveCount(1, { timeout: 20_000 });
+      await expect(fab).toBeHidden();
+      await chatTile.first().getByRole('button', { name: 'Close' }).click();
+      await expect(chatTile).toHaveCount(0);
+    }
     await expect(fab).toBeVisible({ timeout: 20_000 });
     await fab.click();
     await expect(ana.page.getByText('Ben Brooks').first()).toBeVisible({ timeout: 20_000 });

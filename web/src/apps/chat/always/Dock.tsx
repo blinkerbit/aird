@@ -8,7 +8,7 @@ import { useEffect } from 'preact/hooks';
 import { useLocation } from 'preact-iso/router';
 import { Icon } from '@kit/icons';
 import { Spinner } from '@kit/states';
-import { openPanel, panel, t, useMe } from '@shell';
+import { openPanel, panel, sectionOpen, t, useMe } from '@shell';
 import { dockId } from '../data/store';
 import { useWide } from './media';
 import { dockOpener, unreadTotal } from './runtime';
@@ -47,7 +47,8 @@ export function Dock() {
   const who = useMe();
   const { path } = useLocation();
   const wide = useWide();
-  const available = who !== null && wide && !(path === '/chat' || path.startsWith('/chat/'));
+  const tiled = sectionOpen('chat');
+  const available = who !== null && wide && !tiled && !(path === '/chat' || path.startsWith('/chat/'));
   const sideOpen = panel.value?.key === DOCK_KEY;
   useEffect(() => {
     dockOpener.value = available

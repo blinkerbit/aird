@@ -3,7 +3,7 @@
 import { useSignalEffect } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { registerActions } from '@actions';
-import { useMe } from '@shell';
+import { conversationsOnScreen, useMe } from '@shell';
 import { chatActions } from '../actions';
 import { activeId, dockId } from '../data/store';
 import { ChatDialogHost } from '../ui/dialogs/host';
@@ -27,6 +27,8 @@ export default function ChatAlwaysOn() {
   // What's on screen, for the call engine (old global) and the service worker.
   useSignalEffect(() => {
     const open = (dockShown.value && dockId.value) || activeId.value;
+    // Chat tiles on screen count too (read as a signal, so a new tile reports at once).
+    conversationsOnScreen();
     (globalThis as { __AIRD_OPEN_CHAT__?: string }).__AIRD_OPEN_CHAT__ = open;
     keepViewingFresh();
   });

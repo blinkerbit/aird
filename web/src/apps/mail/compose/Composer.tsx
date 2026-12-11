@@ -20,7 +20,7 @@ import { cx } from '@kit/cx';
 import { useBreakpoint } from '@kit/layout';
 import { DropHint } from '@kit/drop';
 import { formatInstant } from '@lib/time';
-import { getSetting, pickFiles, t, useMe } from '@shell';
+import { dragGesture, getSetting, mailRefHref, pickFiles, t, useMe } from '@shell';
 import { formatSize } from '@lib/files';
 import { gatewayLimits, useSession, type MailAccount } from '../data/accounts';
 import { escapeHtml, htmlToText } from '../data/bodies';
@@ -979,6 +979,13 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
       class={cx('mail-composer', phone && 'mail-composer-phone', dropping && 'mail-composer-dropping')}
       aria-label={title}
       onDragOver={(event) => {
+        const gesture = dragGesture.value;
+        if (gesture?.kind === 'list' || gesture?.kind === 'chat') {
+          event.preventDefault();
+          event.stopPropagation();
+          setDropping(true);
+          return;
+        }
         if (!allowFileDrop(event)) return;
         event.preventDefault();
         setDropping(true);
@@ -988,6 +995,14 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
       }}
       onDrop={(event) => {
         setDropping(false);
+        const gesture = dragGesture.value;
+        if (gesture?.kind === 'list' || gesture?.kind === 'chat') {
+          event.preventDefault();
+          event.stopPropagation();
+          const ref = mailRefHref(gesture);
+          if (ref) editor.current?.insertHTML(`<a href="${escapeHtml(ref.href)}">${escapeHtml(ref.title || ref.href)}</a> `);
+          return;
+        }
         const files = [...(event.dataTransfer?.files ?? [])];
         // The editor takes drops into the text itself (pictures go inline).
         if (event.defaultPrevented || !files.length) return;

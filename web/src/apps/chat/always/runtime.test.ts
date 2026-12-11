@@ -37,7 +37,7 @@ const calls = vi.hoisted(() => ({ enabled: false }));
 vi.mock('@lib/legacy/chat/calls', () => ({ callsEnabled: () => calls.enabled, callsLoaded: () => true, initCallsEngine: vi.fn(() => Promise.resolve()) }));
 vi.mock('../ui/secure-state', () => ({ bootSecureIfRooms: vi.fn() }));
 vi.mock('../data/api', () => ({ chatApi: { unread: vi.fn(), callRing: vi.fn() } }));
-vi.mock('@shell', async (original) => ({ ...(await original<Record<string, unknown>>()), setBadge: vi.fn(), navigate: vi.fn() }));
+vi.mock('@shell', async (original) => ({ ...(await original<Record<string, unknown>>()), setBadge: vi.fn(), navigate: vi.fn(), openLink: vi.fn() }));
 
 const { callsContext, keepViewingFresh, startAlways, viewing } = await import('./runtime');
 const { mountCallChat, releaseCallChat } = await import('./call-chat');
@@ -121,6 +121,27 @@ describe('chat on every page', () => {
       Reflect.deleteProperty(navigator, 'serviceWorker');
       globalThis.history.replaceState(null, '', '/');
       vi.useRealTimers();
+    }
+  });
+
+  it('tells the service worker it reads nothing while the window is in the background, so no notification is cleared', () => {
+    stop();
+    const posted: Record<string, unknown>[] = [];
+    const sw = { controller: { postMessage: (m: Record<string, unknown>) => posted.push(m) }, addEventListener: () => undefined, removeEventListener: () => undefined, ready: new Promise(() => undefined) };
+    Object.defineProperty(navigator, 'serviceWorker', { value: sw, configurable: true });
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    try {
+      stop = startAlways('ana');
+      globalThis.history.replaceState(null, '', '/chat?c=c1');
+      activeId.value = 'c1';
+      keepViewingFresh();
+      expect(posted.slice(-1)[0]).toEqual({ type: 'aird-viewing-chat', conversation_id: '', visible: false });
+    } finally {
+      focus.mockRestore();
+      activeId.value = '';
+      stop();
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+      globalThis.history.replaceState(null, '', '/');
     }
   });
 

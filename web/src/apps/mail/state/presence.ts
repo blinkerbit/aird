@@ -58,6 +58,23 @@ export function watchPresence(accounts: readonly string[], username: string): vo
   }
 }
 
+let holders = 0;
+
+/**
+ * A Mail screen keeps presence on while it is open; the last one to close
+ * stops it (two Mail tiles can be open). Returns the release.
+ */
+export function holdPresence(): () => void {
+  holders += 1;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    holders = Math.max(0, holders - 1);
+    if (!holders) stopPresence();
+  };
+}
+
 export function stopPresence(): void {
   stop?.();
   stop = null;

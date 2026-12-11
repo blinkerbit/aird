@@ -8,7 +8,7 @@ import { Button } from '@kit/button';
 import { Panes } from '@kit/layout';
 import { EmptyState } from '@kit/states';
 import { toast } from '@kit/toast';
-import { navigate, t, useMe } from '@shell';
+import { navigate, t, useMe, useTile } from '@shell';
 import { adoptOldLists } from './data/migrate';
 import type { GroupRecord } from './data/model';
 import { useIndex } from './data/store';
@@ -23,6 +23,8 @@ export default function ListsScreen({ query }: Readonly<RouteProps>) {
   const id = query['id'] || null;
   const note = query['note'] || null;
   const index = useIndex();
+  // Effects and answers that come later go to this screen's tile, not whichever is focused by then.
+  const tile = useTile();
   const [creating, setCreating] = useState<{ readonly groupId: string | null } | null>(null);
   // undefined: closed; null: a new group.
   const [group, setGroup] = useState<GroupRecord | null | undefined>(undefined);
@@ -39,7 +41,7 @@ export default function ListsScreen({ query }: Readonly<RouteProps>) {
     const keep = new URLSearchParams();
     if (id) keep.set('id', id);
     if (note) keep.set('note', note);
-    navigate(keep.size ? `/lists?${keep.toString()}` : '/lists', { replace: true });
+    navigate(keep.size ? `/lists?${keep.toString()}` : '/lists', { replace: true, tile });
   }, [query['new']]);
 
   // A link that names only the line (calendar copies of list items): find its list.
@@ -50,12 +52,12 @@ export default function ListsScreen({ query }: Readonly<RouteProps>) {
       .http.get<{ listId?: string }>('/api/next/lists/find', { query: { item: note } })
       .then(
         (found) => {
-          if (live && found.listId) navigate(`/lists?id=${encodeURIComponent(found.listId)}&note=${encodeURIComponent(note)}`, { replace: true });
+          if (live && found.listId) navigate(`/lists?id=${encodeURIComponent(found.listId)}&note=${encodeURIComponent(note)}`, { replace: true, tile });
         },
         () => {
           if (!live) return;
           toast({ message: t('lists.error.noteGone'), tone: 'error' });
-          navigate('/lists', { replace: true });
+          navigate('/lists', { replace: true, tile });
         },
       );
     return () => {

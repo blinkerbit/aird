@@ -2,7 +2,7 @@
 // Where Mail is lives in the URL (state/route), so links, Back and
 // notifications all land in the right place; the screen never remounts while
 // moving around inside Mail.
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { RouteProps } from '@contracts/section';
 import { isEngineError } from '@engine';
 import { Panes } from '@kit/layout';
@@ -12,10 +12,10 @@ import { t, useMe, getSetting } from '@shell';
 import { loadSession, useMailAccounts } from './data/accounts';
 import { MailLoaders } from './data/loaders';
 import { myAddresses } from './data/identities';
-import { MailDialogs } from './pickers/host';
-import { mailboxSets, mailView } from './state/context';
+import { MailDialogs, useDialogHost } from './pickers/host';
+import { MailLive, mailboxSets, mailView } from './state/context';
 import { go, readRoute, type MailRoute } from './state/route';
-import { stopPresence, watchPresence } from './state/presence';
+import { holdPresence, watchPresence } from './state/presence';
 import { composeValue } from './state/compose-route';
 import { ListPane } from './list/ListPane';
 import { ScheduledPane } from './list/ScheduledPane';
@@ -46,8 +46,15 @@ function sessionProblem(error: unknown): 'failed' | 'noMailbox' {
   return isEngineError(error) && error.gateway === 'urn:aird:gateway:noMailbox' ? 'noMailbox' : 'failed';
 }
 
-export default function MailScreen({ query }: Readonly<RouteProps>) {
+/** Two Mail tiles can be open: only one shows the dialogs actions open. */
+function DialogsSlot({ live }: Readonly<{ live: boolean }>) {
+  return useDialogHost(live) ? <MailDialogs /> : null;
+}
+
+export default function MailScreen({ query, live = true }: Readonly<RouteProps & { live?: boolean }>) {
   const route: MailRoute = useMemo(() => readRoute(query), [JSON.stringify(query)]);
+  const liveRef = useRef(live);
+  liveRef.current = live;
   const me = useMe();
   const { accounts, primary, session } = useMailAccounts();
   const [sessionError, setSessionError] = useState<false | 'failed' | 'noMailbox'>(false);
@@ -63,10 +70,14 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
     const shared = accounts.filter((account) => !account.isPersonal).map((account) => account.id);
     if (shared.length && me) watchPresence(shared, me.user.username);
   }, [accountIds]);
-  useEffect(() => () => stopPresence(), []);
-  useEffect(() => () => {
-    mailView.value = null;
-  }, []);
+  useEffect(() => holdPresence(), []);
+  useEffect(() => {
+    if (!live) return;
+    return () => {
+      if (!liveRef.current) return;
+      mailView.value = null;
+    };
+  }, [live]);
 
   const addresses = myAddresses();
   const meSet = useMemo(() => {
@@ -109,12 +120,14 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
   // A popped-out window: only the composer or the message, then a note that it's done.
   if (route.solo) {
     return (
+      <MailLive.Provider value={live}>
       <div class="mail-screen mail-solo">
         <MailLoaders accounts={accounts} />
-        <MailDialogs />
+        <DialogsSlot live={live} />
         <ComposeHost route={route} query={query} />
         {detail ?? <SoloDone />}
       </div>
+      </MailLive.Provider>
     );
   }
 
@@ -139,9 +152,10 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
     );
 
   return (
+    <MailLive.Provider value={live}>
     <div class="mail-screen">
       <MailLoaders accounts={accounts} />
-      <MailDialogs />
+      <DialogsSlot live={live} />
       <ComposeHost route={route} query={query} />
       {primary ? <AwayBanner account={primary.id} /> : null}
       <Panes
@@ -162,6 +176,7 @@ export default function MailScreen({ query }: Readonly<RouteProps>) {
         }
       />
     </div>
+    </MailLive.Provider>
   );
 }
 

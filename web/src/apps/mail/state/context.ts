@@ -2,6 +2,7 @@
 // (keyboard shortcuts, the command bar, menus), the composer and the undo
 // stack. The screen keeps it current; nothing else writes it.
 import { signal } from '@preact/signals';
+import { createContext } from 'preact';
 import type { EntityRef } from '@contracts/wire.generated';
 import type { Selection } from '@kit/list';
 import type { MailboxSet } from '../data/mailboxes';
@@ -25,6 +26,9 @@ export interface MailView {
 }
 
 export const mailView = signal<MailView | null>(null);
+
+/** False in a background mail tile, so it doesn't overwrite the focused tile's view. */
+export const MailLive = createContext(true);
 
 /** The list's selection (ticks and cursor), for keyboard actions such as x and j/k. */
 export const listSelection = signal<Selection | null>(null);

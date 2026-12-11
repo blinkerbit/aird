@@ -47,7 +47,10 @@ function ShareBanner() {
   );
 }
 
-export default function ChatScreen({ query }: Readonly<RouteProps>) {
+/** Which chat screen set activeId (two chat tiles can be open). */
+let activeOwner: object | null = null;
+
+export default function ChatScreen({ query, live = true }: Readonly<RouteProps & { live?: boolean }>) {
   const who = useMe();
   const username = who?.user.username || pageUser();
   const convId = query['c'] ?? '';
@@ -63,6 +66,12 @@ export default function ChatScreen({ query }: Readonly<RouteProps>) {
   useEffect(() => {
     startSync();
     void bootSecure();
+  }, []);
+
+  // Only the focused tile publishes the page the rest of the app acts on.
+  // A background tile keeps its own conversation and must not clear the focused one.
+  useEffect(() => {
+    if (!live) return;
     const shared = takeShares(new URLSearchParams(globalThis.location.search));
     if (shared.length) pendingShares.value = shared;
     return setSecurePage({
@@ -81,26 +90,31 @@ export default function ChatScreen({ query }: Readonly<RouteProps>) {
         if (room) composerFor(`secure:${room}`).reply.value = null;
       },
     });
-  }, []);
+  }, [live]);
 
-  // Pictures from the Android app go to the open composer.
-  useEffect(
-    () =>
-      installAttachBlob(() => {
-        const room = secureViewing.peek();
-        if (room) return `secure:${room}`;
-        return activeId.peek() || null;
-      }),
-    [],
-  );
-
-  // The open conversation is what notifications and the call engine see.
   useEffect(() => {
+    if (!live) return;
+    return installAttachBlob(() => {
+      const room = secureViewing.peek();
+      if (room) return `secure:${room}`;
+      return activeId.peek() || null;
+    });
+  }, [live]);
+
+  // The open conversation is what notifications and the call engine see. The
+  // tile that set it clears it when it loses focus or closes, unless another
+  // chat tile has set its own since.
+  useEffect(() => {
+    if (!live) return;
+    const mine = {};
+    activeOwner = mine;
     activeId.value = convId;
     return () => {
+      if (activeOwner !== mine) return;
+      activeOwner = null;
       if (activeId.peek() === convId) activeId.value = '';
     };
-  }, [convId]);
+  }, [convId, live]);
 
   // Shared files go to the conversation picked next.
   useSignalEffect(() => {
