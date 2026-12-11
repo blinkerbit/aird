@@ -605,6 +605,20 @@ def run_seed(kit: Kit, token: str) -> None:
     (kit.state / "seeded").write_text(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "\n")
 
 
+def restart_after_fresh_seed(kit: Kit, token: str) -> None:
+    """Start Aird again after seeding an empty data folder.
+
+    Aird's workers started before the seed: each read the empty database's
+    settings and could make its own cookie secret, so for a while sign-ins
+    were refused at random (401, 403, XSRF mismatch). One restart gives every
+    worker the seeded settings and the one secret.
+    """
+    kit._stop("aird")
+    kit.start_aird(token)
+    kit.wait_ready()
+    log("Aird restarted after seeding a fresh data folder")
+
+
 def kit_for(arg: str | None, *, assign: bool = True) -> Kit:
     checkout = resolve_checkout(arg)
     slot = slot_for(checkout, assign=assign)
@@ -636,8 +650,11 @@ def cmd_up(args) -> None:
         kit.start_fake_auth()
         kit.start_caddy()
         kit.wait_ready()
-        if args.reset or args.seed or (not args.no_seed and not (kit.state / "seeded").is_file()):
+        fresh = args.reset or not (kit.state / "seeded").is_file()
+        if args.reset or args.seed or (not args.no_seed and fresh):
             run_seed(kit, token)
+            if fresh:
+                restart_after_fresh_seed(kit, token)
     print_summary(kit)
 
 
@@ -665,6 +682,8 @@ def cmd_seed(args) -> None:
         elif not kit.running()["aird"]:
             fail("Aird is not running; use up.sh")
         run_seed(kit, token)
+        if args.reset:
+            restart_after_fresh_seed(kit, token)
     log("seeded")
 
 
