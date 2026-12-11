@@ -460,10 +460,15 @@ async function stopCallAlert(data) {
   await Promise.all(windows.map((client) => client.postMessage({ type: 'aird-call-end', payload }).catch(() => {})));
 }
 
+function watchedIds(row) {
+  if (Array.isArray(row.conversation_ids) && row.conversation_ids.length) return row.conversation_ids.map((id) => String(id || '')).filter(Boolean);
+  return row.conversation_id ? [String(row.conversation_id)] : [];
+}
+
 function clientIsWatching(client, convId) {
   if (!convId || client.visibilityState !== 'visible' || !client.focused) return false;
   const row = viewingChatByClient.get(client.id);
-  if (!row || row.conversation_id !== convId) return false;
+  if (!row || !watchedIds(row).includes(String(convId))) return false;
   return Date.now() - row.at < 2000;
 }
 
@@ -693,11 +698,14 @@ globalThis.addEventListener('message', (event) => {
   }
   if (data.type === 'aird-viewing-chat') {
     const id = event.source?.id;
-    const convId = String(data.conversation_id || '');
-    if (id) {
-      viewingChatByClient.set(id, { conversation_id: convId, at: Date.now() });
-    }
-    if (convId) event.waitUntil(clearChatNotification(convId));
+    // A page that says it is hidden or not focused is reading nothing: keep its notifications.
+    // Older pages send only conversation_id, and only while it is on screen.
+    const hidden = data.visible === false;
+    const convId = hidden ? '' : String(data.conversation_id || '');
+    const ids = !hidden && Array.isArray(data.conversation_ids) ? data.conversation_ids.map((one) => String(one || '')).filter(Boolean) : [];
+    const all = ids.length ? ids : convId ? [convId] : [];
+    if (id) viewingChatByClient.set(id, { conversation_id: convId, conversation_ids: all, at: Date.now() });
+    for (const one of all) event.waitUntil(clearChatNotification(one));
   }
 });
 

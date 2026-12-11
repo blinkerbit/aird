@@ -264,12 +264,40 @@
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
   }
-  .kit-panes[data-layout='tablet'],
-  .kit-panes[data-layout='desktop'] {
-    grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr);
+  /* The line between panes is thin; the grab around it is a finger wide. */
+  .kit-panes-gutter {
+    position: relative;
+    z-index: 2;
+    width: 24px;
+    justify-self: end;
+    margin-inline-end: -12px;
+    touch-action: none;
+    cursor: col-resize;
+    outline: none;
   }
-  .kit-panes[data-layout='desktop'][data-aside] {
-    grid-template-columns: 15rem minmax(18rem, 26rem) minmax(0, 1fr);
+  .kit-panes-gutter::before {
+    position: absolute;
+    content: '';
+    inset-block: 0;
+    inset-inline-start: calc(50% - 1px);
+    width: 2px;
+    background: transparent;
+    transition: background-color 120ms ease;
+  }
+  .kit-panes-gutter:hover::before {
+    background: color-mix(in oklab, var(--color-primary) 45%, transparent);
+  }
+  .kit-panes-gutter[data-active]::before,
+  .kit-panes-gutter:focus-visible::before {
+    width: 4px;
+    inset-inline-start: calc(50% - 2px);
+    background: var(--color-primary);
+  }
+  @media (pointer: coarse) {
+    .kit-panes-gutter {
+      width: 32px;
+      margin-inline-end: -16px;
+    }
   }
   .kit-panes-aside,
   .kit-panes-list,

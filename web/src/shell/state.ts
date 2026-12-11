@@ -1,7 +1,8 @@
 // What the shell knows: the page it was served with, who is signed in, which
 // sections exist and which of them the person may use, and where things are.
 import { computed, signal } from '@preact/signals';
-import type { ComponentChildren } from 'preact';
+import { createContext, type ComponentChildren } from 'preact';
+import { useContext } from 'preact/hooks';
 import type { SectionManifest } from '@contracts/section';
 import type { Me } from '@contracts/wire.generated';
 import type { Http } from '@engine';
@@ -147,16 +148,113 @@ export function linkTarget(event: MouseEvent): string | null {
   return routerScope.value.test(local) ? local : null;
 }
 
-/** Go somewhere: inside the app when it shows that page, otherwise a full page load. */
-export function navigate(url: string, options: { readonly replace?: boolean } = {}): void {
+/** Move the address bar. The workspace calls this when the focused tile changes. */
+export function commitAddress(url: string, replace = false): void {
+  routeTo?.(url, replace);
+}
+
+/** True on a tablet or desktop, while tiles are what the main area shows. */
+export const wideWorkspace = signal(false);
+
+type TileFollow = (local: string, tile: string | null) => 'tile' | 'address' | 'browser';
+interface WorkspaceHandlers {
+  readonly follow: TileFollow;
+  readonly focus: (id: string) => boolean;
+  readonly address: (url: string) => void;
+  readonly incoming: (url: string) => boolean;
+  readonly current: () => string | null;
+  readonly sectionOpen: (id: string) => boolean;
+  readonly conversationsOnScreen: () => readonly string[];
+}
+const noTiles: WorkspaceHandlers = {
+  follow: () => 'browser',
+  focus: () => false,
+  address: () => undefined,
+  incoming: () => false,
+  current: () => null,
+  sectionOpen: () => false,
+  conversationsOnScreen: () => [],
+};
+// A signal, so what reads sectionOpen() or conversationsOnScreen() updates once the tiles load.
+const bound = signal<WorkspaceHandlers>(noTiles);
+let tiles: WorkspaceHandlers = noTiles;
+
+/**
+ * The tiles (a chunk loaded only on wide screens) register themselves when
+ * they load. Until then navigation is the one screen; on load the tiles adopt
+ * the address as it is by then.
+ */
+export function bindWorkspace(handlers: WorkspaceHandlers | null): void {
+  tiles = handlers ?? noTiles;
+  bound.value = tiles;
+}
+
+/** Whether a tile of this section is open (false on phones and before the tiles load). */
+export function sectionOpen(id: string): boolean {
+  return bound.value.sectionOpen(id);
+}
+
+/** Conversations shown in chat tiles on screen (none on phones and before the tiles load). */
+export function conversationsOnScreen(): readonly string[] {
+  return bound.value.conversationsOnScreen();
+}
+
+/** The address changed. The tiles apply it without dropping the other tiles. */
+export function noteAddress(url: string): void {
+  tiles.address(url);
+}
+
+/** A rail click focuses a tile of that section when one is already open. */
+export function focusOpenSection(id: string): boolean {
+  return tiles.focus(id);
+}
+
+/** The tile a screen is drawn in (null on a phone, or outside the tiles). */
+export const TileContext = createContext<string | null>(null);
+
+/** The tile this screen is in: pass it to navigate() from code that runs after an await. */
+export function useTile(): string | null {
+  return useContext(TileContext);
+}
+
+/**
+ * The tile an action belongs to right now (the focused one, or the one an open
+ * dialog came from). Read it before an await and pass it to navigate(), so the
+ * answer lands where the action started even if the person moved on.
+ */
+export function currentTile(): string | null {
+  return tiles.current();
+}
+
+/**
+ * Go somewhere: inside the app when it shows that page, otherwise a full page load.
+ * On a wide screen the page opens in `tile` (default: the current tile). The
+ * address follows only when that tile is the focused one.
+ */
+export function navigate(url: string, options: { readonly replace?: boolean; readonly tile?: string | null } = {}): void {
   const target = new URL(url, globalThis.location.href);
   const local = target.pathname + target.search + target.hash;
-  if (target.origin === globalThis.location.origin && routeTo && routerScope.value.test(local)) {
+  const inApp = target.origin === globalThis.location.origin && routerScope.value.test(local);
+  if (inApp && routeTo) {
+    if (tiles.follow(local, options.tile ?? null) === 'tile') return;
     routeTo(local, options.replace);
     return;
   }
   if (options.replace) globalThis.location.replace(target.href);
   else globalThis.location.assign(target.href);
+}
+
+/**
+ * A page opened from outside the app's screens (a notification click): on a
+ * wide screen it goes to the tile already showing it, else the focused tile of
+ * that section, else a tile of that section, else a new tile.
+ */
+export function openLink(url: string): void {
+  const target = new URL(url, globalThis.location.href);
+  const local = target.pathname + target.search + target.hash;
+  const inApp = target.origin === globalThis.location.origin && routerScope.value.test(local);
+  if (inApp && routeTo && tiles.incoming(local)) return;
+  navigate(url);
 }
 
 export interface PanelSpec {

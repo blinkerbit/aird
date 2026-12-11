@@ -13,13 +13,13 @@ import { Icon } from '@kit/icons';
 import { Menu, MenuButton, type MenuEntry } from '@kit/menu';
 import { pointAnchor, Popover } from '@kit/popover';
 import { toast } from '@kit/toast';
-import { navigate, t } from '@shell';
+import { beginDrag, endDrag, navigate, t } from '@shell';
 import { attachmentName, chatApi, fileUrl } from '../data/api';
 import { collabHref, mentionTokens, resolveToken } from '../data/collab';
 import { textOf } from '../data/decrypt';
 import { bodyText, toEditable } from '../data/format';
 import { retryLocal } from '../data/send';
-import { dropLocal, me, memberName, type LocalSend, type Thread } from '../data/store';
+import { conversationName, dropLocal, me, memberName, type LocalSend, type Thread } from '../data/store';
 import type { Attachment, Conversation, Message } from '../data/types';
 import { composerFor, stopUpload } from './composer-state';
 import { openForward, openImageViewer } from './dialogs/host';
@@ -528,7 +528,16 @@ export function MessageBubble({ m, c, data, first, last, members, receipt, highl
   };
   const entries = (): MenuEntry[] => messageMenu(c, m, data, () => (picking.value = true), (index) => onSave([index]));
   return (
-    <div class={rowClass(m, first, last, highlighted, ticked)} data-msg-id={m.id} tabIndex={-1} onClick={selecting ? toggleTick : undefined} {...longPress}>
+    <div
+      class={rowClass(m, first, last, highlighted, ticked)}
+      data-msg-id={m.id}
+      tabIndex={-1}
+      draggable
+      onDragStart={(event) => beginDrag({ kind: 'chat', id: c.id, title: conversationName(c), quote: bodyText(m.body) }, event)}
+      onDragEnd={() => endDrag()}
+      onClick={selecting ? toggleTick : undefined}
+      {...longPress}
+    >
       {selecting ? <input type="checkbox" class="checkbox checkbox-sm chat-msg-check" checked={ticked} onChange={toggleTick} aria-label={t('chat.msg.selectOne')} /> : null}
       {theirsInGroup ? <span class="chat-msg-avatar">{last ? <Avatar person={senderAvatar(c, m)} size={28} label="" /> : null}</span> : null}
       <div class="chat-msg-stack">

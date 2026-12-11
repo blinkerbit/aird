@@ -11,7 +11,7 @@ import { Avatar } from '@kit/avatar';
 import { Button, IconButton } from '@kit/button';
 import { Dialog } from '@kit/dialog';
 import { Icon } from '@kit/icons';
-import { useBreakpoint } from '@kit/layout';
+import { useBreakpoint } from '@kit/layout/breakpoint';
 import { Menu } from '@kit/menu';
 import type { MenuEntry } from '@kit/menu';
 import { EmptyState, OfflineBanner } from '@kit/states';
@@ -19,7 +19,8 @@ import { THEMES } from '@kit/tokens';
 import { t } from '@lib/i18n';
 import { openCommandBar } from './command-state';
 import { signOut } from './sign-out';
-import { badges, closePanel, mayUse, me, navigate, openPanel, panel, sections } from './state';
+import { beginDrag, endDrag } from './drag';
+import { badges, closePanel, focusOpenSection, mayUse, me, navigate, openPanel, panel, sections, wideWorkspace } from './state';
 import { setTheme, theme } from './theme';
 
 const PHONE_SLOTS = 4;
@@ -56,7 +57,15 @@ function NavLink({ section, here, onPick }: Readonly<{ section: SectionManifest;
       aria-current={current ? 'page' : undefined}
       // The spoken name holds the visible text ("Chat 4" in "Chat, 4"), as WCAG 2.5.3 asks.
       aria-label={count ? t('core.a11y.withCount', { label: title, count: shown }) : undefined}
-      onClick={onPick}
+      draggable={wideWorkspace.value}
+      onDragStart={(event) => beginDrag({ kind: 'section', section: section.id, tileId: null }, event)}
+      onDragEnd={() => endDrag()}
+      onClick={(event) => {
+        if (!focusOpenSection(section.id)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onPick?.();
+      }}
     >
       <span class="shell-nav-icon">
         <Icon name={section.icon} size={20} />

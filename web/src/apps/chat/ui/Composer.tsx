@@ -5,7 +5,7 @@
 // files, voice, paste and drop. One composer serves chats and Secure Chat.
 import { useSignal, type Signal } from '@preact/signals';
 import type { TargetedClipboardEvent, TargetedKeyboardEvent } from 'preact';
-import { useEffect, useId, useRef } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { IconButton } from '@kit/button';
 import { promptDialog } from '@kit/dialog';
 import type { IconName } from '@contracts/ui';
@@ -14,7 +14,7 @@ import { useBreakpoint } from '@kit/layout';
 import { MenuButton, type MenuEntry } from '@kit/menu';
 import { Popover } from '@kit/popover';
 import { toast } from '@kit/toast';
-import { t, useMe } from '@shell';
+import { chatRefText, dragGesture, listRefText, t, useMe } from '@shell';
 import { readRaw } from '@lib/storage';
 import { chatApi } from '../data/api';
 import { collabSuggest, quickMeet, triggerFromToken, type CollabItem, type CollabKind, type CollabTrigger } from '../data/collab';
@@ -465,6 +465,7 @@ function toolEntries(target: ComposerTarget, open: (what: Tool) => void, canMeet
 export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   const state = composerFor(target.key);
   const area = useRef<HTMLTextAreaElement>(null);
+  const [refOver, setRefOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const gifInput = useRef<HTMLInputElement>(null);
   const emojiAnchor = useRef<HTMLDivElement>(null);
@@ -632,7 +633,29 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   }
 
   return (
-    <div class="chat-composer">
+    <div
+      class="chat-composer"
+      data-drop={refOver ? '' : undefined}
+      onDragOver={(event) => {
+        const gesture = dragGesture.value;
+        if (!gesture || (gesture.kind !== 'list' && gesture.kind !== 'chat')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setRefOver(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRefOver(false);
+      }}
+      onDrop={(event) => {
+        const gesture = dragGesture.value;
+        if (!gesture || (gesture.kind !== 'list' && gesture.kind !== 'chat')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setRefOver(false);
+        if (gesture.kind === 'list') insertAtCaret(area, state, listRefText(gesture.slug));
+        else insertAtCaret(area, state, chatRefText(gesture.title, gesture.quote));
+      }}
+    >
       <ContextBar state={state} onCancelEdit={cancelEdit} />
       <Pending state={state} />
       <SuggestList id={listId} suggestion={suggest.suggestion} label={t('chat.composer.suggestions')} onPick={(index) => void suggest.pick(index)} />

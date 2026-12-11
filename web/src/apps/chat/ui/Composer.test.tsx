@@ -3,7 +3,8 @@
 import { fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeRaw } from '@lib/storage';
-import { me } from '../data/store';
+import { dragGesture } from '@shell';
+import { activeId, me } from '../data/store';
 import type { Conversation } from '../data/types';
 import { Composer, type ComposerTarget } from './Composer';
 import { composerFor } from './composer-state';
@@ -116,5 +117,28 @@ describe('Composer', () => {
     fireEvent.keyDown(box(), { key: 'ArrowDown' });
     fireEvent.keyDown(box(), { key: 'Enter' });
     expect(composerFor('k6').text.value).toBe('hi @bea ');
+  });
+
+  it('drops a list or a chat into this conversation, not the focused one', () => {
+    activeId.value = 'other';
+    composerFor('other').text.value = '';
+    composerFor('tile').text.value = '';
+    render(<Composer target={target('tile')} />);
+    const composer = box().closest('.chat-composer');
+    expect(composer).toBeTruthy();
+    dragGesture.value = { kind: 'section', section: 'lists', tileId: null };
+    fireEvent.drop(composer!);
+    expect(composerFor('tile').text.value).toBe('');
+    dragGesture.value = { kind: 'list', id: '1', slug: 'groceries', title: 'Groceries' };
+    fireEvent.drop(composer!);
+    expect(composerFor('tile').text.value).toBe('#list:groceries ');
+    expect(composerFor('other').text.value).toBe('');
+    dragGesture.value = { kind: 'chat', id: 'other', title: 'Ops', quote: 'Ship it' };
+    fireEvent.drop(composer!);
+    expect(composerFor('tile').text.value).toContain('> Ship it');
+    expect(composerFor('tile').text.value).toContain('Ops');
+    expect(activeId.value).toBe('other');
+    dragGesture.value = null;
+    activeId.value = '';
   });
 });

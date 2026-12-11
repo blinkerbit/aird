@@ -41,6 +41,7 @@
   "composer.linkTitle": "Add a link",
   "composer.linkUrl": "Web address",
   "composer.meetingTitle": "Meeting title",
+  "composer.needOpen": "Open a conversation in this tile first.",
   "composer.noFiles": "No matching files",
   "composer.pending": "Files to send",
   "composer.placeholder": "Message {name}",

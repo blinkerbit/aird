@@ -227,6 +227,13 @@ command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
 
 - `navigate(url)`: inside the app when it shows that page, else a page load
   (sections the person may not use load from the server, which says so).
+  On tablets and desktops the main area is tiles: a navigation updates the
+  current tile (the focused one, or the one an open dialog came from). Code
+  that navigates after an await passes the tile it started in:
+  `navigate(url, { tile })`, with `tile` from `useTile()` (the screen's own
+  tile) or `currentTile()` read before the await. `openLink(url)` is for pages
+  opened from outside a screen (notification clicks): the tile already
+  showing it, else one of that section, else a new tile.
 - `openPanel({ key, title, render })` / `closePanel(key)`: beside the screen.
 - `useSetting(key)`, from the manifest's `settings` (`account` ones follow the
   person through `/api/settings`; `device` ones stay in the browser).
@@ -240,7 +247,9 @@ command bar (Ctrl/⌘ K) and the list of unsaved changes. Sections use:
   the web push. A toast takes up to two buttons (`action`, then `actions`) and
   stays until closed with `timeoutMs: 0`.
 - `Panes` (`@kit/layout`) for list | item screens: one pane at a time on
-  phones, two on tablets, three with the aside on desktops.
+  phones, two on tablets, three with the aside on desktops. Inside a tile,
+  `useBreakpoint()` and `Panes` go by the tile's width, so a narrow tile works
+  like a phone. The dividers can be dragged; widths are kept per section.
 - A manifest's `alwaysOn()` component is mounted on every page for people who
   may use the section (Chat's badge and call ring).
 - `workerUrl(name)`: a section's own worker for heavy jobs (import, export, text

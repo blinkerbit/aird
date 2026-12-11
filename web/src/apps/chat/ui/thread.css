@@ -751,6 +751,10 @@ a.chat-gif img[hidden],
   container-name: chat-composer;
   container-type: inline-size;
 }
+.chat-composer[data-drop] {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
 .chat-composer-row {
   display: flex;
   align-items: flex-end;

@@ -13,7 +13,7 @@ import { Icon } from '@kit/icons';
 import type { MenuEntry } from '@kit/menu';
 import { MenuButton, useContextMenu } from '@kit/menu';
 import { EmptyState, ErrorState, Skeleton, Spinner } from '@kit/states';
-import { t, useSetting } from '@shell';
+import { beginDrag, dragGesture, endDrag, t, useSetting } from '@shell';
 import { isOverdue, progressLabel, whenLabel } from '../data/format';
 import type { GroupRecord, ListRecord, TagView } from '../data/model';
 import { groupLists, listMatches, PINNED } from '../data/model';
@@ -98,11 +98,11 @@ function ListRow({ list, selected, actions }: Readonly<{ list: ListRecord; selec
         class="lists-rail-row"
         href={`/lists?id=${encodeURIComponent(list.id)}`}
         aria-current={selected ? 'page' : undefined}
-        draggable={actions.myGroups.length > 0}
+        draggable
         onDragStart={(event: TargetedDragEvent<HTMLAnchorElement>) => {
-          event.dataTransfer?.setData(DRAG_TYPE, list.id);
-          if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+          beginDrag({ kind: 'list', id: list.id, slug: list.slug, title: list.title || t('lists.untitled') }, event);
         }}
+        onDragEnd={() => endDrag()}
         onContextMenu={(event) => actions.openMenu(event, listEntries(actions, list), list.title)}
       >
         <span class="lists-rail-icon" aria-hidden="true">
@@ -141,7 +141,7 @@ function Section({ group, lists, titled, selected, actions }: Readonly<SectionPr
   const target = group === null || group.mine;
   const drop = {
     onDragOver: (event: TargetedDragEvent<HTMLElement>) => {
-      if (!target || !event.dataTransfer?.types.includes(DRAG_TYPE)) return;
+      if (!target || dragGesture.value?.kind !== 'list') return;
       event.preventDefault();
       setDropping(true);
     },
@@ -149,7 +149,8 @@ function Section({ group, lists, titled, selected, actions }: Readonly<SectionPr
     onDrop: (event: TargetedDragEvent<HTMLElement>) => {
       event.preventDefault();
       setDropping(false);
-      const id = event.dataTransfer?.getData(DRAG_TYPE);
+      const dragged = dragGesture.value;
+      const id = dragged?.kind === 'list' ? dragged.id : event.dataTransfer?.getData(DRAG_TYPE);
       if (id) actions.fileInto(id, group?.id ?? null);
     },
   };

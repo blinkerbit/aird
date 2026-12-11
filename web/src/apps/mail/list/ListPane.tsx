@@ -2,7 +2,7 @@
 // where Mail is (a folder, a view across accounts, a tag, a saved search or a
 // search). Opening a row puts its conversation in the reader.
 import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getEngine, type LiveQuery, type QuerySpec } from '@engine';
 import { createSelection, type Selection } from '@kit/list';
 import { IconButton, Button } from '@kit/button';
@@ -41,7 +41,7 @@ import { LoadedAnnouncer, loadedText, RangeLabel } from './counts';
 import { dragRows } from './drag';
 import { MailSearch, SearchBar } from '../query/SearchBox';
 import { go, type MailRoute } from '../state/route';
-import { listSelection, mailView, refsFor, rowKey } from '../state/context';
+import { MailLive, listSelection, mailView, refsFor, rowKey } from '../state/context';
 import { foldedGroups, listSettings, lookPrefs, setFolded, tagRefs } from '../state/prefs';
 import type { ListAction, SortChoice, Density, RowShape } from '../settings/defs';
 import { buildItems, findCode, rowSpan, type ListItem, type Slot } from './model';
@@ -439,20 +439,24 @@ function useFirstRowsMark(shown: boolean): void {
 function useListState(route: MailRoute, plan: ListPlan | null, accounts: readonly MailAccount[], selection: Selection, listed: readonly string[], openKey: string | null, everything: readonly string[] | null = null): void {
   const conversations = listSettings().conversations;
   const selected = selection.selected.value;
+  const publishes = useContext(MailLive);
   useEffect(() => {
+    if (!publishes) return;
     setSelection(refsFor(everything ?? actionKeys(selected, openKey)));
-  }, [selected, openKey, everything]);
+  }, [selected, openKey, everything, publishes]);
   useEffect(() => {
+    if (!publishes) return;
     listSelection.value = selection;
     return () => {
       if (listSelection.value === selection) listSelection.value = null;
     };
-  }, [selection]);
+  }, [selection, publishes]);
   useEffect(() => {
+    if (!publishes) return;
     const account = plan?.account ?? route.account ?? accounts[0]?.id ?? '';
     const open = route.email ? { account: route.emailAccount ?? account, id: route.email } : null;
     mailView.value = { route, account, folder: plan?.parts[0]?.folder ?? null, conversations, listed, open, role: plan?.role ?? null, searching: plan?.searching ?? false };
-  }, [route, plan?.account, plan?.parts[0]?.folder, conversations, listed]);
+  }, [route, plan?.account, plan?.parts[0]?.folder, conversations, listed, publishes]);
   // The open message follows into the list's cursor (j/k, notifications).
   useEffect(() => {
     if (openKey && listed.includes(openKey) && selection.active.peek() !== openKey) selection.setActive(openKey);

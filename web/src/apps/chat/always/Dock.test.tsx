@@ -8,7 +8,7 @@ import { Dock, DOCK_KEY } from './Dock';
 import { useWide } from './media';
 import { dockOpener, unreadTotal } from './runtime';
 
-const where = vi.hoisted(() => ({ path: '/mail', who: null as Me | null }));
+const where = vi.hoisted(() => ({ path: '/mail', who: null as Me | null, chatTile: false }));
 
 vi.mock('preact-iso/router', () => ({ useLocation: () => ({ path: where.path }) }));
 vi.mock('./media', () => ({ useWide: vi.fn(() => true) }));
@@ -16,7 +16,12 @@ vi.mock('./runtime', async () => {
   const { signal } = await import('@preact/signals');
   return { dockOpener: signal(null), unreadTotal: signal(0) };
 });
-vi.mock('@shell', async (original) => ({ ...(await original<Record<string, unknown>>()), openPanel: vi.fn(), useMe: () => where.who }));
+vi.mock('@shell', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  openPanel: vi.fn(),
+  useMe: () => where.who,
+  sectionOpen: (id: string) => where.chatTile && id === 'chat',
+}));
 
 function person(): Me {
   return { user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: false }, plugins: {}, flags: {}, mail: { primary: null, shared: [] }, build: 'test' };
@@ -26,6 +31,7 @@ describe('Dock', () => {
   beforeEach(() => {
     where.path = '/mail';
     where.who = person();
+    where.chatTile = false;
     vi.mocked(useWide).mockReturnValue(true);
     panel.value = null;
   });
@@ -57,6 +63,13 @@ describe('Dock', () => {
     panel.value = { key: 'outbox', title: 'Outbox', render: () => null };
     render(<Dock />);
     expect(screen.getByRole('button', { name: 'Open chat' })).toBeTruthy();
+  });
+
+  it('hides while a chat tile is open', () => {
+    where.chatTile = true;
+    render(<Dock />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(dockOpener.value).toBeNull();
   });
 
   it('stays away on the chat page, on narrow screens and until it knows who is signed in', () => {

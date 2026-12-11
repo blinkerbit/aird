@@ -19,7 +19,7 @@ function skipBlocks(bytes: Uint8Array, i: number): number {
 function controlDelay(bytes: Uint8Array, i: number): { readonly at: number; readonly delay: number; readonly frame: boolean } {
   const label = bytes[i];
   const frame = label === 0xf9 && bytes[i + 1] === 4;
-  const delay = frame ? bytes[i + 3] | (bytes[i + 4] << 8) : 0;
+  const delay = frame ? (bytes[i + 3] ?? 0) | ((bytes[i + 4] ?? 0) << 8) : 0;
   return { at: skipBlocks(bytes, i + 1), delay: frame ? delay || 10 : 0, frame };
 }
 
@@ -36,7 +36,8 @@ function skipImage(bytes: Uint8Array, i: number): number {
 export function gifDurationMs(bytes: Uint8Array): number {
   if (bytes.length < 13 || bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46) return 0;
   let i = 13;
-  if (bytes[10] & 0x80) i += 3 * 2 ** ((bytes[10] & 7) + 1);
+  const flags = bytes[10] ?? 0;
+  if (flags & 0x80) i += 3 * 2 ** ((flags & 7) + 1);
   let cs = 0;
   let frames = 0;
   while (i < bytes.length) {
