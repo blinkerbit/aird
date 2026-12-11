@@ -23,7 +23,7 @@ Wire types are in `tests/next/booking/wire_booking.json` until they move into
 | `GET PUT /api/book/my/pages/<id>/availability` | `timeZone`, `weekly`, `exceptions` (all three), optional `version` | `BookingAvailability` (with the page's `version`, which the next PUT sends); 409 `version` |
 | `POST /api/book/my/pages/<id>/types` | `title`, optional `slug`, `description`, `durationMinutes` (30), `bufferBeforeMinutes`, `bufferAfterMinutes`, `minNoticeMinutes` (240), `horizonDays` (60), `slotStepMinutes`, `dailyCap`, `location` `{kind: meet\|phone\|in_person\|custom, detail}`, `questions`, `secret`, `requireApproval`, `active`, `position` | 201 `BookingType` |
 | `PATCH DELETE /api/book/my/types/<id>` | PATCH: any type fields, optional `version` | `BookingType`; DELETE: `BookingDeleted`, 409 `open_bookings` |
-| `GET /api/book/my/bookings?from=&to=&state=` | | `BookingList` (default: from a day ago, a year ahead; unconfirmed, requested, confirmed, cancelled and declined) |
+| `GET /api/book/my/bookings?from=&to=&state=` | | `BookingList` (default: from a day ago, a year ahead; unconfirmed, requested, confirmed, cancelled and declined; `state` may list several, `cancelled,declined`) |
 | `GET /api/book/my/bookings/<id>` | | `BookingHostView` |
 | `POST /api/book/my/bookings/<id>/cancel` | optional `reason` | `BookingHostView` (a request is declined) |
 | `POST /api/book/my/bookings/<id>/approve` | | `BookingHostView` (`confirmed`); 409 `not_requested`, `already_started`, `changed`; 503 `host_calendar_unavailable` (still requested) |

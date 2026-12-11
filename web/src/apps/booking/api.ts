@@ -62,6 +62,8 @@ export interface TypeInput {
   location?: BookingLocation;
   questions?: readonly QuestionInput[];
   secret?: boolean;
+  /** Approve first: each booking waits for the owner to approve or decline it. */
+  requireApproval?: boolean;
   active?: boolean;
   position?: number;
   version?: number;
@@ -98,7 +100,7 @@ export function bookingQuery(filter: BookingFilter, now = Date.now()): Record<st
     case 'past':
       return { from: wireInstant(now - 180 * DAY_MS), to: wireInstant(now) };
     case 'cancelled':
-      return { from: wireInstant(now - 180 * DAY_MS), to: wireInstant(now + 366 * DAY_MS), state: 'cancelled' };
+      return { from: wireInstant(now - 180 * DAY_MS), to: wireInstant(now + 366 * DAY_MS), state: 'cancelled,declined' };
     default:
       return { from: wireInstant(now - DAY_MS), to: wireInstant(now + 366 * DAY_MS) };
   }
@@ -108,6 +110,10 @@ export const listBookings = (filter: BookingFilter, now = Date.now()) =>
   http().get<BookingList>('/api/book/my/bookings', { query: bookingQuery(filter, now) });
 export const getBooking = (id: string) => http().get<BookingHostView>(`/api/book/my/bookings/${enc(id)}`);
 export const cancelBooking = (id: string, body: BookingCancel) => http().post<BookingHostView>(`/api/book/my/bookings/${enc(id)}/cancel`, body);
+/** Approve first: book a requested booking (event, room, the guest's invite). */
+export const approveBooking = (id: string) => http().post<BookingHostView>(`/api/book/my/bookings/${enc(id)}/approve`, {});
+/** Approve first: turn a request down; the reason goes in the email to the guest. */
+export const declineBooking = (id: string, body: BookingCancel) => http().post<BookingHostView>(`/api/book/my/bookings/${enc(id)}/decline`, body);
 
 /** What the server said was wrong: the ApiError detail ("slug_taken", "title: required"), or ''. */
 export function problemOf(error: unknown): string {

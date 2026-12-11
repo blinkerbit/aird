@@ -210,6 +210,10 @@ async def test_requests_are_listed_for_the_host(world, conn, approving):
     assert {item["id"]: item["state"] for item in listed["bookings"]} == {view["id"]: "requested", other["id"]: "declined"}
     only = service.list_bookings(conn, fakes.HOST, {"state": "requested"})
     assert [item["id"] for item in only["bookings"]] == [view["id"]]
+    ended = service.list_bookings(conn, fakes.HOST, {"state": "cancelled,declined"})
+    assert [item["id"] for item in ended["bookings"]] == [other["id"]]
+    with pytest.raises(service.BookingError):
+        service.list_bookings(conn, fakes.HOST, {"state": "cancelled,nope"})
 
 
 # --- stored data ---------------------------------------------------------------------------------

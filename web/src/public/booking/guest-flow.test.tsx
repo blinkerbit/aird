@@ -27,6 +27,7 @@ const INFO: BookingPublicType = {
   minNoticeMinutes: 240,
   horizonDays: 60,
   requireEmailConfirmation: false,
+  requireApproval: false,
   privacy: { text: 'Your details go only to Ana.', ipRetentionHours: 48 },
 };
 
@@ -212,6 +213,22 @@ describe('booking a meeting', () => {
     expect(screen.queryByRole('link', { name: /Google/ })).toBeNull();
   });
 
+  it('sends a request when the host approves each booking', async () => {
+    const server = serve();
+    server.route('GET', TYPE_PATH, () => ({ ...INFO, requireApproval: true }));
+    server.route('GET', `${TYPE_PATH}/slots`, ({ url }) => slotsReply(url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? '', ['2026-12-15T12:00:00Z']));
+    server.route('POST', `${TYPE_PATH}/bookings`, () => viewOf({ state: 'requested', canReschedule: false, icsUrl: undefined, location: { kind: 'meet' } }));
+    open({});
+    expect(await screen.findByText('Ana approves each booking')).toBeTruthy();
+    await pickFirstTime();
+    fillDetails();
+    fireEvent.click(screen.getByRole('button', { name: /Request this time/ }));
+
+    expect(await screen.findByRole('heading', { name: 'Requested — waiting for Ana' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Google/ })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Cancel your request' }).getAttribute('href')).toBe(`/book/manage/${TOKEN}`);
+  });
+
   it('lists a page’s meeting types as links', async () => {
     const server = serve();
     server.route('GET', '/api/book/pages/ana', () => ({
@@ -268,6 +285,45 @@ describe("the guest's own links", () => {
     expect(await screen.findByText("Cancelled. We've told Ana.")).toBeTruthy();
     expect(cancels).toEqual([{ reason: 'Something came up' }]);
     expect(screen.getByRole('link', { name: 'Book another time with Ana' }).getAttribute('href')).toBe('/book/ana');
+  });
+
+  it('shows a request waiting for the host, and withdraws it', async () => {
+    const server = serve();
+    const cancels: unknown[] = [];
+    server.route('GET', `/api/book/manage/${TOKEN}`, () => viewOf({ state: 'requested', canReschedule: false, icsUrl: undefined }));
+    server.route('POST', `/api/book/manage/${TOKEN}/cancel`, ({ body }) => {
+      cancels.push(body);
+      return viewOf({ state: 'cancelled', cancelledBy: 'guest', cancelledAt: '2026-12-10T08:00:00Z', canCancel: false, canReschedule: false, icsUrl: undefined });
+    });
+    open({ view: 'manage', token: TOKEN });
+
+    expect(await screen.findByRole('heading', { name: 'Requested — waiting for Ana' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Reschedule/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Cancel request/ }));
+    expect(screen.getByRole('heading', { name: 'Cancel your request?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Cancel request/ }));
+    expect(await screen.findByText("Cancelled. We've told Ana.")).toBeTruthy();
+    expect(cancels).toEqual([{}]);
+  });
+
+  it('says when the host declined a request', async () => {
+    const server = serve();
+    server.route('GET', `/api/book/manage/${TOKEN}`, () =>
+      viewOf({ state: 'declined', cancelledBy: 'host', cancelledAt: '2026-12-10T08:00:00Z', canCancel: false, canReschedule: false, icsUrl: undefined }),
+    );
+    open({ view: 'manage', token: TOKEN });
+    expect(await screen.findByText(/Ana declined this request .*The time wasn't booked\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Book another time with Ana' }).getAttribute('href')).toBe('/book/ana');
+  });
+
+  it('confirming the email of a request leaves it waiting for the host', async () => {
+    const server = serve();
+    server.route('GET', `/api/book/confirm/${TOKEN}`, () => viewOf({ state: 'unconfirmed', manageUrl: undefined, icsUrl: undefined }));
+    server.route('POST', `/api/book/confirm/${TOKEN}`, () => viewOf({ state: 'requested', canReschedule: false, icsUrl: undefined }));
+    open({ view: 'confirm', token: TOKEN });
+    fireEvent.click(await screen.findByRole('button', { name: /Confirm booking/ }));
+    expect(await screen.findByRole('heading', { name: 'Requested — waiting for Ana' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Confirmed' })).toBeNull();
   });
 
   it('moves a booking to another free time', async () => {
