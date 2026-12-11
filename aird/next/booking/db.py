@@ -15,9 +15,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 #: Booking states that keep a slot: being created, waiting for the guest's
-#: email confirmation (until ``hold_until``), or confirmed.
-HOLDING = ("holding", "unconfirmed", "confirmed")
-STATES = ("holding", "unconfirmed", "confirmed", "cancelled", "expired", "failed")
+#: email confirmation (until ``hold_until``), waiting for the host to approve or
+#: decline (until the meeting starts), or confirmed.
+HOLDING = ("holding", "unconfirmed", "requested", "confirmed")
+STATES = ("holding", "unconfirmed", "requested", "confirmed", "cancelled", "declined", "expired", "failed")
+#: :data:`HOLDING` as an SQL list: ``state IN {HOLDING_SQL}``.
+HOLDING_SQL = "(" + ", ".join(f"'{state}'" for state in HOLDING) + ")"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS booking_pages (
@@ -54,6 +57,7 @@ CREATE TABLE IF NOT EXISTS booking_types (
     location TEXT NOT NULL DEFAULT '{"kind":"meet","detail":""}',
     questions TEXT NOT NULL DEFAULT '[]',
     secret INTEGER NOT NULL DEFAULT 0,
+    require_approval INTEGER NOT NULL DEFAULT 0,
     active INTEGER NOT NULL DEFAULT 1,
     position INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
@@ -94,6 +98,7 @@ CREATE TABLE IF NOT EXISTS booking_bookings (
     event_removed INTEGER NOT NULL DEFAULT 0,
     meet_id TEXT,
     meet_slug TEXT,
+    needs_approval INTEGER NOT NULL DEFAULT 0,
     manage_nonce TEXT NOT NULL,
     confirm_nonce TEXT,
     reschedule_count INTEGER NOT NULL DEFAULT 0,
@@ -106,8 +111,6 @@ CREATE TABLE IF NOT EXISTS booking_bookings (
     cancelled_by TEXT,
     cancel_reason TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS booking_one_per_start
-    ON booking_bookings(host, starts_at) WHERE state IN ('holding', 'unconfirmed', 'confirmed');
 CREATE INDEX IF NOT EXISTS booking_by_host_time ON booking_bookings(host, block_start, block_end);
 CREATE INDEX IF NOT EXISTS booking_by_guest ON booking_bookings(guest_email, state);
 CREATE INDEX IF NOT EXISTS booking_by_type_day ON booking_bookings(type_id, local_date);
@@ -126,7 +129,24 @@ CREATE TABLE IF NOT EXISTS booking_rate (
 ADDED_COLUMNS = (
     ("booking_bookings", "reminded_sequence", "INTEGER"),
     ("booking_bookings", "reminded_minutes", "INTEGER"),
+    ("booking_types", "require_approval", "INTEGER NOT NULL DEFAULT 0"),
+    ("booking_bookings", "needs_approval", "INTEGER NOT NULL DEFAULT 0"),
 )
+
+#: One booking per host and start among the bookings that keep a slot. Made
+#: again when :data:`HOLDING` gains a state, since a partial index keeps the
+#: ``WHERE`` it was made with.
+ONE_PER_START = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS booking_one_per_start "
+    f"ON booking_bookings(host, starts_at) WHERE state IN {HOLDING_SQL}"
+)
+
+
+def _one_per_start_is_current(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'booking_one_per_start'"
+    ).fetchone()
+    return row is not None and all(f"'{state}'" in row[0] for state in HOLDING)
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -136,6 +156,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
         if column not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+    if not _one_per_start_is_current(conn):
+        conn.execute("DROP INDEX IF EXISTS booking_one_per_start")
+        conn.execute(ONE_PER_START)
     from aird.plugins.collab import meet_db
 
     meet_db.ensure_schedule_columns(conn)

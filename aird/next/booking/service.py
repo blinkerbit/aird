@@ -46,7 +46,7 @@ from aird.next.booking.hostcal import (
     pad,
 )
 from aird.next.booking.rooms import MeetRooms, Room, Rooms
-from aird.next.booking.timeutil import local_day_start, now_utc, parse_date, parse_iso, to_iso, zone
+from aird.next.booking.timeutil import local_day_start, now_utc, parse_date, parse_iso, to_iso, zone, zone_name
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +190,11 @@ class MeetingType:
     fields: model.TypeFields
 
 
+def _current_zone(name: str) -> str:
+    """A stored zone under its current name (rows saved before old names were mapped)."""
+    return zone_name(name) or name
+
+
 def _page(row: sqlite3.Row) -> Page:
     return Page(
         id=row["id"],
@@ -201,7 +206,7 @@ def _page(row: sqlite3.Row) -> Page:
             title=row["title"],
             description=row["description"],
             slug=row["slug"],
-            time_zone=row["time_zone"],
+            time_zone=_current_zone(row["time_zone"]),
             weekly=model.weekly(json.loads(row["weekly"])),
             exceptions=model.exceptions(json.loads(row["exceptions"])),
             require_confirmation=bool(row["require_confirmation"]),
@@ -234,6 +239,7 @@ def _type(row: sqlite3.Row) -> MeetingType:
             secret=bool(row["secret"]),
             active=bool(row["active"]),
             position=int(row["position"]),
+            require_approval=bool(row["require_approval"]),
         ),
     )
 
@@ -284,6 +290,7 @@ def type_json(mtype: MeetingType, page_slug: str) -> dict[str, Any]:
         "location": dict(f.location),
         "questions": [dict(q) for q in f.questions],
         "secret": f.secret,
+        "requireApproval": f.require_approval,
         "active": f.active,
         "position": f.position,
         "url": f"/book/{page_slug}/{f.slug}",
@@ -293,12 +300,17 @@ def type_json(mtype: MeetingType, page_slug: str) -> dict[str, Any]:
     }
 
 
-def availability_json(page: Page) -> dict[str, Any]:
+def _hours_json(page: Page) -> dict[str, Any]:
     return {
         "timeZone": page.fields.time_zone,
         "weekly": model.weekly_json(page.fields.weekly),
         "exceptions": model.exceptions_json(page.fields.exceptions),
     }
+
+
+def availability_json(page: Page) -> dict[str, Any]:
+    """The page's hours, with its version: what the next PUT sends back to refuse a stale write."""
+    return {**_hours_json(page), "version": page.version}
 
 
 def page_json(page: Page, types: list[MeetingType]) -> dict[str, Any]:
@@ -308,7 +320,7 @@ def page_json(page: Page, types: list[MeetingType]) -> dict[str, Any]:
         "slug": f.slug,
         "title": f.title,
         "description": f.description,
-        **availability_json(page),
+        **_hours_json(page),
         "requireEmailConfirmation": f.require_confirmation,
         "active": f.active,
         "calendarId": f.calendar_id,
@@ -455,7 +467,7 @@ def put_availability(conn: sqlite3.Connection, owner: str, page_id: str, data: M
 
 def _open_bookings(conn: sqlite3.Connection, column: str, value: str, now: datetime) -> int:
     row = conn.execute(
-        f"SELECT COUNT(*) FROM booking_bookings WHERE {column} = ? AND state IN ('holding','unconfirmed','confirmed') "
+        f"SELECT COUNT(*) FROM booking_bookings WHERE {column} = ? AND state IN {db.HOLDING_SQL} "
         "AND ends_at > ?",
         (value, to_iso(now)),
     ).fetchone()
@@ -504,13 +516,13 @@ def create_type(conn: sqlite3.Connection, owner: str, page_id: str, data: Mappin
         try:
             conn.execute(
                 "INSERT INTO booking_types (id, page_id, slug, title, description, duration, buffer_before, buffer_after, "
-                "min_notice, horizon_days, step, daily_cap, location, questions, secret, active, position, version, "
-                "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
+                "min_notice, horizon_days, step, daily_cap, location, questions, secret, require_approval, active, "
+                "position, version, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
                 (
                     type_id, page.id, slug_value, fields.title, fields.description, fields.duration,
                     fields.buffer_before, fields.buffer_after, fields.min_notice, fields.horizon_days, fields.step,
                     fields.daily_cap, json.dumps(fields.location), json.dumps(fields.questions), int(fields.secret),
-                    int(fields.active), fields.position, stamp, stamp,
+                    int(fields.require_approval), int(fields.active), fields.position, stamp, stamp,
                 ),
             )
         except sqlite3.IntegrityError:
@@ -532,13 +544,13 @@ def update_type(conn: sqlite3.Connection, owner: str, type_id: str, data: Mappin
             cursor = conn.execute(
                 "UPDATE booking_types SET slug = ?, title = ?, description = ?, duration = ?, buffer_before = ?, "
                 "buffer_after = ?, min_notice = ?, horizon_days = ?, step = ?, daily_cap = ?, location = ?, "
-                "questions = ?, secret = ?, active = ?, position = ?, version = version + 1, updated_at = ? "
-                "WHERE id = ? AND version = ?",
+                "questions = ?, secret = ?, require_approval = ?, active = ?, position = ?, version = version + 1, "
+                "updated_at = ? WHERE id = ? AND version = ?",
                 (
                     fields.slug, fields.title, fields.description, fields.duration, fields.buffer_before,
                     fields.buffer_after, fields.min_notice, fields.horizon_days, fields.step, fields.daily_cap,
-                    json.dumps(fields.location), json.dumps(fields.questions), int(fields.secret), int(fields.active),
-                    fields.position, stamp, type_id, mtype.version,
+                    json.dumps(fields.location), json.dumps(fields.questions), int(fields.secret),
+                    int(fields.require_approval), int(fields.active), fields.position, stamp, type_id, mtype.version,
                 ),
             )
             if cursor.rowcount != 1:
@@ -602,7 +614,7 @@ def guest_view(row: sqlite3.Row, *, now: datetime, token: str | None = None) -> 
         "state": state,
         "start": row["starts_at"],
         "end": row["ends_at"],
-        "timeZone": row["guest_time_zone"],
+        "timeZone": _current_zone(row["guest_time_zone"]),
         "title": row["type_title"],
         "durationMinutes": int(row["duration"]),
         "host": {"name": svc.host_name(row["host"])},
@@ -638,7 +650,7 @@ def host_view(row: sqlite3.Row, *, now: datetime) -> dict[str, Any]:
         "durationMinutes": int(row["duration"]),
         "page": {"id": row["page_id"], "slug": row["page_slug"], "title": row["page_title"]},
         "type": {"id": row["type_id"], "slug": row["type_slug"], "title": row["type_title"]},
-        "guest": {"name": row["guest_name"], "email": row["guest_email"], "timeZone": row["guest_time_zone"]},
+        "guest": {"name": row["guest_name"], "email": row["guest_email"], "timeZone": _current_zone(row["guest_time_zone"])},
         "answers": json.loads(row["answers"]),
         "location": _location_view(row, base),
         "rescheduleCount": int(row["reschedule_count"]),
@@ -725,6 +737,18 @@ def public_page(conn: sqlite3.Connection, slug_value: str) -> dict[str, Any]:
     }
 
 
+def guest_page(conn: sqlite3.Connection, slug_value: str, type_slug: str = "") -> dict[str, str]:
+    """What a ``/book/<page>[/<type>]`` address shows, for its HTML shell; :class:`BookingError` when nothing.
+
+    A meeting type must be active too; a secret one counts (its link is how it is booked).
+    """
+    if type_slug:
+        page, mtype = _public_type(conn, slug_value, type_slug)
+        return {"slug": page.fields.slug, "type": mtype.fields.slug, "title": page.fields.title}
+    page = _public_page(conn, slug_value)
+    return {"slug": page.fields.slug, "title": page.fields.title}
+
+
 def _needs_phone(mtype: MeetingType) -> bool:
     return mtype.fields.location["kind"] == "phone" and not mtype.fields.location.get("detail")
 
@@ -742,6 +766,7 @@ def public_type(conn: sqlite3.Connection, slug_value: str, type_slug: str) -> di
         "minNoticeMinutes": f.min_notice,
         "horizonDays": f.horizon_days,
         "requireEmailConfirmation": page.fields.require_confirmation,
+        "requireApproval": f.require_approval,
         "privacy": privacy_note(name),
     }
 
@@ -751,7 +776,7 @@ def _held(
 ) -> list[Held]:
     rows = conn.execute(
         "SELECT starts_at, ends_at, block_start, block_end FROM booking_bookings "
-        "WHERE host = ? AND state IN ('holding','unconfirmed','confirmed') "
+        f"WHERE host = ? AND state IN {db.HOLDING_SQL} "
         "AND (state != 'unconfirmed' OR hold_until > ?) AND block_start < ? AND block_end > ? AND id != ?",
         (host, to_iso(now), to_iso(end), to_iso(start), exclude),
     ).fetchall()
@@ -768,7 +793,7 @@ def _taken(
 ) -> dict[date, int]:
     rows = conn.execute(
         "SELECT local_date, COUNT(*) FROM booking_bookings WHERE type_id = ? "
-        "AND state IN ('holding','unconfirmed','confirmed') AND (state != 'unconfirmed' OR hold_until > ?) "
+        f"AND state IN {db.HOLDING_SQL} AND (state != 'unconfirmed' OR hold_until > ?) "
         "AND local_date >= ? AND local_date <= ? AND id != ? GROUP BY local_date",
         (type_id, to_iso(now), first.isoformat(), last.isoformat(), exclude),
     ).fetchall()
@@ -776,9 +801,9 @@ def _taken(
 
 
 def _range(query: Mapping[str, str], now: datetime) -> tuple[str, datetime, datetime, date, date]:
-    tz_name = query.get("tz") or query.get("timeZone") or "UTC"
+    tz_name = zone_name(query.get("tz") or query.get("timeZone") or "UTC")
     tz = zone(tz_name)
-    if tz is None:
+    if tz_name is None or tz is None:
         raise BookingError(400, "bad_request", "tz: not a known time zone")
     today = now.astimezone(tz).date()
     first = parse_date(query["from"]) if query.get("from") else today
@@ -893,7 +918,7 @@ def _conflict(
 ) -> bool:
     """Whether a hold of this host overlaps: its meeting meets our block, or its block meets our meeting."""
     row = conn.execute(
-        "SELECT 1 FROM booking_bookings WHERE host = ? AND state IN ('holding','unconfirmed','confirmed') "
+        f"SELECT 1 FROM booking_bookings WHERE host = ? AND state IN {db.HOLDING_SQL} "
         "AND (state != 'unconfirmed' OR hold_until > ?) AND id != ? "
         "AND ((starts_at < ? AND ends_at > ?) OR (block_start < ? AND block_end > ?)) LIMIT 1",
         (host, to_iso(now), exclude, to_iso(block[1]), to_iso(block[0]), to_iso(end), to_iso(start)),
@@ -1070,7 +1095,7 @@ async def book(slug_value: str, type_slug: str, data: Mapping[str, Any], *, ip: 
                 if (
                     conn.execute(
                         "SELECT COUNT(*) FROM booking_bookings WHERE guest_email = ? AND host = ? "
-                        "AND state IN ('holding','unconfirmed','confirmed') AND ends_at > ?",
+                        f"AND state IN {db.HOLDING_SQL} AND ends_at > ?",
                         (form.email, page.owner, to_iso(now)),
                     ).fetchone()[0]
                     >= limits.MAX_OPEN_PER_GUEST_PER_HOST
@@ -1429,7 +1454,7 @@ async def _cancel(row: sqlite3.Row, *, by: str, reason: str) -> sqlite3.Row:
         with db.write(conn):
             cursor = conn.execute(
                 "UPDATE booking_bookings SET state = 'cancelled', cancelled_at = ?, cancelled_by = ?, "
-                "cancel_reason = ?, updated_at = ? WHERE id = ? AND state IN ('holding','unconfirmed','confirmed')",
+                f"cancel_reason = ?, updated_at = ? WHERE id = ? AND state IN {db.HOLDING_SQL}",
                 (to_iso(now), by, reason or None, to_iso(now), row["id"]),
             )
         done = _booking(conn, row["id"])
