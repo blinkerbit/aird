@@ -41,15 +41,23 @@ export function message(page: Page, text: string | RegExp, options: { readonly e
   return page.getByRole('log', { name: 'Messages' }).getByText(text, options);
 }
 
+/** The rich-text editor (or the plain box that stands in while it loads). */
 export function composer(page: Page) {
   return page.getByRole('textbox', { name: /^Message / });
 }
 
+/** The composer once its rich-text editor has loaded. */
+export async function richComposer(page: Page): Promise<Locator> {
+  const box = page.locator('.chat-editor[role="textbox"]');
+  await expect(box).toBeVisible();
+  return box;
+}
+
 export async function send(page: Page, text: string): Promise<void> {
-  const box = composer(page);
+  const box = await richComposer(page);
   await box.fill(text);
   await box.press('Enter');
-  await expect(box).toHaveValue('');
+  await expect(box).toHaveText('');
 }
 
 export function unique(label: string): string {

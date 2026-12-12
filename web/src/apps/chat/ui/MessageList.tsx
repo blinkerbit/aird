@@ -136,6 +136,26 @@ export function MessageList({ c, data, jump }: Readonly<{ c: Conversation; data:
     lastCount.current = messages.length;
   }, [messages.length, local.length]);
 
+  // Stay at the bottom while things change size: the composer growing (a table, the format
+  // bar), a message decrypting or a picture loading.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') return undefined;
+    const pin = new ResizeObserver(() => {
+      if (atBottom.peek()) el.scrollTop = el.scrollHeight;
+    });
+    pin.observe(el);
+    for (const child of el.children) pin.observe(child);
+    const added = new MutationObserver((changes) => {
+      for (const change of changes) for (const node of change.addedNodes) if (node instanceof Element) pin.observe(node);
+    });
+    added.observe(el, { childList: true });
+    return () => {
+      pin.disconnect();
+      added.disconnect();
+    };
+  }, [data.id]);
+
   // Older pages when the top comes into view.
   useEffect(() => {
     const el = topSentinel.current;

@@ -90,14 +90,25 @@ describe('SecureThread', () => {
   it('sends through the engine with the reply, and refuses files from my Aird', async () => {
     await show(room());
     composerFor('secure:r1').reply.value = { id: 'a1', quote: 'hello' };
-    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message dan securely' });
-    box.value = 'secret *plan*';
-    fireEvent.input(box);
+    // The rich editor, once loaded: italic from Ctrl+I goes as the HTML subset; asterisks stay text.
+    type Rich = HTMLElement & { editor?: { commands: { focus: (at: string) => boolean; insertContent: (content: unknown) => boolean } } };
+    const box = await waitFor(
+      () => {
+        const found = screen.getByRole<Rich>('textbox', { name: 'Message dan securely' });
+        if (!found.editor) throw new Error('the editor is loading');
+        return found as Rich & { editor: NonNullable<Rich['editor']> };
+      },
+      { timeout: 10_000 },
+    );
+    box.editor.commands.focus('end');
+    box.editor.commands.insertContent({ type: 'text', text: 'secret *a* ' });
+    fireEvent.keyDown(box, { key: 'i', ctrlKey: true });
+    box.editor.commands.insertContent({ type: 'text', text: 'plan' });
     fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() => expect(fake.engine.sendMessage).toHaveBeenCalledWith({ text: 'secret <em>plan</em>', files: [], reply: { id: 'a1', quote: 'hello' } }));
+    await waitFor(() => expect(fake.engine.sendMessage).toHaveBeenCalledWith({ text: 'secret *a* <em>plan</em>', files: [], reply: { id: 'a1', quote: 'hello' } }));
     composerFor('secure:r1').paths.value = [{ path: 'docs/a.pdf', isDir: false }];
-    box.value = 'with a path';
-    fireEvent.input(box);
+    await waitFor(() => expect(box.textContent).toBe(''));
+    box.editor.commands.insertContent({ type: 'text', text: 'with a path' });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(toasts.value.map((x) => x.message)).toContain("Files from your Aird can't be sent in Enhanced Secure Chat. Upload or paste the file instead."));
     expect(fake.engine.sendMessage).toHaveBeenCalledTimes(1);
@@ -113,6 +124,20 @@ describe('SecureThread', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'End' }));
     await waitFor(() => expect(fake.engine.end).toHaveBeenCalledWith('r1'));
     expect(navigate).toHaveBeenCalledWith('/chat');
+  });
+
+  it('starts a reply when a secure message is swiped either way', async () => {
+    await show(room({ messages: [message('a1', { text: 'hello' })] }));
+    expect(screen.getByText('hello')).toBeTruthy();
+    composerFor('secure:r1').reply.value = null;
+    const el = document.querySelector<HTMLElement>('[data-msg-id="a1"]');
+    if (!el) throw new Error('missing secure message');
+    const move = (name: string, x: number) => fireEvent(el, new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', button: 0, clientX: x, clientY: 20, isPrimary: true }));
+    move('pointerdown', 40);
+    move('pointermove', -40);
+    expect(el.querySelector('.chat-swipe-reply[data-armed][data-side="end"]')).toBeTruthy();
+    move('pointerup', -40);
+    expect(composerFor('secure:r1').reply.value).toEqual({ id: 'a1', quote: 'hello' });
   });
 
   it('says when the room has ended', async () => {

@@ -1,15 +1,14 @@
 // Message bodies on the wire, as the old chat page wrote and read them (its
 // chatPlain, sanitizeMessageHtml, chatBodyHtml):
-// * a body with formatting is a small HTML subset (strong, em, a, code, br);
+// * a body with formatting is a small HTML subset: strong, em, u, s, a, code,
+//   br, p, lists (ul, ol, li) and tables (table, thead, tbody, tr, th, td);
+//   old and pasted b, i, del and strike are read as strong, em and s;
 // * a body without formatting is plain text, sent as typed (not escaped).
-// The new composer is a plain textarea with Markdown-style marks (**bold**,
-// *italic*, `code`, [label](https://…)); they become that HTML when sent, and
-// an edit turns the HTML back into marks.
+// The composer is a rich-text editor (ui/composer/wire.ts writes its bodies).
 
-const FORMAT_TAG = /<(?:strong|em|b|i|a|code|br|p)\b/i;
+const FORMAT_TAG = /<(?:strong|em|b|i|u|s|del|strike|a|code|br|p|ul|ol|li|table|thead|tbody|tr|th|td)\b/i;
 const LEGACY_TAG = /<\/?[a-z]/i;
 const ENTITY = /&(?:nbsp|amp|lt|gt|quot|apos|#39);/i;
-const MAX_MARK = 500;
 
 /** Drop <…> tags the way /<[^>]+>/g does, in one pass. */
 function stripTags(text: string): string {
@@ -31,11 +30,21 @@ function stripTags(text: string): string {
   return out + text.slice(at);
 }
 
-/** HTML to plain text, as the old page does it. */
+/**
+ * HTML to plain text, as the old page does it, plus lists and tables: an item
+ * is a line starting "• ", a table row a line with its cells between " | ".
+ */
 export function chatPlain(body: string): string {
   const breaks = String(body || '')
     .replace(/<br\s?\/?>/gi, '\n')
-    .replace(/<\/(?:div|p|li)>/gi, '\n');
+    .replace(/<li\b[^>]*>/gi, '• ')
+    .replace(/<\/t[dh]>\s*(?=<t[dh][\s>])/gi, ' | ')
+    // A list or table starts on a line of its own (a mark here, a line break below unless one is there).
+    .replace(/<(?:ul|ol|table)\b[^>]*>/gi, '\uE000')
+    .replace(/<\/(?:ul|ol|table|thead|tbody)>/gi, '')
+    .replace(/<\/(?:div|p|li|tr)>/gi, '\n')
+    .replace(/(^|\n)\uE000+/g, '$1')
+    .replace(/\uE000+/g, '\n');
   return stripTags(breaks)
     .replace(/&nbsp;/gi, ' ')
     .replace(/&lt;/gi, '<')
@@ -67,126 +76,19 @@ export function bodyText(body: string): string {
   return tidyLines(html ? chatPlain(raw) : raw.replace(/ /g, ' ')).trim();
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function escapeAttr(text: string): string {
-  return escapeHtml(text).replace(/"/g, '&quot;');
-}
-
-const SAFE_URL = /^(?:https?:\/\/|mailto:)\S+$/i;
 const WORD = /\w/;
 
 function isWord(ch: string | undefined): boolean {
   return ch !== undefined && WORD.test(ch);
 }
 
-interface Mark {
-  readonly html: string;
-  readonly end: number;
-}
-
-/** `code`: inside kept as typed, on one line. */
-function codeAt(text: string, at: number): Mark | null {
-  const close = text.indexOf('`', at + 1);
-  if (close <= at + 1 || close - at > MAX_MARK) return null;
-  const inner = text.slice(at + 1, close);
-  if (inner.includes('\n')) return null;
-  return { html: `<code>${escapeHtml(inner)}</code>`, end: close + 1 };
-}
-
-/** [label](https://…) */
-function linkAt(text: string, at: number): Mark | null {
-  const mid = text.indexOf('](', at + 1);
-  if (mid <= at + 1 || mid - at > 200) return null;
-  const close = text.indexOf(')', mid + 2);
-  if (close < 0 || close - mid > 2000) return null;
-  const label = text.slice(at + 1, mid);
-  const url = text.slice(mid + 2, close);
-  if (label.includes('\n') || label.includes(']') || !SAFE_URL.test(url) || /["<>]/.test(url)) return null;
-  return { html: `<a href="${escapeAttr(url)}">${escapeHtml(label)}</a>`, end: close + 1 };
-}
-
-/** **bold**, *italic* or _italic_: the marks hug their text, on one line. */
-function emphasisAt(text: string, at: number, mark: string, tag: 'strong' | 'em'): Mark | null {
-  const width = mark.length;
-  const single = mark.charAt(0);
-  if (width === 1 && (text[at - 1] === single || isWord(text[at - 1]))) return null;
-  const from = at + width;
-  if (/\s/.test(text[from] ?? ' ')) return null;
-  for (let close = text.indexOf(mark, from + 1); close > 0 && close - at <= MAX_MARK; close = text.indexOf(mark, close + 1)) {
-    const inner = text.slice(from, close);
-    if (inner.includes('\n')) return null;
-    if (/\s/.test(inner.charAt(inner.length - 1))) continue;
-    if (width === 1 && (text[close + 1] === single || isWord(text[close + 1]) || inner.includes(single))) continue;
-    if (width === 2 && inner.includes('*')) return null;
-    return { html: `<${tag}>${escapeHtml(inner)}</${tag}>`, end: close + width };
-  }
-  return null;
-}
-
-function markAt(text: string, at: number): Mark | null {
-  const ch = text[at];
-  if (ch === '`') return codeAt(text, at);
-  if (ch === '[') return linkAt(text, at);
-  if (ch === '*') return text[at + 1] === '*' ? emphasisAt(text, at, '**', 'strong') : emphasisAt(text, at, '*', 'em');
-  if (ch === '_') return emphasisAt(text, at, '_', 'em');
-  return null;
-}
-
-/** Turn composer text into the wire body. */
-export function toWireBody(input: string): string {
-  const text = tidyLines(String(input || '').replace(/\r\n?/g, '\n').replace(/ /g, ' '));
-  if (!text.trim()) return '';
-  let html = '';
-  let plainFrom = 0;
-  let marked = false;
-  let at = 0;
-  while (at < text.length) {
-    const mark = markAt(text, at);
-    if (mark) {
-      html += escapeHtml(text.slice(plainFrom, at)) + mark.html;
-      plainFrom = mark.end;
-      marked = true;
-      at = mark.end;
-    } else {
-      at += 1;
-    }
-  }
-  if (!marked) return text;
-  html += escapeHtml(text.slice(plainFrom));
-  return html.replace(/\n/g, '<br>');
-}
-
-function linkToMarks(html: string): string {
-  let out = '';
-  let at = 0;
-  const lower = html.toLowerCase();
-  while (at < html.length) {
-    const open = lower.indexOf('<a ', at);
-    if (open < 0) break;
-    const tagEnd = html.indexOf('>', open);
-    const close = lower.indexOf('</a>', tagEnd);
-    if (tagEnd < 0 || close < 0) break;
-    const href = /href="([^"]*)"/i.exec(html.slice(open, tagEnd))?.[1] ?? '';
-    const url = chatPlain(href);
-    const label = chatPlain(html.slice(tagEnd + 1, close));
-    out += html.slice(at, open) + (label === url || !url ? label : `[${label}](${url})`);
-    at = close + 4;
-  }
-  return out + html.slice(at);
-}
-
-/** Turn a wire body back into composer text (for editing). */
+/**
+ * A wire body as the composer loads it to edit: formatted bodies as their
+ * HTML (the editor reads it), plain ones as their text.
+ */
 export function toEditable(body: string): string {
   const raw = String(body || '');
-  if (!isFormatted(raw)) return bodyText(raw);
-  const marked = linkToMarks(raw)
-    .replace(/<\/?(?:strong|b)>/gi, '**')
-    .replace(/<\/?(?:em|i)>/gi, '*')
-    .replace(/<\/?code>/gi, '`');
-  return tidyLines(chatPlain(marked));
+  return isFormatted(raw) ? raw : bodyText(raw);
 }
 
 const MENTION_END = /[^A-Za-z0-9_.-]/;

@@ -63,6 +63,16 @@ export function useLongPress<T extends Element>(
 
 export type SwipeSide = 'start' | 'end';
 
+/** The pointer fields a swipe reads. Preact's pointer events satisfy this. */
+export interface SwipePoint {
+  readonly pointerId: number;
+  readonly pointerType: string;
+  readonly button: number;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly currentTarget: EventTarget | null;
+}
+
 export interface SwipeState {
   /** Horizontal offset in pixels while dragging (0 when idle). */
   offset: number;
@@ -96,19 +106,19 @@ export function swipeTracker(options: {
     emit({ offset: 0, armed: null });
   };
   return {
-    down(event: PointerEvent) {
+    down(event: SwipePoint) {
       if (event.pointerType === 'mouse' || event.button !== 0) return;
       origin = { x: event.clientX, y: event.clientY, id: event.pointerId };
       horizontal = null;
     },
-    move(event: PointerEvent) {
+    move(event: SwipePoint) {
       if (event.pointerId !== origin?.id) return;
       const dx = event.clientX - origin.x;
       const dy = event.clientY - origin.y;
       if (horizontal === null) {
         if (Math.abs(dx) < MOVE_TOLERANCE_PX && Math.abs(dy) < MOVE_TOLERANCE_PX) return;
         horizontal = Math.abs(dx) > Math.abs(dy);
-        if (horizontal) (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId);
+        if (horizontal) capturePointer(event);
       }
       if (!horizontal) return;
       const side: SwipeSide = dx > 0 ? 'start' : 'end';
@@ -126,4 +136,15 @@ export function swipeTracker(options: {
     },
     cancel: reset,
   };
+}
+
+/** Hold the pointer so the swipe keeps receiving moves that leave the row. */
+function capturePointer(event: SwipePoint): void {
+  const node = event.currentTarget;
+  if (!(node instanceof Element)) return;
+  try {
+    node.setPointerCapture(event.pointerId);
+  } catch {
+    // The pointer is already gone, or this environment cannot capture it.
+  }
 }

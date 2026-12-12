@@ -1,9 +1,13 @@
-// Writing a message: a text area with Markdown marks (**bold**, *italic*,
-// `code`, [label](url)) turned into the old HTML subset on send, Enter to send
-// (old switch 'aird-chat-enter-to-send'='0' turns it off), replies and edits,
-// @people, lists/polls/meetings, file paths, emoji, GIFs, files, server
-// files, voice, paste and drop. One composer serves chats and Secure Chat.
-import { useSignal, type Signal } from '@preact/signals';
+// Writing a message: a rich-text editor (TipTap, loaded when the composer
+// opens; a plain text box takes the typing until then). What you see is what
+// is sent: bold, italic, underline, strikethrough, code, links, lists and
+// tables from the keyboard (Ctrl/Cmd+B, I, U, Shift+X, K, E) or the format bar
+// ("Aa"); no Markdown, so * and ** stay text. Excel, Word and Google Sheets
+// copies paste as tables. Enter sends (old switch 'aird-chat-enter-to-send'='0'
+// turns it off), except in a list or a table. Replies, edits, @people,
+// lists/polls/meetings, file paths, emoji, GIFs, files, server files, voice,
+// paste and drop. One composer serves chats and Secure Chat.
+import { signal, useSignal, type Signal } from '@preact/signals';
 import type { TargetedClipboardEvent, TargetedKeyboardEvent } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { IconButton } from '@kit/button';
@@ -18,7 +22,7 @@ import { chatRefText, dragGesture, listRefText, t, useMe } from '@shell';
 import { readRaw } from '@lib/storage';
 import { chatApi } from '../data/api';
 import { collabSuggest, quickMeet, triggerFromToken, type CollabItem, type CollabKind, type CollabTrigger } from '../data/collab';
-import { toWireBody } from '../data/format';
+import { bodyText, isFormatted } from '../data/format';
 import type { SharedPath } from '../data/share';
 import { me } from '../data/store';
 import type { Conversation, KlipyItem } from '../data/types';
@@ -34,15 +38,19 @@ import {
   type ReplyTarget,
 } from './composer-state';
 import { pastedFiles, pasteKind } from './composer/clipboard';
-import './icons';
-import { moveActive, replaceWord, SuggestList, wordAt, type Suggestion, type SuggestOption } from './composer/suggest';
+import type { ChatEditor, ChatFormats, ChatMark, ChatTableAction } from './composer/editor';
+import { moveActive, SuggestList, type Suggestion, type SuggestOption } from './composer/suggest';
+import { joinWire } from './composer/wire';
+import { registerChatIcons } from './icons';
 import { completePath, EmojiPicker, FileBrowserDialog, GifPicker, looksLikePath, suggestPaths, VoiceRecorder, type PathHit } from './pickers';
+
+registerChatIcons();
 
 /** What was written, ready to go. */
 export interface Draft {
-  /** As typed. */
+  /** The message's text (for @mentions and list/poll/meeting tokens). */
   readonly text: string;
-  /** The wire body (toWireBody). */
+  /** The wire body: plain text, or the chat HTML subset when formatted. */
   readonly body: string;
   readonly files: readonly File[];
   readonly paths: readonly SharedPath[];
@@ -68,7 +76,12 @@ export interface ComposerTarget {
 
 const PLUGIN_OF: Readonly<Record<CollabKind, string>> = { list: 'lists', poll: 'polls', meet: 'meet' };
 const ICON_OF: Readonly<Record<CollabKind, IconName>> = { list: 'list-checks', poll: 'vote', meet: 'video' };
-const MAX_HEIGHT = 200;
+
+/** The format bar stays open or closed across conversations, like Teams. */
+const formatBarOpen = signal(false);
+
+type EditorRef = { current: ChatEditor | null };
+type PlainRef = { current: HTMLTextAreaElement | null };
 
 function enterSends(): boolean {
   return readRaw('aird-chat-enter-to-send', 'local') !== '0';
@@ -79,11 +92,12 @@ function errorText(error: unknown): string {
 }
 
 function takeDraft(state: ComposerState, voice: File | null): Draft | null {
-  const text = voice ? '' : state.text.value;
+  const typed = state.text.value.trim() ? state.text.value : '';
+  const body = voice ? '' : typed;
   const files = voice ? [voice] : state.files.value;
   const paths = voice ? [] : state.paths.value;
-  if (!text.trim() && !files.length && !paths.length) return null;
-  const draft: Draft = { text, body: text.trim() ? toWireBody(text) : '', files, paths, reply: state.reply.value, voice: voice !== null };
+  if (!body && !files.length && !paths.length) return null;
+  const draft: Draft = { text: body ? bodyText(body) : '', body, files, paths, reply: state.reply.value, voice: voice !== null };
   if (!voice) {
     state.text.value = '';
     state.files.value = [];
@@ -94,7 +108,7 @@ function takeDraft(state: ComposerState, voice: File | null): Draft | null {
 }
 
 function restoreDraft(state: ComposerState, draft: Draft): void {
-  if (draft.text) state.text.value = state.text.value ? `${draft.text}\n${state.text.value}` : draft.text;
+  if (draft.body) state.text.value = joinWire(draft.body, state.text.value);
   if (!draft.voice) {
     state.files.value = [...draft.files, ...state.files.value];
     state.paths.value = [...draft.paths, ...state.paths.value];
@@ -102,37 +116,30 @@ function restoreDraft(state: ComposerState, draft: Draft): void {
   state.reply.value ??= draft.reply;
 }
 
-function setCaret(area: { current: HTMLTextAreaElement | null }, start: number, end = start): void {
-  requestAnimationFrame(() => {
-    const el = area.current;
-    if (!el) return;
-    el.focus();
-    el.setSelectionRange(start, end);
-  });
-}
-
-/** Wrap the selection in a mark (or insert an empty pair to type into). */
-function wrapSelection(area: { current: HTMLTextAreaElement | null }, state: ComposerState, before: string, after = before): void {
-  const el = area.current;
-  if (!el) return;
-  const { selectionStart: start, selectionEnd: end, value } = el;
-  state.text.value = value.slice(0, start) + before + value.slice(start, end) + after + value.slice(end);
-  setCaret(area, start + before.length, end + before.length);
-}
-
-function insertAtCaret(area: { current: HTMLTextAreaElement | null }, state: ComposerState, text: string): void {
-  const el = area.current;
-  const value = state.text.value;
+/** Text at the caret: in the editor, or in the plain box while the editor loads. */
+function insertAtCaret(editor: EditorRef, plain: PlainRef, state: ComposerState, text: string): void {
+  const ed = editor.current;
+  if (ed) {
+    ed.insertText(text);
+    return;
+  }
+  const el = plain.current;
+  const value = isFormatted(state.text.value) ? bodyText(state.text.value) : state.text.value;
   const start = el ? el.selectionStart : value.length;
   const end = el ? el.selectionEnd : value.length;
   state.text.value = value.slice(0, start) + text + value.slice(end);
-  setCaret(area, start + text.length);
+  if (!el) return;
+  el.focus();
+  requestAnimationFrame(() => el.setSelectionRange(start + text.length, start + text.length));
 }
 
-async function addLink(area: { current: HTMLTextAreaElement | null }, state: ComposerState): Promise<void> {
-  const el = area.current;
-  const start = el?.selectionStart ?? state.text.value.length;
-  const end = el?.selectionEnd ?? start;
+async function addLink(editor: EditorRef): Promise<void> {
+  const ed = editor.current;
+  if (!ed) return;
+  if (ed.formats().link) {
+    ed.link(null);
+    return;
+  }
   const url = await promptDialog({
     title: t('chat.composer.linkTitle'),
     label: t('chat.composer.linkUrl'),
@@ -140,12 +147,8 @@ async function addLink(area: { current: HTMLTextAreaElement | null }, state: Com
     confirmLabel: t('chat.composer.linkAdd'),
     validate: (value) => (/^(?:https?:\/\/|mailto:)\S+$/i.test(value.trim()) ? null : t('chat.composer.linkInvalid')),
   });
-  if (!url) return;
-  const value = state.text.value;
-  const label = value.slice(start, end) || url.trim();
-  const link = `[${label}](${url.trim()})`;
-  state.text.value = value.slice(0, start) + link + value.slice(end);
-  setCaret(area, start + link.length);
+  if (url) ed.link(url.trim());
+  else ed.focus();
 }
 
 interface SuggestApi {
@@ -180,7 +183,7 @@ function folderPrefix(word: string): string {
   return word.slice(0, word.lastIndexOf('/') + 1);
 }
 
-function useSuggestions(target: ComposerTarget, state: ComposerState, area: { current: HTMLTextAreaElement | null }, plugins: Readonly<Record<string, boolean | undefined>>): SuggestApi {
+function useSuggestions(target: ComposerTarget, editor: EditorRef, plugins: Readonly<Record<string, boolean | undefined>>): SuggestApi {
   const suggestion = useSignal<Suggestion | null>(null);
   const items = useRef<readonly CollabItem[]>([]);
   const hits = useRef<readonly PathHit[]>([]);
@@ -206,9 +209,7 @@ function useSuggestions(target: ComposerTarget, state: ComposerState, area: { cu
   };
 
   const replace = (start: number, end: number, insert: string): void => {
-    const next = replaceWord(state.text.value, start, end, insert);
-    state.text.value = next.text;
-    setCaret(area, next.caret);
+    editor.current?.replace(start, end, insert);
   };
 
   const showCollab = (w: { start: number; end: number; word: string }, trig: CollabTrigger): void => {
@@ -231,16 +232,14 @@ function useSuggestions(target: ComposerTarget, state: ComposerState, area: { cu
   };
 
   const refresh = (): void => {
-    const el = area.current;
-    if (!el || el.selectionStart !== el.selectionEnd) {
+    const w = editor.current?.word() ?? null;
+    if (!w?.word || w.word === suppressed.current) {
       close();
       return;
     }
-    const w = wordAt(el.value, el.selectionStart);
-    if (!w.word || w.word === suppressed.current) {
-      close();
-      return;
-    }
+    const now = suggestion.peek();
+    // The caret moved inside the same word: nothing new to look up.
+    if (now && now.word === w.word && now.start === w.start) return;
     tabStep.current = 0;
     if (w.word.startsWith('@') && target.group) {
       const options = mentionOptions(target.group, w.word.slice(1));
@@ -281,8 +280,8 @@ function useSuggestions(target: ComposerTarget, state: ComposerState, area: { cu
     const hit = hits.current[index];
     if (!hit) return;
     stagePaths(target.key, [{ path: hit.rel, isDir: hit.isDir }]);
-    replace(s.start, s.end, folderPrefix(s.word));
     close();
+    replace(s.start, s.end, folderPrefix(s.word));
   };
 
   const pick = async (index: number): Promise<void> => {
@@ -291,8 +290,8 @@ function useSuggestions(target: ComposerTarget, state: ComposerState, area: { cu
     if (!s || !option) return;
     try {
       if (s.kind === 'mention') {
-        replace(s.start, s.end, `@${option.id} `);
         close();
+        replace(s.start, s.end, `@${option.id} `);
       } else if (s.kind === 'path') {
         pickPath(s, index);
       } else {
@@ -308,8 +307,8 @@ function useSuggestions(target: ComposerTarget, state: ComposerState, area: { cu
     const result = await completePath(s.word, tabStep.current);
     if (result.hit && !result.hit.isDir) {
       stagePaths(target.key, [{ path: result.hit.rel, isDir: false }]);
-      replace(s.start, s.end, folderPrefix(s.word));
       close();
+      replace(s.start, s.end, folderPrefix(s.word));
       return;
     }
     replace(s.start, s.end, result.text);
@@ -407,36 +406,99 @@ function ContextBar({ state, onCancelEdit }: Readonly<{ state: ComposerState; on
 }
 
 type Panel = 'emoji' | 'gif' | null;
-type Area = { current: HTMLTextAreaElement | null };
 
-/** Ctrl/Cmd+B, I and K: bold, italic, link. */
-function formatShortcut(event: KeyboardEvent, area: Area, state: ComposerState): boolean {
-  const key = event.key.toLowerCase();
-  if (!(event.ctrlKey || event.metaKey) || !['b', 'i', 'k'].includes(key)) return false;
-  event.preventDefault();
-  if (key === 'k') void addLink(area, state);
-  else wrapSelection(area, state, key === 'b' ? '**' : '*');
-  return true;
-}
-
-/** Enter sends (Ctrl/Cmd+Enter when the old 'aird-chat-enter-to-send' switch is off). */
+/**
+ * Enter sends (Ctrl/Cmd+Enter when the old 'aird-chat-enter-to-send' switch is
+ * off); Ctrl/Cmd+Enter always sends.
+ */
 function isSendKey(event: KeyboardEvent): boolean {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return false;
-  const mod = event.ctrlKey || event.metaKey;
-  return enterSends() ? !mod : mod;
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.altKey) return false;
+  return event.ctrlKey || event.metaKey || enterSends();
 }
 
 type Tool = 'files' | 'browse' | 'gif' | 'voice' | 'meet';
 
-function DesktopTools({ target, canMeet, gifOpen, area, state, onTool, onGif }: Readonly<{ target: ComposerTarget; canMeet: boolean; gifOpen: boolean; area: Area; state: ComposerState; onTool: (what: Tool) => void; onGif: () => void }>) {
+function keepSelection(event: { preventDefault(): void }): void {
+  event.preventDefault();
+}
+
+interface FormatButton {
+  readonly id: string;
+  readonly icon: IconName;
+  readonly label: string;
+  readonly shortcut?: string;
+  readonly on?: boolean;
+  readonly run: () => void;
+}
+
+function formatGroups(ed: ChatEditor, on: ChatFormats, onLink: () => void): FormatButton[][] {
+  const mark = (id: ChatMark, icon: IconName, label: `${string}.${string}`, shortcut: string): FormatButton => ({ id, icon, label: t(label), shortcut, on: on[id], run: () => ed.toggle(id) });
+  const table = (id: ChatTableAction, icon: IconName, label: `${string}.${string}`): FormatButton => ({ id, icon, label: t(label), run: () => ed.tableAction(id) });
+  const groups: FormatButton[][] = [
+    [
+      mark('bold', 'bold', 'chat.composer.bold', 'Mod+B'),
+      mark('italic', 'italic', 'chat.composer.italic', 'Mod+I'),
+      mark('underline', 'underline', 'chat.composer.underline', 'Mod+U'),
+      mark('strike', 'strikethrough', 'chat.composer.strike', 'Mod+Shift+X'),
+    ],
+    [
+      { id: 'bullet', icon: 'list', label: t('chat.composer.bulletList'), shortcut: 'Mod+Shift+8', on: on.bullet, run: () => ed.list('bullet') },
+      { id: 'ordered', icon: 'list-ordered', label: t('chat.composer.numberedList'), shortcut: 'Mod+Shift+7', on: on.ordered, run: () => ed.list('ordered') },
+    ],
+    [
+      { id: 'link', icon: 'link', label: on.link ? t('chat.composer.unlink') : t('chat.composer.link'), shortcut: 'Mod+K', on: on.link, run: onLink },
+      mark('code', 'code', 'chat.composer.code', 'Mod+E'),
+      { id: 'table', icon: 'table', label: t('chat.composer.table'), on: on.table, run: () => (on.table ? undefined : ed.table()) },
+    ],
+  ];
+  if (on.table) {
+    groups.push([
+      table('addRowAfter', 'between-horizontal-end', 'chat.composer.addRow'),
+      table('addColumnAfter', 'between-vertical-end', 'chat.composer.addColumn'),
+      table('deleteTable', 'trash-2', 'chat.composer.deleteTable'),
+    ]);
+  }
+  return groups;
+}
+
+/** Teams-style formatting row above the field; buttons keep the editor's selection. */
+function FormatBar({ editor, formats, onLink }: Readonly<{ editor: ChatEditor | null; formats: ChatFormats; onLink: () => void }>) {
+  if (!editor) return null;
+  return (
+    <div class="chat-format-bar" role="toolbar" aria-label={t('chat.composer.formatBar')}>
+      {formatGroups(editor, formats, onLink).map((group, at) => (
+        <div key={at} class="chat-format-group">
+          {group.map((button) => (
+            <IconButton
+              key={button.id}
+              icon={button.icon}
+              label={button.label}
+              {...(button.shortcut ? { shortcut: button.shortcut } : {})}
+              size="sm"
+              variant="ghost"
+              {...(button.on === undefined ? {} : { pressed: button.on })}
+              onMouseDown={keepSelection}
+              onClick={button.run}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FormatToggle() {
+  const open = formatBarOpen.value;
+  return <IconButton icon="a-large-small" label={t('chat.composer.format')} size="sm" variant="ghost" pressed={open} aria-expanded={open} onMouseDown={keepSelection} onClick={() => (formatBarOpen.value = !open)} />;
+}
+
+function DesktopTools({ target, canMeet, gifOpen, onTool, onGif }: Readonly<{ target: ComposerTarget; canMeet: boolean; gifOpen: boolean; onTool: (what: Tool) => void; onGif: () => void }>) {
   return (
     <div class="chat-composer-tools" role="toolbar" aria-label={t('chat.composer.tools')}>
-      <IconButton icon="bold" label={t('chat.composer.bold')} shortcut="Mod+B" size="sm" variant="ghost" onClick={() => wrapSelection(area, state, '**')} />
-      <IconButton icon="italic" label={t('chat.composer.italic')} shortcut="Mod+I" size="sm" variant="ghost" onClick={() => wrapSelection(area, state, '*')} />
-      <IconButton icon="link" label={t('chat.composer.link')} shortcut="Mod+K" size="sm" variant="ghost" onClick={() => addLink(area, state)} />
+      <FormatToggle />
       <IconButton icon="paperclip" label={t('chat.composer.upload')} size="sm" variant="ghost" onClick={() => onTool('files')} />
       {target.convId ? <IconButton icon="folder" label={t('chat.composer.browse')} size="sm" variant="ghost" onClick={() => onTool('browse')} /> : null}
-      <IconButton icon="image" label={t('chat.composer.gif')} size="sm" variant="ghost" pressed={gifOpen} onClick={onGif} />
+      <IconButton icon="gif" label={t('chat.composer.gif')} size="sm" variant="ghost" pressed={gifOpen} onClick={onGif} />
       {canMeet ? <IconButton icon="video" label={t('chat.composer.quickMeet')} size="sm" variant="ghost" onClick={() => onTool('meet')} /> : null}
     </div>
   );
@@ -457,14 +519,87 @@ function PickerPanel({ panel, onEmoji, onGif, onUpload, onClose }: Readonly<{ pa
 function toolEntries(target: ComposerTarget, open: (what: Tool) => void, canMeet: boolean): MenuEntry[] {
   const entries: MenuEntry[] = [{ id: 'files', label: t('chat.composer.upload'), icon: 'paperclip', run: () => open('files') }];
   if (target.convId) entries.push({ id: 'browse', label: t('chat.composer.browse'), icon: 'folder', run: () => open('browse') });
-  entries.push({ id: 'gif', label: t('chat.composer.gif'), icon: 'image', run: () => open('gif') }, { id: 'voice', label: t('chat.composer.voice'), icon: 'mic', run: () => open('voice') });
+  entries.push({ id: 'gif', label: t('chat.composer.gif'), icon: 'gif', run: () => open('gif') }, { id: 'voice', label: t('chat.composer.voice'), icon: 'mic', run: () => open('voice') });
   if (canMeet) entries.push({ id: 'meet', label: t('chat.composer.quickMeet'), icon: 'video', run: () => open('meet') });
   return entries;
 }
 
+function sameFormats(a: ChatFormats, b: ChatFormats): boolean {
+  return (Object.keys(a) as (keyof ChatFormats)[]).every((key) => a[key] === b[key]);
+}
+
+/** Files (and pictures inside pasted HTML) go to the attachments; true when the paste was taken. */
+function takePastedFiles(data: DataTransfer | null, key: string, insert: (text: string) => void): boolean {
+  const kind = pasteKind(data);
+  if (!kind) return false;
+  const plain = kind === 'inline' ? (data?.getData('text/plain') ?? '') : '';
+  void pastedFiles(data).then((files) => {
+    if (files?.length) stageFiles(key, files);
+    if (plain.trim()) insert(plain);
+  });
+  return true;
+}
+
+interface Handlers {
+  readonly onKey: (event: KeyboardEvent) => boolean;
+  readonly onChange: () => void;
+  readonly onState: () => void;
+  readonly onPaste: (event: ClipboardEvent) => boolean;
+  readonly onDrop: (event: DragEvent) => boolean;
+  readonly onBlur: () => void;
+  readonly label: string;
+}
+
+/** TipTap, loaded when the composer is on screen; null (the plain box shows) until then. */
+function useChatEditor(host: { readonly current: HTMLDivElement | null }, plain: PlainRef, state: ComposerState, live: boolean, editor: EditorRef, handlers: Handlers): { readonly ready: boolean; readonly lastWire: { current: string } } {
+  const lastWire = useRef('');
+  const [ready, setReady] = useState(false);
+  const latest = useRef(handlers);
+  latest.current = handlers;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => {
+    if (!live || !host.current) return undefined;
+    let gone = false;
+    import('./composer/editor').then(
+      ({ createChatEditor }) => {
+        const element = host.current;
+        if (gone || !element) return;
+        const typedInto = plain.current !== null && plain.current.ownerDocument.activeElement === plain.current;
+        const body = stateRef.current.text.peek();
+        const made = createChatEditor({
+          element,
+          body,
+          label: latest.current.label,
+          placeholder: () => latest.current.label,
+          onChange: () => latest.current.onChange(),
+          onState: () => latest.current.onState(),
+          onKey: (event) => latest.current.onKey(event),
+          onPaste: (event) => latest.current.onPaste(event),
+          onDrop: (event) => latest.current.onDrop(event),
+          onBlur: () => latest.current.onBlur(),
+        });
+        lastWire.current = body;
+        editor.current = made;
+        setReady(true);
+        if (typedInto) made.focus('end');
+      },
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+      editor.current?.destroy();
+      editor.current = null;
+      setReady(false);
+    };
+  }, [live]);
+  return { ready, lastWire };
+}
+
 export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   const state = composerFor(target.key);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const plain = useRef<HTMLTextAreaElement>(null);
   const [refOver, setRefOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const gifInput = useRef<HTMLInputElement>(null);
@@ -472,28 +607,17 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   const panel = useSignal<Panel>(null);
   const browsing = useSignal(false);
   const recording = useSignal(false);
+  const formats = useSignal<ChatFormats>({ bold: false, italic: false, underline: false, strike: false, code: false, bullet: false, ordered: false, link: false, table: false });
   const listId = useId();
   const phone = useBreakpoint() === 'phone';
   const who = useMe();
   const plugins = who?.plugins ?? {};
   const canMeet = target.convId !== null && plugins['meet'] === true;
-  const suggest = useSuggestions(target, state, area, plugins);
   const text = state.text.value;
   const editing = state.editing.value;
   const hasContent = text.trim() !== '' || state.files.value.length > 0 || state.paths.value.length > 0;
-
-  // Grow with the text, up to a limit.
-  useEffect(() => {
-    const el = area.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
-  }, [text]);
-
-  // Focus when a reply or an edit starts.
-  useEffect(() => {
-    if (state.reply.value || editing) area.current?.focus();
-  }, [state.reply.value, editing]);
+  const editor = useRef<ChatEditor | null>(null);
+  const suggest = useSuggestions(target, editor, plugins);
 
   const cancelEdit = (): void => {
     state.editing.value = null;
@@ -512,7 +636,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     }
     cancelEdit();
     try {
-      await target.edit(edit.id, toWireBody(value));
+      await target.edit(edit.id, value);
     } catch (error) {
       state.editing.value = edit;
       state.text.value = value;
@@ -550,38 +674,117 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     }
   };
 
-  const onKeyDown = (event: TargetedKeyboardEvent<HTMLTextAreaElement>): void => {
-    if (suggest.onKey(event)) {
-      event.preventDefault();
-      return;
-    }
-    if (event.isComposing || formatShortcut(event, area, state)) return;
+  /** Keys both boxes share: suggestions, Escape, send. True when used. */
+  const commonKey = (event: KeyboardEvent): boolean => {
+    if (suggest.onKey(event)) return true;
+    if (event.isComposing) return false;
     if (event.key === 'Escape' && (editing || state.reply.value)) {
-      event.preventDefault();
       if (editing) cancelEdit();
       else state.reply.value = null;
-      return;
+      return true;
     }
+    return false;
+  };
+
+  const onEditorKey = (event: KeyboardEvent): boolean => {
+    if (commonKey(event)) return true;
+    if (event.isComposing) return false;
+    const ed = editor.current;
+    const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
+    const key = event.key.toLowerCase();
+    if (mod && !event.shiftKey && key === 'k') {
+      void addLink(editor);
+      return true;
+    }
+    if (mod && event.shiftKey && key === 'x') {
+      ed?.toggle('strike');
+      return true;
+    }
+    // In a list Enter makes the next item (or leaves the list from an empty one); in a table, a new line in the cell.
+    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && (ed?.inList() || ed?.inTable())) return false;
     if (isSendKey(event)) {
+      void submit();
+      return true;
+    }
+    return false;
+  };
+
+  const onPlainKey = (event: TargetedKeyboardEvent<HTMLTextAreaElement>): void => {
+    if (commonKey(event)) {
+      event.preventDefault();
+    } else if (isSendKey(event)) {
       event.preventDefault();
       void submit();
     }
   };
 
-  const onPaste = (event: TargetedClipboardEvent<HTMLTextAreaElement>): void => {
-    const data = event.clipboardData;
-    const kind = pasteKind(data);
-    if (!kind) {
-      requestAnimationFrame(suggest.refresh);
-      return;
-    }
-    event.preventDefault();
-    const plain = kind === 'inline' ? (data?.getData('text/plain') ?? '') : '';
-    void pastedFiles(data).then((files) => {
-      if (files?.length) stageFiles(target.key, files);
-      if (plain.trim()) insertAtCaret(area, state, plain);
-    });
-  };
+  const insert = (value: string): void => insertAtCaret(editor, plain, state, value);
+
+  const { ready, lastWire } = useChatEditor(host, plain, state, !recording.value, editor, {
+    label: target.label,
+    onKey: onEditorKey,
+    onChange: () => {
+      const ed = editor.current;
+      if (!ed) return;
+      const wire = ed.wire();
+      lastWire.current = wire;
+      if (wire !== state.text.peek()) state.text.value = wire;
+      if (wire) target.typing();
+    },
+    onState: () => {
+      const ed = editor.current;
+      if (!ed) return;
+      const next = ed.formats();
+      if (!sameFormats(next, formats.peek())) formats.value = next;
+      suggest.refresh();
+    },
+    onPaste: (event) => {
+      if (!takePastedFiles(event.clipboardData, target.key, insert)) return false;
+      event.preventDefault();
+      return true;
+    },
+    onDrop: () => {
+      const gesture = dragGesture.peek();
+      // A list or a chat dragged in: the composer's own drop handler writes its token.
+      return gesture?.kind === 'list' || gesture?.kind === 'chat';
+    },
+    onBlur: () => setTimeout(suggest.close, 150),
+  });
+
+  // What's stored changed from outside the editor (sent, an edit started, another conversation): show it.
+  useEffect(() => {
+    const ed = editor.current;
+    // The value now, not the render's: typing may have happened since that render.
+    const now = state.text.peek();
+    if (!ed || now === lastWire.current) return;
+    lastWire.current = now;
+    ed.setWire(now);
+    formats.value = ed.formats();
+  }, [text, ready, state]);
+
+  // The field's name follows the conversation.
+  useEffect(() => {
+    editor.current?.dom.setAttribute('aria-label', target.label);
+  }, [target.label, ready]);
+
+  // Focus when a reply or an edit starts.
+  useEffect(() => {
+    if (!state.reply.value && !editing) return;
+    if (editor.current) editor.current.focus('end');
+    else plain.current?.focus();
+  }, [state.reply.value, editing]);
+
+  const s = suggest.suggestion.value;
+  const activeOption = s?.options.length ? `${listId}-${s.active}` : undefined;
+  // The suggestion list belongs to the editing area.
+  useEffect(() => {
+    const dom = editor.current?.dom;
+    if (!dom) return;
+    if (s) dom.setAttribute('aria-controls', listId);
+    else dom.removeAttribute('aria-controls');
+    if (activeOption) dom.setAttribute('aria-activedescendant', activeOption);
+    else dom.removeAttribute('aria-activedescendant');
+  }, [s !== null, activeOption, ready]);
 
   const open = (what: Tool): void => {
     if (what === 'files') fileInput.current?.click();
@@ -597,7 +800,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     if (title === null) return;
     try {
       const token = await quickMeet(target.convId, title);
-      if (token) insertAtCaret(area, state, `${token} `);
+      if (token) insert(`${token} `);
     } catch (error) {
       toast({ message: errorText(error), tone: 'error' });
     }
@@ -615,8 +818,10 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     }
   };
 
-  const s = suggest.suggestion.value;
-  const activeOption = s?.options.length ? `${listId}-${s.active}` : undefined;
+  const focusField = (): void => {
+    if (editor.current) editor.current.focus();
+    else plain.current?.focus();
+  };
 
   if (recording.value) {
     return (
@@ -652,42 +857,44 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
         event.preventDefault();
         event.stopPropagation();
         setRefOver(false);
-        if (gesture.kind === 'list') insertAtCaret(area, state, listRefText(gesture.slug));
-        else insertAtCaret(area, state, chatRefText(gesture.title, gesture.quote));
+        if (gesture.kind === 'list') insert(listRefText(gesture.slug));
+        else insert(chatRefText(gesture.title, gesture.quote));
       }}
     >
       <ContextBar state={state} onCancelEdit={cancelEdit} />
       <Pending state={state} />
       <SuggestList id={listId} suggestion={suggest.suggestion} label={t('chat.composer.suggestions')} onPick={(index) => void suggest.pick(index)} />
+      {formatBarOpen.value ? <FormatBar editor={ready ? editor.current : null} formats={formats.value} onLink={() => void addLink(editor)} /> : null}
       <div class="chat-composer-row" ref={emojiAnchor}>
         {phone ? (
-          <MenuButton entries={toolEntries(target, open, canMeet)} label={t('chat.composer.attachMenu')} icon="plus" variant="ghost" size="sm" />
+          <>
+            <MenuButton entries={toolEntries(target, open, canMeet)} label={t('chat.composer.attachMenu')} icon="plus" variant="ghost" size="sm" />
+            <FormatToggle />
+          </>
         ) : (
-          <DesktopTools target={target} canMeet={canMeet} gifOpen={panel.value === 'gif'} area={area} state={state} onTool={open} onGif={() => (panel.value = panel.value === 'gif' ? null : 'gif')} />
+          <DesktopTools target={target} canMeet={canMeet} gifOpen={panel.value === 'gif'} onTool={open} onGif={() => (panel.value = panel.value === 'gif' ? null : 'gif')} />
         )}
-        <textarea
-          ref={area}
-          class="chat-input"
-          rows={1}
-          value={text}
-          placeholder={target.label}
-          aria-label={target.label}
-          aria-autocomplete="list"
-          aria-controls={s ? listId : undefined}
-          aria-activedescendant={activeOption}
-          onInput={(event) => {
-            state.text.value = event.currentTarget.value;
-            if (event.currentTarget.value.trim()) target.typing();
-            suggest.refresh();
-          }}
-          onKeyDown={onKeyDown}
-          onKeyUp={(event) => {
-            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') suggest.refresh();
-          }}
-          onClick={suggest.refresh}
-          onBlur={() => setTimeout(suggest.close, 150)}
-          onPaste={onPaste}
-        />
+        <div class="chat-input" data-ready={ready ? '' : undefined}>
+          <div ref={host} class="chat-input-host" hidden={!ready} />
+          {ready ? null : (
+            <textarea
+              ref={plain}
+              class="chat-input-plain"
+              rows={1}
+              aria-label={target.label}
+              placeholder={target.label}
+              value={isFormatted(text) ? bodyText(text) : text}
+              onInput={(event) => {
+                state.text.value = event.currentTarget.value;
+                if (event.currentTarget.value.trim()) target.typing();
+              }}
+              onKeyDown={onPlainKey}
+              onPaste={(event: TargetedClipboardEvent<HTMLTextAreaElement>) => {
+                if (takePastedFiles(event.clipboardData, target.key, insert)) event.preventDefault();
+              }}
+            />
+          )}
+        </div>
         <IconButton icon="smile" label={t('chat.composer.emoji')} size="sm" variant="ghost" pressed={panel.value === 'emoji'} onClick={() => (panel.value = panel.value === 'emoji' ? null : 'emoji')} />
         <SendButton ready={hasContent} editing={editing !== null} onSend={() => void submit()} onVoice={() => open('voice')} />
       </div>
@@ -700,7 +907,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
           const files = [...(event.currentTarget.files ?? [])];
           event.currentTarget.value = '';
           if (files.length) stageFiles(target.key, files);
-          area.current?.focus();
+          focusField();
         }}
       />
       <input
@@ -712,11 +919,14 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
           const files = [...(event.currentTarget.files ?? [])];
           event.currentTarget.value = '';
           if (files.length) stageFiles(target.key, files);
-          area.current?.focus();
+          focusField();
         }}
       />
       <Popover anchor={emojiAnchor.current} open={panel.value !== null} onClose={() => (panel.value = null)} placement="top-end" role="dialog" label={panel.value === 'gif' ? t('chat.composer.gif') : t('chat.composer.emoji')} focus>
-        <PickerPanel panel={panel.value} onEmoji={(emoji) => insertAtCaret(area, state, emoji)} onGif={(item) => void pickGif(item)}
+        <PickerPanel
+          panel={panel.value}
+          onEmoji={insert}
+          onGif={(item) => void pickGif(item)}
           onUpload={() => {
             // A GIF file of your own: staged like any upload (all-GIF messages are stored as GIFs).
             panel.value = null;
@@ -733,7 +943,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
           onPick={(entries: readonly SharedPath[]) => {
             browsing.value = false;
             stagePaths(target.key, entries);
-            area.current?.focus();
+            focusField();
           }}
         />
       ) : null}

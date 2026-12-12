@@ -673,11 +673,9 @@ def _patch_conversation_message(
         handler.write({"error": "Empty message"})
         return None, False
     current = chat_db.get_message(name, message_id)
-    if current is not None:
-        from aird.plugins.chat.sanitize import plain_preview
-
-        if plain_preview(current.get("body") or "", 10000) == plain_preview(text, 10000):
-            return current, True
+    # Unchanged only when the body is the same, formatting included (bold added is an edit).
+    if current is not None and (current.get("body") or "") == text:
+        return current, True
     edited = chat_db.edit_message(
         actor=name, conversation_id=conversation_id, message_id=message_id, body=text
     )

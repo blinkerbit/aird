@@ -19,6 +19,21 @@ describe('chat rich text', () => {
     expect(out).not.toContain('<script');
   });
 
+  it('shows underline, strikethrough, lists and tables, with no attributes kept', () => {
+    const out = html(
+      richText(
+        '<u>u</u> <s>s</s> <del>d</del> <strike>k</strike><ul style="color:red"><li>one @ben</li></ul><ol><li>two</li></ol>' +
+          '<table class="x" onclick="bad()"><thead><tr><th>Name</th></tr></thead>\n<tbody><tr><td><strong>Tea</strong></td></tr></tbody></table>',
+        { mentions: new Set(['ben']) },
+      ),
+    );
+    expect(out).toContain('<u>u</u> <s>s</s> <s>d</s> <s>k</s>');
+    expect(out).toContain('<ul><li>one <span class="chat-mention">@ben</span></li></ul><ol><li>two</li></ol>');
+    // A table scrolls sideways inside the bubble; whitespace between rows is dropped.
+    expect(out).toContain('<div class="chat-table-wrap"><table class="chat-table"><thead><tr><th>Name</th></tr></thead><tbody><tr><td><strong>Tea</strong></td></tr></tbody></table></div>');
+    expect(out).not.toMatch(/style=|onclick|class="x"/);
+  });
+
   it('allows only http(s) and mailto links, opened safely', () => {
     const out = html(richText('<a href="javascript:alert(1)">x</a> <a href="https://aird.example/p">y</a>'));
     expect(out).not.toContain('javascript:');
@@ -52,5 +67,6 @@ describe('chat rich text', () => {
   it('gives plain text for previews', () => {
     expect(plainText('<p>one</p><p>two<br>three</p>')).toBe('one\ntwo\nthree');
     expect(plainText('a &amp; b')).toBe('a & b');
+    expect(plainText('<ul><li>milk</li><li>tea</li></ul><table><tr><td>A</td><td>1</td></tr></table>')).toBe('• milk\n• tea\nA | 1');
   });
 });

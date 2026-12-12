@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { Pause, Play } from 'lucide';
 import { IconButton } from '@kit/button';
 import { registerIcons } from '@kit/icons';
-import { reducedMotion } from '@kit/motion';
+import { motionMs, reducedMotion } from '@kit/motion';
 import { t } from '@shell';
 import { gifRunMs, loadGifLoopMs } from './gif-run';
 
@@ -26,22 +26,68 @@ function drawFrame(img: HTMLImageElement | null, canvas: HTMLCanvasElement | nul
 }
 
 export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: string; alt: string; href?: string; width?: number; height?: number }>) {
+  const frameRef = useRef<HTMLSpanElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const loopMs = useRef(0);
   const started = useRef(0);
   const timer = useRef(0);
+  const releaseTimer = useRef(0);
+  const epoch = useRef(0);
   const playing = useSignal(!reducedMotion());
-  const held = useSignal(false);
+  /** The still is painted over the GIF. The GIF stays in the box underneath. */
+  const frozen = useSignal(false);
+  /** The still fully covers the GIF, so the file can stop without a gap. */
+  const still = useSignal(false);
+  const fitted = useSignal(false);
   const url = useSignal(src);
+
+  const lockFrame = (): boolean => {
+    const img = imgRef.current;
+    const frame = frameRef.current;
+    const box = img?.getBoundingClientRect();
+    if (!img || !frame || !box || !img.naturalWidth || !box.width || !box.height) return false;
+    frame.style.width = `${box.width}px`;
+    frame.style.maxWidth = '100%';
+    frame.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+    fitted.value = true;
+    return true;
+  };
+
+  const releaseGif = (): void => {
+    const mine = epoch.current + 1;
+    epoch.current = mine;
+    const apply = (): void => {
+      if (epoch.current !== mine || playing.peek()) return;
+      still.value = true;
+      url.value = '';
+    };
+    const wait = motionMs('fast');
+    if (wait === 0) {
+      requestAnimationFrame(apply);
+      return;
+    }
+    const canvas = canvasRef.current;
+    const onEnd = (event: TransitionEvent): void => {
+      if (event.propertyName !== 'opacity') return;
+      canvas?.removeEventListener('transitionend', onEnd);
+      apply();
+    };
+    canvas?.addEventListener('transitionend', onEnd);
+    releaseTimer.current = window.setTimeout(() => {
+      canvas?.removeEventListener('transitionend', onEnd);
+      apply();
+    }, wait);
+  };
 
   const hold = (): void => {
     window.clearTimeout(timer.current);
-    const drew = drawFrame(imgRef.current, canvasRef.current);
-    if (drew) url.value = '';
-    if (canvasRef.current) canvasRef.current.hidden = !drew;
+    window.clearTimeout(releaseTimer.current);
+    const drew = lockFrame() && drawFrame(imgRef.current, canvasRef.current);
     playing.value = false;
-    held.value = drew;
+    if (!drew) return;
+    frozen.value = true;
+    releaseGif();
   };
 
   const arm = (): void => {
@@ -55,9 +101,12 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
 
   const play = (): void => {
     if (playing.value) return;
+    window.clearTimeout(timer.current);
+    window.clearTimeout(releaseTimer.current);
+    epoch.current += 1;
+    if (!frozen.peek() && lockFrame() && drawFrame(imgRef.current, canvasRef.current)) frozen.value = true;
     started.current = 0;
-    held.value = false;
-    if (canvasRef.current) canvasRef.current.hidden = true;
+    still.value = false;
     playing.value = true;
     url.value = `${src}${src.includes('?') ? '&' : '?'}_=${Date.now()}`;
   };
@@ -66,9 +115,17 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
     url.value = src;
     loopMs.current = 0;
     started.current = 0;
-    held.value = false;
+    epoch.current += 1;
+    frozen.value = false;
+    still.value = false;
+    fitted.value = false;
     playing.value = !reducedMotion();
-    if (canvasRef.current) canvasRef.current.hidden = true;
+    const frame = frameRef.current;
+    if (frame) {
+      frame.style.width = '';
+      frame.style.aspectRatio = '';
+      frame.style.maxWidth = '';
+    }
     const ctrl = new AbortController();
     loadGifLoopMs(src, ctrl.signal)
       .then((ms) => {
@@ -78,30 +135,34 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
       })
       .catch(() => undefined);
     return () => {
+      epoch.current += 1;
       ctrl.abort();
       window.clearTimeout(timer.current);
+      window.clearTimeout(releaseTimer.current);
     };
   }, [src]);
 
-  const showStill = held.value && !playing.value;
   const size = { ...(width ? { width } : {}), ...(height ? { height } : {}) };
   const picture = (
-    <>
+    <span ref={frameRef} class="chat-gif-frame" data-frozen={frozen.value ? '' : undefined} data-still={still.value ? '' : undefined}>
       <img
         ref={imgRef}
-        class="chat-gif-img"
+        class={fitted.value ? 'chat-gif-img chat-gif-img-fill' : 'chat-gif-img'}
         src={url.value || undefined}
         alt={alt}
         decoding="async"
-        hidden={showStill}
         {...size}
         onLoad={() => {
-          if (playing.peek()) arm();
-          else if (!held.peek()) hold();
+          if (playing.peek()) {
+            frozen.value = false;
+            arm();
+            return;
+          }
+          if (!frozen.peek()) hold();
         }}
       />
-      <canvas ref={canvasRef} class="chat-gif-still" hidden={!showStill} aria-hidden="true" />
-    </>
+      <canvas ref={canvasRef} class="chat-gif-still" aria-hidden="true" />
+    </span>
   );
 
   return (

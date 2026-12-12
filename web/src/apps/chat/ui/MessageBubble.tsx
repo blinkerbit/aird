@@ -22,6 +22,7 @@ import { retryLocal } from '../data/send';
 import { conversationName, dropLocal, me, memberName, type LocalSend, type Thread } from '../data/store';
 import type { Attachment, Conversation, Message } from '../data/types';
 import { composerFor, stopUpload } from './composer-state';
+import { replyQuote, slideTransform, SwipeReplyHint, useMessageSwipe, withLongPress } from './swipe-reply';
 import { openForward, openImageViewer } from './dialogs/host';
 import { LoopGif } from './LoopGif';
 import { selectMode } from './MessageList';
@@ -230,9 +231,7 @@ function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () 
       id: 'reply',
       label: t('chat.msg.reply'),
       icon: 'reply',
-      run: () => {
-        composerFor(c.id).reply.value = { id: m.id, quote: (text || t('chat.msg.message')).slice(0, 80) };
-      },
+      run: () => replyTo(c, m),
     },
   ];
   if (text) {
@@ -448,7 +447,7 @@ function MetaLine({ m, show, receipt }: Readonly<{ m: Message; show: boolean; re
 }
 
 function replyTo(c: Conversation, m: Message): void {
-  composerFor(c.id).reply.value = { id: m.id, quote: (bodyText(textOf(m).body) || t('chat.msg.message')).slice(0, 80) };
+  composerFor(c.id).reply.value = { id: m.id, quote: replyQuote(textOf(m).body) };
 }
 
 function HoverTools({ c, m, entries, anchor }: Readonly<{ c: Conversation; m: Message; entries: () => MenuEntry[]; anchor: { current: HTMLDivElement | null } }>) {
@@ -507,14 +506,15 @@ export function MessageBubble({ m, c, data, first, last, members, receipt, highl
   const picking = useSignal(false);
   const saving = useSignal<readonly number[] | null>(null);
   const pickerAnchor = useRef<HTMLDivElement>(null);
+  const mode = selectMode.value;
+  const selecting = mode?.convId === c.id;
+  const swipe = useMessageSwipe(() => replyTo(c, m), !selecting && m.msg_type !== 'missed' && m.msg_type !== 'call');
   // Right-click, or a long press on touch: the message's menu.
   const longPress = useLongPress<HTMLDivElement>((point) => {
     if (selectMode.peek()?.convId !== c.id) menuAt.value = point;
   });
   if (m.msg_type === 'missed' || m.msg_type === 'call') return <CallNote c={c} m={m} />;
   const theirsInGroup = m.sender_username !== me.value && c.kind === 'group';
-  const mode = selectMode.value;
-  const selecting = mode?.convId === c.id;
   const ticked = selecting && mode.ids.has(m.id);
   const toggleTick = (): void => {
     if (!mode) return;
@@ -533,20 +533,30 @@ export function MessageBubble({ m, c, data, first, last, members, receipt, highl
       data-msg-id={m.id}
       tabIndex={-1}
       draggable
-      onDragStart={(event) => beginDrag({ kind: 'chat', id: c.id, title: conversationName(c), quote: bodyText(m.body) }, event)}
+      onDragStart={(event) => {
+        if (swipe.finger.current) {
+          event.preventDefault();
+          return;
+        }
+        beginDrag({ kind: 'chat', id: c.id, title: conversationName(c), quote: bodyText(m.body) }, event);
+      }}
       onDragEnd={() => endDrag()}
       onClick={selecting ? toggleTick : undefined}
-      {...longPress}
+      {...withLongPress(swipe.handlers, longPress)}
     >
-      {selecting ? <input type="checkbox" class="checkbox checkbox-sm chat-msg-check" checked={ticked} onChange={toggleTick} aria-label={t('chat.msg.selectOne')} /> : null}
-      {theirsInGroup ? <span class="chat-msg-avatar">{last ? <Avatar person={senderAvatar(c, m)} size={28} label="" /> : null}</span> : null}
-      <div class="chat-msg-stack">
-        {first && theirsInGroup ? <span class="chat-msg-name">{senderName(c, m)}</span> : null}
-        <BubbleContent c={c} m={m} data={data} members={members} onJump={onJump} onSave={onSave} />
-        <Reactions c={c} m={m} />
-        <MetaLine m={m} show={last} receipt={receipt} />
+      <SwipeReplyHint swipe={swipe.swipe} />
+      <div class="chat-msg-slide" style={swipe.swipe.offset ? { transform: slideTransform(swipe.swipe.offset) } : undefined}>
+        <div class="chat-swipe-pad" aria-hidden="true" />
+        {selecting ? <input type="checkbox" class="checkbox checkbox-sm chat-msg-check" checked={ticked} onChange={toggleTick} aria-label={t('chat.msg.selectOne')} /> : null}
+        {theirsInGroup ? <span class="chat-msg-avatar">{last ? <Avatar person={senderAvatar(c, m)} size={28} label="" /> : null}</span> : null}
+        <div class="chat-msg-stack">
+          {first && theirsInGroup ? <span class="chat-msg-name">{senderName(c, m)}</span> : null}
+          <BubbleContent c={c} m={m} data={data} members={members} onJump={onJump} onSave={onSave} />
+          <Reactions c={c} m={m} />
+          <MetaLine m={m} show={last} receipt={receipt} />
+        </div>
+        {selecting ? null : <HoverTools c={c} m={m} entries={entries} anchor={pickerAnchor} />}
       </div>
-      {selecting ? null : <HoverTools c={c} m={m} entries={entries} anchor={pickerAnchor} />}
       <Menu anchor={menuAt.value ? pointAnchor(menuAt.value.x, menuAt.value.y) : null} open={menuAt.value !== null} onClose={() => (menuAt.value = null)} entries={menuAt.value ? entries() : []} label={t('chat.msg.actions')} />
       <Popover anchor={pickerAnchor.current} open={picking.value} onClose={() => (picking.value = false)} role="dialog" label={t('chat.msg.addReaction')} focus>
         <EmojiPicker

@@ -59,11 +59,22 @@ function inlineImages(html: string): File[] {
   return [...doc.querySelectorAll('img')].map((img, at) => dataUrlFile(img.getAttribute('src') ?? '', at)).filter((f): f is File => f !== null);
 }
 
-/** What a paste carries: files, inline images inside pasted HTML, or just text. */
+/** Whether pasted HTML has text of its own (an Excel or Word copy, not just a picture). */
+function htmlHasText(html: string): boolean {
+  if (!html.trim()) return false;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return (doc.body.textContent ?? '').trim() !== '';
+}
+
+/**
+ * What a paste carries: files, inline images inside pasted HTML, or just text.
+ * Excel and Word copies carry a picture of themselves too: their HTML (the
+ * table, the text) is what was meant, so they paste as text.
+ */
 export function pasteKind(data: DataTransfer | null): 'files' | 'inline' | null {
   if (!data) return null;
-  if (data.files.length) return 'files';
   const html = data.getData('text/html');
+  if (data.files.length) return htmlHasText(html) ? null : 'files';
   return html.includes('<img') && html.includes('data:image/') ? 'inline' : null;
 }
 

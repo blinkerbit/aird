@@ -7,7 +7,6 @@ import { conversationsOnScreen, useMe } from '@shell';
 import { chatActions } from '../actions';
 import { activeId, dockId } from '../data/store';
 import { ChatDialogHost } from '../ui/dialogs/host';
-import '../ui/icons';
 import { Dock } from './Dock';
 import { IncomingCall } from './IncomingCall';
 import { dockShown, keepViewingFresh, startAlways } from './runtime';
