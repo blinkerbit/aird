@@ -271,6 +271,7 @@
   min-height: 0;
   flex-direction: column;
   gap: 0.125rem;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.75rem;
@@ -309,6 +310,66 @@
   outline: none;
   transition: background-color var(--motion-medium) var(--ease-standard);
 }
+/* The empty part of the row, beside the bubble. It is not an ancestor of a
+   voice or video control, so those keep their own horizontal drag. */
+.chat-swipe-pad {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  touch-action: pan-y;
+}
+.chat-msg-text,
+.chat-quote,
+.chat-msg-name,
+.chat-reactions,
+.chat-msg-meta,
+.chat-forwarded,
+.chat-edited,
+.chat-att-image,
+.chat-att-file,
+.chat-gif,
+.chat-gif-run,
+.chat-card,
+.chat-token {
+  touch-action: pan-y;
+}
+.chat-msg-slide {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-end;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.chat-msg-mine .chat-msg-slide {
+  flex-direction: row-reverse;
+}
+.chat-swipe-reply {
+  position: absolute;
+  top: 50%;
+  z-index: 0;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-primary) 16%, var(--color-base-100));
+  color: var(--fg-accent);
+  pointer-events: none;
+  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+}
+.chat-swipe-reply[data-side='start'] {
+  left: 0.25rem;
+}
+.chat-swipe-reply[data-side='end'] {
+  right: 0.25rem;
+  scale: -1 1;
+}
+.chat-swipe-reply[data-armed] {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
 .chat-msg-first {
   margin-top: 0.5rem;
 }
@@ -325,13 +386,19 @@
   background: color-mix(in oklab, var(--color-primary) 12%, transparent);
 }
 .chat-msg-check {
+  position: relative;
+  z-index: 1;
   align-self: center;
 }
 .chat-msg-avatar {
+  position: relative;
+  z-index: 1;
   flex: none;
   width: 1.75rem;
 }
 .chat-msg-stack {
+  position: relative;
+  z-index: 1;
   display: flex;
   min-width: 0;
   max-width: min(75%, 40rem);
@@ -553,9 +620,13 @@ a.chat-gif,
   max-width: 100%;
   line-height: 0;
 }
-a.chat-gif img,
-.chat-gif-run > .chat-gif img,
-.chat-gif-still {
+.chat-gif-frame {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  line-height: 0;
+}
+.chat-gif-img {
   display: block;
   width: auto;
   height: auto;
@@ -563,9 +634,31 @@ a.chat-gif img,
   max-height: 16rem;
   border-radius: 0.75rem;
 }
-a.chat-gif img[hidden],
-.chat-gif-still[hidden] {
-  display: none;
+/* After the first pause the frame holds the size. The picture fills that box
+   instead of leaving the layout, which is what made the thread jump. */
+.chat-gif-img-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+.chat-gif-frame[data-still] .chat-gif-img {
+  visibility: hidden;
+}
+.chat-gif-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0.75rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.chat-gif-frame[data-frozen] .chat-gif-still {
+  opacity: 1;
 }
 .chat-gif-toggle {
   position: absolute;
@@ -757,17 +850,20 @@ a.chat-gif img[hidden],
 }
 .chat-composer-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.375rem;
 }
 .chat-composer-tools {
   display: flex;
+  flex: 1 0 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.125rem;
-  max-width: 50%;
+  max-width: none;
 }
 .chat-input {
+  position: relative;
   flex: 1;
   min-width: 8rem;
   min-height: 2.5rem;
@@ -777,37 +873,160 @@ a.chat-gif img[hidden],
   border-radius: 1.25rem;
   background: var(--color-base-100);
   color: var(--color-base-content);
-  font: inherit;
   line-height: 1.4;
-  resize: none;
+  overflow-y: auto;
+  cursor: text;
   transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 .chat-input:hover {
   border-color: color-mix(in oklab, var(--color-base-content) 32%, transparent);
 }
-.chat-input:focus-visible {
+.chat-input:focus-within {
   border-color: var(--color-primary);
-  outline: none;
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 25%, transparent);
 }
-.chat-input::placeholder {
+/* The plain box that takes typing until the editor has loaded: it looks the same. */
+.chat-input-plain,
+.chat-editor {
+  display: block;
+  width: 100%;
+  min-height: 1.4em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  resize: none;
+}
+.chat-input-plain {
+  height: 1.4em;
+  overflow: hidden;
+}
+.chat-input-plain::placeholder {
   color: var(--fg-muted);
 }
-/* Side chat and other narrow composers: icons take a row above the field. */
+.chat-editor p {
+  margin: 0;
+}
+.chat-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+.chat-editor strong {
+  font-weight: 700;
+}
+.chat-editor em {
+  font-style: italic;
+}
+.chat-editor a {
+  color: var(--fg-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* Lists, code and tables: the same in the field as in the sent bubble. */
+.chat-editor ul,
+.chat-msg-text ul {
+  margin: 0.125rem 0;
+  padding-inline-start: 1.375rem;
+  list-style: disc;
+}
+.chat-editor ol,
+.chat-msg-text ol {
+  margin: 0.125rem 0;
+  padding-inline-start: 1.5rem;
+  list-style: decimal;
+}
+.chat-editor ul ul,
+.chat-msg-text ul ul {
+  list-style: circle;
+}
+.chat-editor li,
+.chat-msg-text li {
+  padding-inline-start: 0.125rem;
+}
+.chat-editor code {
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+  background: color-mix(in oklab, currentColor 12%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875em;
+}
+.chat-editor .tableWrapper,
+.chat-table-wrap {
+  max-width: 100%;
+  margin: 0.25rem 0;
+  overflow-x: auto;
+}
+.chat-editor table,
+.chat-table {
+  border-collapse: collapse;
+  table-layout: auto;
+}
+.chat-editor th,
+.chat-editor td,
+.chat-table th,
+.chat-table td {
+  min-width: 3rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in oklab, currentColor 30%, transparent);
+  vertical-align: top;
+  text-align: start;
+  white-space: pre-wrap;
+  /* Words stay whole in a cell; a wide table scrolls sideways instead. */
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.chat-editor th,
+.chat-table th {
+  background: color-mix(in oklab, currentColor 8%, transparent);
+  font-weight: 600;
+}
+.chat-editor .selectedCell {
+  background: color-mix(in oklab, var(--color-primary) 18%, transparent);
+}
+.chat-msg-text u {
+  text-decoration: underline;
+}
+.chat-msg-text s {
+  text-decoration: line-through;
+}
+/* Narrow composers: a slightly taller field under the tool row. */
 @container chat-composer (max-width: 30rem) {
-  .chat-composer-row {
-    flex-wrap: wrap;
-    row-gap: 0.375rem;
-  }
-  .chat-composer-tools {
-    flex: 1 0 100%;
-    max-width: none;
-  }
   .chat-input {
     min-height: 2.75rem;
     padding: 0.625rem 1rem;
     line-height: 1.5;
   }
+}
+/* The format bar ("Aa"): bold, italic… above the field. Scrolls sideways on the narrowest phones. */
+.chat-format-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-field, 0.5rem);
+  background: color-mix(in oklab, var(--color-base-content) 3%, var(--color-base-100));
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.chat-format-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.0625rem;
+}
+.chat-format-group + .chat-format-group {
+  padding-inline-start: 0.25rem;
+  border-inline-start: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
 }
 .chat-contextbar {
   display: flex;

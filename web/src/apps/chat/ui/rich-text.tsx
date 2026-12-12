@@ -1,12 +1,33 @@
 // Chat bodies are a small HTML subset the server cleans with bleach
-// (p, br, strong, em, a, code; old messages also b and i). They are parsed in
-// an inert document and rebuilt as Preact nodes: only those tags survive, only
-// http(s) and mailto links, and nothing is ever written as HTML.
+// (p, br, strong, em, u, s, a, code, lists and tables; old messages also b and
+// i). They are parsed in an inert document and rebuilt as Preact nodes: only
+// those tags survive, no attributes, only http(s) and mailto links, and
+// nothing is ever written as HTML. A table scrolls sideways inside the bubble.
 import type { ComponentChildren, JSX } from 'preact';
 import { Fragment, h } from 'preact';
 import { bodyText, chatPlain, isFormatted } from '../data/format';
 
-const INLINE: Readonly<Record<string, string>> = { STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', CODE: 'code' };
+const INLINE: Readonly<Record<string, string>> = {
+  STRONG: 'strong',
+  B: 'strong',
+  EM: 'em',
+  I: 'em',
+  U: 'u',
+  S: 's',
+  DEL: 's',
+  STRIKE: 's',
+  CODE: 'code',
+  UL: 'ul',
+  OL: 'ol',
+  LI: 'li',
+  THEAD: 'thead',
+  TBODY: 'tbody',
+  TR: 'tr',
+  TH: 'th',
+  TD: 'td',
+};
+/** Elements whose own text is only the whitespace between their children. */
+const STRUCTURE = new Set(['UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TR']);
 const SAFE_HREF = /^(?:https?:|mailto:)/i;
 
 export interface RichTextOptions {
@@ -62,14 +83,22 @@ function walk(node: Node, options: RichTextOptions, key: string): JSX.Element {
   if (node.nodeType === 3) return h(Fragment, { key }, textRuns(node.textContent ?? '', options, key));
   if (node.nodeType !== 1) return h(Fragment, { key });
   const el = node as Element;
-  const kids = [...el.childNodes].map((child, at) => walk(child, options, `${key}.${at}`));
   const tag = el.tagName;
+  const inside = STRUCTURE.has(tag) ? [...el.childNodes].filter((child) => child.nodeType === 1) : [...el.childNodes];
+  const kids = inside.map((child, at) => walk(child, options, `${key}.${at}`));
   if (tag === 'BR') return h('br', { key });
   if (tag === 'P') return h(Fragment, { key }, kids, h('br', null));
+  if (tag === 'TABLE') return h('div', { key, class: 'chat-table-wrap' }, h('table', { class: 'chat-table' }, tableBody(el, kids)));
   const href = tag === 'A' ? (el.getAttribute('href') ?? '') : '';
   if (href && SAFE_HREF.test(href)) return h('a', { key, href, target: '_blank', rel: 'noopener noreferrer', class: 'chat-link' }, kids);
   const inline = INLINE[tag];
   return inline ? h(inline, { key }, kids) : h(Fragment, { key }, kids);
+}
+
+/** Rows straight under a table go into a tbody, as the browser would put them. */
+function tableBody(el: Element, kids: ComponentChildren[]): ComponentChildren {
+  const loose = [...el.children].some((child) => child.tagName === 'TR');
+  return loose ? h('tbody', null, kids) : kids;
 }
 
 let parser: DOMParser | null = null;

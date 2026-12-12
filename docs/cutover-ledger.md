@@ -263,3 +263,25 @@ also names the client update it needs. Those updates are a human follow-up.
   each person brings them over (see above).
 - **To port by hand:** nothing; each item's checklist note says what a
   later build would need.
+
+### Chat's composer is a rich-text editor: no Markdown marks; lists and tables
+- **What changes:** the Chat composer formats like Word (Ctrl/Cmd+B, I, U,
+  Shift+X, the "Aa" format bar) instead of `**bold**`, `*italic*`, `` `code` ``
+  and `[label](url)` marks; typing those characters now leaves them as text.
+  Messages can carry underline, strikethrough, bulleted and numbered lists,
+  and tables (pasted from Excel, Word or Google Sheets, or inserted). The wire
+  stays the chat HTML subset (plain text when nothing is formatted); the
+  server sanitizer now also keeps `u`, `s`, `ul`, `ol`, `li`, `table`,
+  `thead`, `tbody`, `tr`, `th`, `td` and turns `b`, `i`, `del`, `strike` into
+  `strong`, `em`, `s`. Previews and notifications read list items as "• …"
+  and table cells between " | ". Editing a message changes its formatting
+  only when it differs (a formatting-only change is now an edit).
+- **Who is affected:** everyone who writes in Chat or Secure Chat; the
+  Android app, which shows these bodies through `Html.fromHtml(...)`: tables
+  show as their cells' text run together and lists as plain lines (no table
+  layout), and the Android composer cannot write underline, lists or tables.
+  People who typed Markdown marks out of habit now see the asterisks sent.
+- **Data:** stored messages are unchanged and still render. Drafts were kept
+  only in memory, so none needed converting.
+- **To port by hand:** nothing; an Android update would render `table` and
+  `u`/`s` itself (client follow-up).

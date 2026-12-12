@@ -1,31 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { bodyText, chatPlain, isFormatted, mentionedNames, toEditable, toWireBody } from './format';
+import { bodyText, chatPlain, isFormatted, mentionedNames, toEditable } from './format';
 
 describe('chat body format (same wire as the old page)', () => {
-  it('sends unformatted text as typed, not escaped', () => {
-    expect(toWireBody('a < b & c\n\n\n\nnext')).toBe('a < b & c\n\nnext');
-    expect(isFormatted(toWireBody('plain'))).toBe(false);
-  });
-
-  it('turns marks into the HTML subset and escapes the rest', () => {
-    expect(toWireBody('**bold** and *it* and `x<y` <b>')).toBe(
-      '<strong>bold</strong> and <em>it</em> and <code>x&lt;y</code> &lt;b&gt;',
-    );
-    expect(toWireBody('line one **b**\nline two')).toBe('line one <strong>b</strong><br>line two');
-    expect(toWireBody('[docs](https://aird.example/d?a=1&b=2)')).toBe('<a href="https://aird.example/d?a=1&amp;b=2">docs</a>');
-  });
-
-  it('leaves unsafe or loose marks alone', () => {
-    expect(toWireBody('[x](javascript:alert(1))')).toBe('[x](javascript:alert(1))');
-    expect(toWireBody('2 * 3 * 4')).toBe('2 * 3 * 4');
-    expect(toWireBody('snake_case_name')).toBe('snake_case_name');
+  it('tells formatted bodies from plain text, old and new tags alike', () => {
+    expect(isFormatted('a < b & c')).toBe(false);
+    expect(isFormatted('2 * 3 * 4 and **not bold**')).toBe(false);
+    for (const tag of ['strong', 'em', 'b', 'i', 'u', 's', 'del', 'strike', 'code', 'ul', 'ol', 'li', 'table', 'tr', 'td', 'th']) {
+      expect(isFormatted(`<${tag}>x</${tag}>`)).toBe(true);
+    }
   });
 
   it('reads bodies back for editing and previews', () => {
-    const body = toWireBody('**bold** [docs](https://aird.example/d) `c` *i*\nnext');
-    expect(toEditable(body)).toBe('**bold** [docs](https://aird.example/d) `c` *i*\nnext');
+    const body = '<strong>bold</strong> <a href="https://aird.example/d">docs</a> <code>c</code> <em>i</em><br>next';
+    // The editor reads a formatted body as HTML; plain text stays text.
+    expect(toEditable(body)).toBe(body);
     expect(bodyText(body)).toBe('bold docs c i\nnext');
     expect(toEditable('plain <3 text')).toBe('plain <3 text');
+  });
+
+  it('turns lists and tables into readable text for previews, copy and notifications', () => {
+    expect(bodyText('Plan:<ul><li>milk</li><li><strong>bread</strong></li></ul>then')).toBe('Plan:\n• milk\n• bread\nthen');
+    expect(bodyText('<ol><li>one</li><li>two</li></ol>')).toBe('• one\n• two');
+    expect(bodyText('<table><thead><tr><th>Name</th><th>Qty</th></tr></thead><tbody><tr><td>Tea</td><td><u>2</u></td></tr></tbody></table>')).toBe('Name | Qty\nTea | 2');
+    expect(bodyText('<s>old</s> new')).toBe('old new');
   });
 
   it('flattens old HTML-ish bodies like the old page', () => {

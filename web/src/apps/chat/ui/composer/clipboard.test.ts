@@ -16,6 +16,11 @@ describe('paste and drop', () => {
     expect(pasteKind(transfer([], '<p><img src="data:image/png;base64,AAAA"></p>'))).toBe('inline');
     expect(pasteKind(transfer([], '<p>just text</p>'))).toBeNull();
     expect(pasteKind(null)).toBeNull();
+    // Excel and Word put a picture of the copy beside its HTML: the HTML is what was meant.
+    const picture = new File(['x'], 'image.png', { type: 'image/png' });
+    expect(pasteKind(transfer([picture], '<table><tr><td>1</td></tr></table>'))).toBeNull();
+    // A picture copied from a web page has HTML with no text: still a picture.
+    expect(pasteKind(transfer([picture], '<meta charset="utf-8"><img src="https://x.example/a.png">'))).toBe('files');
   });
 
   it('renames generic pasted images to screenshot.<ext>', async () => {

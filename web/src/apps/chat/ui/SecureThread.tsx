@@ -22,6 +22,7 @@ import { composerFor, stageFiles, type ReplyTarget } from './composer-state';
 import { useFileDrop } from './composer/drop';
 import { LoopGif } from './LoopGif';
 import { QUICK_REACTIONS } from './MessageBubble';
+import { replyQuote, slideTransform, SwipeReplyHint, useMessageSwipe, withLongPress } from './swipe-reply';
 import { richText } from './rich-text';
 import { secureAccept, secureClose, secureDecline, secureEnd, secureLoaded, secureReady, secureRooms, secureShow, secureStatus, secureTyping } from './secure-state';
 import { fullTime, messageTime } from './time';
@@ -100,9 +101,7 @@ function secureMenu(room: SecureRoom, m: SecureMessage): MenuEntry[] {
       id: 'reply',
       label: t('chat.msg.reply'),
       icon: 'reply',
-      run: () => {
-        composerFor(key).reply.value = { id: m.id, quote: (text || t('chat.msg.message')).slice(0, 80) };
-      },
+      run: () => replyToSecure(room, m),
     },
   ];
   if (text) {
@@ -222,8 +221,13 @@ function SecureMeta({ m, latestMine }: Readonly<{ m: SecureMessage; latestMine: 
   );
 }
 
+function replyToSecure(room: SecureRoom, m: SecureMessage): void {
+  composerFor(`secure:${room.roomId}`).reply.value = { id: m.id, quote: replyQuote(m.text) };
+}
+
 function SecureBubble({ room, m, latestMine, onJump }: Readonly<{ room: SecureRoom; m: SecureMessage; latestMine: boolean; onJump: (id: string) => void }>) {
   const menuAt = useSignal<{ x: number; y: number } | null>(null);
+  const swipe = useMessageSwipe(() => replyToSecure(room, m), true);
   const longPress = useLongPress<HTMLDivElement>((point) => {
     menuAt.value = point;
   });
@@ -233,20 +237,24 @@ function SecureBubble({ room, m, latestMine, onJump }: Readonly<{ room: SecureRo
       class={`chat-msg ${m.mine ? 'chat-msg-mine' : 'chat-msg-theirs'} chat-msg-first chat-msg-last ${m.status === 'failed' ? 'chat-msg-failed' : ''}`}
       data-msg-id={m.id}
       tabIndex={-1}
-      {...longPress}
+      {...withLongPress(swipe.handlers, longPress)}
     >
-      <div class="chat-msg-stack">
-        <SecureContent m={m} onJump={onJump} />
-        <SecureReactions m={m} />
-        <SecureMeta m={m} latestMine={latestMine} />
-      </div>
-      <div class="chat-msg-tools" role="toolbar" aria-label={t('chat.msg.actions')}>
+      <SwipeReplyHint swipe={swipe.swipe} />
+      <div class="chat-msg-slide" style={swipe.swipe.offset ? { transform: slideTransform(swipe.swipe.offset) } : undefined}>
+        <div class="chat-swipe-pad" aria-hidden="true" />
+        <div class="chat-msg-stack">
+          <SecureContent m={m} onJump={onJump} />
+          <SecureReactions m={m} />
+          <SecureMeta m={m} latestMine={latestMine} />
+        </div>
+        <div class="chat-msg-tools" role="toolbar" aria-label={t('chat.msg.actions')}>
         {QUICK_REACTIONS.map((emoji) => (
           <button key={emoji} type="button" class="chat-quick-react" aria-label={t('chat.msg.reactWith', { emoji })} onClick={() => void react(m, emoji)}>
             {emoji}
           </button>
         ))}
         <MenuButton entries={entries} label={t('chat.msg.more')} icon="more" variant="ghost" size="xs" />
+        </div>
       </div>
       <Menu anchor={menuAt.value ? pointAnchor(menuAt.value.x, menuAt.value.y) : null} open={menuAt.value !== null} onClose={() => (menuAt.value = null)} entries={entries} label={t('chat.msg.actions')} />
     </div>

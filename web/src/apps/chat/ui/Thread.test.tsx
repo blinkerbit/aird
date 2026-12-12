@@ -70,6 +70,23 @@ vi.mock('./dialogs/host', () => ({
 const IDLE: CallState = { phase: 'idle', mode: 'audio', callId: '', conversationId: '', incoming: null, minimized: false, status: '', ending: false };
 let seq = 0;
 
+function pointer(name: string, x: number, y: number, pointerType = 'touch'): PointerEvent {
+  return new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: 1, pointerType, button: 0, clientX: x, clientY: y, isPrimary: true });
+}
+
+function messageRow(id: string): HTMLElement {
+  const found = document.querySelector<HTMLElement>(`[data-msg-id="${id}"]`);
+  if (!found) throw new Error(`no message ${id}`);
+  return found;
+}
+
+function swipe(id: string, dx: number, dy = 0, pointerType = 'touch'): void {
+  const el = messageRow(id);
+  fireEvent(el, pointer('pointerdown', 80, 30, pointerType));
+  fireEvent(el, pointer('pointermove', 80 + dx, 30 + dy, pointerType));
+  fireEvent(el, pointer('pointerup', 80 + dx, 30 + dy, pointerType));
+}
+
 function show(patch: Partial<Conversation>, messages: Message[], receipts: Receipt[] = []): Conversation {
   seq += 1;
   const c = conv(`t${seq}`, patch);
@@ -205,6 +222,54 @@ describe('Thread', () => {
     expect(navigate).toHaveBeenLastCalledWith('/lists?id=l1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Open full page' })[1]!);
     expect(navigate).toHaveBeenLastCalledWith('/meet?id=k1');
+  });
+
+  it('starts a reply when a message is swiped left or right', async () => {
+    const c = show({}, [msg('m1', '', 'ben', { body: 'lunch?' }), msg('m2', '', 'ana', { body: 'dinner?' })]);
+    await screen.findByText('lunch?');
+    composerFor(c.id).reply.value = null;
+    const first = messageRow('m1');
+    fireEvent(first, pointer('pointerdown', 80, 30));
+    fireEvent(first, pointer('pointermove', 160, 32));
+    expect(first.querySelector('.chat-swipe-reply[data-armed][data-side="start"]')).toBeTruthy();
+    fireEvent(first, pointer('pointerup', 160, 32));
+    expect(composerFor(c.id).reply.value).toEqual({ id: 'm1', quote: 'lunch?' });
+    expect(first.querySelector('.chat-swipe-reply')).toBeNull();
+    swipe('m2', -80);
+    expect(messageRow('m2').querySelector('[data-side="end"]')).toBeNull();
+    expect(composerFor(c.id).reply.value).toEqual({ id: 'm2', quote: 'dinner?' });
+  });
+
+  it('keeps a scroll, a mouse drag, a voice control, a missed call, and select mode from replying', async () => {
+    const c = show({}, [
+      msg('m1', '', 'ben', { body: 'lunch?' }),
+      msg('m2', '', 'ben', { body: '', metadata: { attachments: [{ original_name: 'voice_1.webm', media_kind: 'voice' }] } }),
+      msg('m3', '', 'ben', { msg_type: 'missed', body: '' }),
+      msg('m4', '', 'ben', { msg_type: 'card', body: '', metadata: { card: { kind: 'list', id: 'l1', title: 'Groceries', snapshot: { done: 1, total: 2 } } } }),
+    ]);
+    await screen.findByText('lunch?');
+    composerFor(c.id).reply.value = null;
+    swipe('m1', 24);
+    swipe('m1', 4, 48);
+    swipe('m1', 90, 0, 'mouse');
+    const voice = document.querySelector('audio');
+    if (!voice) throw new Error('missing voice message');
+    fireEvent(voice, pointer('pointerdown', 80, 30));
+    fireEvent(voice, pointer('pointermove', 180, 30));
+    fireEvent(voice, pointer('pointerup', 180, 30));
+    swipe('m3', 90);
+    expect(composerFor(c.id).reply.value).toBeNull();
+    vi.mocked(navigate).mockClear();
+    swipe('m4', 90);
+    fireEvent.click(screen.getByRole('button', { name: 'View in lists' }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(composerFor(c.id).reply.value).toEqual({ id: 'm4', quote: 'Message' });
+    selectMode.value = { convId: c.id, ids: new Set() };
+    expect(await screen.findAllByRole('checkbox', { name: 'Select message' })).toHaveLength(3);
+    swipe('m1', 90);
+    expect(composerFor(c.id).reply.value).toEqual({ id: 'm4', quote: 'Message' });
+    fireEvent.click(messageRow('m1'));
+    expect(selectMode.value?.ids.has('m1')).toBe(true);
   });
 
   it('deletes the ticked messages after asking', async () => {

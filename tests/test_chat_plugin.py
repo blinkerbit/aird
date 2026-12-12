@@ -42,6 +42,44 @@ def test_sanitize_strips_script():
     assert "hi" in clean
 
 
+def test_sanitize_keeps_rich_text_lists_and_tables():
+    if not chat_library_available():
+        pytest.skip("bleach not installed")
+    body = (
+        '<strong>b</strong> <em>i</em> <u>u</u> <s>s</s> <code>c</code> <a href="https://x.example" onclick="x()">l</a><br>'
+        "<ul><li>one</li></ul><ol><li>two</li></ol>"
+        '<table style="color:red"><thead><tr><th>A</th></tr></thead><tbody><tr><td class="xl65">1</td></tr></tbody></table>'
+    )
+    assert sanitize_chat_html(body) == (
+        '<strong>b</strong> <em>i</em> <u>u</u> <s>s</s> <code>c</code> <a href="https://x.example">l</a><br>'
+        "<ul><li>one</li></ul><ol><li>two</li></ol>"
+        "<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>"
+    )
+
+
+def test_sanitize_normalises_old_tags_and_keeps_links_safe():
+    if not chat_library_available():
+        pytest.skip("bleach not installed")
+    assert sanitize_chat_html("<b>x</b><i>y</i><del>z</del><strike>w</strike>") == "<strong>x</strong><em>y</em><s>z</s><s>w</s>"
+    assert sanitize_chat_html('<a href="javascript:alert(1)">bad</a>') == "<a>bad</a>"
+    assert sanitize_chat_html('<a href="mailto:a@x.example" title="t">m</a>') == '<a href="mailto:a@x.example" title="t">m</a>'
+    assert sanitize_chat_html('<span style="color:red">t</span><img src=x onerror=y>h') == "th"
+    # Plain text that happens to contain "<b" stays text.
+    assert sanitize_chat_html("a < b") == "a &lt; b"
+
+
+def test_plain_text_keeps_lists_and_table_cells_apart():
+    if not chat_library_available():
+        pytest.skip("bleach not installed")
+    from aird.plugins.chat.sanitize import plain_preview, plain_text
+
+    body = "Plan:<ul><li>milk</li><li><strong>bread</strong></li></ul><table><tr><th>Name</th><th>Qty</th></tr><tr><td>Tea</td><td>2</td></tr></table>"
+    assert plain_text(body) == "Plan:\n• milk\n• bread\nName | Qty\nTea | 2"
+    assert plain_preview(body) == "Plan: • milk • bread Name | Qty Tea | 2"
+    assert plain_preview("one<br>two") == "one two"
+    assert plain_preview("x" * 200, 10) == "x" * 9 + "…"
+
+
 def test_dm_dedup(chat_env):
     from aird.plugins.chat import db as chat_db
 

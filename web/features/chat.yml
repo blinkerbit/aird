@@ -513,12 +513,22 @@ items:
     status: done
     test: >-
       web/src/apps/chat/ui/rich-text.test.tsx › chat rich text › keeps the server subset and nothing
-      else
+      else;
+      web/src/apps/chat/ui/rich-text.test.tsx › chat rich text › shows underline, strikethrough, lists and tables, with no attributes kept;
+      tests/test_chat_plugin.py::test_sanitize_keeps_rich_text_lists_and_tables;
+      e2e/chat/rich-text.spec.ts › rich text in chat › bold, italic and a pasted Excel table reach the other person as formatting
     detail: |-
       - Sanitized strong, em, b, i, links, code and line breaks. Old HTML bodies show as plain text
         (pages/chat.js:1859-1923).
       - Three or more newlines collapse; newlines become line breaks.
-      - The server keeps p, br, strong, em, code and links, and cuts bodies at 32,000 characters.
+      - Also underline, strikethrough, bulleted and numbered lists, and tables. Tables have cell
+        lines and scroll sideways inside the bubble when wide; lists and tables follow the bubble's
+        colours in every theme.
+      - The server keeps p, br, strong, em, u, s, code, links, ul, ol, li, table, thead, tbody, tr,
+        th and td (b, i, del and strike become strong, em and s), no attributes but a link's href,
+        title and rel, http(s) and mailto links only, and cuts bodies at 32,000 characters.
+      - Previews, notifications and copies read lists as "• item" lines and table rows as cells
+        between " | ".
   - id: chat.message.mention-highlight
     title: Highlighted @mentions
     from: old chat page
@@ -692,12 +702,19 @@ items:
     status: done
     test: >-
       web/src/apps/chat/ui/Thread.test.tsx › Thread › replies to a message from its tools;
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › starts a reply when a message is swiped left or right;
+      web/src/apps/chat/ui/Thread.test.tsx › Thread › keeps a scroll, a mouse drag, a voice control, a missed call, and select mode from replying;
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › starts a reply when a secure message is swiped either way;
       web/src/apps/chat/ui/Composer.test.tsx › Composer › shows the reply being written and Escape
       drops it
     detail: |-
       - A bar "Replying to: <text>" with × appears above the editor, and the editor gets focus
         (templates/chat.html:130-133; pages/chat.js:2548-2560).
       - reply_to_id goes with text, file, GIF and voice sends (pages/chat.js:4068, 4014, 4645).
+      - Swiping a message left or right on a touch screen starts that same reply. The bubble
+        follows the finger and a reply mark fills once the swipe is far enough. A short move, a
+        vertical move, a mouse drag, a voice or video control, a missed-call note, and select
+        mode do not. The reply button and the message menu remain for a mouse or a keyboard.
   - id: chat.message.copy
     title: Copy message text
     from: old chat page
@@ -716,13 +733,14 @@ items:
       - A
     status: done
     test: >-
-      web/src/apps/chat/ui/Composer.test.tsx › Composer › saves an edit through the target;
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › keeps what is typed before the editor loads, then edits a sent message as formatted text;
       e2e/chat/chat.spec.ts › chat between two people › reply, react, edit and typing reach the
       other side
     detail: |-
       - The bubble becomes editable with its text selected. Enter or blur saves, Shift+Enter adds a
         line, Esc cancels (pages/chat.js:2562-2577, 2616-2627).
-      - Unchanged text and formatting send nothing. Saving needs the chat key; errors show in the
+      - The message loads into the composer with its formatting (bold, lists, tables). Unchanged
+        text and formatting send nothing; a change of formatting alone is an edit. Saving needs the chat key; errors show in the
         status line (pages/chat.js:2586-2614).
       - PATCH …/messages/<mid> {e2e, mentions}. Only your own plain text can be edited, not files or
         GIFs (400 "Message is not editable").
@@ -732,7 +750,7 @@ items:
     sources:
       - A
     status: done
-    test: web/src/apps/chat/ui/Composer.test.tsx › Composer › saves an edit through the target
+    test: web/src/apps/chat/ui/Composer.test.tsx › Composer › keeps what is typed before the editor loads, then edits a sent message as formatted text
     note: The server's rule, unchanged; a refused edit shows the server's reason.
     detail: |-
       - 403 "Edit window has closed" once 30 s have passed since another member's read receipt
@@ -1159,6 +1177,23 @@ items:
         chat-attach.js:183-192, 225-309, 367-383).
       - Text over 64 characters with no images pastes normally. Windows paths and file:// text are
         ignored (pages/chat.js:5593-5602).
+  - id: chat.composer.paste-formatted
+    title: Paste tables and formatted text
+    from: owner request (2026-12-12)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › pastes an Excel copy as a table, bold and
+      italic kept, not as its picture;
+      e2e/chat/rich-text.spec.ts › rich text in chat › bold, italic and a pasted Excel table reach the other person as formatting
+    detail: |-
+      - Copies from Excel, Word and Google Sheets paste as real tables. Bold and italic in cells
+        stay (Office's class styles are read); colours, fonts and column widths are dropped.
+      - The picture Excel and Word put on the clipboard with their HTML is not attached: the table
+        or text is what was meant. A picture on its own still becomes an attachment.
+      - HTML from web pages keeps only bold, italic, underline, strikethrough, code, links, lists
+        and tables. Plain text pastes as plain text, its lines kept, asterisks and all.
   - id: chat.attach.editor-images
     title: Images that land in the editor
     from: old chat page
@@ -1217,10 +1252,14 @@ items:
       - A
     status: done
     test: >-
-      web/src/apps/chat/ui/Composer.test.tsx › Composer › sends on Enter as the old HTML subset,
-      Shift+Enter adds a line
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › sends on Enter; Shift+Enter adds a line; plain text goes as typed, asterisks included;
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › keeps what is typed before the editor loads, then edits a sent message as formatted text;
+      web/src/apps/chat/ui/composer/wire.test.ts › composer wire bodies › writes formatting as the HTML subset, nested as little as possible
     detail: |-
       - A rich editor "Write a message…" with a Send button (templates/chat.html:180-193).
+      - The editor (TipTap) loads when the composer opens, outside the chat section's first load. A
+        plain box of the same size takes typing until then, and what was typed carries over.
+      - What you see is what is sent: no Markdown. Typing * or ** leaves those characters.
       - Hidden until a chat is open and while a request is pending (pages/chat.js:3038, 3075).
       - Send does nothing when there is nothing to send or an upload is running
         (pages/chat.js:4066-4067, 4153).
@@ -1233,10 +1272,13 @@ items:
       - A
     status: done
     test: >-
-      web/src/apps/chat/ui/Composer.test.tsx › Composer › sends on Enter as the old HTML subset,
-      Shift+Enter adds a line
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › sends on Enter; Shift+Enter adds a line; plain text goes as typed, asterisks included;
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › opens the format bar from Aa: pressed buttons follow the selection, lists, links and tables
     detail: |-
       - Enter is ignored while an IME is composing (pages/chat.js:4243-4246).
+      - Ctrl/Cmd+Enter always sends.
+      - In a list Enter starts the next item and Enter on an empty item leaves the list; in a table
+        Enter is a new line in the cell (Tab moves to the next cell). Shift+Enter is a line break.
       - It can be turned off by a hidden setting (see chat.settings.enter-to-send).
   - id: chat.composer.bold-italic
     title: Bold and italic
@@ -1245,35 +1287,44 @@ items:
       - A
     status: done
     test: >-
-      web/src/apps/chat/ui/Composer.test.tsx › Composer › wraps the selection with Ctrl+B;
-      web/src/apps/chat/data/format.test.ts › chat body format (same wire as the old page) › turns
-      marks into the HTML subset and escapes the rest
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › formats like a word processor: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+X;
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › opens the format bar from Aa: pressed buttons follow the selection, lists, links and tables;
+      e2e/chat/rich-text.spec.ts › rich text in chat › bold, italic and a pasted Excel table reach the other person as formatting
     detail: |-
       - Ctrl/Cmd+B and Ctrl/Cmd+I, or the B and I toolbar buttons, which keep the editor selection
         (pages/chat.js:4229-4238, 4425-4445).
-      - The buttons show on or off for the current selection, with a fix for Chrome reporting bold
-        inside italic (pages/chat.js:4326-4353).
+      - The buttons show on or off for the current selection (pages/chat.js:4326-4353).
+      - As in a word processor: Ctrl/Cmd+U underline, Ctrl/Cmd+Shift+X strikethrough, Ctrl/Cmd+E
+        code. With nothing selected the shortcut turns the style on for what you type next.
+      - The "Aa" button (Teams-style) opens a format bar above the field: Bold, Italic, Underline,
+        Strikethrough, bulleted list, numbered list, link, code and table, each pressed while the
+        selection has it. In a table it adds Add row, Add column and Delete table. It fits a phone
+        (scrolls sideways on the narrowest), and stays open or closed across conversations.
   - id: chat.composer.live-markdown
     title: Live markdown
     from: old chat page
     sources:
       - A
-    status: dropped
-    test: null
+    status: done
+    test: >-
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › sends on Enter; Shift+Enter adds a line; plain text goes as typed, asterisks included
     note: >-
-      The editor is a plain textarea: **bold** and *italic* marks go out as the same HTML subset;
-      there is no live rich-text preview.
+      Replaced by real rich text (chat.composer.bold-italic): the owner found asterisk marks
+      confusing, so typing **x** or *x* leaves the asterisks, as in Word.
     detail: |-
-      - Typing **x** turns into bold and *x* into italic as you type, for up to 200 characters
-        (pages/chat.js:4355-4393).
+      - Typing **x** turns into bold and *x* into italic as you type
+        (pages/chat.js:4355-4393). Not kept: formatting comes from the shortcuts and the format
+        bar, and 2 * 3 * 4, snake_case and **x** stay exactly as typed.
   - id: chat.composer.insert-link
     title: Insert link
     from: old chat page
     sources:
       - A
     status: done
-    test: web/src/apps/chat/ui/Composer.test.tsx › Composer › wraps the selection with Ctrl+B
-    note: Ctrl+K asks for the address, through the same shortcut code.
+    test: web/src/apps/chat/ui/Composer.test.tsx › Composer › opens the format bar from Aa: pressed buttons follow the selection, lists, links and tables
+    note: >-
+      Ctrl/Cmd+K or the format bar's link button asks for the address (http(s) or mailto). With
+      nothing selected the address goes in as a link; on a link the button removes it.
     detail: |-
       - The link button asks for a URL and wraps the selection in a link that opens in a new tab
         (pages/chat.js:4395-4409, 4437-4440).
@@ -2513,9 +2564,11 @@ items:
     status: done
     test: >-
       web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › sends through the engine with the
-      reply, and refuses files from my Aird
+      reply, and refuses files from my Aird;
+      web/src/apps/chat/ui/SecureThread.test.tsx › SecureThread › starts a reply when a secure message is swiped either way
     detail: |-
       - Uses the page's reply bar through AirdChatPage.setReply (chat-secret.js:2032-2035).
+      - Swiping the message left or right starts that reply.
   - id: chat.secure.typing
     title: Typing in Secure Chat
     from: Secure Chat
@@ -3782,8 +3835,8 @@ items:
       - A
     status: done
     test: >-
-      web/src/apps/chat/ui/Composer.test.tsx › Composer › keeps plain text as typed, and honours
-      'aird-chat-enter-to-send'='0'
+      web/src/apps/chat/ui/Composer.test.tsx › Composer › honours 'aird-chat-enter-to-send'='0':
+      Enter is a new line, Ctrl+Enter sends
     detail: |-
       - localStorage aird-chat-enter-to-send = '0' makes Enter add a line instead of sending
         (pages/chat.js:3787-3792).
