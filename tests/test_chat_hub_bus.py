@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import select
 import socket
 import struct
 import time
@@ -102,11 +103,8 @@ def test_hub_reaches_peer_worker(hub_path):
 
     hub = ChatHub()
     connect_if_started(hub.handle_bus_frame, on_connect=hub.publish_presence)
-    _wait_until(lambda: publish({"op": "warmup"}) is True)
-    while True:
-        frame = _read_frame(peer)
-        if frame.get("op") == "warmup":
-            break
+    # A warmup sent before the hub has registered the peer is lost, so keep sending.
+    _wait_until(lambda: publish({"op": "warmup"}) is True and bool(select.select([peer], [], [], 0.05)[0]))
 
     local = Socket()
     hub.add(1, local, "alice")

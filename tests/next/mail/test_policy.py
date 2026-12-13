@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from aird.next import contracts
@@ -253,13 +255,15 @@ def test_session_rewrite_without_core_still_has_limits():
 
 
 def test_rate_limiter_allows_a_burst_then_paces():
+    # From the real clock: forget_idle uses it, and it starts near 0 on a fresh machine.
+    start = time.monotonic()
     limiter = policy.RateLimiter(60, burst=3)
-    assert [limiter.take("ana", now=100.0) for _ in range(3)] == [0.0, 0.0, 0.0]
-    wait = limiter.take("ana", now=100.0)
+    assert [limiter.take("ana", now=start) for _ in range(3)] == [0.0, 0.0, 0.0]
+    wait = limiter.take("ana", now=start)
     assert 0.9 < wait <= 1.0
-    assert limiter.take("ben", now=100.0) == 0.0
-    assert limiter.take("ana", now=101.01) == 0.0
-    limiter.forget_idle(older_than_s=-1)
+    assert limiter.take("ben", now=start) == 0.0
+    assert limiter.take("ana", now=start + 1.01) == 0.0
+    limiter.forget_idle(older_than_s=-10)
     assert limiter._buckets == {}
 
 
