@@ -1,7 +1,7 @@
 // Out of office beyond the server's reply, against the in-memory JMAP server:
 // the reply to only some people and the deputy as mail rules switched with
 // the absence, and the busy block in the calendar.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stopEngine } from '@engine';
 // eslint-disable-next-line aird-web/boundaries -- tests may use the fake server; the rule's tests-only exception doesn't reach sections yet (asked of foundation)
 import type { FakeJmap } from '@engine/testing';
@@ -151,7 +151,15 @@ describe('applying a plan', () => {
     // Under way since an hour before NOW: it now ends when it was turned off.
     expect(event?.duration).toBe('PT1H30M');
     expect(plans()[fake.accountId]).toMatchObject({ on: false });
-    await undo();
+    // Undo works at the time it is pressed: pin that to just after turning off,
+    // or the absence (which ends two days after NOW) would already be over.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW + 31 * 60_000);
+    try {
+      await undo();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(rules()).toHaveLength(3);
     expect(plans()[fake.accountId]).toMatchObject({ on: true, audience: 'internal', deputy: 'deputy@example.com' });
   });
