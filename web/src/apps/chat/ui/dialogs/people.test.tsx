@@ -136,8 +136,13 @@ describe('new chat', () => {
   });
 });
 
+function acceptedDm(peer: string, display: string): Conversation {
+  return { ...conv(`dm-${peer}`, 'dm', [peer]), peer_display_name: display };
+}
+
 describe('new group', () => {
   it('creates a group with its name and the people picked', async () => {
+    conversations.value = [acceptedDm('ben', 'Ben Brooks'), acceptedDm('cleo', 'Cleo Park')];
     vi.mocked(chatApi.startGroup).mockResolvedValue({ conversation: conv('g-new', 'group', ['ben', 'cleo'], 'Q4 plans') });
     let result: string | null | undefined;
     act(() => {
@@ -145,10 +150,12 @@ describe('new group', () => {
     });
     fireEvent.input(await screen.findByLabelText('Group name'), { target: { value: '  Q4 plans ' } });
     const people = screen.getByRole('combobox', { name: 'People' });
+    const searches = vi.mocked(chatApi.searchUsers).mock.calls.length;
     fireEvent.input(people, { target: { value: 'be' } });
     fireEvent.click(await screen.findByRole('option', { name: /Ben Brooks/ }));
     fireEvent.input(people, { target: { value: 'cl' } });
     fireEvent.click(await screen.findByRole('option', { name: /Cleo Park/ }));
+    expect(vi.mocked(chatApi.searchUsers).mock.calls).toHaveLength(searches);
     expect(screen.getByRole('button', { name: 'Remove Ben Brooks' })).toBeTruthy();
     expect(screen.getByText('2 of 31 people added')).toBeTruthy();
 
@@ -168,6 +175,7 @@ describe('new group', () => {
   });
 
   it("shows the server's limit when it refuses", async () => {
+    conversations.value = [acceptedDm('ben', 'Ben Brooks')];
     vi.mocked(chatApi.startGroup).mockRejectedValue(new EngineError({ code: 'bad_request', status: 400, message: 'Group cannot exceed 32 members' }));
     act(() => {
       void openNewGroup();

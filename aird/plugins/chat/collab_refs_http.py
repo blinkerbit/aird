@@ -27,6 +27,35 @@ def _kind_enabled(kind: str) -> bool:
     return False
 
 
+def _share_card(handler: BaseHandler, conn, *, kind: str, name: str, conversation_id: str, ref: dict) -> None:
+    """Post the new list or poll into the chat so the other people see it at once."""
+    from aird.plugins.collab.chat_cards import share_card_to_conversation
+    from aird.plugins.chat.handlers import _uid
+
+    artifact_id = str(ref.get("id") or "")
+    if kind == "list":
+        from aird.plugins.collab import lists_db
+
+        title = str(ref.get("title") or "List")
+        snapshot = lists_db.list_snapshot(conn, artifact_id, name)
+    else:
+        from aird.plugins.collab import polls_db
+
+        title = str(ref.get("title") or "Poll")
+        snapshot = polls_db.poll_snapshot(conn, artifact_id, name)
+    share_card_to_conversation(
+        handler.db_conn,
+        username=name,
+        user_id=_uid(handler),
+        conversation_id=conversation_id,
+        kind=kind,
+        artifact_id=artifact_id,
+        title=title,
+        snapshot=snapshot,
+        collab=conn,
+    )
+
+
 class ChatConversationRefsHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db
@@ -86,22 +115,8 @@ class ChatConversationRefsHandler(BaseHandler, XSRFTokenMixin):
                 self.write({"error": "Forbidden"})
                 return
             fresh = bool(ref.pop("_new", False))
-            if fresh and kind == "list":
-                from aird.plugins.collab import lists_db
-                from aird.plugins.collab.chat_cards import share_card_to_conversation
-                from aird.plugins.chat.handlers import _uid
-
-                share_card_to_conversation(
-                    self.db_conn,
-                    username=name,
-                    user_id=_uid(self),
-                    conversation_id=conversation_id,
-                    kind="list",
-                    artifact_id=str(ref.get("id") or ""),
-                    title=str(ref.get("title") or "List"),
-                    snapshot=lists_db.list_snapshot(conn, str(ref.get("id") or ""), name),
-                    collab=conn,
-                )
+            if fresh and kind in ("list", "poll"):
+                _share_card(self, conn, kind=kind, name=name, conversation_id=conversation_id, ref=ref)
             notify_changed(conn, kind, str(ref.get("id") or ""))
             self.write({"ref": ref})
         finally:

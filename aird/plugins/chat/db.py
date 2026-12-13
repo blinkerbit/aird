@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 _MENTION_RE = re.compile(r"@([A-Za-z0-9_.\-@]+)")
 _ERR_CONVERSATION_NOT_FOUND = "Conversation not found"
+_ERR_NOT_CONNECTED = "You can only add someone you are connected with"
 _SQL_TOUCH_CONVERSATION = "UPDATE conversations SET updated_at = ? WHERE id = ?"
 _SQL_SET_MESSAGE_METADATA = "UPDATE messages SET metadata_json = ? WHERE id = ?"
 
@@ -459,6 +460,8 @@ def create_group_conversation(
         rec = user_record(central, name)
         if rec is None:
             continue
+        if not users_are_connected(creator["username"], rec["username"]):
+            raise ValueError(_ERR_NOT_CONNECTED)
         seen.add(name)
         names.append(rec)
         maybe_migrate_user(central, name)
@@ -519,7 +522,7 @@ def add_member(central: sqlite3.Connection, *, actor: str, conversation_id: str,
     if any(m["username"] == rec["username"] for m in current):
         return rec
     if not users_are_connected(actor, rec["username"]):
-        raise ValueError("You can only add someone you are connected with")
+        raise ValueError(_ERR_NOT_CONNECTED)
     if len(current) >= MAX_GROUP_MEMBERS:
         raise ValueError(f"Group cannot exceed {MAX_GROUP_MEMBERS} members")
     maybe_migrate_user(central, rec["username"])
@@ -667,6 +670,9 @@ def _conversation_list_preview(
         preview = "Sent a GIF"
     elif last[2] == "text" or last[2] == "missed":
         preview = plain_preview(last[3] or "")
+    elif last[2] == "card":
+        card = meta.get("card") if isinstance(meta.get("card"), dict) else {}
+        preview = plain_preview(str(card.get("title") or "")) or "Shared an item"
     else:
         preview = f"Shared {meta.get('original_name') or 'a file'}"
     state = request_state(kind, members, username)

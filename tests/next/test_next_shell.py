@@ -270,6 +270,21 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
         assert self.get("/mail").code == 403
         assert self.get("/files/docs").code == 200
 
+    def test_files_follows_the_persons_switch_not_a_plugin(self):
+        shell.use_manifest(None)
+        sections = [{**s, "plugin": "files"} if s["id"] == "files" else s for s in SECTIONS]
+        write_manifest(__import__("pathlib").Path(self.tmp), sections)
+        response = self.get("/files/docs")
+        assert response.code == 200
+        assert "files" in response.headers["X-Aird-Shell-Scope"].split(",")
+        assert shell.home_path("ana", self.conn) == "/files/"
+        self.conn.execute("INSERT INTO user_features VALUES ('ana', 'files', 0)")
+        self.conn.commit()
+        response = self.get("/files/docs")
+        assert response.code == 403
+        assert "files" not in response.headers["X-Aird-Shell-Scope"].split(",")
+        assert shell.home_path("ana", self.conn) == "/mail"
+
     def test_api_urls_stay_data_but_a_folder_named_api_is_a_folder(self):
         assert b'id="app"' in self.get("/admin/users").body
         assert self.get("/admin/api/feature-flags").body == b"admin handler api/feature-flags"

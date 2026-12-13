@@ -4,7 +4,8 @@
 // Keyboard: arrows, Home/End, Page Up/Down, Space ticks, Enter opens, Right and
 // Left open and close a conversation (or fold a header), Shift extends, Ctrl+A
 // ticks everything loaded, Escape clears, the menu key opens the row's (or the
-// section's) menu. On touch, pulling down at the top refreshes.
+// section's) menu. A plain click or tap opens the message and does not tick it.
+// Shift and Ctrl/⌘ tick. On touch, pulling down at the top refreshes.
 import type { ComponentChildren, TargetedKeyboardEvent, TargetedTouchEvent } from 'preact';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import type { Selection } from '@kit/list';
@@ -14,6 +15,11 @@ import { Icon } from '@kit/icons';
 import { cx } from '@kit/cx';
 import type { IconName, Tone } from '@contracts/ui';
 import type { ListItem } from './model';
+
+/** A press on a message: Shift or Ctrl/⌘ ticks it; anything else opens it. */
+export function rowPress(event: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }): 'tick' | 'open' {
+  return event.shiftKey || event.ctrlKey || event.metaKey ? 'tick' : 'open';
+}
 
 export type GridRowItem = Extract<ListItem, { kind: 'row' | 'member' }>;
 export type GridHeaderItem = Extract<ListItem, { kind: 'header' }>;
@@ -370,18 +376,16 @@ export function MailGrid(props: Readonly<MailGridProps>) {
               draggable={draggable}
               onDragStart={onDragStart}
               onClick={(event) => {
-                selection.click(item.key, event, order);
-                if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onOpen(item, 'click');
+                if (rowPress(event) === 'tick') {
+                  selection.click(item.key, event, order);
+                  return;
+                }
+                if (selection.selected.peek().size) selection.clear();
+                selection.setActive(item.key);
+                onOpen(item, 'click');
               }}
               onDoubleClick={() => onOpen(item, 'double')}
-              onContextMenu={
-                onContextMenu
-                  ? (at) => {
-                      if (!selection.isSelected(item.key)) selection.only(item.key);
-                      onContextMenu(item, at);
-                    }
-                  : undefined
-              }
+              onContextMenu={onContextMenu ? (at) => onContextMenu(item, at) : undefined}
             >
               {renderRow(item, {
                 active: item.key === activeKey,

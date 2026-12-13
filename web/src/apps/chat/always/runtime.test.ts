@@ -7,7 +7,8 @@ import { firstKeyMayStart, hasStoredIdentity } from '@lib/legacy/chat/e2e';
 import { loadOneDriveKeyBackup } from '@lib/legacy/chat/key-backup';
 import type { ChatFrame } from '@lib/legacy/chat/socket';
 import { chatApi } from '../data/api';
-import { activeId } from '../data/store';
+import { conv } from '../test-fixtures';
+import { activeId, conversations, listStatus } from '../data/store';
 
 let listener: ((frame: ChatFrame) => void) | null = null;
 
@@ -68,6 +69,8 @@ describe('chat on every page', () => {
     stop();
     toasts.value = [];
     activeId.value = '';
+    listStatus.value = 'idle';
+    conversations.value = [];
     Object.defineProperty(navigator, 'userAgent', { value: agent, configurable: true });
   });
 
@@ -82,6 +85,17 @@ describe('chat on every page', () => {
     await vi.waitFor(() => expect(setBadge).toHaveBeenCalledWith('chat', 3));
     listener?.({ type: 'chat_notify', unread_total: 120, conversation_id: 'c9', sender: 'ben', preview: 'hi' });
     expect(setBadge).toHaveBeenLastCalledWith('chat', 120);
+  });
+
+  it('keeps unseen counts on a refresh, including the chat that is open', async () => {
+    listStatus.value = 'ready';
+    conversations.value = [conv('c1', { unread: 4 }), conv('c2', { unread: 1 })];
+    activeId.value = 'c1';
+    vi.mocked(chatApi.unread).mockResolvedValue({ total: 9, conversations: [{ id: 'c1', count: 8 }, { id: 'c2', count: 1 }] });
+    listener?.({ type: 'chat_notify', unread_total: 9, conversation_id: 'c1', sender: 'ben', preview: 'hi' });
+    await vi.waitFor(() => expect(conversations.value.find((c) => c.id === 'c1')?.unread).toBe(8));
+    expect(conversations.value.find((c) => c.id === 'c2')?.unread).toBe(1);
+    expect(setBadge).toHaveBeenLastCalledWith('chat', 9);
   });
 
   it('toasts a message unless that conversation is on screen', () => {

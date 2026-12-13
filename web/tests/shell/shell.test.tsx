@@ -212,6 +212,7 @@ describe('frame', () => {
     startTestEngine();
     render(<App />);
     expect(await screen.findByText('Mail screen')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Aird' }).querySelector('img')?.getAttribute('src')).toBe('/static/img/logo-icon.png');
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     const links = [...nav.querySelectorAll('a')].map((link) => link.getAttribute('href'));
     expect(links).toEqual(['/chat', '/mail', '/files']);

@@ -644,6 +644,7 @@ function ensureOverlay() {
           <option value="saver">Saver</option>
           <option value="clear">Clear</option>
           <option value="sharp">Sharp</option>
+          <option value="sharper">Sharper</option>
         </select>
         <span id="chatCallPictureHint" class="chat-call-picture-hint"></span>
       </label>
@@ -851,8 +852,9 @@ function renderCallStatus() {
   emitCallState();
   const el = document.getElementById('chatCallStatus');
   if (!el) return;
+  const shown = localMediaNote ? `${rawCallStatus} · ${localMediaNote}` : rawCallStatus;
   if (!callMinimized) {
-    el.textContent = rawCallStatus;
+    el.textContent = shown;
     return;
   }
   const peer = otherLabel();
@@ -1460,7 +1462,7 @@ const MEDIAPIPE_ASSETS = {
 function pictureChoice() {
   try {
     const saved = localStorage.getItem(PICTURE_KEY);
-    if (saved === 'saver' || saved === 'clear' || saved === 'sharp') return saved;
+    if (saved === 'saver' || saved === 'clear' || saved === 'sharp' || saved === 'sharper') return saved;
   } catch { /* private mode */ }
   return 'auto';
 }
@@ -1476,6 +1478,7 @@ function preferredVideoCodec() {
 }
 
 const RUNGS = [
+  { height: 1080, fps: 30, bitrate: 2500000 },
   { height: 720, fps: 24, bitrate: 1100000 },
   { height: 540, fps: 18, bitrate: 600000 },
   { height: 360, fps: 15, bitrate: 320000 },
@@ -1484,6 +1487,8 @@ const RUNGS = [
 ];
 
 let previewTracks = [];
+let previewAttempted = false;
+let localMediaNote = '';
 let raisedHands = new Set();
 let reconnecting = false;
 let customBgUrl = '';
@@ -1497,7 +1502,10 @@ let fxTimer = 0;
 
 function captureCeiling() {
   const phone = globalThis.matchMedia('(max-width: 1023px)').matches;
-  return phone ? { width: 960, height: 540 } : { width: 1280, height: 720 };
+  if (phone) return { width: 960, height: 540 };
+  // A tight link keeps the old 720 capture so it does not open a 1080 camera.
+  if (videoLinkIsTight()) return { width: 1280, height: 720 };
+  return { width: 1920, height: 1080 };
 }
 
 function rungForHeight(height) {
@@ -1518,7 +1526,7 @@ function rungForHeight(height) {
 function startRungIndex() {
   if (videoLinkIsTight()) return rungForHeight(270);
   if (globalThis.matchMedia('(max-width: 1023px)').matches) return rungForHeight(360);
-  return rungForHeight(720);
+  return rungForHeight(1080);
 }
 
 function videoCallProfile() {
@@ -1532,6 +1540,9 @@ function videoCallProfile() {
   }
   if (choice === 'sharp') {
     return { width: 1280, height: 720, maxBitrate: 1500000, maxFramerate: 24, degradation: 'balanced', codec };
+  }
+  if (choice === 'sharper') {
+    return { width: 1920, height: 1080, maxBitrate: 3000000, maxFramerate: 30, degradation: 'balanced', codec };
   }
   const ceiling = captureCeiling();
   const rung = RUNGS[startRungIndex()];
@@ -1743,7 +1754,7 @@ async function unpublishCamera(live) {
 }
 
 async function applyPictureChoice(choice) {
-  const next = choice === 'saver' || choice === 'clear' || choice === 'sharp' ? choice : 'auto';
+  const next = choice === 'saver' || choice === 'clear' || choice === 'sharp' || choice === 'sharper' ? choice : 'auto';
   try { localStorage.setItem(PICTURE_KEY, next); } catch { /* ignore */ }
   const profile = activeVideoProfile();
   paintPictureHint();
@@ -1768,8 +1779,14 @@ async function setCallMode(mode) {
   modeSwitching = true;
   try {
     if (next === 'video') {
-      await publishCamera(live, activeVideoProfile());
-      scheduleCallEffects();
+      try {
+        await publishCamera(live, activeVideoProfile());
+        setMediaNote('');
+        scheduleCallEffects();
+      } catch (err) {
+        if (!captureProblem(err)) throw err;
+        setMediaNote(shareAnywayNote(err));
+      }
       if (audioRoute !== 'speaker') applyAudioRoute('speaker', { toast: true });
     } else {
       await live.localParticipant.setCameraEnabled(false);
@@ -2115,6 +2132,37 @@ function deviceErrorText(err) {
   return String(err?.message || 'Camera unavailable');
 }
 
+function captureProblem(err) {
+  const name = String(err?.name || '');
+  if (
+    name === 'NotAllowedError' || name === 'PermissionDeniedError'
+    || name === 'NotFoundError' || name === 'DevicesNotFoundError'
+    || name === 'NotReadableError' || name === 'TrackStartError'
+    || name === 'OverconstrainedError' || name === 'AbortError' || name === 'SecurityError'
+  ) return true;
+  return /not allowed|permission|denied|not found|device|in use|could not start/i.test(String(err?.message || ''));
+}
+
+function shareAnywayNote(err) {
+  const why = deviceErrorText(err);
+  if (!why || why === 'Camera unavailable') return 'You can share your screen';
+  return `${why}. You can share your screen`;
+}
+
+function setMediaNote(text) {
+  localMediaNote = String(text || '');
+  renderCallStatus();
+}
+
+function noteForTracks(tracks, err) {
+  const hasAudio = tracks.some((track) => track.kind === 'audio');
+  const hasVideo = tracks.some((track) => track.kind === 'video');
+  if (hasAudio && hasVideo) return '';
+  if (hasAudio) return 'Camera unavailable';
+  if (hasVideo) return 'Microphone unavailable';
+  return shareAnywayNote(err);
+}
+
 function stopPreview() {
   const tracks = previewTracks;
   previewTracks = [];
@@ -2127,23 +2175,55 @@ function takePreviewTracks() {
   return tracks;
 }
 
+async function requestCaptureTracks(createLocalTracks, profile, audioOn, videoOn) {
+  const audio = audioOn
+    ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    : false;
+  const chosen = videoOn ? videoCaptureOptions(profile, preferredDeviceId('videoinput') || undefined) : false;
+  try {
+    return await createLocalTracks({ audio, video: chosen });
+  } catch (err) {
+    if (!videoOn || !chosen?.deviceId) throw err;
+    return createLocalTracks({ audio, video: videoCaptureOptions(profile) });
+  }
+}
+
 async function openPreview(mode) {
   stopPreview();
+  const wantVideo = mode === 'video';
+  previewAttempted = wantVideo;
   if (!navigator.mediaDevices?.getUserMedia) {
+    if (wantVideo) {
+      setMediaNote('You can share your screen');
+      return [];
+    }
     throw new Error('This browser cannot use the microphone');
   }
   ensureOverlay();
   const { createLocalTracks } = await loadLiveKit();
   const profile = activeVideoProfile();
-  const wantVideo = mode === 'video';
-  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-  const video = wantVideo ? videoCaptureOptions(profile, preferredDeviceId('videoinput') || undefined) : false;
-  let tracks;
-  try {
-    tracks = await createLocalTracks({ audio, video });
-  } catch (err) {
-    if (!wantVideo || !video?.deviceId) throw err;
-    tracks = await createLocalTracks({ audio, video: videoCaptureOptions(profile) });
+  let tracks = [];
+  if (!wantVideo) {
+    tracks = await requestCaptureTracks(createLocalTracks, profile, true, false);
+  } else {
+    let failure = null;
+    try {
+      tracks = await requestCaptureTracks(createLocalTracks, profile, true, true);
+    } catch (err) {
+      failure = err;
+      try {
+        tracks = await requestCaptureTracks(createLocalTracks, profile, true, false);
+      } catch (micErr) {
+        failure = micErr;
+      }
+      try {
+        const cameras = await requestCaptureTracks(createLocalTracks, profile, false, true);
+        tracks = tracks.concat(cameras);
+      } catch (camErr) {
+        failure = failure || camErr;
+      }
+    }
+    setMediaNote(noteForTracks(tracks, failure));
   }
   previewTracks = tracks;
   capturePortrait = captureIsPortrait();
@@ -2924,16 +3004,36 @@ function dropJoin(current, tracks) {
 }
 
 async function publishLocalMedia(current, staged, profile) {
+  const videoCall = activeMode === 'video';
   if (staged.length) {
     for (const track of staged) {
       const opts = track.kind === 'video' ? videoPublishOptions(profile) : { dtx: true, red: false };
-      await current.localParticipant.publishTrack(track, opts);
+      try {
+        await current.localParticipant.publishTrack(track, opts);
+      } catch (err) {
+        try { track.stop(); } catch { /* released */ }
+        if (!videoCall || !captureProblem(err)) throw err;
+        if (!localMediaNote) setMediaNote(shareAnywayNote(err));
+      }
     }
     staged.length = 0;
     return;
   }
-  await current.localParticipant.setMicrophoneEnabled(true, undefined, { dtx: true, red: false });
-  if (activeMode === 'video') await publishCamera(current, profile);
+  if (videoCall && previewAttempted) return;
+  try {
+    await current.localParticipant.setMicrophoneEnabled(true, undefined, { dtx: true, red: false });
+  } catch (err) {
+    if (!videoCall || !captureProblem(err)) throw err;
+    setMediaNote(shareAnywayNote(err));
+  }
+  if (!videoCall) return;
+  try {
+    await publishCamera(current, profile);
+    if (current.localParticipant.isCameraEnabled) setMediaNote('');
+  } catch (err) {
+    if (!captureProblem(err)) throw err;
+    setMediaNote(current.localParticipant.isMicrophoneEnabled ? 'Camera unavailable' : shareAnywayNote(err));
+  }
 }
 
 async function finishJoinedRoom(current) {
@@ -2942,6 +3042,8 @@ async function finishJoinedRoom(current) {
   await resumeRemoteAudio();
   await applySavedAudioDevices();
   paintPeopleNames();
+  // Both ways: the button is kept between calls, so it may still say Unmute.
+  paintMuteButton(!current.localParticipant.isMicrophoneEnabled);
   paintQuality(current.localParticipant, current.localParticipant.connectionQuality);
   paintRecording();
   syncCallModeUi();
@@ -3161,6 +3263,8 @@ async function endLocal(message, notify, rank = 1) {
   noiseFilter = null;
   backgroundFx = null;
   stopPreview();
+  previewAttempted = false;
+  localMediaNote = '';
   setReconnect(false);
   stopMeters();
   clearVideos();

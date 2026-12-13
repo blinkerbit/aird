@@ -185,6 +185,14 @@ export function hasFailures(convId: string): boolean {
   return (pending.get(convId)?.length ?? 0) > 0;
 }
 
+/** Drop a cached list preview so the next one is read again. */
+export function clearPreview(convId: string): void {
+  if (!previews.value.has(convId)) return;
+  const next = new Map(previews.value);
+  next.delete(convId);
+  previews.value = next;
+}
+
 /** Decrypt the list preview of an encrypted last message. */
 export async function decryptPreview(conv: Conversation): Promise<void> {
   if (!isEnvelope(conv.last_e2e)) return;

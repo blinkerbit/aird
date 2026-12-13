@@ -247,9 +247,19 @@ function SidePanel({ phone }: Readonly<{ phone: boolean }>) {
   );
 }
 
+function Brand() {
+  return (
+    <a class="shell-logo" href="/" aria-label={t('core.shell.home')}>
+      <img src="/static/img/logo-icon.png" alt="" width={28} height={28} />
+    </a>
+  );
+}
+
 function Rail({ items, here, engine }: Readonly<{ items: readonly SectionManifest[]; here: string; engine: Engine | null }>) {
   return (
-    <nav class="shell-rail" aria-label={t('core.shell.nav')}>
+    <div class="shell-rail">
+      <Brand />
+      <nav class="shell-nav-scroll" aria-label={t('core.shell.nav')}>
       <ul class="shell-nav">
         {items.map((section) => (
           <li key={section.id}>
@@ -257,12 +267,13 @@ function Rail({ items, here, engine }: Readonly<{ items: readonly SectionManifes
           </li>
         ))}
       </ul>
+      </nav>
       <div class="shell-rail-end">
         <IconButton icon="search" label={t('core.command.title')} variant="ghost" onClick={() => openCommandBar()} />
         {engine ? <OutboxButton engine={engine} /> : null}
         <AccountButton />
       </div>
-    </nav>
+    </div>
   );
 }
 

@@ -826,10 +826,10 @@
   }
   .kit-row-selected .kit-row-content,
   .kit-row-selected:hover .kit-row-content {
-    background: color-mix(in oklab, var(--color-primary) 14%, var(--color-base-100));
+    background: color-mix(in oklab, var(--color-primary) 8%, var(--color-base-100));
   }
   .kit-list:focus-visible .kit-row-active .kit-row-content {
-    box-shadow: inset 3px 0 0 var(--color-primary);
+    box-shadow: inset 1px 0 0 color-mix(in oklab, var(--color-primary) 35%, transparent);
   }
   .kit-swipe-bg {
     position: absolute;

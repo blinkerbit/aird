@@ -12,7 +12,7 @@ import { cx } from '@kit/cx';
 import { toast } from '@kit/toast';
 import { t } from '@lib/i18n';
 import { avatarUrl, chatApi } from '../../data/api';
-import { conversationName, listError, listStatus, loadList, me, presence, reloadListSoon, upsertConversation, type LoadStatus } from '../../data/store';
+import { conversationName, conversations, listError, listStatus, loadList, me, presence, reloadListSoon, upsertConversation, type LoadStatus } from '../../data/store';
 import type { Conversation, Member, UserHit } from '../../data/types';
 
 /** Who is signed in. The chat screen sets `me`; other pages may not have yet. */
@@ -108,6 +108,25 @@ export function personHit(user: UserHit): SearchHit {
     title: user.display_name || user.username,
     subtitle: `@${user.username}`,
     icon: 'user',
+  };
+}
+
+/** People I already chat with: an accepted direct chat, and not in `skip`. */
+export function contactsProvider(skip: () => ReadonlySet<string>): SearchProvider {
+  return {
+    id: 'chat.contacts',
+    section: 'chat',
+    label: 'chat.dialog.contacts',
+    search: (_query, text, { limit }) => {
+      const needle = text.trim().toLocaleLowerCase();
+      const hidden = skip();
+      const hits = conversations.value
+        .filter((c) => c.kind === 'dm' && !c.request && c.peer_username && !hidden.has(c.peer_username))
+        .filter((c) => !needle || `${c.peer_username} ${c.peer_display_name}`.toLocaleLowerCase().includes(needle))
+        .slice(0, limit)
+        .map((c) => personHit({ username: c.peer_username, display_name: c.peer_display_name }));
+      return Promise.resolve(hits);
+    },
   };
 }
 

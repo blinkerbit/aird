@@ -9,6 +9,7 @@ import logging
 from aird.handlers.base_handler import (
     BaseHandler,
     get_user_root,
+    get_username_string_for_db,
     resolve_handler_rel,
 )
 from aird.next import shell
@@ -304,7 +305,10 @@ def wants_file_content(handler) -> bool:
 
 class RootHandler(BaseHandler):
     def get(self):
-        self.redirect("/files/")
+        from aird.next import shell
+
+        name = get_username_string_for_db(self) if self.current_user else ""
+        self.redirect(shell.home_path(name, self.db_conn) if name else "/files/")
 
 
 class MainHandler(BaseHandler):

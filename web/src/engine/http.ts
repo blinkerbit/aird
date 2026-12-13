@@ -26,6 +26,8 @@ export interface RequestOptions {
   readonly timeoutMs?: number;
   /** What the response holds. Default 'json'. */
   readonly expect?: Expect;
+  /** The browser's cache. Default 'no-store'; 'force-cache' for files that never change. */
+  readonly cache?: RequestCache;
   /** For 'blob': bytes so far and the total when known. */
   readonly onProgress?: (loaded: number, total: number | null) => void;
 }
@@ -236,7 +238,7 @@ export function createHttp(options: HttpOptions): Http {
       body = JSON.stringify(opts.json);
     }
     if (!SAFE_METHODS.has(method)) headers['X-XSRFToken'] = options.xsrf();
-    return { method, headers, body, signal, credentials: 'same-origin', redirect: 'manual', cache: 'no-store' };
+    return { method, headers, body, signal, credentials: 'same-origin', redirect: 'manual', cache: opts.cache ?? 'no-store' };
   }
 
   async function once(url: string, opts: RequestOptions): Promise<unknown> {

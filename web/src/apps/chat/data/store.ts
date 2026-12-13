@@ -5,7 +5,7 @@
 import { batch, signal, type Signal } from '@preact/signals';
 import { conversationsOnScreen } from '@shell';
 import { chatApi } from './api';
-import { decryptMessages, decryptPreview, keyArrived, texts, textOf } from './decrypt';
+import { clearPreview, decryptMessages, decryptPreview, keyArrived, texts, textOf } from './decrypt';
 import type { Conversation, Message, Pin, Receipt, Reaction } from './types';
 
 export const MAX_MESSAGES = 500;
@@ -99,7 +99,7 @@ function windowLive(): boolean {
 /**
  * Threads someone is looking at: the chat screen, the dock, and on a wide
  * screen every chat tile on screen while the window is visible and focused
- * (they are read too: receipts, catching up, no unread growing). Calls and
+ * (receipts go out from there once a message is marked seen, and they catch up). Calls and
  * shortcuts use only the focused chat (activeId).
  */
 export function viewedIds(): string[] {
@@ -169,7 +169,7 @@ export function loadList(): Promise<void> {
     try {
       const data = await chatApi.conversations();
       batch(() => {
-        conversations.value = data.conversations;
+        conversations.value = data.conversations.map((c) => (c.unread && justRead(c.id) ? { ...c, unread: 0 } : c));
         listStatus.value = 'ready';
         listError.value = '';
         const online = new Map(presence.value);
@@ -196,6 +196,62 @@ export function reloadListSoon(delay = 400): void {
     listTimer = null;
     void loadList();
   }, delay);
+}
+
+/**
+ * The server's unseen counts, one per chat. A reload keeps them: the badge
+ * drops only when those messages are marked seen. Returns the total.
+ */
+export function applyServerUnread(items: readonly { readonly id: string; readonly count: number }[]): number {
+  const counts = new Map(items.map((item) => [item.id, item.count]));
+  const before = conversations.peek();
+  const next = before.map((c) => {
+    const count = justRead(c.id) ? 0 : (counts.get(c.id) ?? 0);
+    return c.unread === count ? c : { ...c, unread: count };
+  });
+  if (next.some((c, index) => c !== before[index])) conversations.value = next;
+  // Added up from the rows as they are now: an open thread may have marked its messages seen on this change.
+  return conversations.peek().reduce((sum, c) => sum + c.unread, 0);
+}
+
+/** How long a count from the server may still be from before it heard of a read. */
+const READ_SETTLES_MS = 5000;
+const readMarks = new Map<string, { readonly messageId: string; readonly at: number }>();
+
+/** sendRead marked this message seen. */
+export function noteRead(convId: string, messageId: string): void {
+  readMarks.set(convId, { messageId, at: Date.now() });
+}
+
+/** Everything here was marked seen a moment ago, so a server count above zero is out of date. */
+function justRead(convId: string): boolean {
+  const mark = readMarks.get(convId);
+  if (!mark || Date.now() - mark.at > READ_SETTLES_MS) return false;
+  const newest = threads.get(convId)?.messages.peek().findLast((m) => m.sender_username !== me.peek());
+  return newest?.id === mark.messageId;
+}
+
+/** What the list shows of a message: its text, or the title of the poll, list or meeting it shares. */
+function previewText(m: Message): string {
+  return m.body || m.metadata?.card?.title || '';
+}
+
+/** Remove one message and, when it was the newest, show the one before it in the list. */
+export function dropMessage(convId: string, messageId: string): void {
+  const t = threads.get(convId);
+  const list = t?.messages.value ?? [];
+  const removed = list.find((m) => m.id === messageId);
+  if (!removed) return;
+  const remaining = list.filter((m) => m.id !== messageId);
+  if (t) t.messages.value = remaining;
+  const newest = remaining.reduce<Message | undefined>((best, m) => (best === undefined || byTime(m, best) > 0 ? m : best), undefined);
+  if (newest && byTime(removed, newest) < 0) return;
+  clearPreview(convId);
+  patchConversation(convId, newest
+    ? { last_type: newest.msg_type, last_e2e: newest.metadata?.e2e ?? null, last_preview: newest.e2e ? '' : previewText(newest) }
+    : { last_type: null, last_e2e: null, last_preview: '' });
+  const updated = conversation(convId);
+  if (updated) void decryptPreview(updated);
 }
 
 export function patchConversation(id: string, patch: Partial<Conversation>): void {
@@ -393,8 +449,19 @@ function isMessage(value: unknown): value is Message {
   return typeof value === 'object' && value !== null && typeof (value as Message).id === 'string' && typeof (value as Message).conversation_id === 'string';
 }
 
-function onMessage(m: Message, viewing: boolean): void {
+const recentMessageIds: string[] = [];
+
+/** A message frame already applied (a replay must not add another unread). */
+function alreadyCounted(id: string): boolean {
+  if (recentMessageIds.includes(id)) return true;
+  recentMessageIds.push(id);
+  if (recentMessageIds.length > 400) recentMessageIds.splice(0, recentMessageIds.length - 400);
+  return false;
+}
+
+function onMessage(m: Message): void {
   const t = threads.get(m.conversation_id);
+  const already = alreadyCounted(m.id) || (t?.status.value === 'ready' && t.messages.value.some((item) => item.id === m.id));
   if (t && t.status.value === 'ready') {
     setMessages(t, t.messages.value, [m]);
     settleLocalFromServer(m.conversation_id, [m]);
@@ -408,13 +475,15 @@ function onMessage(m: Message, viewing: boolean): void {
   }
   const others = conversations.value.filter((x) => x.id !== c.id);
   const fromMe = m.sender_username === me.value;
+  // Unseen until sendRead marks it seen. Opening the chat, or reloading, does not clear it.
+  const unread = fromMe || already ? c.unread : c.unread + 1;
   const updated: Conversation = {
     ...c,
     updated_at: m.created_at,
     last_type: m.msg_type,
     last_e2e: m.metadata?.e2e ?? null,
-    last_preview: m.e2e ? c.last_preview : m.body,
-    unread: fromMe || viewing ? c.unread : c.unread + 1,
+    last_preview: m.e2e ? c.last_preview : previewText(m),
+    unread,
   };
   conversations.value = [updated, ...others];
   void decryptPreview(updated);
@@ -468,13 +537,12 @@ function onKeyReady(convId: string): void {
 const HANDLERS: Readonly<Record<string, (frame: Frame, convId: string) => void>> = {
   chat_message: (frame) => {
     const m = frame['message'];
-    if (isMessage(m)) onMessage(m, viewedIds().includes(m.conversation_id) && document.visibilityState === 'visible');
+    if (isMessage(m)) onMessage(m);
   },
   chat_message_edited: onEdited,
   chat_message_deleted: (frame, convId) => {
     const id = str(frame['message_id']) || str(frame['id']);
-    const t = threads.get(convId);
-    if (t) t.messages.value = t.messages.value.filter((m) => m.id !== id);
+    dropMessage(convId, id);
     reloadListSoon();
   },
   chat_reaction: (frame, convId) => {

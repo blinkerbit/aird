@@ -11,7 +11,7 @@ import {
   ListChecks, Lock, LockOpen, LogOut, Mail, MailOpen, MapPin, Maximize2, Menu, MessageCircle, Mic,
   MicOff, Minimize2, Minus, MonitorUp, Moon, Music, PanelLeft, PanelRight, Paperclip, Pencil, Phone,
   Pin, PinOff, Plus, Presentation, Printer, RefreshCw, Reply, ReplyAll, Rows2, Search, Send, Settings,
-  Share2, Shield, ShieldAlert, Smile, Sparkles, SquarePen, Star, Sun, Tag, Trash2, TriangleAlert,
+  Share2, Shield, ShieldAlert, Smile, Sparkles, SquarePen, Star, Sun, Tag, Tags, Trash2, TriangleAlert,
   Undo2, Redo2, Upload, User, UserPlus, Users, Video, Vote, WifiOff, X,
 } from 'lucide';
 import type { IconNode } from './types';
@@ -119,6 +119,7 @@ export const coreIcons: Readonly<Record<string, IconNode>> = {
   star: Star,
   sun: Sun,
   tag: Tag,
+  tags: Tags,
   trash: Trash2,
   warning: TriangleAlert,
   undo: Undo2,

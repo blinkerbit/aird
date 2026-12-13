@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from aird.next.admin import audit, invites, ldap, mailboxes, plugins, settings, storage, users
+from aird.next.admin import audit, features, invites, ldap, mailboxes, plugins, settings, storage, users
 
 
 def routes() -> list[tuple[str, Any]]:
     out: list[tuple[str, Any]] = []
-    for module in (settings, users, invites, mailboxes, plugins, audit, storage, ldap):
+    for module in (settings, users, features, invites, mailboxes, plugins, audit, storage, ldap):
         out.extend(module.routes())
     return out

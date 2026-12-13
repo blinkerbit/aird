@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gifDurationMs, gifRunMs } from './gif-run';
+import { gifDurationMs, gifFrameAt, gifRunMs } from './gif-run';
 
 function gif(delayCs: number): Uint8Array {
   return new Uint8Array([
@@ -12,6 +12,12 @@ describe('gifDurationMs', () => {
     expect(gifDurationMs(gif(50))).toBe(500);
     expect(gifDurationMs(gif(0))).toBe(100);
     expect(gifDurationMs(new Uint8Array([1, 2, 3]))).toBe(0);
+  });
+
+  it('finds the frame on screen, loop after loop', () => {
+    const delays = [300, 100, 600];
+    expect([0, 299, 300, 399, 400, 999, 1000, 2350].map((ms) => gifFrameAt(delays, ms))).toEqual([0, 0, 1, 1, 2, 2, 0, 1]);
+    expect(gifFrameAt([], 50)).toBe(0);
   });
 
   it('plays for three loops', () => {

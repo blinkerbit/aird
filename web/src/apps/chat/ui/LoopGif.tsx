@@ -7,18 +7,18 @@ import { IconButton } from '@kit/button';
 import { registerIcons } from '@kit/icons';
 import { motionMs, reducedMotion } from '@kit/motion';
 import { t } from '@shell';
-import { gifRunMs, loadGifLoopMs } from './gif-run';
+import { gifFrameAt, gifRunMs, gifStill, loadGif, type GifFile } from './gif-run';
 
 registerIcons({ pause: Pause, play: Play });
 
-function drawFrame(img: HTMLImageElement | null, canvas: HTMLCanvasElement | null): boolean {
+function drawFrame(img: HTMLImageElement | null, canvas: HTMLCanvasElement | null, still: CanvasImageSource | null = null): boolean {
   if (!img || !canvas || !img.naturalWidth) return false;
   const context = canvas.getContext('2d');
   if (!context) return false;
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
   try {
-    context.drawImage(img, 0, 0);
+    context.drawImage(still ?? img, 0, 0);
     return true;
   } catch {
     return false;
@@ -29,7 +29,8 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
   const frameRef = useRef<HTMLSpanElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const loopMs = useRef(0);
+  const file = useRef<GifFile | null>(null);
+  const reading = useRef<AbortController | null>(null);
   const started = useRef(0);
   const timer = useRef(0);
   const releaseTimer = useRef(0);
@@ -80,23 +81,51 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
     }, wait);
   };
 
-  const hold = (): void => {
-    window.clearTimeout(timer.current);
-    window.clearTimeout(releaseTimer.current);
-    const drew = lockFrame() && drawFrame(imgRef.current, canvasRef.current);
-    playing.value = false;
-    if (!drew) return;
+  const freeze = (picture: CanvasImageSource | null): void => {
+    if (!lockFrame() || !drawFrame(imgRef.current, canvasRef.current, picture)) return;
     frozen.value = true;
     releaseGif();
+  };
+
+  /** Stop on the frame on screen, or on the last one once the loops are done. */
+  const hold = (finished = false): void => {
+    window.clearTimeout(timer.current);
+    window.clearTimeout(releaseTimer.current);
+    playing.value = false;
+    const gif = file.current;
+    if (!gif || !started.current) {
+      freeze(null);
+      return;
+    }
+    const mine = epoch.current + 1;
+    epoch.current = mine;
+    const index = finished ? gif.delays.length - 1 : gifFrameAt(gif.delays, Date.now() - started.current);
+    void gifStill(gif, index).then((picture) => {
+      if (epoch.current === mine && !playing.peek()) freeze(picture);
+      picture?.close();
+    });
   };
 
   const arm = (): void => {
     window.clearTimeout(timer.current);
     if (!started.current) started.current = Date.now();
-    const wait = Math.max(0, gifRunMs(loopMs.current) - (Date.now() - started.current));
+    const loop = file.current?.delays.reduce((sum, delay) => sum + delay, 0) ?? 0;
+    const wait = Math.max(0, gifRunMs(loop) - (Date.now() - started.current));
     timer.current = window.setTimeout(() => {
-      if (playing.peek()) hold();
+      if (playing.peek()) hold(true);
     }, wait);
+  };
+
+  /** Read the frame times once the picture is here, so a GIF far up the thread isn't fetched early. */
+  const readFile = (): void => {
+    if (reading.current) return;
+    const ctrl = new AbortController();
+    reading.current = ctrl;
+    void loadGif(src, ctrl.signal).then((gif) => {
+      if (!gif || ctrl.signal.aborted) return;
+      file.current = gif;
+      if (playing.peek() && started.current) arm();
+    });
   };
 
   const play = (): void => {
@@ -113,7 +142,7 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
 
   useEffect(() => {
     url.value = src;
-    loopMs.current = 0;
+    file.current = null;
     started.current = 0;
     epoch.current += 1;
     frozen.value = false;
@@ -126,17 +155,10 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
       frame.style.aspectRatio = '';
       frame.style.maxWidth = '';
     }
-    const ctrl = new AbortController();
-    loadGifLoopMs(src, ctrl.signal)
-      .then((ms) => {
-        if (!ms || ctrl.signal.aborted) return;
-        loopMs.current = ms;
-        if (playing.peek() && started.current) arm();
-      })
-      .catch(() => undefined);
     return () => {
       epoch.current += 1;
-      ctrl.abort();
+      reading.current?.abort();
+      reading.current = null;
       window.clearTimeout(timer.current);
       window.clearTimeout(releaseTimer.current);
     };
@@ -150,9 +172,11 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
         class={fitted.value ? 'chat-gif-img chat-gif-img-fill' : 'chat-gif-img'}
         src={url.value || undefined}
         alt={alt}
+        loading="lazy"
         decoding="async"
         {...size}
         onLoad={() => {
+          readFile();
           if (playing.peek()) {
             frozen.value = false;
             arm();

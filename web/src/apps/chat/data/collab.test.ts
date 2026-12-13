@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { collabHref, mentionTokens, quickMeet, triggerFromToken } from './collab';
+import { collabHref, mentionTokens, quickList, quickMeet, quickPoll, triggerFromToken } from './collab';
 
 const http = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock('@engine', async (original) => ({ ...(await original<Record<string, unknown>>()), getEngine: () => ({ http }) }));
@@ -24,7 +24,27 @@ describe('collab tokens', () => {
     expect(found.map((f) => f.token)).toEqual(['#groceries-dec', '//meet:standup']);
   });
 
+  it('starts a list from the composer and links it so the chat gets the card', async () => {
+    http.post.mockResolvedValueOnce({ id: 'l1' }).mockResolvedValueOnce({ ref: { token: '#groceries' } });
+    await quickList('c 1', ' Groceries ');
+    expect(http.post.mock.calls).toEqual([
+      ['/api/lists', { title: 'Groceries' }],
+      ['/api/chat/conversations/c%201/refs', { kind: 'list', id: 'l1' }],
+    ]);
+  });
+
+  it('starts a poll from the composer and links it so the chat gets the card', async () => {
+    http.post.mockReset();
+    http.post.mockResolvedValueOnce({ id: 'p1' }).mockResolvedValueOnce({ ref: { token: '$$lunch' } });
+    await quickPoll('c 1', ' Lunch? ', [' Yes ', '', 'No']);
+    expect(http.post.mock.calls).toEqual([
+      ['/api/polls', { question: 'Lunch?', options: ['Yes', 'No'] }],
+      ['/api/chat/conversations/c%201/refs', { kind: 'poll', id: 'p1' }],
+    ]);
+  });
+
   it('starts a meeting from the composer, links it to the chat and gives back its token', async () => {
+    http.post.mockReset();
     http.post.mockResolvedValueOnce({ id: 'm1', slug: 'standup-a1b2' }).mockResolvedValueOnce({ ref: { token: '//standup-a1b2' } });
     expect(await quickMeet('c 1', ' Standup ')).toBe('//standup-a1b2');
     expect(http.post.mock.calls).toEqual([

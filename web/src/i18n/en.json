@@ -69,6 +69,7 @@
   "query.field.type": "Type",
   "query.field.owner": "Owner",
   "query.field.with": "With",
+  "shell.home": "Aird",
   "shell.nav": "Sections",
   "shell.skip": "Skip to content",
   "shell.more": "More",

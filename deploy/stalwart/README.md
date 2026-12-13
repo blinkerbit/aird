@@ -51,7 +51,7 @@ The proxy reads each client's address before it contacts Stalwart. If it has non
 
 On 587 the proxy already talks TLS to Stalwart, so Stalwart would accept a password sent before STARTTLS. The proxy hides AUTH until the client starts TLS, and answers 530 to anything but EHLO, HELO, NOOP, RSET and QUIT.
 
-Port 587 also takes TLS from the first byte, which New Outlook's recommended settings use (`smtp.example.net`, 587, SSL/TLS). The proxy waits up to 2 seconds for a TLS hello. If none comes, it greets in cleartext and the STARTTLS rules above apply, so STARTTLS clients get the greeting about 2 seconds late.
+Port 587 also takes TLS from the first byte, which New Outlook's recommended settings use (`smtp.example.net`, 587, SSL/TLS). The proxy waits up to 0.3 seconds for a TLS hello. If none comes, it greets in cleartext and the STARTTLS rules above apply, so STARTTLS clients get the greeting about 0.3 seconds late.
 
 | Setting | Value |
 |---|---|

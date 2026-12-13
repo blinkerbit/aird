@@ -241,8 +241,16 @@ def user_may_use_plugin(
     if scope == SCOPE_NONE:
         return False
     if scope == SCOPE_ALL:
-        return True
-    name = (username or "").strip()
-    if not name:
+        allowed = True
+    else:
+        name = (username or "").strip()
+        allowed = bool(name) and name in assignment["usernames"]
+    if not allowed:
         return False
-    return name in assignment["usernames"]
+    # The admin feature grid can switch chat or the mailbox off for one person.
+    from aird.next.admin.features import allows, feature_for_plugin
+
+    feature = feature_for_plugin(plugin_id)
+    if feature is None:
+        return True
+    return allows(conn, username, feature)

@@ -12,6 +12,8 @@ AUTH and answers anything but EHLO, HELO, NOOP, RSET and QUIT with 530.
 Port 587 also takes TLS from the first byte, which New Outlook's recommended
 settings ask for ("smtp.example.net, 587, SSL/TLS"). It waits up to
 TLS_HELLO_WAIT seconds for a TLS hello before it greets in cleartext.
+A TLS client sends that hello as soon as the connection is up, so the wait
+only delays a STARTTLS client.
 
 Every connection to Stalwart opens with a PROXY protocol v1 line that
 names the real client, so Stalwart logs and bans that client instead of
@@ -32,9 +34,10 @@ KEY = "/etc/letsencrypt/live/mail.example.net/privkey.pem"
 BACKEND_IMAP = ("127.0.0.1", 1993)
 BACKEND_SMTP = ("127.0.0.1", 1465)
 NAME = "mail.example.net"
-# STARTTLS clients wait for the greeting, TLS clients speak first. sslh uses
-# the same two-second wait to tell them apart.
-TLS_HELLO_WAIT = 2.0
+# STARTTLS clients wait for the greeting, TLS clients speak first. The hello
+# is the first data after the TCP handshake, so a third of a second is enough
+# to see it. A longer wait only holds the greeting back from STARTTLS clients.
+TLS_HELLO_WAIT = 0.3
 
 
 def scrub(data: bytes) -> bytes:

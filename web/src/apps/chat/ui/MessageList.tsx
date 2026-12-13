@@ -13,7 +13,7 @@ import { chatApi } from '../data/api';
 import { textOf, texts } from '../data/decrypt';
 import { bodyText } from '../data/format';
 import { sendRead } from '../data/send';
-import { loadOlder, me, viewedIds, type LocalSend, type Thread } from '../data/store';
+import { dropMessage, loadOlder, me, viewedIds, type LocalSend, type Thread } from '../data/store';
 import type { Conversation, Message, Receipt } from '../data/types';
 import { openForward } from './dialogs/host';
 import { LocalBubble, MessageBubble } from './MessageBubble';
@@ -80,8 +80,10 @@ function SelectBar({ c, data }: Readonly<{ c: Conversation; data: Thread }>) {
   const remove = async (): Promise<void> => {
     const ok = await confirmDialog({ title: t('chat.msg.deleteMany', { count: ids.length }), body: t('chat.msg.deleteBody'), confirmLabel: t('chat.msg.delete'), danger: true });
     if (!ok) return;
-    for (const id of ids) await chatApi.remove(c.id, id);
-    data.messages.value = data.messages.value.filter((m) => !mode.ids.has(m.id));
+    for (const id of ids) {
+      await chatApi.remove(c.id, id);
+      dropMessage(c.id, id);
+    }
     selectMode.value = null;
   };
   return (
