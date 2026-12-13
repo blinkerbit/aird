@@ -2,7 +2,7 @@
 
 import os
 import tempfile
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from aird.core.security import join_path, is_within_root, is_valid_websocket_origin
 
@@ -166,9 +166,9 @@ class TestIsValidWebsocketOrigin:
 
     def test_exception_returns_false(self):
         """Test that exceptions during validation return False"""
-        handler = MagicMock()
-        handler.request.host = None  # This will cause an exception
-        assert is_valid_websocket_origin(handler, "http://localhost:8000") is False
+        handler = self.create_mock_handler(host="localhost:8000", protocol="http")
+        with patch("aird.core.security.effective_request_endpoint", side_effect=ValueError("bad host")):
+            assert is_valid_websocket_origin(handler, "http://localhost:8000") is False
 
     def test_different_port_with_allow_dev(self):
         """Test that different port is allowed with allow_dev_origins for localhost"""
@@ -176,6 +176,21 @@ class TestIsValidWebsocketOrigin:
             host="localhost:8000", protocol="http", allow_dev=True
         )
         assert is_valid_websocket_origin(handler, "http://localhost:3000") is True
+
+    def test_forwarded_host_without_its_port(self):
+        """Caddy's {host} drops the port; the Host header still has it."""
+        handler = self.create_mock_handler(host="files.example.org:8443", protocol="http")
+        handler.request.remote_ip = "127.0.0.1"
+        handler.request.headers = {"X-Forwarded-Host": "files.example.org", "X-Forwarded-Proto": "https"}
+        assert is_valid_websocket_origin(handler, "https://files.example.org:8443") is True
+        assert is_valid_websocket_origin(handler, "https://files.example.org:9000") is False
+
+    def test_public_site_on_the_standard_port(self):
+        handler = self.create_mock_handler(host="files.example.org", protocol="https")
+        handler.request.remote_ip = "127.0.0.1"
+        handler.request.headers = {"X-Forwarded-Host": "files.example.org", "X-Forwarded-Proto": "https"}
+        assert is_valid_websocket_origin(handler, "https://files.example.org") is True
+        assert is_valid_websocket_origin(handler, "https://files.example.org:8900") is False
 
     def test_forwarded_host_behind_loopback_proxy(self):
         """Android Origin may be the public host while the upstream TCP peer is loopback."""

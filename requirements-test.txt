@@ -9,3 +9,5 @@ mock>=5.1.0
 zipp>=4.1.1 # not directly required, pinned by Snyk to avoid a vulnerability
 # JSON Schema checks of server replies against aird/next/contracts/wire.schema.json
 fastjsonschema>=2.21.1
+# Optional at run time (thumbnails and avatar crops); the tests need it.
+pillow>=12

@@ -560,6 +560,7 @@ class TestNoCacheStaticFileHandler:
 
         with patch("tornado.web.StaticFileHandler.__init__", return_value=None):
             handler = NoCacheStaticFileHandler(self.mock_app, self.mock_request)
+            handler.get_query_argument = MagicMock(return_value="")
             handler.set_header = MagicMock()
 
             handler.set_extra_headers("path")

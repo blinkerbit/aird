@@ -74,7 +74,8 @@ function deleteDatabase() {
 function byList(ops) {
   const lists = new Map();
   for (const op of ops) {
-    const { pending: _pending, ...sent } = op;
+    const sent = { ...op };
+    delete sent.pending;
     if (!lists.has(op.listId)) lists.set(op.listId, []);
     lists.get(op.listId).push(sent);
   }

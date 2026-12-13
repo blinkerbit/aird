@@ -355,8 +355,7 @@ def _origin_host_port_ok(
     dev_ok = allow_dev and origin_host in ("localhost", "127.0.0.1")
     if origin_host != req_host and not dev_ok:
         return False
-    if origin_host == req_host:
-        return True
+    # Another port on the same host is another site: cookies ignore ports, so it must not get in.
     effective_origin = _default_port(origin_scheme, origin_port)
     effective_req = _default_port(req_protocol, req_port)
     if effective_origin == effective_req:
@@ -364,6 +363,18 @@ def _origin_host_port_ok(
     if origin_port is not None and origin_port != req_port and not dev_ok:
         return False
     return True
+
+
+def _client_port(handler, req_host: str, req_port: int) -> int:
+    """The port the browser used.
+
+    Caddy's ``X-Forwarded-Host {host}`` drops the port, but the Host header it
+    passes on still has it. Only a Host naming the same site counts.
+    """
+    if ":" in _header_first(_request_headers(handler), "X-Forwarded-Host"):
+        return req_port
+    name, _, port = str(getattr(handler.request, "host", "") or "").partition(":")
+    return int(port) if name == req_host and port.isdigit() else req_port
 
 
 def is_valid_websocket_origin(handler, origin: str) -> bool:
@@ -376,6 +387,7 @@ def is_valid_websocket_origin(handler, origin: str) -> bool:
         origin_port = parsed.port
         origin_scheme = parsed.scheme
         req_host, req_port, req_protocol = effective_request_endpoint(handler)
+        req_port = _client_port(handler, req_host, req_port)
         expected_scheme = req_protocol if req_protocol in ("http", "https") else "http"
         if not _origin_scheme_ok(origin_scheme, expected_scheme):
             return False

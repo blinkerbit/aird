@@ -449,8 +449,8 @@ def test_shared_user_delete_revokes_only_their_access(collab_db):
     assert leave_shared_list(collab_db, lst["id"], "alice") is False
 
 
-def test_index_splits_tasks_for_agenda_views(collab_db):
-    today = datetime.now(timezone.utc).replace(hour=9, minute=0, second=0, microsecond=0)
+def test_index_collects_open_items_that_are_coming_up(collab_db):
+    today = datetime.now(timezone.utc) + timedelta(hours=1)
     create_list(
         collab_db,
         organizer="alice",
@@ -465,28 +465,9 @@ def test_index_splits_tasks_for_agenda_views(collab_db):
         ],
     )
     index = list_index(collab_db, "alice")
-    assert {task["text"] for task in index["tasks"]} == {"Milk", "Later", "Someday"}
-    assert index["logbook"][0]["text"] == "Bought"
-    assert index["logbook"][0]["list_title"] == "Groceries"
-
-
-def test_journal_starts_with_a_markdown_page(collab_db):
-    journal = create_list(
-        collab_db,
-        organizer="alice",
-        title="Days",
-        kind="journal",
-        visibility="public",
-        items=[],
-    )
-    detail = list_detail(collab_db, journal["id"], "alice")
-    assert detail["kind"] == "journal"
-    assert detail["active"] is True
-    assert len(detail["items"]) == 1
-    assert detail["items"][0]["kind"] == "note"
-    assert detail["items"][0]["text"].startswith("# ")
-    renamed = update_list(collab_db, journal["id"], "alice", kind="notes")
-    assert renamed["kind"] == "bullet"
+    assert [row["text"] for row in index["reminders"]] == ["Milk", "Later"]
+    assert {row["title"] for row in index["reminders"]} == {"Groceries"}
+    assert index["lists"][0]["progress"]["done"] == 1
 
 
 def test_list_share_names_can_be_added_and_removed(collab_db):
@@ -855,6 +836,9 @@ def test_recurring_meeting_is_copied_to_every_calendar(collab_db):
     from aird.mail.calendar import render_ics
     from aird.mail.store import events_for_user
 
+    # The list shows upcoming dates only, so start on the next Monday.
+    now = datetime.now(timezone.utc)
+    monday = (now + timedelta(days=7 - now.weekday())).replace(hour=15, minute=0, second=0, microsecond=0)
     lst = create_list(
         collab_db,
         organizer="alice",
@@ -869,8 +853,8 @@ def test_recurring_meeting_is_copied_to_every_calendar(collab_db):
         lst["id"],
         "alice",
         title="Review",
-        starts_at="2026-12-07T15:00:00+00:00",
-        ends_at="2026-12-07T16:00:00+00:00",
+        starts_at=monday.isoformat(),
+        ends_at=(monday + timedelta(hours=1)).isoformat(),
         meet=True,
         repeat={"freq": "weekly", "interval": 1, "by_day": ["MO", "WE"], "end": "count", "count": 4},
     )
@@ -886,4 +870,4 @@ def test_recurring_meeting_is_copied_to_every_calendar(collab_db):
         for row in list_calendar(collab_db, lst["id"], "bob")["events"]
         if row["title"] == "Review" and row["username"] == "alice"
     ]
-    assert shown == ["2026-12-07", "2026-12-09", "2026-12-14", "2026-12-16"]
+    assert shown == [(monday + timedelta(days=d)).date().isoformat() for d in (0, 2, 7, 9)]

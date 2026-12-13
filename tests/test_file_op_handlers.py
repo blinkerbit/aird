@@ -1627,7 +1627,7 @@ class TestCopyHandler:
         ), patch(
             "os.path.isdir", return_value=True
         ), patch(
-            "shutil.copytree"
+            "aird.handlers.file_op_handlers._copy_tree_nofollow"
         ) as mock_copytree, patch.object(
             handler, "redirect"
         ):
@@ -2064,7 +2064,7 @@ class TestBulkHandler:
             {"action": "add_to_share", "paths": ["file.txt"], "share_id": "share123"}
         ).encode()
 
-        mock_share = {"paths": ["other.txt"]}
+        mock_share = {"created_by": "user", "paths": ["other.txt"]}
         self.mock_app.settings["db_conn"] = MagicMock()
         with patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
@@ -2088,7 +2088,7 @@ class TestBulkHandler:
             {"action": "add_to_share", "paths": ["file.txt"], "share_id": "tag-share"}
         ).encode()
 
-        mock_share = {"share_type": "tag", "tag_name": "docs", "paths": []}
+        mock_share = {"created_by": "user", "share_type": "tag", "tag_name": "docs", "paths": []}
         self.mock_app.settings["db_conn"] = MagicMock()
         with patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True
@@ -2110,7 +2110,7 @@ class TestBulkHandler:
             {"action": "add_to_share", "paths": ["file.txt"], "share_id": "dyn-share"}
         ).encode()
 
-        mock_share = {"share_type": "dynamic", "paths": ["docs"]}
+        mock_share = {"created_by": "user", "share_type": "dynamic", "paths": ["docs"]}
         self.mock_app.settings["db_conn"] = MagicMock()
         with patch(
             "aird.handlers.file_op_handlers.is_within_root", return_value=True

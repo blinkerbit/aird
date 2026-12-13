@@ -6,14 +6,17 @@ import logging
 
 import tornado.web
 
-from aird.db import user_tags as user_tags_db
-from aird.db.user_tags import MemberValidationError, normalize_members
-from aird.db.user_tags import list_granted_files
 from aird.handlers.base_handler import (
     BaseHandler,
     XSRFTokenMixin,
     get_username_string_for_db,
     require_db,
+)
+from aird.services import user_tag_service
+from aird.services.user_tag_service import (
+    MemberValidationError,
+    list_granted_files,
+    normalize_members,
 )
 
 logger = logging.getLogger(__name__)
@@ -28,9 +31,9 @@ class UserTagsAPIHandler(XSRFTokenMixin, BaseHandler):
         from aird.mail.actions import promote_library_tags
 
         promote_library_tags(self.db_conn, name)
-        tags = user_tags_db.list_tags_for_owner(self.db_conn, name)
+        tags = user_tag_service.list_tags_for_owner(self.db_conn, name)
         for tag in tags:
-            tag["display_name"] = user_tags_db.format_tag_display(
+            tag["display_name"] = user_tag_service.format_tag_display(
                 tag["name"], tag["owner_username"], name
             )
         granted = list_granted_files(self.db_conn, name)
@@ -60,7 +63,7 @@ class UserTagsAPIHandler(XSRFTokenMixin, BaseHandler):
             self.set_status(400)
             self.write({"error": str(exc)})
             return
-        created = user_tags_db.create_tag(
+        created = user_tag_service.create_tag(
             self.db_conn,
             owner_username=name,
             name=tag_name,
@@ -102,7 +105,7 @@ class UserTagDetailAPIHandler(XSRFTokenMixin, BaseHandler):
             self.set_status(400)
             self.write({"error": str(exc)})
             return
-        updated = user_tags_db.update_tag(
+        updated = user_tag_service.update_tag(
             self.db_conn,
             tid,
             owner_username=name,
@@ -129,7 +132,7 @@ class UserTagDetailAPIHandler(XSRFTokenMixin, BaseHandler):
             self.set_status(404)
             self.write({"error": "Not found"})
             return
-        if not user_tags_db.delete_tag(self.db_conn, tid, owner_username=name):
+        if not user_tag_service.delete_tag(self.db_conn, tid, owner_username=name):
             self.set_status(404)
             self.write({"error": "Not found"})
             return
@@ -156,7 +159,7 @@ class UserTagLinksAPIHandler(XSRFTokenMixin, BaseHandler):
             self.set_status(400)
             self.write({"error": "kind and resource_key required"})
             return
-        if not user_tags_db.add_link(
+        if not user_tag_service.add_link(
             self.db_conn,
             tid,
             owner_username=name,
@@ -183,7 +186,7 @@ class UserTagLinksAPIHandler(XSRFTokenMixin, BaseHandler):
         payload = self.parse_json_body() or {}
         kind = str(payload.get("kind") or "").strip().lower()
         resource_key = str(payload.get("resource_key") or "").strip()
-        if not user_tags_db.remove_link(
+        if not user_tag_service.remove_link(
             self.db_conn,
             tid,
             owner_username=name,
@@ -204,7 +207,7 @@ class UserTagBrowseCatalogAPIHandler(XSRFTokenMixin, BaseHandler):
     @require_db
     def get(self) -> None:
         name = get_username_string_for_db(self) or ""
-        tags = user_tags_db.list_tags_for_owner(self.db_conn, name)
+        tags = user_tag_service.list_tags_for_owner(self.db_conn, name)
         colors = {str(t["name"]): t["color"] for t in tags}
         names = sorted(colors.keys())
         self.set_header("Content-Type", CONTENT_TYPE_JSON)

@@ -2096,7 +2096,6 @@ async function applySavedAudioDevices() {
   if (!live) return;
   await refreshDeviceSelectors();
   const micSel = document.getElementById('chatCallMicSelect');
-  const spkSel = document.getElementById('chatCallSpeakerSelect');
   const camSel = document.getElementById('chatCallCamSelect');
   if (micSel?.value) {
     savePreferredDevice('audioinput', micSel.value);
@@ -3547,7 +3546,7 @@ function showIncoming(payload) {
 
 function claimCallJoin(id) {
   const key = 'aird.call.join';
-  const token = `${Date.now()}:${Math.random()}`;
+  const token = `${Date.now()}:${crypto.getRandomValues(new Uint32Array(2)).join('-')}`;
   try {
     const prev = JSON.parse(localStorage.getItem(key) || 'null');
     if (prev && prev.id === id && Date.now() - Number(prev.at) < 15000) return false;

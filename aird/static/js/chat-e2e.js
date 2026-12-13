@@ -73,13 +73,6 @@ import { apiFetch } from './core/http.js';
     return ecdhDeriveAesKey(priv, pub, convId, INFO);
   }
 
-  function clearKeyCaches() {
-    convCache.clear();
-    aesKeys.clear();
-    aesInflight.clear();
-    convFallback.clear();
-  }
-
   async function loadOrCreateIdentity(user, api) {
     username = user;
     const stored = await idbGet('identity', user);
@@ -250,17 +243,6 @@ import { apiFetch } from './core/http.js';
     });
     inflight.set(convId, run);
     return run;
-  }
-
-  function scheduleSync(api, convId, memberNames) {
-    if (inflight.has(convId)) return;
-    const run = ensureConversationInner(api, convId, memberNames).catch((err) => {
-      console.debug('e2e sync failed', err);
-      return null;
-    }).finally(() => {
-      if (inflight.get(convId) === run) inflight.delete(convId);
-    });
-    inflight.set(convId, run);
   }
 
   async function ensureConversation(api, convId, memberNames) {

@@ -190,6 +190,10 @@ export default [
       "aird/static/js/chat-e2e.js",
       "aird/static/js/chat-secret.js",
       "aird/static/js/chat-key-backup.js",
+      "aird/static/js/collab/blocks/migrate.js",
+      "aird/static/js/emoji-catalog.js",
+      "aird/static/js/gif-run.js",
+      "aird/static/js/klipy-url.js",
     ],
     languageOptions: {
       ecmaVersion: 2022,
@@ -217,6 +221,10 @@ export default [
       "aird/static/js/chat-e2e.js",
       "aird/static/js/chat-secret.js",
       "aird/static/js/chat-key-backup.js",
+      "aird/static/js/collab/blocks/migrate.js",
+      "aird/static/js/emoji-catalog.js",
+      "aird/static/js/gif-run.js",
+      "aird/static/js/klipy-url.js",
     ],
     languageOptions: {
       ecmaVersion: 2022,
@@ -250,6 +258,9 @@ export default [
       "aird/static/js/chat-e2e.js",
       "aird/static/js/chat-secret.js",
       "aird/static/js/chat-key-backup.js",
+      "aird/static/js/collab/blocks/migrate.js",
+      "aird/static/js/gif-run.js",
+      "aird/static/js/sw.js",
     ],
     rules: {
       "sonarjs/no-ignored-exceptions": "warn",

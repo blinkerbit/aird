@@ -10,6 +10,8 @@ pytest-xdist==3.8.0
 fastjsonschema==2.21.2
 zipp==4.1.1
 bleach==6.4.0
+# Optional at run time (thumbnails and avatar crops); the tests need it.
+pillow==13.0.0
 # aird install_requires (pinned for hashed CI install; wheel installed --no-deps)
 tornado==6.5.10
 ldap3==2.9.1
