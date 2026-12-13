@@ -61,8 +61,13 @@ def test_traversal_blocked(tmp_path):
     data.mkdir()
     (other / "secret.txt").write_text("no")
     mounts = [{"mount_name": "Safe", "host_path": str(host), "writable": True}]
+    # Climbing above the person's own root is refused.
+    assert resolve_rel(str(data), "Safe/../../other/secret.txt", mounts) == (None, None)
+    assert resolve_rel(str(data), "../other/secret.txt", mounts) == (None, None)
+    # Leaving the mount only drops its name: the path stays in the person's own folder.
     p, confine = resolve_rel(str(data), "Safe/../other/secret.txt", mounts)
-    assert p is None and confine is None
+    assert p == str(data / "other" / "secret.txt")
+    assert confine is not None and is_within_root(p, confine) and is_within_root(p, str(data))
 
 
 def test_star_vs_user_override(tmp_path):

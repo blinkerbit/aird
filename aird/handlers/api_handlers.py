@@ -483,25 +483,20 @@ class FolderSizeAPIHandler(BaseHandler):
 
 def _attach_listing_tags(handler, files, path) -> dict:
     """Add per-user tag names to each row and return a name→color map."""
-    import sqlite3
-
     from aird.core.security import join_path
-    from aird.db import user_tags as user_tags_db
-    from aird.db.sync import ThreadSafeConnection
     from aird.handlers.base_handler import get_username_string_for_db
+    from aird.services import user_tag_service
 
     colors: dict = {}
     conn = getattr(handler, "db_conn", None)
     owner = get_username_string_for_db(handler) or ""
-    # The server's connection is the ThreadSafeConnection wrapper; checking for
-    # sqlite3.Connection alone left every listing without tags.
-    usable = isinstance(conn, (sqlite3.Connection, ThreadSafeConnection)) and bool(owner)
+    usable = user_tag_service.usable_connection(conn) and bool(owner)
     tags_of = lambda _rel: []  # noqa: E731
     if usable:
         try:
-            for tag in user_tags_db.list_tags_for_owner(conn, owner):
+            for tag in user_tag_service.list_tags_for_owner(conn, owner):
                 colors[str(tag["name"])] = tag["color"]
-            tags_of = user_tags_db.file_tag_matcher(conn, owner, viewer=owner)
+            tags_of = user_tag_service.file_tag_matcher(conn, owner, viewer=owner)
         except Exception:
             logging.debug("listing user tags unavailable", exc_info=True)
             colors = {}
@@ -1336,7 +1331,7 @@ class ShareListAPIHandler(BaseHandler):
 
         tag_grants: list = []
         try:
-            from aird.db.user_tags import list_granted_files
+            from aird.services.user_tag_service import list_granted_files
 
             tag_grants = list_granted_files(db_conn, current_user)
         except Exception:

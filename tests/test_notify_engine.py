@@ -56,9 +56,10 @@ def test_offline_push_is_immediate_and_once(monkeypatch, tmp_path):
     assert clock["t"] == 1_000_000.0
 
 
-def test_enhanced_invite_notifies_peer(monkeypatch, tmp_path):
+def test_enhanced_invite_reaches_open_tabs_only(monkeypatch, tmp_path):
     hub = _Hub()
     clock, sent = _setup(monkeypatch, tmp_path, hub)
+    monkeypatch.setattr("aird.plugins.chat.notify.get_chat_hub", lambda: hub)
     from aird.plugins.chat.notify import announce_enhanced_invite
 
     announce_enhanced_invite("alice", "bob", 3, "room1", {"kty": "EC"})
@@ -69,13 +70,10 @@ def test_enhanced_invite_notifies_peer(monkeypatch, tmp_path):
     assert body["room_id"] == "room1"
     assert body["preview"] == "alice wants to start an Enhanced Secure Chat."
     assert body["epk"]["kty"] == "EC"
-    assert body["notify_id"]
-    assert flush_due() == 1
-    assert sent[0][0] == "bob"
-    assert sent[0][1]["kind"] == "enhanced_request"
-    assert sent[0][1]["url"] == "/chat"
-    assert sent[0][1]["notify_id"] == body["notify_id"]
-    assert "epk" not in sent[0][1]
+    # No push: other devices must not learn that the session existed.
+    assert "notify_id" not in body
+    assert flush_due() == 0
+    assert sent == []
     assert clock["t"] == 1_000_000.0
 
 

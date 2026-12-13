@@ -81,7 +81,8 @@ function freeze(img) {
       if (box.width) canvas.style.width = `${Math.round(box.width)}px`;
       if (box.height) canvas.style.height = `${Math.round(box.height)}px`;
       canvas.hidden = false;
-    } catch (_) {
+    } catch {
+      // The picture can't be drawn (still loading, or broken): show nothing in its place.
       canvas.hidden = true;
     }
   }

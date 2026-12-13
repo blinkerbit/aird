@@ -15,7 +15,7 @@ class TestBaseHandler:
 
     def test_get_current_user_from_cookie(self):
         handler = prepare_handler(BaseHandler(self.mock_app, self.mock_request))
-        user_data = {"username": "testuser", "role": "user"}
+        user_data = {"username": "testuser", "role": "user", "active": True}
 
         db_conn = MagicMock()
         self.mock_app.settings["db_conn"] = db_conn
