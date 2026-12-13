@@ -14,6 +14,7 @@ import { t } from '@shell';
 import * as api from './api';
 import { copyLink, LOCATION_ICON, LOCATION_LABEL } from './format';
 import { forgetType, hidden, putType, refreshPage, removeLater } from './store';
+import { QuickTypeButton } from './Readiness';
 import { TypeDialog } from './TypeDialog';
 
 /** New positions after moving one type up or down: 10, 20, 30… in the new order. */
@@ -167,7 +168,19 @@ export function TypesEditor({ page, online }: Readonly<{ page: BookingPage; onli
           </ul>
         </>
       ) : (
-        <EmptyState icon="list-checks" title={t('booking.type.none')} body={t('booking.type.noneBody')} action={create} />
+        <EmptyState
+          icon="list-checks"
+          title={t('booking.type.none')}
+          body={t('booking.type.noneBody')}
+          action={
+            <div class="booking-ready-actions justify-center">
+              <QuickTypeButton page={page} online={online} />
+              <Button variant="secondary" size="sm" disabled={!online} onClick={() => setEditing('new')}>
+                {t('booking.ready.addType')}
+              </Button>
+            </div>
+          }
+        />
       )}
       <TypeDialog page={page} type={editing === 'new' ? null : editing} open={editing !== null} onClose={() => setEditing(null)} />
     </div>

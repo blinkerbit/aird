@@ -18,7 +18,7 @@ Wire types are in `tests/next/booking/wire_booking.json` until they move into
 | Method and path | Body | Reply |
 | --- | --- | --- |
 | `GET /api/book/my/pages` | | `BookingPageList` |
-| `POST /api/book/my/pages` | `title`, `timeZone`, optional `slug` (default: from the username), `description`, `weekly` (default Mon–Fri 09:00–17:00), `exceptions`, `requireEmailConfirmation`, `active`, `calendarId` | 201 `BookingPage`; 409 `slug_taken` |
+| `POST /api/book/my/pages` | `title`, `timeZone`, optional `slug` (default: from the username), `description`, `weekly` (default Mon–Fri 09:00–17:00), `exceptions`, `requireEmailConfirmation`, `active`, `calendarId` | 201 `BookingPage`, with one meeting type already in it: "30-minute meeting" (`30min`, Aird Meet, the type defaults) so the page is bookable at once; 409 `slug_taken` |
 | `GET PATCH DELETE /api/book/my/pages/<id>` | PATCH: any page fields, optional `version` | `BookingPage`; 409 `version`; DELETE: `BookingDeleted`, 409 `open_bookings` |
 | `GET PUT /api/book/my/pages/<id>/availability` | `timeZone`, `weekly`, `exceptions` (all three), optional `version` | `BookingAvailability` (with the page's `version`, which the next PUT sends); 409 `version` |
 | `POST /api/book/my/pages/<id>/types` | `title`, optional `slug`, `description`, `durationMinutes` (30), `bufferBeforeMinutes`, `bufferAfterMinutes`, `minNoticeMinutes` (240), `horizonDays` (60), `slotStepMinutes`, `dailyCap`, `location` `{kind: meet\|phone\|in_person\|custom, detail}`, `questions`, `secret`, `requireApproval`, `active`, `position` | 201 `BookingType` |

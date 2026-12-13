@@ -403,7 +403,15 @@ def get_page(conn: sqlite3.Connection, owner: str, page_id: str) -> dict[str, An
     return page_json(page, _types_of(conn, page.id))
 
 
-def create_page(conn: sqlite3.Connection, owner: str, data: Mapping[str, Any]) -> dict[str, Any]:
+#: The meeting type every new page starts with, so a fresh page is bookable.
+DEFAULT_TYPE_SLUG = "30min"
+DEFAULT_TYPE = model.type_fields({"title": "30-minute meeting", "durationMinutes": 30})
+
+
+def create_page(
+    conn: sqlite3.Connection, owner: str, data: Mapping[str, Any], *, default_type: bool = True
+) -> dict[str, Any]:
+    """A new page; with *default_type* (the API's way) it starts with one 30-minute meeting type."""
     default_slug = ""
     try:
         default_slug = model.slug(_slug_from(owner))
@@ -427,6 +435,10 @@ def create_page(conn: sqlite3.Connection, owner: str, data: Mapping[str, Any]) -
                     int(fields.require_confirmation), int(fields.active), fields.calendar_id, stamp, stamp,
                 ),
             )
+            if default_type:
+                # Like Calendly: a new page can be booked straight away, with a
+                # 30-minute video call over the page's hours.
+                _insert_type(conn, tokens.new_id("ty"), page_id, DEFAULT_TYPE_SLUG, DEFAULT_TYPE, stamp)
     except sqlite3.IntegrityError:
         raise BookingError(409, "conflict", "slug_taken") from None
     return get_page(conn, owner, page_id)
@@ -506,6 +518,22 @@ def _free_type_slug(conn: sqlite3.Connection, page_id: str, wanted: str, except_
     raise BookingError(409, "conflict", "slug_taken")
 
 
+def _insert_type(
+    conn: sqlite3.Connection, type_id: str, page_id: str, slug_value: str, fields: model.TypeFields, stamp: str
+) -> None:
+    conn.execute(
+        "INSERT INTO booking_types (id, page_id, slug, title, description, duration, buffer_before, buffer_after, "
+        "min_notice, horizon_days, step, daily_cap, location, questions, secret, require_approval, active, "
+        "position, version, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
+        (
+            type_id, page_id, slug_value, fields.title, fields.description, fields.duration,
+            fields.buffer_before, fields.buffer_after, fields.min_notice, fields.horizon_days, fields.step,
+            fields.daily_cap, json.dumps(fields.location), json.dumps(fields.questions), int(fields.secret),
+            int(fields.require_approval), int(fields.active), fields.position, stamp, stamp,
+        ),
+    )
+
+
 def create_type(conn: sqlite3.Connection, owner: str, page_id: str, data: Mapping[str, Any]) -> dict[str, Any]:
     page = _own_page(conn, owner, page_id)
     try:
@@ -521,17 +549,7 @@ def create_type(conn: sqlite3.Connection, owner: str, page_id: str, data: Mappin
         wanted = fields.slug or _slug_from(fields.title)
         slug_value = _free_type_slug(conn, page.id, wanted) if not explicit else wanted
         try:
-            conn.execute(
-                "INSERT INTO booking_types (id, page_id, slug, title, description, duration, buffer_before, buffer_after, "
-                "min_notice, horizon_days, step, daily_cap, location, questions, secret, require_approval, active, "
-                "position, version, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
-                (
-                    type_id, page.id, slug_value, fields.title, fields.description, fields.duration,
-                    fields.buffer_before, fields.buffer_after, fields.min_notice, fields.horizon_days, fields.step,
-                    fields.daily_cap, json.dumps(fields.location), json.dumps(fields.questions), int(fields.secret),
-                    int(fields.require_approval), int(fields.active), fields.position, stamp, stamp,
-                ),
-            )
+            _insert_type(conn, type_id, page.id, slug_value, fields, stamp)
         except sqlite3.IntegrityError:
             raise BookingError(409, "conflict", "slug_taken") from None
     _, mtype = _own_type(conn, owner, type_id)

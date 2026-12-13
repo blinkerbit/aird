@@ -29,9 +29,9 @@ def check_wire(name: str, data: Any) -> Any:
     return data
 
 
-def make_page(conn, owner: str = fakes.HOST, **fields: Any) -> dict[str, Any]:
+def make_page(conn, owner: str = fakes.HOST, default_type: bool = False, **fields: Any) -> dict[str, Any]:
     data = {"title": "Talk to Ana", "slug": "ana", "timeZone": "Asia/Kolkata", **fields}
-    return service.create_page(conn, owner, data)
+    return service.create_page(conn, owner, data, default_type=default_type)
 
 
 def make_type(conn, page_id: str, owner: str = fakes.HOST, **fields: Any) -> dict[str, Any]:

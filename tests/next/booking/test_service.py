@@ -75,6 +75,39 @@ def test_pages_and_types(world, conn):
     assert info.value.status == 404
 
 
+async def test_a_new_page_is_bookable_straight_away(world, conn):
+    """Like Calendly: a page starts with a 30-minute meeting over its (default Mon-Fri 9-5) hours."""
+    created = check_wire("BookingPage", make_page(conn, default_type=True))
+    [mtype] = created["types"]
+    assert (mtype["slug"], mtype["title"], mtype["durationMinutes"]) == ("30min", "30-minute meeting", 30)
+    assert mtype["active"] and not mtype["secret"] and not mtype["requireApproval"]
+    assert mtype["location"]["kind"] == "meet" and mtype["url"] == "/book/ana/30min"
+    public = check_wire("BookingPublicPage", service.public_page(conn, "ana"))
+    assert [t["slug"] for t in public["types"]] == ["30min"]
+
+    # Now is Wednesday 08:30 in Kolkata: four hours' notice leaves 12:30-16:30 today, all of Thursday.
+    reply = check_wire(
+        "BookingSlots",
+        await service.slots("ana", "30min", {"from": "2026-12-09", "to": "2026-12-11", "tz": "Asia/Kolkata"}, ip=IP),
+    )
+    wed, thu, fri = reply["days"]
+    assert wed["slots"][0] == "2026-12-09T07:00:00Z" and len(wed["slots"]) == 9
+    assert thu["slots"][0] == THU_0900 and len(thu["slots"]) == 16 and len(fri["slots"]) == 16
+    # The default horizon (60 days) still offers times weeks ahead.
+    later = await service.slots("ana", "30min", {"from": "2027-01-25", "to": "2027-01-29", "tz": "Asia/Kolkata"}, ip=IP)
+    assert all(len(day["slots"]) == 16 for day in later["days"])
+
+    status, view = await book(THU_0900, type_slug="30min")
+    assert status == 201 and view["state"] == "confirmed"
+
+
+def test_a_slug_clash_makes_no_default_type(world, conn):
+    make_page(conn, default_type=True)
+    with pytest.raises(BookingError):
+        make_page(conn, title="Again", default_type=True)
+    assert conn.execute("SELECT COUNT(*) FROM booking_types").fetchone()[0] == 1
+
+
 def test_updates_check_versions(world, conn):
     created = make_page(conn)
     changed = service.update_page(conn, fakes.HOST, created["id"], {"title": "New title", "version": 1})

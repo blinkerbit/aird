@@ -18,6 +18,7 @@ import { resetCalendars } from './calendars';
 import { toWireTime } from './format';
 import manifest from './manifest';
 import { bookingUrl, filterOf } from './routes';
+import { pageGaps } from './Readiness';
 import { resetStore } from './store';
 import { checkType, typeDraft, typeInput } from './TypeDialog';
 import { reorder } from './TypesEditor';
@@ -145,7 +146,43 @@ describe('booking screen', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ title: 'Team Ana', slug: 'team-ana', active: true });
     await waitFor(() => expect(assign).toHaveBeenCalledWith(expect.stringContaining('/booking?page=p2')));
-    expect(await screen.findByText('Created Team Ana. Now add a meeting type.')).toBeTruthy();
+    expect(await screen.findByText('Created Team Ana. Guests can already book a 30-minute meeting on it.')).toBeTruthy();
+  });
+
+  it("warns on every tab when guests can't book, and adds a 30-minute meeting in one click", async () => {
+    const { server } = startTestEngine();
+    const sent: unknown[] = [];
+    server.route('GET', '/api/book/my/pages', () => ({ pages: [pageOf({ types: [typeOf({ active: false })] })] }));
+    server.route('POST', '/api/book/my/pages/p1/types', ({ body }) => {
+      sent.push(body);
+      return typeOf({ id: 't2', slug: '30min', title: '30-minute meeting', url: '/book/ana/30min', position: 20 });
+    });
+    screenAt({ page: 'p1' });
+
+    const warning = "Guests can't book this page yet: it has no meeting types turned on.";
+    expect(await screen.findByText(warning)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Not bookable/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /Hours/ }));
+    expect(screen.getByText(warning)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a meeting type' }));
+    expect(await screen.findByRole('dialog', { name: 'New meeting type' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a 30-minute meeting' }));
+    await waitFor(() => expect(sent).toEqual([{ title: '30-minute meeting', slug: '30min', durationMinutes: 30, location: { kind: 'meet' }, position: 20 }]));
+    expect(await screen.findByText('Added 30-minute meeting. Guests can book it now.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+    expect(screen.queryByText('Not bookable')).toBeNull();
+  });
+
+  it('offers the one-click meeting in the empty meeting types tab', async () => {
+    const { server } = startTestEngine();
+    server.route('GET', '/api/book/my/pages', () => ({ pages: [pageOf({ types: [] })] }));
+    screenAt({ page: 'p1' });
+    expect(await screen.findByText('No meeting types yet')).toBeTruthy();
+    const panel = screen.getByText('No meeting types yet').closest<HTMLElement>('.booking-types')!;
+    expect(within(panel).getByRole('button', { name: 'Add a 30-minute meeting' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Add a meeting type' })).toBeTruthy();
   });
 
   it('turns a meeting type off at once, and Undo turns it back on', async () => {
@@ -336,6 +373,18 @@ describe('meeting types', () => {
     expect(shareablePage([off, secretOnly])?.id).toBe('secret');
     expect(shareablePage([off])).toBeNull();
     expect(actions[0]?.label).toBe('booking.action.copyLink');
+  });
+});
+
+describe('bookable', () => {
+  it('needs a meeting type that is on and listed, and some open hours', () => {
+    expect(pageGaps(pageOf(), new Set())).toEqual({ noTypes: false, onlySecret: false, noHours: false });
+    expect(pageGaps(pageOf({ types: [] }), new Set()).noTypes).toBe(true);
+    expect(pageGaps(pageOf({ types: [typeOf({ secret: true })] }), new Set())).toMatchObject({ noTypes: true, onlySecret: true });
+    expect(pageGaps(pageOf(), new Set(['t1'])).noTypes).toBe(true);
+    expect(pageGaps(pageOf({ weekly: NO_HOURS }), new Set()).noHours).toBe(true);
+    expect(pageGaps(pageOf({ weekly: NO_HOURS, exceptions: [{ date: '2027-01-04', intervals: [] }] }), new Set()).noHours).toBe(true);
+    expect(pageGaps(pageOf({ weekly: NO_HOURS, exceptions: [{ date: '2027-01-04', intervals: [{ start: '10:00', end: '12:00' }] }] }), new Set()).noHours).toBe(false);
   });
 });
 

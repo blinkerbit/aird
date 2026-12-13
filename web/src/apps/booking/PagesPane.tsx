@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { navigate, t } from '@shell';
 import { PageCreateDialog } from './PageForm';
 import { PageEditor } from './PageEditor';
+import { notBookable } from './Readiness';
 import { bookingUrl } from './routes';
 import { DetailMissing, DetailLoading, RowLink } from './parts';
 import { hidden, loadPages, pageById, pages, pagesState } from './store';
@@ -88,6 +89,12 @@ function PageList({ pages: list, state, selected, online, onCreate }: Readonly<P
                 </span>
                 <span class="booking-row-end">
                   {page.active ? null : <span class="booking-chip kit-tone-neutral">{t('booking.off')}</span>}
+                  {page.active && notBookable(page) ? (
+                    <span class="booking-chip kit-tone-amber" title={t('booking.ready.notBookableHint')}>
+                      <Icon name="circle-alert" size={12} />
+                      {t('booking.ready.notBookable')}
+                    </span>
+                  ) : null}
                   <span class="text-xs text-fg-muted">{types === 1 ? t('booking.pages.oneType') : t('booking.pages.types', { count: types })}</span>
                 </span>
               </RowLink>

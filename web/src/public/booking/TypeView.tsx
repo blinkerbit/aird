@@ -14,14 +14,18 @@ import { guestZone } from './zones';
 
 type Step = { readonly name: 'pick' } | { readonly name: 'details'; readonly start: string } | { readonly name: 'done'; readonly view: BookingGuestView };
 
-function TypeIntro({ info }: Readonly<{ info: BookingPublicType }>) {
+function TypeIntro({ info, home }: Readonly<{ info: BookingPublicType; home: boolean }>) {
   const { kind } = info.location;
   return (
     <header class="bk-intro">
       <p class="bk-host">
-        <a class="bk-link" href={`/book/${info.page.slug}`}>
-          {info.host.name}
-        </a>
+        {home ? (
+          <a class="bk-link" href={`/book/${info.page.slug}`}>
+            {info.host.name}
+          </a>
+        ) : (
+          info.host.name
+        )}
       </p>
       <h1 class="bk-title">{info.title}</h1>
       <ul class="bk-facts">
@@ -45,7 +49,8 @@ function TypeIntro({ info }: Readonly<{ info: BookingPublicType }>) {
   );
 }
 
-export function TypeView({ page, type }: Readonly<{ page: string; type: string }>) {
+/** *home*: link the host's name back to the page (off when the page has only this meeting). */
+export function TypeView({ page, type, home = true }: Readonly<{ page: string; type: string; home?: boolean }>) {
   const [info, setInfo] = useState<BookingPublicType | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
@@ -86,7 +91,7 @@ export function TypeView({ page, type }: Readonly<{ page: string; type: string }
   const end = (start: string) => new Date(Date.parse(start) + info.durationMinutes * 60_000).toISOString();
   return (
     <div class="bk-card bk-type">
-      <TypeIntro info={info} />
+      <TypeIntro info={info} home={home} />
       <div ref={main} class="bk-main">
         {step.name === 'pick' ? (
           <>
