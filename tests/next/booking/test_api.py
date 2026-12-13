@@ -114,6 +114,8 @@ class BookingApiTest(tornado.testing.AsyncHTTPTestCase):
 
         page, mtype = self.setup_page()
         assert page["url"] == "/book/ana" and mtype["url"] == "/book/ana/intro"
+        # A new page comes with a 30-minute meeting, so it can be booked at once.
+        assert [(t["slug"], t["durationMinutes"], t["active"]) for t in page["types"]] == [("30min", 30, True)]
         response, data = self.call(f"/api/book/my/pages/{page['id']}", "PATCH", {"title": "Ana's hours", "version": 1}, expect="BookingPage")
         assert response.code == 200 and data["title"] == "Ana's hours" and data["version"] == 2
         response, data = self.call(f"/api/book/my/pages/{page['id']}", "PATCH", {"title": "Stale", "version": 1})
@@ -219,7 +221,7 @@ class BookingApiTest(tornado.testing.AsyncHTTPTestCase):
     def test_guest_flow(self):
         self.setup_page()
         response, page = self.call("/api/book/pages/ana", user=None, expect="BookingPublicPage")
-        assert response.code == 200 and [t["slug"] for t in page["types"]] == ["intro"]
+        assert response.code == 200 and [t["slug"] for t in page["types"]] == ["30min", "intro"]
         response, mtype = self.call("/api/book/pages/ana/types/intro", user=None, expect="BookingPublicType")
         assert mtype["host"] == {"name": fakes.HOST_NAME} and mtype["requireEmailConfirmation"] is False
         response, slots = self.call(

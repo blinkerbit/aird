@@ -186,3 +186,81 @@ test('a signed-out guest books a time on a page ana made, and ana cancels it', a
     if (pageId) await cleanUp(page, pageId);
   }
 });
+
+/** Make a page in /booking with just a name and address; returns its id. */
+async function makeBarePage(page: Page, stamp: number): Promise<string> {
+  await page.getByRole('button', { name: 'New page', exact: true }).first().click();
+  const pageDialog = page.getByRole('dialog', { name: 'New booking page' });
+  await pageDialog.getByRole('textbox', { name: 'Name', exact: true }).fill(`E2E ${stamp}`);
+  await pageDialog.getByRole('textbox', { name: 'Address', exact: true }).fill(`e2e-${stamp}`);
+  await pageDialog.getByRole('button', { name: 'Create page', exact: true }).click();
+  await expect(page).toHaveURL(/\/booking\?page=/);
+  const pageId = new URL(page.url()).searchParams.get('page');
+  expect(pageId).toBeTruthy();
+  return pageId!;
+}
+
+const NO_TYPES = "Guests can't book this page yet: it has no meeting types turned on.";
+
+test('a new page is bookable at once: the guest lands on its times and books', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const stamp = Date.now();
+  const guest = { name: `Quick ${stamp}`, email: `quick-${stamp}@example.com` };
+  let pageId: string | null = null;
+
+  await signIn(page, 'ana', '/booking');
+  await expect(page.getByRole('heading', { level: 1, name: 'Booking' })).toBeVisible({ timeout: 20_000 });
+  try {
+    pageId = await makeBarePage(page, stamp);
+    // Like Calendly, the page comes with a 30-minute meeting and needs nothing more.
+    await expect(page.getByText(`/book/e2e-${stamp}/30min`)).toBeVisible();
+    await expect(page.getByText(NO_TYPES)).toHaveCount(0);
+
+    // The page's own link opens straight on that meeting's times.
+    await bookAsGuest(browser, `${new URL(baseURL).origin}/book/e2e-${stamp}`, guest);
+
+    await page.goto('/booking?view=bookings');
+    const row = page.getByRole('link', { name: new RegExp(guest.name) });
+    await expect(row).toBeVisible({ timeout: 20_000 });
+  } finally {
+    if (pageId) await cleanUp(page, pageId);
+  }
+});
+
+test('with no meeting type on, the page warns and one click makes it bookable again', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const stamp = Date.now();
+  let pageId: string | null = null;
+
+  await signIn(page, 'ana', '/booking');
+  await expect(page.getByRole('heading', { level: 1, name: 'Booking' })).toBeVisible({ timeout: 20_000 });
+  try {
+    pageId = await makeBarePage(page, stamp);
+    await page.getByRole('switch', { name: 'Bookable' }).uncheck();
+    await expect(page.getByText(NO_TYPES)).toBeVisible();
+    // The list beside the page (on phones it is the screen before).
+    const phone = test.info().project.name === 'phone';
+    if (!phone) await expect(page.getByRole('link', { name: new RegExp(`E2E ${stamp}.*Not bookable`) })).toBeVisible();
+    // On every tab.
+    await page.getByRole('tab', { name: /Hours/ }).click();
+    await expect(page.getByText(NO_TYPES)).toBeVisible();
+    await expectAccessible(page, 'booking: page that cannot be booked');
+
+    // A guest is told plainly.
+    const guest = await browser.newContext({ baseURL, ignoreHTTPSErrors: tls });
+    try {
+      const guestPage = await guest.newPage();
+      await guestPage.goto(`/book/e2e-${stamp}`);
+      await expect(guestPage.getByRole('heading', { name: 'Nothing to book yet' })).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await guest.close();
+    }
+
+    await page.getByRole('button', { name: 'Add a 30-minute meeting', exact: true }).click();
+    await expect(page.getByText('Added 30-minute meeting. Guests can book it now.')).toBeVisible();
+    await expect(page.getByText(NO_TYPES)).toHaveCount(0);
+    if (!phone) await expect(page.getByRole('link', { name: new RegExp(`E2E ${stamp}`) }).getByText('Not bookable')).toHaveCount(0);
+  } finally {
+    if (pageId) await cleanUp(page, pageId);
+  }
+});

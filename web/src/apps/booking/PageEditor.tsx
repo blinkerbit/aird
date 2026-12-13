@@ -13,15 +13,18 @@ import * as api from './api';
 import { AvailabilityEditor } from './AvailabilityEditor';
 import { absoluteUrl, copyLink } from './format';
 import { PageDetails } from './PageForm';
+import { ReadinessBanner } from './Readiness';
 import { DetailHeader } from './parts';
 import { bookingUrl } from './routes';
 import { forgetPage, removeLater } from './store';
+import { TypeDialog } from './TypeDialog';
 import { TypesEditor } from './TypesEditor';
 
 type Part = 'types' | 'hours' | 'details';
 
 export function PageEditor({ page, online }: Readonly<{ page: BookingPage; online: boolean }>) {
   const [part, setPart] = useState<Part>('types');
+  const [adding, setAdding] = useState(false);
   const idBase = `booking-page-${page.id}`;
 
   const remove = async () => {
@@ -74,6 +77,7 @@ export function PageEditor({ page, online }: Readonly<{ page: BookingPage; onlin
           <span>{t('booking.page.offNote')}</span>
         </p>
       )}
+      <ReadinessBanner page={page} online={online} onAddType={() => setAdding(true)} onHours={() => setPart('hours')} />
       <Tabs
         idBase={idBase}
         label={t('booking.page.parts')}
@@ -97,6 +101,7 @@ export function PageEditor({ page, online }: Readonly<{ page: BookingPage; onlin
       <TabPanel idBase={idBase} id="details" active={part === 'details'} class="booking-part">
         <PageDetails page={page} online={online} />
       </TabPanel>
+      <TypeDialog page={page} type={null} open={adding} onClose={() => setAdding(false)} />
     </article>
   );
 }

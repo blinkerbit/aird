@@ -1,4 +1,5 @@
-// A host's booking page: who they are and the meetings you can book.
+// A host's booking page: who they are and the meetings you can book. With just
+// one meeting it opens straight on that meeting's times, as Calendly does.
 import { useEffect, useState } from 'preact/hooks';
 import type { BookingPublicPage } from '@contracts/wire.generated';
 import { Icon } from '@kit/icons';
@@ -7,6 +8,7 @@ import { formatDuration } from '@lib/time';
 import * as api from './api';
 import { LOCATION_ICON, LOCATION_KEY } from './format';
 import { Loading, LoadFailed } from './parts';
+import { TypeView } from './TypeView';
 
 export function PageView({ page }: Readonly<{ page: string }>) {
   const [info, setInfo] = useState<BookingPublicPage | null>(null);
@@ -32,6 +34,8 @@ export function PageView({ page }: Readonly<{ page: string }>) {
 
   if (error) return <LoadFailed error={error} onRetry={() => setAttempt((count) => count + 1)} />;
   if (!info) return <Loading />;
+  const [only] = info.types;
+  if (only && info.types.length === 1) return <TypeView page={page} type={only.slug} home={false} />;
   return (
     <div class="bk-card bk-page">
       <header class="bk-intro">
@@ -41,7 +45,7 @@ export function PageView({ page }: Readonly<{ page: string }>) {
       </header>
       <section class="bk-main" aria-labelledby="bk-types-title">
         <h2 id="bk-types-title" class="bk-step-title">
-          {t('public-booking.page.pick')}
+          {info.types.length ? t('public-booking.page.pick') : t('public-booking.page.noneTitle')}
         </h2>
         {info.types.length ? (
           <ul class="bk-type-list">

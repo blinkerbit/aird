@@ -13,7 +13,8 @@
   "failed.title": "This page didn't load",
 
   "page.pick": "Pick a meeting",
-  "page.none": "{host} isn't taking bookings right now.",
+  "page.noneTitle": "Nothing to book yet",
+  "page.none": "{host} isn't taking bookings on this page right now. Ask them for another way to find a time.",
 
   "location.meet": "Video call",
   "location.phone": "Phone call",

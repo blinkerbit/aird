@@ -229,19 +229,35 @@ describe('booking a meeting', () => {
     expect(screen.getByRole('link', { name: 'Cancel your request' }).getAttribute('href')).toBe(`/book/manage/${TOKEN}`);
   });
 
+  const listed = (slug: string, title: string) => ({ slug, title, description: '', durationMinutes: 30, location: { kind: 'meet' }, url: `/book/ana/${slug}` });
+  const pageReply = (types: readonly unknown[]) => ({ slug: 'ana', title: 'Meet Ana', description: '', timeZone: 'Asia/Kolkata', host: { name: 'Ana' }, types, privacy: INFO.privacy });
+
   it('lists a page’s meeting types as links', async () => {
     const server = serve();
-    server.route('GET', '/api/book/pages/ana', () => ({
-      slug: 'ana',
-      title: 'Meet Ana',
-      description: '',
-      timeZone: 'Asia/Kolkata',
-      host: { name: 'Ana' },
-      types: [{ slug: 'intro', title: 'Intro call', description: '', durationMinutes: 30, location: { kind: 'meet' }, url: '/book/ana/intro' }],
-      privacy: INFO.privacy,
-    }));
+    server.route('GET', '/api/book/pages/ana', () => pageReply([listed('intro', 'Intro call'), listed('deep', 'Deep dive')]));
     open({ view: 'page', type: '' });
     expect((await screen.findByRole('link', { name: /Intro call/ })).getAttribute('href')).toBe('/book/ana/intro');
+    expect(screen.getByRole('link', { name: /Deep dive/ }).getAttribute('href')).toBe('/book/ana/deep');
+  });
+
+  it('opens straight on the times when the page has just one meeting', async () => {
+    const server = serve();
+    server.route('GET', '/api/book/pages/ana', () => pageReply([listed('intro', 'Intro call')]));
+    server.route('GET', TYPE_PATH, () => INFO);
+    server.route('GET', `${TYPE_PATH}/slots`, ({ url }) => slotsReply(url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? '', ['2026-12-15T12:00:00Z']));
+    open({ view: 'page', type: '' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Intro call' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Free times' })).toBeTruthy();
+    // Nowhere to go back to: the host's name is not a link to this same page.
+    expect(screen.getByText('Ana').closest('a')).toBeNull();
+  });
+
+  it('tells the guest plainly when there is nothing to book', async () => {
+    const server = serve();
+    server.route('GET', '/api/book/pages/ana', () => pageReply([]));
+    open({ view: 'page', type: '' });
+    expect(await screen.findByRole('heading', { name: 'Nothing to book yet' })).toBeTruthy();
+    expect(screen.getByText("Ana isn't taking bookings on this page right now. Ask them for another way to find a time.")).toBeTruthy();
   });
 
   it('says kindly when a link does not work', async () => {
