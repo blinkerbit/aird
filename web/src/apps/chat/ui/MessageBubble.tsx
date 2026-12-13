@@ -19,7 +19,7 @@ import { collabHref, mentionTokens, resolveToken } from '../data/collab';
 import { textOf } from '../data/decrypt';
 import { bodyText, toEditable } from '../data/format';
 import { retryLocal } from '../data/send';
-import { conversationName, dropLocal, me, memberName, type LocalSend, type Thread } from '../data/store';
+import { conversationName, dropLocal, dropMessage, me, memberName, type LocalSend, type Thread } from '../data/store';
 import type { Attachment, Conversation, Message } from '../data/types';
 import { composerFor, stopUpload } from './composer-state';
 import { replyQuote, slideTransform, SwipeReplyHint, useMessageSwipe, withLongPress } from './swipe-reply';
@@ -297,7 +297,7 @@ function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () 
         const ok = await confirmDialog({ title: t('chat.msg.deleteTitle'), body: t('chat.msg.deleteBody'), confirmLabel: t('chat.msg.delete'), danger: true });
         if (!ok) return;
         await chatApi.remove(c.id, m.id);
-        data.messages.value = data.messages.value.filter((x) => x.id !== m.id);
+        dropMessage(c.id, m.id);
       },
     },
   );
@@ -318,6 +318,7 @@ function CallNote({ c, m }: Readonly<{ c: Conversation; m: Message }>) {
         variant="ghost"
         onClick={async () => {
           await chatApi.remove(c.id, m.id);
+          dropMessage(c.id, m.id);
         }}
       />
     </div>

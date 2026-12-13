@@ -118,6 +118,37 @@ describe('admin manifest', () => {
   });
 });
 
+describe('features page', () => {
+  it('turns one feature off for one person', async () => {
+    const grid = {
+      features: ['mailReceive', 'mailSend', 'mailbox', 'chat', 'files'],
+      users: [
+        {
+          id: 1,
+          username: 'adam',
+          displayName: 'Adam',
+          features: { mailReceive: true, mailSend: true, mailbox: true, chat: true, files: true },
+        },
+      ],
+    };
+    const { server } = startTestEngine();
+    server.route('GET', '/api/admin/settings', () => SETTINGS);
+    server.route('GET', '/api/admin/features', () => grid);
+    const save = vi.fn(() => ({ ...grid.users[0], features: { ...grid.users[0]?.features, chat: false } }));
+    server.route('PATCH', '/api/admin/features', save);
+    render(
+      <>
+        <AdminScreen params={{ page: 'features' }} query={{}} />
+        <DialogHost />
+        <Toaster />
+      </>,
+    );
+    const chat = await screen.findByRole('switch', { name: 'Chat for Adam' });
+    fireEvent.click(chat);
+    await waitFor(() => expect(bodyOf(save)).toEqual({ username: 'adam', feature: 'chat', enabled: false }));
+  });
+});
+
 describe('who sees it', () => {
   it('tells someone who is not an admin, without showing any page', async () => {
     const { server } = startTestEngine();

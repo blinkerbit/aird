@@ -23,6 +23,8 @@ import {
   catchUp,
   conversation,
   dropLocal,
+  noteRead,
+  patchConversation,
   me,
   mergeMessages,
   thread,
@@ -297,8 +299,12 @@ const readSent = new Map<string, string>();
 
 /** Tell the others I've read up to this message (only once it showed decrypted). */
 export function sendRead(convId: string, messageId: string, decrypted: boolean): void {
+  // Unseen count drops only here, when this message is marked seen.
+  const current = conversation(convId);
+  if (current?.unread) patchConversation(convId, { unread: 0 });
   if (!messageId || readSent.get(convId) === messageId) return;
   readSent.set(convId, messageId);
+  noteRead(convId, messageId);
   const socket = chatSocket();
   if (socket.isOpen() && socket.send({ type: 'chat_read', conversation_id: convId, message_id: messageId, decrypted })) return;
   void chatApi.read(convId, messageId, decrypted).catch(() => readSent.delete(convId));

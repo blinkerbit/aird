@@ -422,7 +422,8 @@
             "urn:aird:gateway:credentialMissing",
             "urn:aird:gateway:credentialRejected",
             "urn:aird:gateway:upstreamUnavailable",
-            "urn:aird:gateway:disabled"
+            "urn:aird:gateway:disabled",
+            "urn:aird:gateway:sendOff"
           ]
         },
         "status": { "type": "integer" },
@@ -2419,6 +2420,46 @@
       "properties": {
         "key": { "type": "string" },
         "hidden": { "const": true }
+      }
+    },
+    "AdminFeatureName": {
+      "title": "AdminFeatureName",
+      "description": "One switch on the admin Features page.",
+      "enum": ["mailReceive", "mailSend", "mailbox", "chat", "files"]
+    },
+    "AdminFeatureUser": {
+      "title": "AdminFeatureUser",
+      "description": "One person on GET /api/admin/features, and the body of a PATCH of one switch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "username", "displayName", "features"],
+      "properties": {
+        "id": { "type": "integer" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "features": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mailReceive", "mailSend", "mailbox", "chat", "files"],
+          "properties": {
+            "mailReceive": { "type": "boolean" },
+            "mailSend": { "type": "boolean" },
+            "mailbox": { "type": "boolean" },
+            "chat": { "type": "boolean" },
+            "files": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "AdminFeatures": {
+      "title": "AdminFeatures",
+      "description": "GET /api/admin/features: every person and the five switches. A missing stored row is on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["features", "users"],
+      "properties": {
+        "features": { "type": "array", "items": { "$ref": "#/definitions/AdminFeatureName" } },
+        "users": { "type": "array", "items": { "$ref": "#/definitions/AdminFeatureUser" } }
       }
     },
     "ShareP2PAccess": {

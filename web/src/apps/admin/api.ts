@@ -54,6 +54,8 @@ import type {
   AdminUserDeleted,
   AdminUserDetail,
   AdminUsers,
+  AdminFeatureUser,
+  AdminFeatures,
 } from '@contracts/wire.generated';
 import { EngineError, getEngine } from '@engine';
 
@@ -207,6 +209,12 @@ export const saveSockets = (changes: Partial<SocketLimits>) => http().put<AdminS
 export const saveSso = (changes: Partial<Omit<AuthentikSso, 'secretSet'>> & { readonly secret?: string; readonly clearSecret?: boolean }) =>
   http().put<AuthentikSso>('/api/admin/authentik-sso', changes);
 export const loadHealth = () => http().get<AdminHealth>('/api/admin/health');
+
+export type { AdminFeatureUser, AdminFeatures };
+export type FeatureName = keyof AdminFeatureUser['features'];
+export const loadFeatures = () => http().get<AdminFeatures>('/api/admin/features');
+export const saveFeature = (username: string, feature: FeatureName, enabled: boolean) =>
+  http().patch<AdminFeatureUser>('/api/admin/features', { username, feature, enabled });
 
 export const loadUsers = () => http().get<AdminUsers>('/api/admin/users');
 export const loadCreateOptions = () => http().get<CreateOptions>('/api/admin/users/create-options');

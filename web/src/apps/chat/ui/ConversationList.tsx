@@ -50,7 +50,7 @@ export function previewOf(c: Conversation): string {
   if (decrypted && decrypted.stamp.startsWith(c.updated_at)) return bodyText(decrypted.text) || t('chat.list.attachment');
   if (c.last_type === 'gif') return t('chat.list.gif');
   if (c.last_e2e) return t('chat.list.encrypted');
-  return bodyText(c.last_preview) || t('chat.list.noMessages');
+  return bodyText(c.last_preview) || t(c.last_type && c.last_type !== 'text' ? 'chat.list.attachment' : 'chat.list.noMessages');
 }
 
 function rowOrder(c: Conversation): number {

@@ -83,9 +83,11 @@ def me_payload(handler: Any) -> dict[str, Any]:
     username = handler.username
     conn = handler.db_conn
     build = shell.current_build()
+    from aird.next.admin.features import overlay
+
     return {
         "user": user_info(handler, username),
-        "plugins": plugin_map(username, conn),
+        "plugins": overlay(conn, username, plugin_map(username, conn)),
         "flags": flag_map(),
         "mail": mail_info(conn, username),
         "build": build.id if build else "",

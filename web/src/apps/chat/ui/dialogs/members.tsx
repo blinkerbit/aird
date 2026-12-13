@@ -3,7 +3,7 @@
 // requires) and removing someone (anyone may, as on the old page).
 import type { JSX } from 'preact';
 import { useId, useMemo, useRef, useState } from 'preact/hooks';
-import type { SearchHit, SearchProvider } from '@contracts/search';
+import type { SearchHit } from '@contracts/search';
 import { Avatar } from '@kit/avatar';
 import { IconButton } from '@kit/button';
 import { confirmDialog } from '@kit/dialog';
@@ -11,31 +11,12 @@ import { Picker } from '@kit/picker';
 import { toast } from '@kit/toast';
 import { t } from '@lib/i18n';
 import { chatApi } from '../../data/api';
-import { conversation, conversations, patchConversation } from '../../data/store';
+import { conversation, patchConversation } from '../../data/store';
 import type { Conversation, Member } from '../../data/types';
-import { errorText, personHit, personOf, PersonHitView, presenceOf, useBusy, whoAmI } from './shared';
+import { contactsProvider, errorText, personOf, PersonHitView, presenceOf, useBusy, whoAmI } from './shared';
 
 /** The server's limit, me included. */
 export const MAX_MEMBERS = 32;
-
-/** My accepted direct chats' people, minus those already in the group. */
-function contactsProvider(skip: () => ReadonlySet<string>): SearchProvider {
-  return {
-    id: 'chat.contacts',
-    section: 'chat',
-    label: 'chat.dialog.contacts',
-    search: (_query, text, { limit }) => {
-      const needle = text.trim().toLocaleLowerCase();
-      const hidden = skip();
-      const hits = conversations.value
-        .filter((c) => c.kind === 'dm' && !c.request && c.peer_username && !hidden.has(c.peer_username))
-        .filter((c) => !needle || `${c.peer_username} ${c.peer_display_name}`.toLocaleLowerCase().includes(needle))
-        .slice(0, limit)
-        .map((c) => personHit({ username: c.peer_username, display_name: c.peer_display_name }));
-      return Promise.resolve(hits);
-    },
-  };
-}
 
 /** Typed text as an entry: a username the server may know. */
 function typedName(text: string): SearchHit | null {

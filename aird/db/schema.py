@@ -554,6 +554,14 @@ def init_db(conn: sqlite3.Connection) -> None:
         )
         """)
     conn.execute("""
+        CREATE TABLE IF NOT EXISTS user_features (
+            username TEXT NOT NULL,
+            feature TEXT NOT NULL,
+            enabled INTEGER NOT NULL,
+            PRIMARY KEY (username, feature)
+        )
+        """)
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS onedrive_backup_rules (
             username TEXT PRIMARY KEY,
             paths_json TEXT NOT NULL DEFAULT '[]',

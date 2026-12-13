@@ -445,7 +445,12 @@ def delete_user(conn: sqlite3.Connection, user_id: int) -> bool:
     """Delete a user from the database"""
     try:
         with conn:
+            row = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
             cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            if row:
+                from aird.next.admin.features import forget
+
+                forget(conn, row[0])
             return cursor.rowcount > 0
     except Exception:
         return False

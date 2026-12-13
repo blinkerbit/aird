@@ -16,6 +16,8 @@ _MAX_BYTES = 4_000_000
 _MAX_PAGE = 20
 _SLUG = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,78}[A-Za-z0-9])?$")
 _MEDIA_HOST = re.compile(r"^static\d*\.klipy\.com$", re.I)
+#: The same hosts as a CSP source (it has no pattern for static, static2, …).
+MEDIA_ORIGINS = "https://*.klipy.com"
 _PAGE_HOSTS = frozenset({"klipy.com", "www.klipy.com"})
 
 

@@ -117,6 +117,23 @@ export async function resolveToken(token: string): Promise<string | null> {
   return item ? collabHref(item.kind, item.id, item.slug) : null;
 }
 
+/** Create a list and link it to the conversation. The link posts a card into the chat. */
+export async function quickList(convId: string, title: string): Promise<void> {
+  const http = getEngine().http;
+  const list = await http.post<{ id: string }>('/api/lists', { title: title.trim() || 'List' });
+  await http.post(`/api/chat/conversations/${encodeURIComponent(convId)}/refs`, { kind: 'list', id: list.id });
+}
+
+/** Create a poll and link it to the conversation. The link posts a card into the chat. */
+export async function quickPoll(convId: string, question: string, options: readonly string[]): Promise<void> {
+  const http = getEngine().http;
+  const poll = await http.post<{ id: string }>('/api/polls', {
+    question: question.trim(),
+    options: options.map((option) => option.trim()).filter(Boolean),
+  });
+  await http.post(`/api/chat/conversations/${encodeURIComponent(convId)}/refs`, { kind: 'poll', id: poll.id });
+}
+
 /** Create a meeting and link it to the conversation; gives the token to put in the message. */
 export async function quickMeet(convId: string, title: string): Promise<string> {
   const http = getEngine().http;

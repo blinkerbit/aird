@@ -33,6 +33,20 @@ def chat_env(tmp_path):
         conn.close()
 
 
+def _connect(chat_env, left: str, right: str) -> None:
+    """Both people accept a direct chat, which a group add requires."""
+    from aird.plugins.chat import db as chat_db
+
+    left_id = chat_db.resolve_user_id(chat_env, left)
+    right_id = chat_db.resolve_user_id(chat_env, right)
+    assert left_id is not None and right_id is not None
+    conv = chat_db.find_dm_conversation(left, right) or chat_db.create_dm_conversation(
+        chat_env, left_id, right_id
+    )
+    chat_db.respond_to_request(actor=left, conversation_id=conv, action="accept")
+    chat_db.respond_to_request(actor=right, conversation_id=conv, action="accept")
+
+
 def test_sanitize_strips_script():
     if not chat_library_available():
         pytest.skip("bleach not installed")
@@ -176,6 +190,7 @@ def test_add_member_requires_a_connection(chat_env):
     pair = chat_db.create_dm_conversation(chat_env, bob, carol)
     chat_db.respond_to_request(actor="carol", conversation_id=pair, action="accept")
     pending = chat_db.create_dm_conversation(chat_env, alice, carol)
+    _connect(chat_env, "alice", "bob")
     group = chat_db.create_group_conversation(
         chat_env, creator_username="alice", title="Room", member_usernames=["bob"]
     )
@@ -188,6 +203,33 @@ def test_add_member_requires_a_connection(chat_env):
     assert names == ["alice", "bob", "carol"]
 
 
+def test_create_group_requires_a_connection(chat_env):
+    from aird.plugins.chat import db as chat_db
+
+    with pytest.raises(ValueError, match="connected"):
+        chat_db.create_group_conversation(
+            chat_env, creator_username="alice", title="Room", member_usernames=["bob"]
+        )
+    assert not any(c.get("kind") == "group" for c in chat_db.list_conversations(chat_env, "bob"))
+    _connect(chat_env, "alice", "bob")
+    alice = chat_db.resolve_user_id(chat_env, "alice")
+    carol = chat_db.resolve_user_id(chat_env, "carol")
+    chat_db.create_dm_conversation(chat_env, alice, carol)
+    with pytest.raises(ValueError, match="connected"):
+        chat_db.create_group_conversation(
+            chat_env, creator_username="alice", title="Room", member_usernames=["bob", "carol"]
+        )
+    assert not any(c.get("kind") == "group" for c in chat_db.list_conversations(chat_env, "carol"))
+    group = chat_db.create_group_conversation(
+        chat_env, creator_username="alice", title="Room", member_usernames=["bob"]
+    )
+    msg = chat_db.insert_message(
+        chat_env, username="alice", conversation_id=group, msg_type="text", body="hi"
+    )
+    assert chat_db.get_message("alice", msg["id"])["body"] == "hi"
+    assert chat_db.get_message("bob", msg["id"]) is None
+
+
 def test_group_members_rename_and_set_photo(chat_env, tmp_path, monkeypatch):
     import io
 
@@ -198,6 +240,7 @@ def test_group_members_rename_and_set_photo(chat_env, tmp_path, monkeypatch):
     from aird.plugins.chat import db as chat_db
 
     monkeypatch.setattr("aird.constants.ROOT_DIR", str(tmp_path))
+    _connect(chat_env, "alice", "bob")
     group = chat_db.create_group_conversation(
         chat_env, creator_username="alice", title="Room", member_usernames=["bob"]
     )
@@ -227,6 +270,8 @@ def test_group_members_rename_and_set_photo(chat_env, tmp_path, monkeypatch):
 def test_group_of_three(chat_env):
     from aird.plugins.chat import db as chat_db
 
+    _connect(chat_env, "alice", "bob")
+    _connect(chat_env, "alice", "carol")
     conv = chat_db.create_group_conversation(
         chat_env, creator_username="alice", title="Team", member_usernames=["bob", "carol"]
     )
@@ -654,6 +699,7 @@ def test_forward_same_pointer(chat_env, tmp_path):
 def test_mentions_extracted(chat_env):
     from aird.plugins.chat import db as chat_db
 
+    _connect(chat_env, "alice", "bob")
     conv = chat_db.create_group_conversation(
         chat_env, creator_username="alice", title="G", member_usernames=["bob"]
     )
@@ -1145,6 +1191,8 @@ def test_dm_stays_closed_until_peer_accepts(chat_env):
 def test_group_creator_can_talk_before_invitees_accept(chat_env):
     from aird.plugins.chat import db as chat_db
 
+    _connect(chat_env, "alice", "bob")
+    _connect(chat_env, "alice", "carol")
     conv = chat_db.create_group_conversation(
         chat_env, creator_username="alice", title="Team", member_usernames=["bob", "carol"]
     )
@@ -1310,6 +1358,8 @@ def test_edit_window_uses_earliest_covering_receipt(chat_env, monkeypatch):
 
     from aird.plugins.chat import db as chat_db
 
+    _connect(chat_env, "alice", "bob")
+    _connect(chat_env, "alice", "carol")
     conv = chat_db.create_group_conversation(
         chat_env, creator_username="alice", title="Team", member_usernames=["bob", "carol"]
     )

@@ -91,7 +91,7 @@ In-call reactions and raise-hand go over the LiveKit data channel (`topic: aird.
 - Browser echo cancellation, noise suppression, and auto gain. Opus RED and DTX are requested.
 - Krisp noise cancellation, on by default. The device menu can switch it back to browser noise suppression. The Krisp model is downloaded from `integrations.livekit.io` (allowed in CSP when calls are on). A phone uses the low model. If the browser cannot run Krisp, the call stays on browser noise suppression and the menu says so.
 - Simulcast for VP8 and H.264. VP9 and AV1 use SVC (`L3T3_KEY`) instead. A backup codec is offered. `adaptiveStream` and `dynacast` pick the layer.
-- Picture presets: Auto, Saver, Clear, Sharp. Those cap the camera. They do not rewrite sender encodings underneath LiveKit.
+- Picture presets: Auto, Saver, Clear, Sharp, Sharper. Those cap the camera. They do not rewrite sender encodings underneath LiveKit. Sharper is 1080p. Auto on a desktop can use 1080p; a phone stays at 540p and a slow link stays lower.
 - Background blur and virtual backgrounds on the camera only (not the screen share). Choices are None, Blur, Slate, Sand, Forest, or your own image. MediaPipe and the segmentation model are served from this site. The browser needs WebGL2, `OffscreenCanvas`, and `VideoFrame`. If it does not, the camera stays unchanged and the menu says so.
 - A grid for more than one person. Click a remote tile to pin it. A shared screen takes the main cell.
 - 16:9 self-view, mirrored. Remote video can fit or fill the tile.

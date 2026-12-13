@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { rowSwiper, type GridRowItem, type GridSwipes } from './MailGrid';
+import { rowPress, rowSwiper, type GridRowItem, type GridSwipes } from './MailGrid';
 
 const ROW: GridRowItem = { kind: 'row', key: 'a1\ne1', account: 'a1', id: 'e1', slot: 0, index: 0, expandable: false, expanded: false };
 const touch = (x: number) => ({ pointerType: 'touch', button: 0, clientX: x, clientY: 0, pointerId: 1, currentTarget: null }) as unknown as PointerEvent;
+
+describe('rowPress', () => {
+  it('opens on a plain click or tap, and ticks only with Shift or Ctrl', () => {
+    expect(rowPress({})).toBe('open');
+    expect(rowPress({ shiftKey: true })).toBe('tick');
+    expect(rowPress({ ctrlKey: true })).toBe('tick');
+    expect(rowPress({ metaKey: true })).toBe('tick');
+  });
+});
 
 describe('rowSwiper', () => {
   it('uses the swipe settings of now, not those of when the row first showed', () => {

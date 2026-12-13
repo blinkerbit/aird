@@ -84,7 +84,8 @@ items:
       shows previews, unread counts and mute
     detail: |-
       - Each row shows its own unread count from the list's unread field (pages/chat.js:1418-1442).
-      - It clears as the messages are read (see chat.sync.send-read).
+      - It is the number of unseen messages. A reload keeps the server's count. It drops when
+        those messages are marked seen (see chat.sync.send-read), and the nav badge is the sum of the rows.
   - id: chat.list.encrypted-preview
     title: Decrypted preview of the last message
     from: old chat page
@@ -1570,7 +1571,7 @@ items:
       web/src/apps/chat/data/collab.test.ts › collab tokens › starts a meeting from the composer,
       links it to the chat and gives back its token; web/src/apps/chat/data/collab.test.ts › collab
       tokens › links only explicit tokens and names with a dash when sending
-    note: Create is offered for meetings; polls and lists are made on their own pages.
+    note: The suggestion popup creates meetings. Polls and lists are created from the composer toolbar.
     detail: |-
       - "Create…" opens the form, creates the item, links it to the chat (POST …/refs) and inserts
         its token (chat-collab-mentions.js:91-126).
@@ -1592,31 +1593,30 @@ items:
     from: old chat page
     sources:
       - A
-    status: dropped
-    test: null
-    note: >-
-      Polls are made on the Polls page and added with Send to chat (chat.send-to); no second poll
-      form in chat.
+    status: done
+    test: >-
+      web/src/apps/chat/data/collab.test.ts › collab tokens › starts a poll from the composer and
+      links it so the chat gets the card
+    note: The toolbar icon creates the poll and the link posts it into the chat.
     detail: |-
-      - Shown when polls are on, hidden in Enhanced Secure Chat. "Select a conversation first." when
-        no chat is open (pages/chat.js:6011-6033; chat-collab-quick.js:1-29).
-      - Form: question, short name (filled from the title, e.g. title-dec10), at least 2 options,
-        multiple choice, visibility, people and tags (collab-ui.js:63-323).
-      - Creates the poll (POST /api/polls), links it and inserts its token.
+      - Shown when polls are on and a chat is open, including the phone attach menu.
+      - Form: question and at least two different choices.
+      - Creates the poll (POST /api/polls) and links it (POST …/refs). A new link posts a card into
+        the chat.
   - id: chat.composer.quick-list
     title: Quick list button
     from: old chat page
     sources:
       - A
-    status: dropped
-    test: null
-    note: >-
-      Lists are made on the Lists page and added with Send to chat (chat.send-to); no second list
-      form in chat.
+    status: done
+    test: >-
+      web/src/apps/chat/data/collab.test.ts › collab tokens › starts a list from the composer and
+      links it so the chat gets the card
+    note: The toolbar icon creates the list and the link posts it into the chat.
     detail: |-
-      - Shown when lists are on, hidden in Enhanced Secure Chat (pages/chat.js:6011-6033).
-      - Form: Todo, Notes or Journal, title, description and short name. Creates the list (POST
-        /api/lists), links it and inserts its token (collab-ui.js:63-323).
+      - Shown when lists are on and a chat is open, including the phone attach menu.
+      - Form: a list name. Creates the list (POST /api/lists) and links it (POST …/refs). A new link
+        posts a card into the chat.
   - id: chat.composer.quick-meet
     title: Quick meeting button
     from: old chat page
@@ -1644,8 +1644,9 @@ items:
     detail: |-
       - The Group tab takes people as chips with ×, a title (default "Group", max 80) and Create;
         "Add at least one person." (pages/chat.js:3524-3596).
-      - POST /api/chat/conversations {title, members}. Up to 32 members; no prior contact needed;
-        unknown names are skipped.
+      - POST /api/chat/conversations {title, members}. Up to 32 members. Each person must already
+        have an accepted direct chat with the creator; otherwise the server refuses. Unknown names
+        are skipped.
       - Everyone except the creator starts as a pending invitee.
   - id: chat.group.members-popover
     title: Members popover
@@ -2921,7 +2922,8 @@ items:
       - POST …/call {mode} returns {url, token, room, mode, call_id}. The call screen shows
         "Calling…" with ringback (chat-calls.js:3080, 3104).
       - Camera and mic open before the request and are reused, so your self-view shows while it
-        rings (chat-calls.js:2129, 2841, 2925).
+        rings (chat-calls.js). A video call still starts when the camera or microphone cannot
+        be opened, so the screen can be shared. The status says so.
       - Calling out declines a call that is ringing in (chat-calls.js:3084). Errors: 403, 409 "Call
         ended", 503 not configured.
       - On myaird.com the LiveKit URL is rewritten to the page's host (chat-calls.js:2669).
@@ -3066,8 +3068,8 @@ items:
     detail: |-
       - Unlocks audio, opens the preview, claims the call across tabs, POSTs {mode, invite:false,
         call_id}, joins, then sends call_accept (chat-calls.js:3476-3533).
-      - If camera or mic permission is blocked, it goes back to ringing with "X is calling · tap
-        Accept".
+      - A voice call with camera or mic permission blocked goes back to ringing with "X is calling ·
+        tap Accept". A video call still joins, so the screen can be shared.
   - id: chat.calls.decline
     title: Decline a call
     from: calls engine
@@ -3216,8 +3218,8 @@ items:
       frame, key, handler, constant or storage name
     note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
-      - VP8 simulcast at 1080p15 with system audio, tried again without audio if that fails
-        (chat-calls.js:3297).
+      - VP8 simulcast at 1080p15 with system audio, tried again without audio if that fails.
+        Sharing does not need a working camera or microphone.
       - It shows as a "Name · screen" tile and switches the grid to spotlight (chat-calls.js:2503,
         230).
   - id: chat.calls.raise-hand
@@ -3297,12 +3299,13 @@ items:
       frame, key, handler, constant or storage name
     note: Drawn by the kept call engine (chat-calls.js), unchanged; the golden wire test pins it.
     detail: |-
-      - Auto, Saver, Clear or Sharp, with a hint such as "720p · 24 fps · H264 · one layer · 1100
-        kbps" (chat-calls.js:1477-1565). Kept in localStorage aird.call.picture.
-      - Auto picks 270p on slow networks or data saver, 360p on phones, 720p on desktop. A change
-        republishes the camera (chat-calls.js:1744).
+      - Auto, Saver, Clear, Sharp or Sharper, with a hint such as "1080p · 30 fps · H264 · one layer · 2500
+        kbps" (chat-calls.js:1479-1565). Kept in localStorage aird.call.picture.
+      - Sharper is 1080p30 at 3 Mbps. Auto picks 270p on slow networks or data saver, 360p on phones,
+        1080p on desktop. A tight desktop link still captures 720p. A change republishes the camera
+        (chat-calls.js:1753).
       - Codecs H264 > VP8 > VP9 > AV1 with VP8 as fallback; dtx, adaptive stream and dynacast on
-        (chat-calls.js:1467, 1684, 1710, 2854).
+        (chat-calls.js:1469, 1693, 1718, 2872).
   - id: chat.calls.noise-filter
     title: Noise filter
     from: calls engine

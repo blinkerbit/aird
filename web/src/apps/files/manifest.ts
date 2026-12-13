@@ -6,7 +6,8 @@ const manifest: SectionManifest = {
   id: 'files',
   title: 'files.title',
   icon: 'folder',
-  plugin: null,
+  // Per-person switch on the admin Features page (plugins.files).
+  plugin: 'files',
   // First in the nav: Aird opens on Files (/ goes to /files/).
   nav: { order: 10, path: '/files/' },
   routes: [

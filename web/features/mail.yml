@@ -138,7 +138,8 @@ items:
     status: done
     test: "list/everything.test.ts › pages through every id the query finds, up to the cap; list/actions.test.ts › Shift+J and Shift+K › tick the row under the cursor and reach out from it"
     detail: |-
-      - Checkbox or picture; Ctrl and Shift ranges; Shift+J/K.
+      - A click or tap opens the message and does not tick it.
+      - The picture (or the checkbox) ticks; Ctrl and Shift ranges; Shift+J/K.
       - Select all, or "select all N in this folder" (up to 5,000, Stalwart's query cap). (B, S)
   - id: mail.1.bulk-bar
     title: Bulk bar

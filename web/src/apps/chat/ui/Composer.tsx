@@ -21,7 +21,7 @@ import { toast } from '@kit/toast';
 import { chatRefText, dragGesture, listRefText, t, useMe } from '@shell';
 import { readRaw } from '@lib/storage';
 import { chatApi } from '../data/api';
-import { collabSuggest, quickMeet, triggerFromToken, type CollabItem, type CollabKind, type CollabTrigger } from '../data/collab';
+import { collabSuggest, quickList, quickMeet, quickPoll, triggerFromToken, type CollabItem, type CollabKind, type CollabTrigger } from '../data/collab';
 import { bodyText, isFormatted } from '../data/format';
 import type { SharedPath } from '../data/share';
 import { me } from '../data/store';
@@ -42,6 +42,7 @@ import type { ChatEditor, ChatFormats, ChatMark, ChatTableAction } from './compo
 import { moveActive, SuggestList, type Suggestion, type SuggestOption } from './composer/suggest';
 import { joinWire } from './composer/wire';
 import { registerChatIcons } from './icons';
+import { askQuickPoll } from './composer/QuickPoll';
 import { completePath, EmojiPicker, FileBrowserDialog, GifPicker, looksLikePath, suggestPaths, VoiceRecorder, type PathHit } from './pickers';
 
 registerChatIcons();
@@ -416,7 +417,7 @@ function isSendKey(event: KeyboardEvent): boolean {
   return event.ctrlKey || event.metaKey || enterSends();
 }
 
-type Tool = 'files' | 'browse' | 'gif' | 'voice' | 'meet';
+type Tool = 'files' | 'browse' | 'gif' | 'voice' | 'meet' | 'list' | 'poll';
 
 function keepSelection(event: { preventDefault(): void }): void {
   event.preventDefault();
@@ -492,13 +493,23 @@ function FormatToggle() {
   return <IconButton icon="a-large-small" label={t('chat.composer.format')} size="sm" variant="ghost" pressed={open} aria-expanded={open} onMouseDown={keepSelection} onClick={() => (formatBarOpen.value = !open)} />;
 }
 
-function DesktopTools({ target, canMeet, gifOpen, onTool, onGif }: Readonly<{ target: ComposerTarget; canMeet: boolean; gifOpen: boolean; onTool: (what: Tool) => void; onGif: () => void }>) {
+function DesktopTools({
+  target,
+  canList,
+  canPoll,
+  canMeet,
+  gifOpen,
+  onTool,
+  onGif,
+}: Readonly<{ target: ComposerTarget; canList: boolean; canPoll: boolean; canMeet: boolean; gifOpen: boolean; onTool: (what: Tool) => void; onGif: () => void }>) {
   return (
     <div class="chat-composer-tools" role="toolbar" aria-label={t('chat.composer.tools')}>
       <FormatToggle />
       <IconButton icon="paperclip" label={t('chat.composer.upload')} size="sm" variant="ghost" onClick={() => onTool('files')} />
       {target.convId ? <IconButton icon="folder" label={t('chat.composer.browse')} size="sm" variant="ghost" onClick={() => onTool('browse')} /> : null}
       <IconButton icon="gif" label={t('chat.composer.gif')} size="sm" variant="ghost" pressed={gifOpen} onClick={onGif} />
+      {canList ? <IconButton icon="list-checks" label={t('chat.composer.quickList')} size="sm" variant="ghost" onClick={() => onTool('list')} /> : null}
+      {canPoll ? <IconButton icon="vote" label={t('chat.composer.quickPoll')} size="sm" variant="ghost" onClick={() => onTool('poll')} /> : null}
       {canMeet ? <IconButton icon="video" label={t('chat.composer.quickMeet')} size="sm" variant="ghost" onClick={() => onTool('meet')} /> : null}
     </div>
   );
@@ -516,11 +527,13 @@ function PickerPanel({ panel, onEmoji, onGif, onUpload, onClose }: Readonly<{ pa
   return null;
 }
 
-function toolEntries(target: ComposerTarget, open: (what: Tool) => void, canMeet: boolean): MenuEntry[] {
+function toolEntries(target: ComposerTarget, open: (what: Tool) => void, flags: { readonly list: boolean; readonly poll: boolean; readonly meet: boolean }): MenuEntry[] {
   const entries: MenuEntry[] = [{ id: 'files', label: t('chat.composer.upload'), icon: 'paperclip', run: () => open('files') }];
   if (target.convId) entries.push({ id: 'browse', label: t('chat.composer.browse'), icon: 'folder', run: () => open('browse') });
   entries.push({ id: 'gif', label: t('chat.composer.gif'), icon: 'gif', run: () => open('gif') }, { id: 'voice', label: t('chat.composer.voice'), icon: 'mic', run: () => open('voice') });
-  if (canMeet) entries.push({ id: 'meet', label: t('chat.composer.quickMeet'), icon: 'video', run: () => open('meet') });
+  if (flags.list) entries.push({ id: 'list', label: t('chat.composer.quickList'), icon: 'list-checks', run: () => open('list') });
+  if (flags.poll) entries.push({ id: 'poll', label: t('chat.composer.quickPoll'), icon: 'vote', run: () => open('poll') });
+  if (flags.meet) entries.push({ id: 'meet', label: t('chat.composer.quickMeet'), icon: 'video', run: () => open('meet') });
   return entries;
 }
 
@@ -596,6 +609,41 @@ function useChatEditor(host: { readonly current: HTMLDivElement | null }, plain:
   return { ready, lastWire };
 }
 
+/** Ask for a name, make the list and share it in this chat. */
+async function startList(convId: string): Promise<void> {
+  const title = await promptDialog({
+    title: t('chat.composer.quickList'),
+    label: t('chat.composer.listTitle'),
+    confirmLabel: t('chat.composer.create'),
+    validate: (value) => (value.trim() ? null : t('chat.composer.listNeed')),
+  });
+  if (title === null) return;
+  try {
+    await quickList(convId, title);
+    toast({ message: t('chat.composer.shared'), tone: 'success' });
+  } catch (error) {
+    toast({ message: errorText(error), tone: 'error' });
+  }
+}
+
+/** Ask for a question and choices, make the poll and share it in this chat. */
+async function startPoll(convId: string): Promise<void> {
+  const draft = await askQuickPoll();
+  if (!draft) return;
+  try {
+    await quickPoll(convId, draft.question, draft.options);
+    toast({ message: t('chat.composer.shared'), tone: 'success' });
+  } catch (error) {
+    toast({ message: errorText(error), tone: 'error' });
+  }
+}
+
+/** Which shared items this composer can start: only in a chat, and only those the person has. */
+function startable(convId: string | null, plugins: Readonly<Record<string, boolean | undefined>>): { readonly list: boolean; readonly poll: boolean; readonly meet: boolean } {
+  const on = (plugin: string): boolean => convId !== null && plugins[plugin] === true;
+  return { list: on('lists'), poll: on('polls'), meet: on('meet') };
+}
+
 export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   const state = composerFor(target.key);
   const host = useRef<HTMLDivElement>(null);
@@ -612,7 +660,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   const phone = useBreakpoint() === 'phone';
   const who = useMe();
   const plugins = who?.plugins ?? {};
-  const canMeet = target.convId !== null && plugins['meet'] === true;
+  const can = startable(target.convId, plugins);
   const text = state.text.value;
   const editing = state.editing.value;
   const hasContent = text.trim() !== '' || state.files.value.length > 0 || state.paths.value.length > 0;
@@ -791,6 +839,8 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     else if (what === 'browse') browsing.value = true;
     else if (what === 'gif') panel.value = 'gif';
     else if (what === 'voice') recording.value = true;
+    else if (what === 'list' && target.convId) void startList(target.convId);
+    else if (what === 'poll' && target.convId) void startPoll(target.convId);
     else void startMeet();
   };
 
@@ -868,11 +918,11 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
       <div class="chat-composer-row" ref={emojiAnchor}>
         {phone ? (
           <>
-            <MenuButton entries={toolEntries(target, open, canMeet)} label={t('chat.composer.attachMenu')} icon="plus" variant="ghost" size="sm" />
+            <MenuButton entries={toolEntries(target, open, can)} label={t('chat.composer.attachMenu')} icon="plus" variant="ghost" size="sm" />
             <FormatToggle />
           </>
         ) : (
-          <DesktopTools target={target} canMeet={canMeet} gifOpen={panel.value === 'gif'} onTool={open} onGif={() => (panel.value = panel.value === 'gif' ? null : 'gif')} />
+          <DesktopTools target={target} canList={can.list} canPoll={can.poll} canMeet={can.meet} gifOpen={panel.value === 'gif'} onTool={open} onGif={() => (panel.value = panel.value === 'gif' ? null : 'gif')} />
         )}
         <div class="chat-input" data-ready={ready ? '' : undefined}>
           <div ref={host} class="chat-input-host" hidden={!ready} />

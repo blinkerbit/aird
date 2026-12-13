@@ -36,6 +36,16 @@ from aird.next.mail.policy import GatewayRefusal
 logger = logging.getLogger(__name__)
 
 PLUGIN = "mail"
+
+
+def _creates_submission(body: dict[str, Any]) -> bool:
+    """The request sends (or schedules) mail, rather than reading or cancelling what is scheduled."""
+    return any(
+        name == "EmailSubmission/set" and bool(args.get("create") or args.get("#create"))
+        for name, args, _call in body.get("methodCalls", [])
+    )
+
+
 limiter = policy.RateLimiter(policy.OUR_LIMITS["requestsPerMinute"])
 _uploads_active: Counter[str] = Counter()
 DOWNLOAD_IDLE_S = 60.0
@@ -197,6 +207,12 @@ class JmapHandler(GatewayHandler):
                 )
             except ValueError as exc:
                 raise ApiError(400, "bad_request", f"not_jmap_request: {exc}") from None
+            # Reading what is scheduled, and cancelling it, stay allowed.
+            if _creates_submission(checked.body):
+                from aird.next.admin.features import allows
+
+                if not allows(self.db_conn, self.username, "mailSend"):
+                    raise GatewayRefusal("urn:aird:gateway:sendOff", 403, "sending mail is turned off for you")
             payload = json.dumps(checked.body, separators=(",", ":"), ensure_ascii=False).encode()
             if checked.blob_uploads:
                 await self._forward_buffered(cred, payload, checked)

@@ -1,8 +1,8 @@
-// Start a group: an optional name (up to 80 characters) and the people, as
-// removable chips. A group holds at most 32 people, so up to 31 besides me.
-// Everyone added gets a chat request; I can post at once.
+// Start a group: an optional name (up to 80 characters) and people I already
+// chat with, as removable chips. A group holds at most 32 people, so up to 31
+// besides me. Everyone added gets a chat request; I can post at once.
 import type { JSX } from 'preact';
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import type { SearchHit } from '@contracts/search';
 import { Button } from '@kit/button';
 import { Dialog } from '@kit/dialog';
@@ -11,7 +11,7 @@ import { Picker } from '@kit/picker';
 import { t } from '@lib/i18n';
 import { chatApi } from '../../data/api';
 import type { DialogBaseProps } from './base';
-import { errorText, peopleProvider, PersonHitView, rememberConversation, whoAmI } from './shared';
+import { contactsProvider, errorText, PersonHitView, rememberConversation, whoAmI } from './shared';
 
 /** The server's limit is 32 people, me included. */
 export const MAX_OTHERS = 31;
@@ -21,7 +21,12 @@ export default function NewGroupDialog({ open, onDone, onClosed }: Readonly<Dial
   const [title, setTitle] = useState('');
   const [people, setPeople] = useState<readonly SearchHit[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const providers = useMemo(() => [peopleProvider(() => new Set([whoAmI()]))], []);
+  const picked = useRef(people);
+  picked.current = people;
+  const providers = useMemo(
+    () => [contactsProvider(() => new Set([whoAmI(), ...picked.current.map((hit) => hit.ref.id)]))],
+    [],
+  );
 
   const choose = (next: readonly SearchHit[]): void => {
     if (next.length > MAX_OTHERS) {
@@ -85,13 +90,13 @@ export default function NewGroupDialog({ open, onDone, onClosed }: Readonly<Dial
         />
         <Picker
           label={t('chat.dialog.people')}
-          placeholder={t('chat.dialog.findPeoplePlaceholder')}
+          placeholder={t('chat.dialog.groupPeoplePlaceholder')}
           hint={t('chat.dialog.groupCount', { count: people.length, max: MAX_OTHERS })}
           providers={providers}
           value={people}
           onChange={choose}
           multiple
-          minChars={2}
+          minChars={0}
           limit={12}
           error={error}
           renderHit={(hit) => <PersonHitView hit={hit} />}

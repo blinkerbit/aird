@@ -136,7 +136,9 @@ describe('sending', () => {
     sendTyping(id);
     sendTyping(id);
     expect(socket.sent.filter((f) => f['type'] === 'chat_typing')).toHaveLength(1);
+    conversations.value = [conv(id, { unread: 4 })];
     sendRead(id, 'm5', true);
+    expect(conversations.value[0]?.unread).toBe(0);
     sendRead(id, 'm5', true);
     expect(socket.sent.filter((f) => f['type'] === 'chat_read')).toEqual([{ type: 'chat_read', conversation_id: id, message_id: 'm5', decrypted: true }]);
     socket.open = false;

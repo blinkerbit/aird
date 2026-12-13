@@ -759,9 +759,9 @@ def seed_chats(conn) -> None:
     group = next((c["id"] for c in chat_db.list_conversations(conn, "ana")
                   if c.get("kind") != "dm" and c.get("title") == "Q3 planning"), None)
     if group is None:
-        group = chat_db.create_group_conversation(conn, creator_username="ben", title="Q3 planning",
-                                                  member_usernames=["ana", "cleo"])
-    accept(group, ["ana", "cleo"])
+        group = chat_db.create_group_conversation(conn, creator_username="ana", title="Q3 planning",
+                                                  member_usernames=["ben", "cleo"])
+    accept(group, ["ben", "cleo"])
     new += say_all(group, [
         ("g1", "ben", "Welcome to the Q3 planning group."),
         ("g2", "cleo", "Calendar bits are on me."),

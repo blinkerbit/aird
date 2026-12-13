@@ -327,3 +327,20 @@ async def test_a_rejected_password_is_replaced_once_through_the_admin_api(gw, an
         assert data["type"] == "urn:aird:gateway:credentialRejected"
     assert made == ["g"]
     assert len(gw.fake.seen) == upstream_seen + 1
+
+
+async def test_sending_off_stops_sending_but_not_reading_or_cancelling(gw, ana):
+    using = [*MAIL, "urn:ietf:params:jmap:submission"]
+    gw.conn.execute("INSERT INTO user_features VALUES ('ana', 'mailSend', 0)")
+    gw.conn.commit()
+    create = jmap(["EmailSubmission/set", {"accountId": "g", "create": {"s": {"emailId": "e1", "identityId": "i1"}}}, "c"], using=using)
+    response, data = await gw.call("/api/mail/jmap", "POST", create)
+    assert response.code == 403 and data["type"] == "urn:aird:gateway:sendOff"
+    check("GatewayError", data)
+    assert api_posts(gw.fake) == []
+    for call in (
+        ["EmailSubmission/query", {"accountId": "g"}, "c"],
+        ["EmailSubmission/set", {"accountId": "g", "update": {"s1": {"undoStatus": "canceled"}}}, "c"],
+    ):
+        response, data = await gw.call("/api/mail/jmap", "POST", jmap(call, using=using))
+        assert response.code == 200, data

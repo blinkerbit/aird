@@ -235,7 +235,25 @@ def plugin_on(plugin_id: str, username: str, conn: sqlite3.Connection | None) ->
 
 def may_use(section: Section, username: str, conn: sqlite3.Connection | None) -> bool:
     """Whether *username* may use *section*: its plugin (if it has one) is on for them."""
+    from aird.next.admin.features import FILES, allows
+
+    if section.plugin == FILES:
+        # Files is no plugin (the catalog has none): only the person's own switch counts.
+        return allows(conn, username, FILES)
     return not section.plugin or plugin_on(section.plugin, username, conn)
+
+
+def home_path(username: str, conn: sqlite3.Connection | None) -> str:
+    """Where ``/`` goes: Files, or the first section still on when Files is off for the person."""
+    from aird.next.admin.features import FILES, allows
+
+    if allows(conn, username, FILES):
+        return "/files/"
+    build = current_build()
+    for section_id in ("mail", "chat", "calendar"):
+        if build and any(s.id == section_id and may_use(s, username, conn) for s in build.sections):
+            return f"/{section_id}"
+    return "/profile"
 
 
 #: The service worker (aird/static/js/sw.js) loads the pages it handles with

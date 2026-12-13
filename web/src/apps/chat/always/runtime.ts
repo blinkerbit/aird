@@ -13,7 +13,7 @@ import { loadOneDriveKeyBackup } from '@lib/legacy/chat/key-backup';
 import { chatSocket, type ChatFrame } from '@lib/legacy/chat/socket';
 import { chatApi } from '../data/api';
 import { setDecryptUser } from '../data/decrypt';
-import { activeId, conversation, conversationName, dockId, setMe } from '../data/store';
+import { activeId, applyServerUnread, conversation, conversationName, conversations, dockId, listStatus, setMe } from '../data/store';
 import { bootSecureIfRooms } from '../ui/secure-state';
 import { mountCallChat, releaseCallChat } from './call-chat';
 
@@ -134,7 +134,10 @@ function applyUnread(total: number): void {
 export async function refreshUnread(): Promise<void> {
   try {
     const data = await chatApi.unread();
-    applyUnread(data.total || 0);
+    // Once the list is on screen, each row's own count is the badge. The
+    // notify total includes a chat the person is reading, so it is not used.
+    if (listStatus.peek() === 'ready') applyUnread(applyServerUnread(data.conversations));
+    else applyUnread(data.total || 0);
   } catch {
     // Signed out or offline: keep the last count.
   }
@@ -160,7 +163,8 @@ function showToast(sender: string, preview: string, open: () => void): void {
 
 function onNotify(frame: ChatFrame): void {
   const total = frame['unread_total'];
-  if (typeof total === 'number') applyUnread(total);
+  if (listStatus.peek() === 'ready') refreshUnreadSoon(0);
+  else if (typeof total === 'number') applyUnread(total);
   else refreshUnreadSoon(0);
   if (!pageLive()) return;
   markShown(frame);
@@ -450,7 +454,14 @@ export function startAlways(user: string, options: AlwaysOptions = {}): () => vo
   g.__AIRD_SHOW_CALL_POPUP__ = () => undefined;
   g.__AIRD_HIDE_CALL_POPUP__ = () => worker()?.postMessage({ type: 'aird-call-clear' });
   hookAndroid();
-  const stops: (() => void)[] = [chatSocket().subscribe(onFrame)];
+  const stops: (() => void)[] = [
+    chatSocket().subscribe(onFrame),
+    // The nav badge follows the rows, so a server total cannot leave a different number up.
+    conversations.subscribe(() => {
+      if (listStatus.peek() !== 'ready') return;
+      applyUnread(conversations.peek().reduce((sum, c) => sum + c.unread, 0));
+    }),
+  ];
   const onFocus = (): void => {
     keepViewingFresh();
     onRefocus();

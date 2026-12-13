@@ -16,6 +16,7 @@ import { AuditPage } from './pages/audit';
 import { InvitesPage } from './pages/invites';
 import { LdapPage } from './pages/ldap';
 import { MailboxesPage } from './pages/mailboxes';
+import { FeaturesPage } from './pages/features';
 import { OverviewPage } from './pages/overview';
 import { PathsPage } from './pages/paths';
 import { PluginsPage } from './pages/plugins';
@@ -45,6 +46,7 @@ interface PageDef {
 export const ADMIN_PAGES: readonly PageDef[] = [
   { id: 'overview', icon: 'layout-dashboard', Page: OverviewPage },
   { id: 'users', icon: 'users', Page: UsersPage },
+  { id: 'features', icon: 'user-cog', Page: FeaturesPage },
   { id: 'invites', icon: 'mail-plus', Page: InvitesPage },
   { id: 'mailboxes', icon: 'inbox', Page: MailboxesPage },
   { id: 'plugins', icon: 'puzzle', Page: PluginsPage },

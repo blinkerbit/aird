@@ -7,12 +7,15 @@ import {
   applyFrame,
   catchUp,
   collabTick,
+  applyServerUnread,
   conversationName,
   conversations,
+  loadList,
   loadOlder,
   MAX_MESSAGES,
   me,
   mergeMessages,
+  noteRead,
   openThread,
   presence,
   refreshLatest,
@@ -151,15 +154,26 @@ describe('chat store', () => {
     expect(typingNames(thread(id))).toEqual([]);
     applyFrame({ type: 'chat_message', conversation_id: id, message: msg('m3', id, 'ana') });
     expect(conversations.value[0]?.unread).toBe(1);
+    applyFrame({ type: 'chat_message', conversation_id: id, message: msg('m2', id, 'ben', { body: 'hi' }) });
+    expect(conversations.value[0]?.unread).toBe(1);
   });
 
-  it("doesn't count what I'm looking at as unread", async () => {
+  it('keeps unseen counts when the list reloads, including a chat that is open', async () => {
+    const id = fresh();
+    activeId.value = id;
+    vi.mocked(chatApi.conversations).mockResolvedValue({ conversations: [conv(id, { unread: 8 }), conv('other', { unread: 2 })] });
+    await loadList();
+    expect(conversations.value.find((c) => c.id === id)?.unread).toBe(8);
+    expect(conversations.value.find((c) => c.id === 'other')?.unread).toBe(2);
+  });
+
+  it('counts a new message as unseen even while that chat is open', async () => {
     const id = fresh();
     conversations.value = [conv(id)];
     activeId.value = id;
     await ready(id);
-    applyFrame({ type: 'chat_message', conversation_id: id, message: msg('m2', id, 'ben') });
-    expect(conversations.value[0]?.unread).toBe(0);
+    applyFrame({ type: 'chat_message', conversation_id: id, message: msg('m-viewed', id, 'ben') });
+    expect(conversations.value[0]?.unread).toBe(1);
   });
 
   it('reloads the list once for a message in a conversation it has not seen', async () => {
@@ -188,6 +202,41 @@ describe('chat store', () => {
     expect(thread(id).pins.value).toEqual([]);
     applyFrame({ type: 'chat_message_deleted', conversation_id: id, message_id: 'm1' });
     expect(thread(id).messages.value.map((m) => m.id)).toEqual(['m2']);
+  });
+
+  it('shows the previous message in the list after the newest one is deleted', async () => {
+    vi.useFakeTimers();
+    const id = fresh();
+    conversations.value = [conv(id, { last_preview: 'y', last_type: 'text' })];
+    await ready(id, [
+      msg('m1', id, 'ben', { body: 'older', created_at: '2026-01-01T00:00:00Z' }),
+      msg('m2', id, 'ana', { body: 'y', created_at: '2026-01-01T00:01:00Z' }),
+    ]);
+    applyFrame({ type: 'chat_message_deleted', conversation_id: id, message_id: 'm2' });
+    expect(conversations.value.find((c) => c.id === id)?.last_preview).toBe('older');
+    applyFrame({ type: 'chat_message_deleted', conversation_id: id, message_id: 'm1' });
+    expect(conversations.value.find((c) => c.id === id)?.last_preview).toBe('');
+  });
+
+  it('ignores a server count from before it heard of a read, then trusts it again', async () => {
+    const id = fresh();
+    conversations.value = [conv(id, { unread: 1 })];
+    await ready(id, [msg('m1', id, 'ben', { created_at: '2026-01-01T00:00:00Z' })]);
+    noteRead(id, 'm1');
+    expect(applyServerUnread([{ id, count: 1 }])).toBe(0);
+    expect(conversations.value[0]?.unread).toBe(0);
+    applyFrame({ type: 'chat_message', conversation_id: id, message: msg('m2', id, 'ben', { created_at: '2026-02-01T00:00:00Z' }) });
+    expect(applyServerUnread([{ id, count: 1 }])).toBe(1);
+  });
+
+  it('adds the badge up from the rows, after an open chat marked its messages seen', () => {
+    const id = fresh();
+    conversations.value = [conv(id, { unread: 0 })];
+    const stop = conversations.subscribe((rows) => {
+      if (rows[0]?.unread) conversations.value = rows.map((row) => ({ ...row, unread: 0 }));
+    });
+    expect(applyServerUnread([{ id, count: 1 }])).toBe(0);
+    stop();
   });
 
   it('shows who is typing for four seconds, never me', async () => {

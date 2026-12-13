@@ -30,11 +30,18 @@ def connect_src() -> str:
             livekit += " https://integrations.livekit.io"
     except Exception:
         pass
+    gifs = ""
+    try:
+        from aird.plugins.chat.klipy import MEDIA_ORIGINS, api_key
+
+        if api_key():
+            # The page reads a GIF's frame times and stills. No other third party is added.
+            gifs = f" {MEDIA_ORIGINS}"
+    except Exception:
+        pass
     if wide:
         return f"'self' https: http://127.0.0.1:* http://localhost:*{livekit}"
-    if livekit:
-        return f"'self'{livekit}"
-    return "'self'"
+    return f"'self'{livekit}{gifs}"
 
 
 def script_src(nonce: str) -> str:
