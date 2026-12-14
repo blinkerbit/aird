@@ -69,7 +69,7 @@ Lint enforces most of these (`scripts/eslint-plugin-aird-web.mjs`, `eslint.confi
    sanitizer has its own DOMPurify instance, so sections never share hooks.
 4. **Look and feel.** Theme tokens only, no hex colours. Text colours come from
    `--fg-muted`, `--fg-accent`, `--fg-error`, … (`text-fg-*` classes), never from
-   opacity or a raw theme colour: they keep 4.5:1 contrast in all ten themes
+   opacity or a raw theme colour: they keep 4.5:1 contrast in every theme
    (`web/src/styles/tokens.css`; the gallery's axe test checks every theme).
    Kit date and time pickers, no native date inputs. Motion from `kit/motion`,
    honouring reduced motion.
