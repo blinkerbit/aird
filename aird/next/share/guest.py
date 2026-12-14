@@ -27,7 +27,7 @@ from urllib.parse import quote
 logger = logging.getLogger(__name__)
 
 ENTRY = "share"
-THEMES = frozenset({"light", "dark", "neon", "neonlight", "midnight", "nord", "dracula", "cyberpunk", "retro", "autumn", "rainbow"})
+THEMES = frozenset({"light", "dark", "neon", "neonlight", "midnight", "nord", "dracula", "cyberpunk", "retro", "autumn", "rainbow", "lumen", "superviolet", "supervioletlight"})
 #: Files listed for browsers without JavaScript.
 NOSCRIPT_FILES = 500
 NOSCRIPT = "This page needs JavaScript to list the files. Turn it on, or download them below."

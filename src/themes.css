@@ -48,29 +48,29 @@
   --noise: 0;
 }
 
-/* Neon — purple, cyan, and blue on a deep violet field. */
+/* Neon — the Aird logo: night indigo, with periwinkle, #6d70f2, and #585bea. */
 @plugin "daisyui/theme" {
   name: "neon";
   default: false;
   prefersdark: false;
   color-scheme: dark;
 
-  --color-base-100: oklch(16% 0.045 295);
-  --color-base-200: oklch(21% 0.055 292);
-  --color-base-300: oklch(28% 0.07 290);
-  --color-base-content: oklch(96% 0.02 285);
+  --color-base-100: oklch(18% 0.055 280);
+  --color-base-200: oklch(15% 0.05 278);
+  --color-base-300: oklch(26% 0.07 278);
+  --color-base-content: oklch(95% 0.025 285);
 
-  --color-primary: oklch(72% 0.27 305);
-  --color-primary-content: oklch(16% 0.05 305);
+  --color-primary: oklch(61% 0.19 278);
+  --color-primary-content: oklch(98% 0.012 280);
 
-  --color-secondary: oklch(82% 0.15 195);
-  --color-secondary-content: oklch(16% 0.04 195);
+  --color-secondary: oklch(73% 0.13 282);
+  --color-secondary-content: oklch(26% 0.086 281);
 
-  --color-accent: oklch(70% 0.19 255);
-  --color-accent-content: oklch(16% 0.04 255);
+  --color-accent: oklch(55% 0.21 276);
+  --color-accent-content: oklch(98% 0.012 280);
 
-  --color-neutral: oklch(24% 0.05 290);
-  --color-neutral-content: oklch(96% 0.02 285);
+  --color-neutral: oklch(24% 0.05 280);
+  --color-neutral-content: oklch(95% 0.025 285);
 
   --color-info: oklch(74% 0.16 250);
   --color-info-content: oklch(16% 0.04 250);
@@ -91,29 +91,29 @@
   --noise: 0;
 }
 
-/* Neon Light — same purple, cyan, and blue on a pale violet field. */
+/* Neon light — the same logo range on a periwinkle blush. */
 @plugin "daisyui/theme" {
   name: "neonlight";
   default: false;
   prefersdark: false;
   color-scheme: light;
 
-  --color-base-100: oklch(98% 0.012 300);
-  --color-base-200: oklch(95% 0.028 300);
-  --color-base-300: oklch(90% 0.045 298);
-  --color-base-content: oklch(28% 0.08 300);
+  --color-base-100: oklch(97.2% 0.012 285);
+  --color-base-200: oklch(94.5% 0.025 284);
+  --color-base-300: oklch(90% 0.045 283);
+  --color-base-content: oklch(26% 0.086 281);
 
-  --color-primary: oklch(52% 0.26 305);
-  --color-primary-content: oklch(98% 0.01 305);
+  --color-primary: oklch(55% 0.21 276);
+  --color-primary-content: oklch(98% 0.012 280);
 
-  --color-secondary: oklch(56% 0.14 195);
-  --color-secondary-content: oklch(98% 0.01 195);
+  --color-secondary: oklch(46% 0.2 275);
+  --color-secondary-content: oklch(98% 0.012 280);
 
-  --color-accent: oklch(50% 0.19 255);
-  --color-accent-content: oklch(98% 0.01 255);
+  --color-accent: oklch(61% 0.19 278);
+  --color-accent-content: oklch(98% 0.012 280);
 
-  --color-neutral: oklch(32% 0.06 300);
-  --color-neutral-content: oklch(98% 0.012 300);
+  --color-neutral: oklch(32% 0.06 281);
+  --color-neutral-content: oklch(97% 0.015 285);
 
   --color-info: oklch(55% 0.16 250);
   --color-info-content: oklch(98% 0.01 250);
@@ -166,6 +166,135 @@
   --color-warning-content: oklch(22% 0.04 80);
   --color-error: oklch(70% 0.19 18);
   --color-error-content: oklch(98% 0.01 18);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Lumen — daylight. Lacquer, celadon, and gilt on warm pearl. Not a pale rainbow. */
+@plugin "daisyui/theme" {
+  name: "lumen";
+  default: false;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: oklch(98% 0.012 85);
+  --color-base-200: oklch(95% 0.022 78);
+  --color-base-300: oklch(91% 0.032 72);
+  --color-base-content: oklch(27% 0.04 45);
+
+  --color-primary: oklch(40% 0.13 32);
+  --color-primary-content: oklch(99% 0.006 85);
+
+  --color-secondary: oklch(40% 0.07 165);
+  --color-secondary-content: oklch(97% 0.01 155);
+
+  --color-accent: oklch(56% 0.12 78);
+  --color-accent-content: oklch(24% 0.04 70);
+
+  --color-neutral: oklch(32% 0.03 50);
+  --color-neutral-content: oklch(97% 0.012 85);
+
+  --color-info: oklch(42% 0.09 262);
+  --color-info-content: oklch(98% 0.01 262);
+  --color-success: oklch(42% 0.09 155);
+  --color-success-content: oklch(98% 0.01 155);
+  --color-warning: oklch(62% 0.13 75);
+  --color-warning-content: oklch(24% 0.04 75);
+  --color-error: oklch(50% 0.16 25);
+  --color-error-content: oklch(98% 0.01 25);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Super violet — royal violet, amethyst, orchid, and lilac blush. */
+@plugin "daisyui/theme" {
+  name: "superviolet";
+  default: false;
+  prefersdark: false;
+  color-scheme: dark;
+
+  --color-base-100: oklch(17% 0.055 302);
+  --color-base-200: oklch(14% 0.06 300);
+  --color-base-300: oklch(28% 0.07 305);
+  --color-base-content: oklch(94% 0.025 305);
+
+  --color-primary: oklch(64% 0.16 305);
+  --color-primary-content: oklch(16% 0.04 305);
+
+  --color-secondary: oklch(76% 0.08 300);
+  --color-secondary-content: oklch(18% 0.04 300);
+
+  --color-accent: oklch(86% 0.06 308);
+  --color-accent-content: oklch(22% 0.05 305);
+
+  --color-neutral: oklch(24% 0.05 302);
+  --color-neutral-content: oklch(94% 0.025 305);
+
+  --color-info: oklch(76% 0.12 220);
+  --color-info-content: oklch(16% 0.04 220);
+  --color-success: oklch(76% 0.14 155);
+  --color-success-content: oklch(16% 0.04 155);
+  --color-warning: oklch(82% 0.13 85);
+  --color-warning-content: oklch(22% 0.04 85);
+  --color-error: oklch(68% 0.2 15);
+  --color-error-content: oklch(98% 0.01 15);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Super violet light — lilac blush, orchid, amethyst, and royal violet ink. */
+@plugin "daisyui/theme" {
+  name: "supervioletlight";
+  default: false;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: oklch(97.5% 0.014 305);
+  --color-base-200: oklch(94.5% 0.031 305);
+  --color-base-300: oklch(89% 0.05 306);
+  --color-base-content: oklch(28% 0.07 300);
+
+  --color-primary: oklch(42% 0.16 305);
+  --color-primary-content: oklch(98% 0.01 305);
+
+  --color-secondary: oklch(50% 0.1 298);
+  --color-secondary-content: oklch(98% 0.01 300);
+
+  --color-accent: oklch(38% 0.12 302);
+  --color-accent-content: oklch(97% 0.015 305);
+
+  --color-neutral: oklch(32% 0.05 302);
+  --color-neutral-content: oklch(97% 0.015 305);
+
+  --color-info: oklch(42% 0.1 230);
+  --color-info-content: oklch(98% 0.01 230);
+  --color-success: oklch(40% 0.1 155);
+  --color-success-content: oklch(98% 0.01 155);
+  --color-warning: oklch(58% 0.12 85);
+  --color-warning-content: oklch(24% 0.04 85);
+  --color-error: oklch(48% 0.17 15);
+  --color-error-content: oklch(98% 0.01 15);
 
   --radius-selector: 1rem;
   --radius-field: 0.5rem;
@@ -241,103 +370,211 @@
     "IBM Plex Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
 }
 
-/* Rainbow surfaces. Tokens above stay flat so text and status stay readable;
-   the spectrum is painted only on chrome. */
+/* Painted themes. Flat tokens stay for text and status; --art-* is the picture. */
 [data-theme="rainbow"] {
-  --rainbow-rose: oklch(74% 0.16 350);
-  --rainbow-violet: oklch(72% 0.16 310);
-  --rainbow-azure: oklch(76% 0.12 230);
-  --rainbow-teal: oklch(78% 0.12 175);
-  --rainbow-gold: oklch(82% 0.12 85);
-  --rainbow-ink: oklch(18% 0.04 320);
-  --rainbow-silk: linear-gradient(
-    115deg,
-    var(--rainbow-rose) 0%,
-    var(--rainbow-violet) 36%,
-    var(--rainbow-azure) 68%,
-    var(--rainbow-teal) 100%
-  );
+  --art-a: oklch(68% 0.16 350);
+  --art-b: oklch(64% 0.15 310);
+  --art-c: oklch(70% 0.12 230);
+  --art-d: oklch(72% 0.11 175);
+  --art-e: oklch(76% 0.11 85);
+  --art-ink: oklch(14% 0.03 320);
+  --art-silk: linear-gradient(115deg, oklch(62% 0.16 350) 0%, oklch(58% 0.15 310) 34%, oklch(64% 0.12 230) 66%, oklch(66% 0.11 175) 100%);
+  --art-silk-hover: linear-gradient(115deg, oklch(68% 0.15 350) 0%, oklch(64% 0.14 310) 34%, oklch(70% 0.11 230) 66%, oklch(72% 0.1 175) 100%);
+  --art-silk-press: linear-gradient(115deg, oklch(52% 0.14 350) 0%, oklch(48% 0.13 310) 34%, oklch(54% 0.11 230) 66%, oklch(56% 0.1 175) 100%);
+  --art-wash-a: 32%;
+  --art-wash-b: 26%;
+  --art-wash-c: 20%;
+  --art-wash-d: 14%;
+  --art-pane-a: 12%;
+  --art-pane-b: 9%;
 }
 
-[data-theme="rainbow"] .shell {
+[data-theme="lumen"] {
+  --art-a: oklch(58% 0.14 32);
+  --art-b: oklch(48% 0.08 165);
+  --art-c: oklch(68% 0.12 82);
+  --art-d: oklch(48% 0.08 262);
+  --art-e: oklch(46% 0.12 45);
+  --art-ink: oklch(99% 0.006 85);
+  --art-silk: linear-gradient(118deg, oklch(32% 0.1 18) 0%, oklch(38% 0.13 36) 48%, oklch(34% 0.07 78) 100%);
+  --art-silk-hover: linear-gradient(118deg, oklch(36% 0.11 20) 0%, oklch(42% 0.13 38) 48%, oklch(38% 0.08 80) 100%);
+  --art-silk-press: linear-gradient(118deg, oklch(26% 0.08 18) 0%, oklch(32% 0.11 36) 48%, oklch(28% 0.06 78) 100%);
+  --art-wash-a: 26%;
+  --art-wash-b: 18%;
+  --art-wash-c: 14%;
+  --art-wash-d: 10%;
+  --art-pane-a: 10%;
+  --art-pane-b: 8%;
+}
+
+[data-theme="superviolet"] {
+  --art-a: oklch(86% 0.07 308);
+  --art-b: oklch(72% 0.12 305);
+  --art-c: oklch(56% 0.16 300);
+  --art-d: oklch(40% 0.13 296);
+  --art-e: oklch(32% 0.1 302);
+  --art-ink: oklch(16% 0.04 302);
+  --art-silk: linear-gradient(125deg, oklch(84% 0.07 308) 0%, oklch(64% 0.14 305) 46%, oklch(46% 0.14 298) 100%);
+  --art-silk-hover: linear-gradient(125deg, oklch(88% 0.06 308) 0%, oklch(70% 0.14 305) 46%, oklch(52% 0.14 298) 100%);
+  --art-silk-press: linear-gradient(125deg, oklch(74% 0.07 308) 0%, oklch(54% 0.13 305) 46%, oklch(38% 0.12 298) 100%);
+  --art-wash-a: 34%;
+  --art-wash-b: 24%;
+  --art-wash-c: 18%;
+  --art-wash-d: 14%;
+  --art-pane-a: 16%;
+  --art-pane-b: 12%;
+  --sv-mark: oklch(78% 0.11 305);
+  --sv-veil: oklch(84% 0.07 306);
+}
+
+[data-theme="supervioletlight"] {
+  --art-a: oklch(90% 0.045 308);
+  --art-b: oklch(78% 0.07 305);
+  --art-c: oklch(62% 0.11 300);
+  --art-d: oklch(46% 0.13 298);
+  --art-e: oklch(52% 0.15 305);
+  --art-ink: oklch(98% 0.01 305);
+  --art-silk: linear-gradient(125deg, oklch(78% 0.07 308) 0%, oklch(62% 0.12 302) 48%, oklch(46% 0.14 298) 100%);
+  --art-silk-hover: linear-gradient(125deg, oklch(82% 0.07 308) 0%, oklch(68% 0.12 302) 48%, oklch(52% 0.14 298) 100%);
+  --art-silk-press: linear-gradient(125deg, oklch(70% 0.06 308) 0%, oklch(54% 0.11 302) 48%, oklch(40% 0.12 298) 100%);
+  --art-wash-a: 42%;
+  --art-wash-b: 30%;
+  --art-wash-c: 22%;
+  --art-wash-d: 16%;
+  --art-pane-a: 18%;
+  --art-pane-b: 14%;
+  --sv-mark: oklch(44% 0.16 305);
+  --sv-veil: oklch(74% 0.08 305);
+}
+
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell {
   background-color: var(--color-base-200);
   background-image:
-    radial-gradient(ellipse 90% 58% at 0% -8%, color-mix(in oklab, var(--rainbow-rose) 40%, transparent), transparent 58%),
-    radial-gradient(ellipse 72% 52% at 100% -4%, color-mix(in oklab, var(--rainbow-azure) 36%, transparent), transparent 56%),
-    radial-gradient(ellipse 58% 42% at 82% 108%, color-mix(in oklab, var(--rainbow-teal) 28%, transparent), transparent 52%),
-    radial-gradient(ellipse 42% 36% at 8% 104%, color-mix(in oklab, var(--rainbow-gold) 18%, transparent), transparent 50%);
+    radial-gradient(ellipse 85% 55% at -5% -10%, color-mix(in oklab, var(--art-a) var(--art-wash-a), transparent), transparent 58%),
+    radial-gradient(ellipse 70% 50% at 108% -6%, color-mix(in oklab, var(--art-c) var(--art-wash-b), transparent), transparent 56%),
+    radial-gradient(ellipse 55% 42% at 88% 110%, color-mix(in oklab, var(--art-d) var(--art-wash-c), transparent), transparent 54%),
+    radial-gradient(ellipse 40% 36% at 4% 108%, color-mix(in oklab, var(--art-e) var(--art-wash-d), transparent), transparent 52%),
+    radial-gradient(ellipse 45% 32% at 50% 40%, color-mix(in oklab, var(--art-b) 18%, transparent), transparent 60%);
 }
 
-[data-theme="rainbow"] .shell-main {
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-main,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-panes-list,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-panes-detail,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-panel {
   background-color: var(--color-base-100);
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--rainbow-violet) 12%, transparent),
-    transparent 14rem
-  );
+  background-image:
+    radial-gradient(ellipse 80% 48% at 0% 0%, color-mix(in oklab, var(--art-a) var(--art-pane-a), transparent), transparent 58%),
+    radial-gradient(ellipse 65% 42% at 100% 0%, color-mix(in oklab, var(--art-c) var(--art-pane-b), transparent), transparent 54%),
+    radial-gradient(ellipse 55% 40% at 100% 100%, color-mix(in oklab, var(--art-d) var(--art-pane-b), transparent), transparent 56%),
+    radial-gradient(ellipse 40% 32% at 0% 100%, color-mix(in oklab, var(--art-e) var(--art-pane-a), transparent), transparent 52%);
 }
 
-[data-theme="rainbow"] .shell[data-layout="desktop"] .shell-rail::after,
-[data-theme="rainbow"] .shell[data-layout="tablet"] .shell-rail::after {
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell[data-layout="desktop"] .shell-rail::after,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell[data-layout="tablet"] .shell-rail::after {
   content: "";
   position: absolute;
   inset-block: 0.75rem;
   inset-inline-end: 0;
   width: 1px;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    transparent,
-    var(--rainbow-rose) 16%,
-    var(--rainbow-violet) 40%,
-    var(--rainbow-azure) 64%,
-    var(--rainbow-teal) 84%,
-    transparent
-  );
-  opacity: 0.75;
+  background: linear-gradient(180deg, transparent, var(--art-a) 14%, var(--art-b) 38%, var(--art-c) 62%, var(--art-d) 84%, transparent);
+  opacity: 0.85;
 }
 
-[data-theme="rainbow"] .shell-bottom {
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-bottom {
   border-top-color: transparent;
   background-color: var(--color-base-200);
-  background-image: linear-gradient(
-    90deg,
-    transparent,
-    var(--rainbow-rose),
-    var(--rainbow-violet),
-    var(--rainbow-azure),
-    var(--rainbow-teal),
-    transparent
-  );
+  background-image:
+    linear-gradient(90deg, transparent, var(--art-a), var(--art-b), var(--art-c), var(--art-d), transparent),
+    linear-gradient(var(--color-base-200), var(--color-base-200));
+  background-repeat: no-repeat;
+  background-size: 100% 1px, 100% 100%;
+  background-position: top, 0 0;
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .settings-head {
+  border-bottom-color: transparent;
+  background-color: transparent;
+  background-image: linear-gradient(90deg, var(--art-a), var(--art-b), var(--art-c), var(--art-d), transparent 72%);
   background-repeat: no-repeat;
   background-size: 100% 1px;
-  background-position: top;
+  background-position: bottom;
 }
 
-[data-theme="rainbow"] .shell-nav-item[aria-current="page"] .shell-nav-icon {
-  background-image: linear-gradient(
-    135deg,
-    color-mix(in oklab, var(--rainbow-rose) 58%, transparent),
-    color-mix(in oklab, var(--rainbow-violet) 42%, transparent) 48%,
-    color-mix(in oklab, var(--rainbow-azure) 52%, transparent)
-  );
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-item,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-label {
   color: var(--color-base-content);
 }
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-item[aria-current="page"] .shell-nav-icon {
+  background-color: color-mix(in oklab, var(--color-base-100) 72%, transparent);
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--art-a) 55%, var(--color-base-100)),
+    color-mix(in oklab, var(--art-c) 40%, var(--color-base-100))
+  );
+  color: var(--color-base-content);
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.35),
+    0 0 16px color-mix(in oklab, var(--art-a) 45%, transparent);
+  backdrop-filter: blur(10px);
+}
 
-[data-theme="rainbow"] .shell-account {
-  border: 1.5px solid transparent;
-  background-image: linear-gradient(var(--color-base-200), var(--color-base-200)), var(--rainbow-silk);
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-account,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .auth-card,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-dialog-box,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .settings-card {
+  border: 1px solid transparent;
+  background-color: var(--color-base-100);
+  background-image: linear-gradient(var(--color-base-100), var(--color-base-100)), var(--art-silk);
   background-origin: border-box;
   background-clip: padding-box, border-box;
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.28),
+    0 0 32px color-mix(in oklab, var(--art-b) 28%, transparent),
+    var(--elevation-3);
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-account {
+  border-width: 1.5px;
+  background-image: linear-gradient(var(--color-base-200), var(--color-base-200)), var(--art-silk);
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.4),
+    0 0 14px color-mix(in oklab, var(--art-a) 50%, transparent);
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .settings-card {
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.28),
+    0 0 20px color-mix(in oklab, var(--art-b) 18%, transparent),
+    var(--elevation-1);
 }
 
-[data-theme="rainbow"] .shell-skip {
-  background-image: var(--rainbow-silk);
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-popover:not(.kit-tooltip) {
   background-color: transparent;
-  color: var(--rainbow-ink);
+  background-image: linear-gradient(
+    155deg,
+    color-mix(in oklab, var(--art-a) 14%, var(--color-base-100)),
+    color-mix(in oklab, var(--art-c) 10%, var(--color-base-100)) 55%,
+    color-mix(in oklab, var(--art-d) 12%, var(--color-base-100))
+  );
 }
 
-[data-theme="rainbow"] .btn-primary:not(
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-skip,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-primary:not(
+    .btn-soft,
+    .btn-ghost,
+    .btn-link,
+    .btn-outline,
+    .btn-dash,
+    [data-phase="done"],
+    [data-phase="failed"]
+  ),
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .badge-primary:not(.badge-outline, .badge-soft, .badge-ghost) {
+  background-color: oklch(40% 0.08 280);
+  background-image: var(--art-silk);
+  border-color: color-mix(in oklab, white 28%, transparent);
+  color: var(--art-ink);
+  -webkit-text-fill-color: var(--art-ink);
+  text-shadow: none;
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-primary:not(
     .btn-soft,
     .btn-ghost,
     .btn-link,
@@ -346,16 +583,14 @@
     [data-phase="done"],
     [data-phase="failed"]
   ) {
-  background-image: var(--rainbow-silk);
-  background-color: transparent;
-  border-color: transparent;
-  color: var(--rainbow-ink);
   box-shadow:
-    inset 0 1px 0 oklch(100% 0 0 / 0.35),
-    0 10px 28px -10px color-mix(in oklab, var(--rainbow-violet) 70%, transparent);
+    inset 0 1px 0 oklch(100% 0 0 / 0.55),
+    inset 0 -1px 0 oklch(0% 0 0 / 0.28),
+    0 0 0 1px color-mix(in oklab, var(--art-c) 35%, transparent),
+    0 0 22px color-mix(in oklab, var(--art-b) 55%, transparent),
+    0 12px 28px -10px color-mix(in oklab, var(--art-a) 70%, transparent);
 }
-
-[data-theme="rainbow"] .btn-primary:not(
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-primary:not(
     .btn-soft,
     .btn-ghost,
     .btn-link,
@@ -364,16 +599,11 @@
     [data-phase="done"],
     [data-phase="failed"]
   ):hover {
-  background-image: linear-gradient(
-    115deg,
-    color-mix(in oklab, var(--rainbow-rose) 86%, oklch(98% 0.01 320)),
-    color-mix(in oklab, var(--rainbow-violet) 86%, oklch(98% 0.01 300)) 36%,
-    color-mix(in oklab, var(--rainbow-azure) 86%, oklch(98% 0.01 230)) 68%,
-    color-mix(in oklab, var(--rainbow-teal) 86%, oklch(98% 0.01 175))
-  );
+  background-image: var(--art-silk-hover);
+  color: var(--art-ink);
+  -webkit-text-fill-color: var(--art-ink);
 }
-
-[data-theme="rainbow"] .btn-primary:not(
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-primary:not(
     .btn-soft,
     .btn-ghost,
     .btn-link,
@@ -382,89 +612,518 @@
     [data-phase="done"],
     [data-phase="failed"]
   ):active {
-  background-image: linear-gradient(
-    115deg,
-    color-mix(in oklab, var(--rainbow-rose) 88%, oklch(30% 0.04 320)),
-    color-mix(in oklab, var(--rainbow-violet) 88%, oklch(30% 0.04 300)) 36%,
-    color-mix(in oklab, var(--rainbow-azure) 88%, oklch(30% 0.04 230)) 68%,
-    color-mix(in oklab, var(--rainbow-teal) 88%, oklch(30% 0.04 175))
-  );
+  background-image: var(--art-silk-press);
+  color: var(--art-ink);
+  -webkit-text-fill-color: var(--art-ink);
 }
 
-[data-theme="rainbow"] .btn-soft.btn-primary:not([data-phase="done"], [data-phase="failed"]) {
-  background-image: linear-gradient(
-    115deg,
-    color-mix(in oklab, var(--rainbow-rose) 24%, var(--color-base-100)),
-    color-mix(in oklab, var(--rainbow-violet) 16%, var(--color-base-100)) 50%,
-    color-mix(in oklab, var(--rainbow-azure) 20%, var(--color-base-100))
-  );
-  border-color: color-mix(in oklab, var(--rainbow-violet) 32%, transparent);
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-soft:not([data-phase="done"], [data-phase="failed"]),
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-btn-secondary {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  text-shadow: none;
+  background-color: color-mix(in oklab, var(--color-base-100) 78%, transparent);
+  background-image: linear-gradient(180deg, oklch(100% 0 0 / 0.22), transparent 46%);
+  border-color: color-mix(in oklab, var(--color-base-content) 34%, transparent);
+  backdrop-filter: blur(16px) saturate(1.45);
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.45),
+    0 0 0 1px color-mix(in oklab, var(--art-c) 28%, transparent),
+    0 10px 24px -14px color-mix(in oklab, var(--art-a) 60%, transparent);
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-soft:not([data-phase="done"], [data-phase="failed"]):hover,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-btn-secondary:hover {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  background-color: color-mix(in oklab, var(--color-base-100) 88%, transparent);
+  border-color: color-mix(in oklab, var(--art-a) 55%, transparent);
 }
 
-[data-theme="rainbow"] .btn-soft.btn-primary:not([data-phase="done"], [data-phase="failed"]):hover {
-  background-image: linear-gradient(
-    115deg,
-    color-mix(in oklab, var(--rainbow-rose) 34%, var(--color-base-100)),
-    color-mix(in oklab, var(--rainbow-azure) 28%, var(--color-base-100))
-  );
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-ghost {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  text-shadow: none;
+  background-color: transparent;
+  background-image: none;
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-ghost:hover,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-ghost[aria-pressed="true"],
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-ghost[aria-expanded="true"] {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  background-color: color-mix(in oklab, var(--color-base-100) 62%, transparent);
+  background-image: linear-gradient(180deg, oklch(100% 0 0 / 0.18), transparent 55%);
+  border-color: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.35);
 }
 
-[data-theme="rainbow"] .badge-primary:not(.badge-outline, .badge-soft, .badge-ghost) {
-  background-image: var(--rainbow-silk);
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) :is(.btn-outline, .btn-dash):not([data-phase="done"], [data-phase="failed"]) {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  text-shadow: none;
+  background-color: color-mix(in oklab, var(--color-base-100) 55%, transparent);
+  background-image:
+    linear-gradient(color-mix(in oklab, var(--color-base-100) 70%, transparent), color-mix(in oklab, var(--color-base-100) 70%, transparent)),
+    var(--art-silk);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
   border-color: transparent;
-  color: var(--rainbow-ink);
+  backdrop-filter: blur(12px) saturate(1.4);
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) :is(.btn-outline, .btn-dash):not([data-phase="done"], [data-phase="failed"]):hover {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
 }
 
-[data-theme="rainbow"] .toggle-primary:is(:checked, [aria-checked="true"])::before {
-  background-image: linear-gradient(135deg, var(--rainbow-rose), var(--rainbow-azure));
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-link {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  text-shadow: none;
+  text-decoration-color: var(--art-a);
+  text-underline-offset: 0.18em;
+  background: none;
+}
+
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn:is(:disabled, [disabled], [aria-disabled="true"]) {
+  color: color-mix(in oklab, var(--color-base-content) 62%, transparent);
+  -webkit-text-fill-color: currentColor;
+  text-shadow: none;
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-primary:is(:disabled, [disabled], [aria-disabled="true"]) {
+  background-image: none;
+  background-color: color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100));
+  border-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+  box-shadow: none;
+}
+
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .toggle-primary:is(:checked, [aria-checked="true"])::before {
+  background-image: linear-gradient(135deg, var(--art-a), var(--art-c));
   background-color: transparent;
 }
 
-[data-theme="rainbow"] .kit-tabs-line .kit-tab[data-selected] {
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-tabs-line .kit-tab[data-selected] {
   box-shadow: none;
-  background-image: var(--rainbow-silk);
+  background-image: var(--art-silk);
   background-repeat: no-repeat;
   background-size: 100% 2px;
   background-position: bottom;
   color: var(--color-base-content);
 }
-
-[data-theme="rainbow"] .kit-tabs-pill .kit-tab[data-selected] {
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-tabs-pill .kit-tab[data-selected] {
   background-image: linear-gradient(
     115deg,
-    color-mix(in oklab, var(--rainbow-rose) 32%, var(--color-base-100)),
-    color-mix(in oklab, var(--rainbow-azure) 26%, var(--color-base-100))
+    color-mix(in oklab, var(--art-a) 34%, var(--color-base-100)),
+    color-mix(in oklab, var(--art-c) 26%, var(--color-base-100))
   );
   color: var(--color-base-content);
 }
 
-[data-theme="rainbow"] .auth-page {
-  background-color: var(--color-base-200);
-  background-image:
-    radial-gradient(ellipse 70% 50% at 8% -10%, color-mix(in oklab, var(--rainbow-rose) 42%, transparent), transparent 60%),
-    radial-gradient(ellipse 60% 48% at 108% 0%, color-mix(in oklab, var(--rainbow-azure) 36%, transparent), transparent 58%),
-    radial-gradient(ellipse 50% 40% at 90% 110%, color-mix(in oklab, var(--rainbow-teal) 28%, transparent), transparent 55%),
-    radial-gradient(ellipse 36% 32% at 0% 100%, color-mix(in oklab, var(--rainbow-gold) 18%, transparent), transparent 50%);
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-menu-item:hover,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-menu-item:focus-visible,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .kit-menu-item[data-open] {
+  background-image: linear-gradient(
+    105deg,
+    color-mix(in oklab, var(--art-a) 26%, transparent),
+    color-mix(in oklab, var(--art-c) 16%, transparent)
+  );
+  background-color: transparent;
 }
 
-[data-theme="rainbow"] .auth-card {
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) :is(.input, .textarea):focus-visible {
   border-color: transparent;
-  background-image: linear-gradient(var(--color-base-100), var(--color-base-100)), var(--rainbow-silk);
+  outline: none;
+  background-image: linear-gradient(var(--color-base-100), var(--color-base-100)), var(--art-silk);
   background-origin: border-box;
   background-clip: padding-box, border-box;
 }
 
-.profile-theme-preview[data-theme="rainbow"] {
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) :is(.shell-page-head h1, .settings-title, .settings-group-title) {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  background-image: linear-gradient(90deg, var(--art-a), var(--art-c), var(--art-d), transparent 78%);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: bottom;
+  text-shadow: 0 0 18px color-mix(in oklab, var(--art-a) 45%, transparent);
+}
+
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .auth-page {
   background-color: var(--color-base-200);
   background-image:
-    radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--rainbow-rose) 48%, transparent), transparent 62%),
-    radial-gradient(100% 90% at 100% 100%, color-mix(in oklab, var(--rainbow-azure) 42%, transparent), transparent 58%);
+    radial-gradient(ellipse 72% 52% at 6% -12%, color-mix(in oklab, var(--art-a) var(--art-wash-a), transparent), transparent 60%),
+    radial-gradient(ellipse 62% 48% at 110% 0%, color-mix(in oklab, var(--art-c) var(--art-wash-b), transparent), transparent 58%),
+    radial-gradient(ellipse 52% 42% at 92% 112%, color-mix(in oklab, var(--art-d) var(--art-wash-c), transparent), transparent 56%),
+    radial-gradient(ellipse 38% 34% at 0% 100%, color-mix(in oklab, var(--art-e) var(--art-wash-d), transparent), transparent 52%);
 }
 
-.profile-theme-preview[data-theme="rainbow"] .profile-theme-bar {
-  background-image: var(--rainbow-silk);
+.profile-theme-preview:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) {
+  background-color: var(--color-base-200);
+  background-image:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--art-a) 62%, transparent), transparent 62%),
+    radial-gradient(90% 80% at 100% 10%, color-mix(in oklab, var(--art-c) 48%, transparent), transparent 58%),
+    radial-gradient(80% 70% at 70% 110%, color-mix(in oklab, var(--art-d) 40%, transparent), transparent 55%);
+}
+.profile-theme-preview:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .profile-theme-bar {
+  background-image: var(--art-silk);
+}
+.profile-theme-preview:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .profile-theme-dot {
+  background-image: linear-gradient(135deg, var(--art-e), var(--art-d));
 }
 
-.profile-theme-preview[data-theme="rainbow"] .profile-theme-dot {
-  background-image: linear-gradient(135deg, var(--rainbow-gold), var(--rainbow-teal));
+/* Super violet smudges: irregular blooms, not a neat corner wash. Panes stay on the quieter shared wash so text holds. */
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell,
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .auth-page {
+  background-color: var(--color-base-200);
+  background-image:
+    radial-gradient(ellipse 46% 40% at -4% -6%, color-mix(in oklab, var(--art-a) 62%, transparent), transparent 64%),
+    radial-gradient(ellipse 28% 34% at 22% 48%, color-mix(in oklab, var(--art-b) 38%, transparent), transparent 68%),
+    radial-gradient(ellipse 34% 30% at 104% -4%, color-mix(in oklab, var(--art-c) 58%, transparent), transparent 62%),
+    radial-gradient(ellipse 16% 14% at 68% 36%, color-mix(in oklab, var(--art-e) 24%, transparent), transparent 72%),
+    radial-gradient(ellipse 42% 34% at 86% 108%, color-mix(in oklab, var(--art-d) 48%, transparent), transparent 64%),
+    radial-gradient(ellipse 24% 20% at 6% 102%, color-mix(in oklab, var(--art-c) 32%, transparent), transparent 70%);
+}
+
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-main {
+  background-color: var(--color-base-100);
+  background-image:
+    radial-gradient(ellipse 50% 36% at 0% 0%, color-mix(in oklab, var(--art-a) 26%, transparent), transparent 62%),
+    radial-gradient(ellipse 38% 30% at 100% 6%, color-mix(in oklab, var(--art-c) 22%, transparent), transparent 60%),
+    radial-gradient(ellipse 18% 16% at 64% 78%, color-mix(in oklab, var(--art-e) 12%, transparent), transparent 72%),
+    radial-gradient(ellipse 32% 26% at 8% 100%, color-mix(in oklab, var(--art-b) 18%, transparent), transparent 64%);
+}
+
+/* Super violet: the glyph is violet. The pill outline stays the quiet default. */
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-icon,
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-item:hover .shell-nav-icon,
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-item:focus-visible .shell-nav-icon,
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-item[aria-current="page"] .shell-nav-icon {
+  color: var(--sv-mark);
+  -webkit-text-fill-color: var(--sv-mark);
+  background-image: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  text-shadow: none;
+}
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-item:hover .shell-nav-icon {
+  background-color: color-mix(in oklab, var(--color-base-content) 9%, transparent);
+}
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-item[aria-current="page"] .shell-nav-icon {
+  background-color: color-mix(in oklab, var(--color-primary) 20%, transparent);
+}
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-nav-item[aria-current="page"] .shell-nav-label {
+  color: var(--color-base-content);
+  text-shadow: none;
+}
+
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-skip,
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-primary:not(
+    .btn-soft,
+    .btn-ghost,
+    .btn-link,
+    .btn-outline,
+    .btn-dash,
+    [data-phase="done"],
+    [data-phase="failed"]
+  ),
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .badge-primary:not(.badge-outline, .badge-soft, .badge-ghost) {
+  background-image: none;
+  background-color: color-mix(in oklab, var(--sv-veil) 22%, var(--color-base-100));
+  border-color: color-mix(in oklab, var(--sv-mark) 55%, transparent);
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  box-shadow: none;
+  text-shadow: none;
+}
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-primary:not(
+    .btn-soft,
+    .btn-ghost,
+    .btn-link,
+    .btn-outline,
+    .btn-dash,
+    [data-phase="done"],
+    [data-phase="failed"]
+  ):hover {
+  background-image: none;
+  background-color: color-mix(in oklab, var(--sv-veil) 32%, var(--color-base-100));
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  box-shadow: none;
+}
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) .btn-primary:not(
+    .btn-soft,
+    .btn-ghost,
+    .btn-link,
+    .btn-outline,
+    .btn-dash,
+    [data-phase="done"],
+    [data-phase="failed"]
+  ):active {
+  background-image: none;
+  background-color: color-mix(in oklab, var(--sv-veil) 42%, var(--color-base-100));
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  box-shadow: none;
+}
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) :is(.shell-account, .auth-card, .kit-dialog-box, .settings-card) {
+  box-shadow: var(--elevation-1);
+}
+:is([data-theme="superviolet"], [data-theme="supervioletlight"]) :is(.shell-page-head h1, .settings-title, .settings-group-title) {
+  text-shadow: none;
+}
+
+/* Neon and neon light: the logo stops. #d2d0fc, #9b9df8, #6d70f2, #585bea, #3f42c4. No glow. */
+:is([data-theme="neon"], :is([data-theme="neon"], [data-theme="neonlight"])) {
+  --nl-fold: oklch(87% 0.06 287);
+  --nl-mag: oklch(73% 0.13 282);
+  --nl-pink: oklch(57% 0.19 277);
+  --nl-vio: oklch(55% 0.21 276);
+  --nl-blu: oklch(61% 0.19 278);
+  --nl-cyn: oklch(46% 0.2 275);
+  --nl-on: oklch(98% 0.012 280);
+  --nl-fuse: linear-gradient(118deg, var(--nl-blu) 0%, var(--nl-vio) 46%, var(--nl-cyn) 100%);
+  --nl-fuse-hot: linear-gradient(118deg, oklch(57% 0.19 277) 0%, oklch(55% 0.21 276) 40%, oklch(50% 0.2 276) 72%, oklch(46% 0.2 275) 100%);
+}
+[data-theme="neon"] {
+  --nl-icon: oklch(73% 0.13 282);
+}
+[data-theme="neonlight"] {
+  --nl-icon: oklch(55% 0.21 276);
+}
+
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell,
+:is([data-theme="neon"], [data-theme="neonlight"]) .auth-page {
+  background-color: var(--color-base-200);
+  background-image:
+    radial-gradient(ellipse 16% 14% at 0% 0%, color-mix(in oklab, var(--nl-mag) 70%, transparent), transparent 68%),
+    radial-gradient(ellipse 12% 11% at 7% 3%, color-mix(in oklab, var(--nl-fold) 70%, transparent), transparent 66%),
+    radial-gradient(ellipse 11% 12% at 3% 8%, color-mix(in oklab, var(--nl-vio) 58%, transparent), transparent 68%),
+    radial-gradient(ellipse 15% 13% at 100% 100%, color-mix(in oklab, var(--nl-blu) 55%, transparent), transparent 66%),
+    radial-gradient(ellipse 11% 11% at 93% 96%, color-mix(in oklab, var(--nl-pink) 60%, transparent), transparent 68%);
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-main {
+  background-color: var(--color-base-100);
+  background-image: var(--nl-fuse);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: top;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell[data-layout="desktop"] .shell-rail::after,
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell[data-layout="tablet"] .shell-rail::after {
+  content: "";
+  position: absolute;
+  inset-block: 0.75rem;
+  inset-inline-end: 0;
+  width: 2px;
+  pointer-events: none;
+  background: var(--nl-fuse);
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-bottom {
+  border-top-color: transparent;
+  background-color: var(--color-base-200);
+  background-image: var(--nl-fuse), linear-gradient(var(--color-base-200), var(--color-base-200));
+  background-repeat: no-repeat;
+  background-size: 100% 2px, 100% 100%;
+  background-position: top, 0 0;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .settings-head {
+  border-bottom-color: transparent;
+  background-image: var(--nl-fuse);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: bottom;
+}
+
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-nav-icon,
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-nav-item:hover .shell-nav-icon,
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-nav-item:focus-visible .shell-nav-icon,
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-nav-item[aria-current="page"] .shell-nav-icon {
+  color: var(--nl-icon);
+  -webkit-text-fill-color: var(--nl-icon);
+  background-image: none;
+  box-shadow: none;
+  text-shadow: none;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-account .kit-icon,
+:is([data-theme="neon"], [data-theme="neonlight"]) .workspace-grip,
+:is([data-theme="neon"], [data-theme="neonlight"]) .kit-icon-btn:not(.text-fg-error, .btn-danger, [data-phase="failed"]),
+:is([data-theme="neon"], [data-theme="neonlight"]) .kit-icon-btn:not(.text-fg-error, .btn-danger, [data-phase="failed"]):hover,
+:is([data-theme="neon"], [data-theme="neonlight"]) .btn-ghost.btn-square:not(.btn-danger, .text-fg-error),
+:is([data-theme="neon"], [data-theme="neonlight"]) .btn-ghost.btn-square:not(.btn-danger, .text-fg-error):hover {
+  color: var(--nl-icon);
+  -webkit-text-fill-color: var(--nl-icon);
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-nav-item:hover .shell-nav-icon {
+  background-color: color-mix(in oklab, var(--color-base-content) 9%, transparent);
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-nav-item[aria-current="page"] .shell-nav-icon {
+  background-color: color-mix(in oklab, var(--color-primary) 20%, transparent);
+}
+
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-account,
+:is([data-theme="neon"], [data-theme="neonlight"]) .auth-card,
+:is([data-theme="neon"], [data-theme="neonlight"]) .kit-dialog-box,
+:is([data-theme="neon"], [data-theme="neonlight"]) .settings-card {
+  border: 1.5px solid transparent;
+  background-color: var(--color-base-100);
+  background-image: linear-gradient(var(--color-base-100), var(--color-base-100)), var(--nl-fuse);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: var(--elevation-1);
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .kit-popover:not(.kit-tooltip) {
+  background-color: var(--color-base-100);
+  background-image: linear-gradient(
+    150deg,
+    color-mix(in oklab, var(--nl-mag) 24%, var(--color-base-100)),
+    color-mix(in oklab, var(--nl-vio) 18%, var(--color-base-100)) 48%,
+    color-mix(in oklab, var(--nl-cyn) 22%, var(--color-base-100))
+  );
+  box-shadow: var(--elevation-2);
+}
+
+:is([data-theme="neon"], [data-theme="neonlight"]) .shell-skip,
+:is([data-theme="neon"], [data-theme="neonlight"]) .btn-primary:not(
+    .btn-soft,
+    .btn-ghost,
+    .btn-link,
+    .btn-outline,
+    .btn-dash,
+    [data-phase="done"],
+    [data-phase="failed"]
+  ),
+:is([data-theme="neon"], [data-theme="neonlight"]) .badge-primary:not(.badge-outline, .badge-soft, .badge-ghost) {
+  background-color: var(--nl-pink);
+  background-image:
+    radial-gradient(circle at 0% 45%, color-mix(in oklab, var(--nl-blu) 85%, transparent), transparent 58%),
+    radial-gradient(circle at 46% 0%, color-mix(in oklab, var(--nl-vio) 80%, transparent), transparent 60%),
+    radial-gradient(circle at 100% 85%, color-mix(in oklab, var(--nl-cyn) 82%, transparent), transparent 58%),
+    var(--nl-fuse);
+  border-color: color-mix(in oklab, var(--nl-cyn) 70%, transparent);
+  color: var(--nl-on);
+  -webkit-text-fill-color: var(--nl-on);
+  box-shadow: none;
+  text-shadow: none;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .btn-primary:not(
+    .btn-soft,
+    .btn-ghost,
+    .btn-link,
+    .btn-outline,
+    .btn-dash,
+    [data-phase="done"],
+    [data-phase="failed"]
+  ):hover {
+  background-image:
+    radial-gradient(circle at 0% 45%, color-mix(in oklab, var(--nl-blu) 85%, transparent), transparent 58%),
+    radial-gradient(circle at 46% 0%, color-mix(in oklab, var(--nl-vio) 80%, transparent), transparent 60%),
+    radial-gradient(circle at 100% 85%, color-mix(in oklab, var(--nl-cyn) 82%, transparent), transparent 58%),
+    var(--nl-fuse-hot);
+  color: var(--nl-on);
+  -webkit-text-fill-color: var(--nl-on);
+  box-shadow: none;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .btn-primary:not(
+    .btn-soft,
+    .btn-ghost,
+    .btn-link,
+    .btn-outline,
+    .btn-dash,
+    [data-phase="done"],
+    [data-phase="failed"]
+  ):active {
+  background-color: color-mix(in oklab, var(--nl-vio) 82%, var(--nl-cyn));
+  color: var(--nl-on);
+  -webkit-text-fill-color: var(--nl-on);
+  box-shadow: none;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .btn-primary:is(:disabled, [disabled], [aria-disabled="true"]) {
+  background-image: none;
+  background-color: var(--color-base-300);
+  border-color: transparent;
+  color: var(--fg-muted);
+  -webkit-text-fill-color: var(--fg-muted);
+  box-shadow: none;
+}
+
+:is([data-theme="neon"], [data-theme="neonlight"]) .btn-soft:not([data-phase="done"], [data-phase="failed"]),
+:is([data-theme="neon"], [data-theme="neonlight"]) .kit-btn-secondary {
+  background-image: linear-gradient(
+    118deg,
+    color-mix(in oklab, var(--nl-mag) 32%, var(--color-base-100)),
+    color-mix(in oklab, var(--nl-pink) 32%, var(--color-base-100)) 28%,
+    color-mix(in oklab, var(--nl-vio) 32%, var(--color-base-100)) 52%,
+    color-mix(in oklab, var(--nl-blu) 32%, var(--color-base-100)) 76%,
+    color-mix(in oklab, var(--nl-cyn) 32%, var(--color-base-100))
+  );
+  border-color: color-mix(in oklab, var(--nl-vio) 50%, transparent);
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  box-shadow: none;
+  text-shadow: none;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) :is(.btn-outline, .btn-dash):not([data-phase="done"], [data-phase="failed"]) {
+  border-color: transparent;
+  background-image: linear-gradient(var(--color-base-100), var(--color-base-100)), var(--nl-fuse);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  box-shadow: none;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .btn-link {
+  color: var(--color-primary);
+  -webkit-text-fill-color: var(--color-primary);
+  text-decoration-color: var(--nl-cyn);
+}
+
+:is([data-theme="neon"], [data-theme="neonlight"]) .toggle-primary:is(:checked, [aria-checked="true"])::before {
+  background-image: var(--nl-fuse);
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .kit-tabs-line .kit-tab[data-selected] {
+  background-image: var(--nl-fuse);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: bottom;
+  box-shadow: none;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) .kit-tabs-pill .kit-tab[data-selected] {
+  background-image: linear-gradient(
+    118deg,
+    color-mix(in oklab, var(--nl-mag) 36%, var(--color-base-100)),
+    color-mix(in oklab, var(--nl-cyn) 28%, var(--color-base-100))
+  );
+  color: var(--color-base-content);
+  box-shadow: none;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) :is(.input, .textarea):focus-visible {
+  border-color: transparent;
+  outline: none;
+  box-shadow: none;
+  background-image: linear-gradient(var(--color-base-100), var(--color-base-100)), var(--nl-fuse);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+}
+:is([data-theme="neon"], [data-theme="neonlight"]) :is(.shell-page-head h1, .settings-title, .settings-group-title) {
+  color: var(--color-base-content);
+  -webkit-text-fill-color: var(--color-base-content);
+  background-image: var(--nl-fuse);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: bottom;
+  text-shadow: none;
+}
+
+.profile-theme-preview:is([data-theme="neon"], [data-theme="neonlight"]) {
+  background-color: var(--color-base-200);
+  background-image:
+    radial-gradient(circle at 0% 0%, var(--nl-mag), transparent 58%),
+    radial-gradient(circle at 28% 18%, var(--nl-vio), transparent 52%),
+    radial-gradient(circle at 100% 100%, var(--nl-cyn), transparent 58%);
+}
+.profile-theme-preview:is([data-theme="neon"], [data-theme="neonlight"]) .profile-theme-bar {
+  background-image: var(--nl-fuse);
+}
+.profile-theme-preview:is([data-theme="neon"], [data-theme="neonlight"]) .profile-theme-dot {
+  background-color: var(--nl-pink);
 }

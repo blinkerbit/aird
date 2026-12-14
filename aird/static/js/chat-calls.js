@@ -47,11 +47,11 @@ function meName() {
 
 function ensureCallStyles() {
   const existing = document.getElementById('chatCallStyles');
-  if (existing?.dataset.version === '31') return;
+  if (existing?.dataset.version === '32') return;
   existing?.remove();
   const style = document.createElement('style');
   style.id = 'chatCallStyles';
-  style.dataset.version = '31';
+  style.dataset.version = '32';
   style.textContent = `
     .chat-call-btn.btn{min-height:2rem;height:2rem;width:2rem;padding:0}
     .chat-call-btn svg{width:16px;height:16px}
@@ -225,10 +225,12 @@ function ensureCallStyles() {
     .chat-call-reconnect{margin:0;padding:.4rem .7rem;background:#7f1d1d;color:#fff;font-size:.8rem;font-weight:700;text-align:center}
     .chat-call-remote-grid{position:absolute;inset:0;display:grid;gap:.4rem;padding:.4rem;min-width:0;min-height:0}
     .chat-call-remote-grid .chat-call-tile--remote{position:absolute;inset:.4rem;border-radius:.85rem}
-    .chat-call-remote-grid.is-multi{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));grid-auto-rows:minmax(0,1fr)}
-    .chat-call-remote-grid.is-multi .chat-call-tile--remote{position:relative;inset:auto;min-width:0;min-height:0;border-radius:.75rem}
-    .chat-call-remote-grid.is-screenshare.is-multi,.chat-call-remote-grid.is-pinned.is-multi{grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));grid-template-rows:minmax(0,1fr) 6.5rem;grid-auto-rows:6.5rem}
-    .chat-call-remote-grid.is-screenshare.is-multi .chat-call-tile--screen,.chat-call-remote-grid.is-pinned.is-multi .chat-call-tile.is-pinned{grid-column:1 / -1;grid-row:1;height:auto}
+    .chat-call-remote-grid.is-multi:not(.is-screenshare):not(.is-pinned):not(.is-speaker){display:flex;flex-wrap:wrap;align-content:center;justify-content:center;align-items:center;gap:.45rem;overflow:auto}
+    .chat-call-remote-grid.is-multi:not(.is-screenshare):not(.is-pinned):not(.is-speaker) .chat-call-tile--remote{position:relative;inset:auto;flex:0 0 auto;width:auto;max-width:calc(100% - .8rem);height:min(52vh,26rem);aspect-ratio:16/9;border-radius:.75rem}
+    .chat-call-remote-grid.is-multi.is-crowd:not(.is-screenshare):not(.is-pinned):not(.is-speaker) .chat-call-tile--remote{height:min(32vh,15rem)}
+    .chat-call-remote-grid.is-screenshare.is-multi,.chat-call-remote-grid.is-pinned.is-multi,.chat-call-remote-grid.is-speaker.is-multi{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));grid-template-rows:minmax(0,1fr) 6.5rem;grid-auto-rows:6.5rem}
+    .chat-call-remote-grid.is-screenshare.is-multi .chat-call-tile--screen,.chat-call-remote-grid.is-pinned.is-multi .chat-call-tile.is-pinned,.chat-call-remote-grid.is-speaker.is-multi .chat-call-tile.is-featured{grid-column:1 / -1;grid-row:1;height:auto;width:auto;aspect-ratio:auto}
+    .chat-call-remote-grid.is-screenshare.is-multi .chat-call-tile--remote:not(.chat-call-tile--screen),.chat-call-remote-grid.is-pinned.is-multi .chat-call-tile--remote:not(.is-pinned),.chat-call-remote-grid.is-speaker.is-multi .chat-call-tile--remote:not(.is-featured){width:auto;height:100%;justify-self:center;aspect-ratio:16/9}
     .chat-call-quality{width:.5rem;height:.5rem;border-radius:50%;background:rgba(255,255,255,.35);flex-shrink:0}
     .chat-call-tile[data-quality="excellent"] .chat-call-quality,.chat-call-tile[data-quality="good"] .chat-call-quality{background:#4ade80}
     .chat-call-tile[data-quality="poor"] .chat-call-quality{background:#fbbf24}
@@ -1436,6 +1438,12 @@ function clearLocalVideo() {
 
 let modeSwitching = false;
 let videoProfile = null;
+let fittedPicture = null;
+let sentTier = '';
+let encodingStamp = '';
+let mediaOpening = false;
+let tuneChain = Promise.resolve();
+const fitStamps = new Map();
 
 function videoLinkIsTight() {
   const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -1470,11 +1478,13 @@ function pictureChoice() {
 function preferredVideoCodec() {
   const caps = globalThis.RTCRtpSender?.getCapabilities?.('video')?.codecs || [];
   const has = (name) => caps.some((item) => String(item.mimeType || '').toLowerCase() === `video/${name}`);
+  // An empty list means the browser did not answer, not that H.264 is missing.
   // AV1/VP9 SVC can leave a black tile on the other browser when layers stall.
-  if (has('h264')) return 'h264';
+  if (!caps.length || has('h264')) return 'h264';
   if (has('vp8')) return 'vp8';
   if (has('vp9')) return 'vp9';
-  return 'av1';
+  if (has('av1')) return 'av1';
+  return 'h264';
 }
 
 const RUNGS = [
@@ -1501,10 +1511,10 @@ let fxGeneration = 0;
 let fxTimer = 0;
 
 function captureCeiling() {
-  const phone = globalThis.matchMedia('(max-width: 1023px)').matches;
-  if (phone) return { width: 960, height: 540 };
-  // A tight link keeps the old 720 capture so it does not open a 1080 camera.
+  // A tight link stays at 720 so it does not open a 1080 camera. A phone
+  // one-to-one is 720 as well: a 540 ask was a soft picture of a sharper sensor.
   if (videoLinkIsTight()) return { width: 1280, height: 720 };
+  if (globalThis.matchMedia('(max-width: 1023px)').matches) return { width: 1280, height: 720 };
   return { width: 1920, height: 1080 };
 }
 
@@ -1546,28 +1556,34 @@ function videoCallProfile() {
   }
   const ceiling = captureCeiling();
   const rung = RUNGS[startRungIndex()];
+  // A phone one-to-one is a dense 720p30. The 360p rung only budgets a tight link.
+  const dense = ceiling.height <= 720 && !videoLinkIsTight();
   return {
     width: ceiling.width,
     height: ceiling.height,
     maxBitrate: rung.bitrate,
-    maxFramerate: rung.fps,
+    maxFramerate: dense ? 30 : rung.fps,
     scale: Math.max(1, ceiling.height / rung.height),
-    degradation: rung.height <= 360 ? 'maintain-framerate' : 'balanced',
+    degradation: dense || rung.height > 360 ? 'balanced' : 'maintain-framerate',
     codec,
     showHeight: rung.height,
   };
 }
 
 function activeVideoProfile() {
-  videoProfile = videoCallProfile();
+  videoProfile = fittedPicture || videoCallProfile();
   return videoProfile;
 }
 
+function othersInCall() {
+  return room?.remoteParticipants?.size || 0;
+}
+
 function shownProfile() {
-  const profile = videoCallProfile();
-  if (pictureChoice() !== 'auto') return profile;
+  const base = fittedPicture || videoCallProfile();
+  if (fittedPicture || pictureChoice() !== 'auto') return roomEncoding(base, othersInCall()).profile;
   const rung = RUNGS[startRungIndex()];
-  return { ...profile, showHeight: rung.height, maxBitrate: rung.bitrate, maxFramerate: rung.fps };
+  return { ...base, showHeight: rung.height, maxBitrate: rung.bitrate, maxFramerate: rung.fps };
 }
 
 function pictureHint(profile) {
@@ -1693,10 +1709,171 @@ async function realignCameraOrientation(force = false) {
   }
 }
 
+const FIT_MIN_BPS = 180000;
+const FIT_MAX_BPS = 3500000;
+
+function positive(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function even(n) {
+  const v = Math.max(2, Math.round(Number(n) || 0));
+  return v - (v % 2);
+}
+
+function sourceMedia(track) {
+  const raw = track?._mediaStreamTrack;
+  if (raw && typeof raw.getSettings === 'function') return raw;
+  const media = track?.mediaStreamTrack;
+  if (media && typeof media.getSettings === 'function') return media;
+  if (track && typeof track.getSettings === 'function') return track;
+  return null;
+}
+
+// Landscape ceiling and the frame the camera is actually producing.
+// Profiles stay landscape; a portrait phone reports the axes swapped.
+export function sensorPicture(track) {
+  const media = sourceMedia(track);
+  if (!media || media.kind !== 'video') return null;
+  let settings = {};
+  let caps = {};
+  try { settings = media.getSettings() || {}; } catch { settings = {}; }
+  try { caps = typeof media.getCapabilities === 'function' ? (media.getCapabilities() || {}) : {}; } catch { caps = {}; }
+  const setW = positive(settings.width);
+  const setH = positive(settings.height);
+  const capW = positive(caps.width?.max);
+  const capH = positive(caps.height?.max);
+  let maxLong = 0;
+  let maxShort = 0;
+  if (capW && capH) {
+    maxLong = Math.max(capW, capH);
+    maxShort = Math.min(capW, capH);
+    if (capW === capH && setW && setH) maxShort = Math.min(maxShort, Math.min(setW, setH));
+  }
+  const gotLong = setW && setH ? Math.max(setW, setH) : 0;
+  const gotShort = setW && setH ? Math.min(setW, setH) : 0;
+  if (!maxLong && gotLong) {
+    maxLong = gotLong;
+    maxShort = gotShort;
+  }
+  if (!maxLong || !maxShort) return null;
+  return {
+    maxWidth: even(maxLong),
+    maxHeight: even(maxShort),
+    width: even(gotLong || maxLong),
+    height: even(gotShort || maxShort),
+    fps: positive(settings.frameRate),
+    capFps: positive(caps.frameRate?.max),
+    deviceId: String(settings.deviceId || ''),
+  };
+}
+
+// Never ask for pixels the sensor does not have. On Auto, spend the bits on
+// the real frame: 30fps at 720, 24fps at 1080, because 1080p30 thins the picture.
+export function fitSend(profile, sensor) {
+  if (!profile) return profile;
+  const manual = pictureChoice() !== 'auto';
+  const tight = videoLinkIsTight();
+  let width = profile.width;
+  let height = profile.height;
+  if (sensor?.maxWidth && sensor?.maxHeight && (width > sensor.maxWidth || height > sensor.maxHeight)) {
+    if (manual) {
+      const scale = Math.min(sensor.maxWidth / width, sensor.maxHeight / height);
+      width = even(width * scale);
+      height = even(height * scale);
+    } else {
+      width = even(sensor.maxWidth);
+      height = even(sensor.maxHeight);
+    }
+  } else {
+    width = even(width);
+    height = even(height);
+  }
+  let fps = profile.maxFramerate;
+  if (sensor?.capFps && fps > sensor.capFps) fps = Math.max(1, Math.floor(sensor.capFps));
+  if (!manual && !tight && height > 720 && fps > 24) fps = 24;
+  let scaleDown = 1;
+  if (tight && profile.showHeight && profile.showHeight < height) scaleDown = height / profile.showHeight;
+  let maxBitrate = profile.maxBitrate;
+  if (!manual && !tight) {
+    const bpp = height <= 720 ? 0.09 : 0.065;
+    maxBitrate = Math.round(width * height * fps * bpp);
+    maxBitrate = Math.max(FIT_MIN_BPS, Math.min(FIT_MAX_BPS, maxBitrate));
+  } else if (maxBitrate > FIT_MAX_BPS) {
+    maxBitrate = FIT_MAX_BPS;
+  }
+  if (width === profile.width && height === profile.height
+    && fps === profile.maxFramerate && maxBitrate === profile.maxBitrate
+    && scaleDown === (profile.scaleDown || 1)) {
+    return profile;
+  }
+  return {
+    ...profile,
+    width,
+    height,
+    maxBitrate,
+    maxFramerate: fps,
+    showHeight: scaleDown > 1 ? profile.showHeight : height,
+    scaleDown,
+    tight,
+    fitted: true,
+  };
+}
+
+// others is the number of remote people. One keeps the native frame. Two or
+// three cap a 1080 sensor at 720. Four or more send a sharp 720 layer plus
+// smaller VP8 layers, so the stage stays clear and the strip stays small.
+export function roomEncoding(profile, others) {
+  const n = Math.max(0, Number(others) || 0);
+  if (!profile) return { tier: 'pair', profile };
+  const down = profile.scaleDown > 1 ? profile.scaleDown : 1;
+  if (n >= 4) {
+    if (profile.tight) {
+      return {
+        tier: 'group',
+        profile: { ...profile, codec: 'vp8', scaleDown: down, showHeight: profile.showHeight || profile.height },
+      };
+    }
+    const fitDown = profile.height > 720 ? profile.height / 720 : 1;
+    return {
+      tier: 'group',
+      profile: {
+        ...profile,
+        codec: 'vp8',
+        maxBitrate: 1500000,
+        maxFramerate: Math.min(profile.maxFramerate || 24, 24),
+        scaleDown: fitDown,
+        showHeight: fitDown > 1 ? 720 : profile.height,
+      },
+    };
+  }
+  if (n >= 2 && profile.height > 720 && !profile.tight) {
+    return {
+      tier: 'few',
+      profile: {
+        ...profile,
+        maxBitrate: Math.min(profile.maxBitrate, 1500000),
+        maxFramerate: Math.min(profile.maxFramerate || 24, 24),
+        scaleDown: profile.height / 720,
+        showHeight: 720,
+      },
+    };
+  }
+  return { tier: 'pair', profile: { ...profile, scaleDown: down } };
+}
+
+function publishProfile(fitted) {
+  const next = roomEncoding(fitted || videoCallProfile(), othersInCall());
+  sentTier = next.tier;
+  return next.profile;
+}
+
 function videoPublishOptions(profile) {
   const encoding = {
     maxBitrate: profile.maxBitrate,
     maxFramerate: profile.maxFramerate,
+    ...(profile.scaleDown > 1 ? { scaleResolutionDownBy: profile.scaleDown } : {}),
   };
   const codec = profile.codec || 'vp8';
   const svc = codec === 'vp9' || codec === 'av1';
@@ -1714,33 +1891,173 @@ function videoPublishOptions(profile) {
 
 function markCameraMotion(live) {
   live?.localParticipant?.videoTrackPublications?.forEach((pub) => {
+    if (pub.source === 'screen_share') return;
     const track = pub.track?.mediaStreamTrack;
     if (track) track.contentHint = 'motion';
   });
 }
 
+function writePublishEncoding(track, profile) {
+  if (!track?.publishOptions) return;
+  track.publishOptions.videoEncoding = {
+    ...(track.publishOptions.videoEncoding || {}),
+    maxBitrate: profile.maxBitrate,
+    maxFramerate: profile.maxFramerate,
+    ...(profile.scaleDown > 1 ? { scaleResolutionDownBy: profile.scaleDown } : {}),
+  };
+  if (profile.codec) track.publishOptions.videoCodec = profile.codec;
+}
+
+function rememberFit(live, profile) {
+  videoProfile = profile;
+  const opts = live?.options;
+  if (opts?.videoCaptureDefaults && fittedPicture) {
+    const capture = videoCaptureOptions(fittedPicture);
+    opts.videoCaptureDefaults.resolution = capture.resolution;
+  }
+  if (opts?.publishDefaults) {
+    const publish = videoPublishOptions(profile);
+    opts.publishDefaults.videoEncoding = publish.videoEncoding;
+    opts.publishDefaults.videoCodec = publish.videoCodec;
+    opts.publishDefaults.simulcast = publish.simulcast;
+    opts.publishDefaults.degradationPreference = publish.degradationPreference;
+  }
+  paintPictureHint();
+}
+
+async function tuneSender(track, profile) {
+  const sender = track?.sender;
+  if (!sender?.getParameters || !sender.setParameters) return;
+  try {
+    const params = sender.getParameters();
+    const encodings = params.encodings;
+    if (!encodings?.length) return;
+    const down = profile.scaleDown > 1 ? profile.scaleDown : 1;
+    const top = encodings.length - 1;
+    encodings.forEach((enc, index) => {
+      if (profile.maxFramerate) enc.maxFramerate = profile.maxFramerate;
+      if (index !== top) return;
+      enc.scaleResolutionDownBy = down;
+      enc.maxBitrate = profile.maxBitrate;
+    });
+    await sender.setParameters(params);
+  } catch { /* sender not live yet */ }
+}
+
+async function applyEncoding(profile) {
+  if (!profile) return;
+  const stamp = `${profile.codec}:${profile.scaleDown || 1}:${profile.maxBitrate}:${profile.maxFramerate}`;
+  if (stamp === encodingStamp) return;
+  encodingStamp = stamp;
+  const tracks = [];
+  room?.localParticipant?.videoTrackPublications?.forEach((pub) => {
+    if (pub.source === 'screen_share' || !pub.track) return;
+    if (pub.kind === 'video' || pub.track.kind === 'video') tracks.push(pub.track);
+  });
+  for (const track of tracks) {
+    writePublishEncoding(track, profile);
+    await tuneSender(track, profile);
+  }
+  rememberFit(room, profile);
+}
+
+async function applySensorFit(track, profile) {
+  let sensor = null;
+  try { sensor = sensorPicture(track); } catch { sensor = null; }
+  const fitted = fitSend(profile, sensor);
+  if (!sensor || fitted === profile) {
+    if (fitted && fitted !== profile) fittedPicture = fitted;
+    return fittedPicture || profile;
+  }
+  const media = sourceMedia(track);
+  let settings = {};
+  try { settings = media?.getSettings?.() || {}; } catch { settings = {}; }
+  const gotW = positive(settings.width);
+  const gotH = positive(settings.height);
+  const gotLong = gotW && gotH ? Math.max(gotW, gotH) : 0;
+  const gotShort = gotW && gotH ? Math.min(gotW, gotH) : 0;
+  const sizeOff = gotLong > 0 && (Math.abs(gotLong - fitted.width) > 16 || Math.abs(gotShort - fitted.height) > 16);
+  const fpsOff = gotLong > 0 && positive(settings.frameRate) > fitted.maxFramerate + 1.5;
+  const deviceId = sensor.deviceId || 'camera';
+  const stamp = `${fitted.width}x${fitted.height}@${fitted.maxFramerate}`;
+  if ((sizeOff || fpsOff) && typeof track.restartTrack === 'function' && fitStamps.get(deviceId) !== stamp) {
+    fitStamps.set(deviceId, stamp);
+    const cameraId = document.getElementById('chatCallCamSelect')?.value || sensor.deviceId || undefined;
+    try {
+      await track.restartTrack(videoCaptureOptions(fitted, cameraId));
+    } catch {
+      return profile;
+    }
+  }
+  const landed = sourceMedia(track);
+  if (landed) landed.contentHint = 'motion';
+  fittedPicture = fitted;
+  videoProfile = fitted;
+  return fitted;
+}
+
+function cameraTracks(live) {
+  const tracks = [];
+  live?.localParticipant?.videoTrackPublications?.forEach((pub) => {
+    if (pub.source === 'screen_share' || !pub.track) return;
+    if (pub.kind === 'video' || pub.track.kind === 'video') tracks.push(pub.track);
+  });
+  return tracks;
+}
+
 async function publishCamera(live, profile) {
+  const ask = profile || videoCallProfile();
   const cameraId = document.getElementById('chatCallCamSelect')?.value || preferredDeviceId('videoinput');
-  const capture = videoCaptureOptions(profile, cameraId);
-  const publish = videoPublishOptions(profile);
-  const fallback = videoPublishOptions({ ...profile, codec: 'vp8' });
+  const capture = videoCaptureOptions(ask, cameraId);
+  const sending = publishProfile(fittedPicture || ask);
+  const publish = videoPublishOptions(sending);
+  const fallback = videoPublishOptions({ ...sending, codec: 'vp8' });
   try {
     await live.localParticipant.setCameraEnabled(true, capture, publish);
   } catch (err) {
-    if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') throw err;
+    if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') return false;
     try {
       await live.localParticipant.setCameraEnabled(true, capture, fallback);
-    } catch (err2) {
-      if (!cameraId) throw err2;
-      await live.localParticipant.setCameraEnabled(true, videoCaptureOptions(profile), fallback);
+    } catch {
+      if (!cameraId) return false;
+      try {
+        await live.localParticipant.setCameraEnabled(true, videoCaptureOptions(ask), fallback);
+      } catch {
+        return false;
+      }
     }
   }
   markCameraMotion(live);
   capturePortrait = captureIsPortrait();
-  live.localParticipant.videoTrackPublications.forEach((pub) => {
-    if (pub.source === 'screen_share') return;
-    if (pub.track) attachVideoTrack(pub.track, live.localParticipant);
-  });
+  let fitted = ask;
+  for (const track of cameraTracks(live)) {
+    try { fitted = await applySensorFit(track, ask); } catch { /* keep this frame */ }
+  }
+  try { await applyEncoding(publishProfile(fittedPicture || fitted)); } catch { /* publish options already set */ }
+  cameraTracks(live).forEach((track) => attachVideoTrack(track, live.localParticipant));
+  return true;
+}
+
+function scheduleRoomTune() {
+  tuneChain = tuneChain.catch(() => {}).then(() => tuneRoomVideo());
+}
+
+async function tuneRoomVideo() {
+  if (mediaOpening || !room?.localParticipant) return;
+  const fitted = fittedPicture || videoCallProfile();
+  const next = roomEncoding(fitted, othersInCall());
+  if (next.tier === sentTier) return;
+  const wasGroup = sentTier === 'group';
+  sentTier = next.tier;
+  encodingStamp = '';
+  if (wasGroup === (next.tier === 'group') || !room.localParticipant.isCameraEnabled) {
+    try { await applyEncoding(next.profile); } catch { /* keep the current picture */ }
+    return;
+  }
+  try {
+    await unpublishCamera(room);
+    await publishCamera(room, fitted);
+  } catch { /* the room stays up */ }
 }
 
 async function unpublishCamera(live) {
@@ -1756,6 +2073,9 @@ async function unpublishCamera(live) {
 async function applyPictureChoice(choice) {
   const next = choice === 'saver' || choice === 'clear' || choice === 'sharp' || choice === 'sharper' ? choice : 'auto';
   try { localStorage.setItem(PICTURE_KEY, next); } catch { /* ignore */ }
+  fittedPicture = null;
+  fitStamps.clear();
+  encodingStamp = '';
   const profile = activeVideoProfile();
   paintPictureHint();
   const live = room;
@@ -1779,13 +2099,10 @@ async function setCallMode(mode) {
   modeSwitching = true;
   try {
     if (next === 'video') {
-      try {
-        await publishCamera(live, activeVideoProfile());
+      const opened = await publishCamera(live, activeVideoProfile());
+      if (opened) {
         setMediaNote('');
         scheduleCallEffects();
-      } catch (err) {
-        if (!captureProblem(err)) throw err;
-        setMediaNote(shareAnywayNote(err));
       }
       if (audioRoute !== 'speaker') applyAudioRoute('speaker', { toast: true });
     } else {
@@ -1929,6 +2246,7 @@ function paintSpeaking() {
     tile?.classList.toggle('is-muted', participantMuted(participant));
   });
   paintHands();
+  featureSpeaker(document.getElementById('chatCallRemoteGrid'));
 }
 
 function paintLevel() {}
@@ -2131,17 +2449,6 @@ function deviceErrorText(err) {
   return String(err?.message || 'Camera unavailable');
 }
 
-function captureProblem(err) {
-  const name = String(err?.name || '');
-  if (
-    name === 'NotAllowedError' || name === 'PermissionDeniedError'
-    || name === 'NotFoundError' || name === 'DevicesNotFoundError'
-    || name === 'NotReadableError' || name === 'TrackStartError'
-    || name === 'OverconstrainedError' || name === 'AbortError' || name === 'SecurityError'
-  ) return true;
-  return /not allowed|permission|denied|not found|device|in use|could not start/i.test(String(err?.message || ''));
-}
-
 function shareAnywayNote(err) {
   const why = deviceErrorText(err);
   if (!why || why === 'Camera unavailable') return 'You can share your screen';
@@ -2226,6 +2533,10 @@ async function openPreview(mode) {
   }
   previewTracks = tracks;
   capturePortrait = captureIsPortrait();
+  const camera = tracks.find((track) => track.kind === 'video');
+  if (camera) {
+    try { await applySensorFit(camera, profile); } catch { /* keep the frame that opened */ }
+  }
   tracks.filter((track) => track.kind === 'video').forEach((track) => {
     attachVideoTrack(track, { isLocal: true });
   });
@@ -2287,14 +2598,20 @@ function paintFxHint(text) {
   if (hint) hint.textContent = text || '';
 }
 
+// The same mask hold for blur and a replacement image. A hard alpha jumps
+// every frame the segmenter is late, which reads as flicker on a still picture.
+const BACKGROUND_MASK = { temporalSmoothing: true, alphaRange: [0.2, 0.65] };
+
 function backgroundRequest(choice) {
-  if (choice === 'blur') return { mode: 'background-blur', blurRadius: 10 };
+  if (choice === 'blur') {
+    return { mode: 'background-blur', blurRadius: 40, ...BACKGROUND_MASK };
+  }
   if (choice === 'custom') {
-    return customBgUrl ? { mode: 'virtual-background', imagePath: customBgUrl } : null;
+    return customBgUrl ? { mode: 'virtual-background', imagePath: customBgUrl, ...BACKGROUND_MASK } : null;
   }
   const imagePath = BACKGROUND_IMAGES[choice];
   if (!imagePath) return null;
-  return { mode: 'virtual-background', imagePath };
+  return { mode: 'virtual-background', imagePath, ...BACKGROUND_MASK };
 }
 
 function localEffectTrack(kind) {
@@ -2501,8 +2818,26 @@ function readVideoFit() {
   return 'fit';
 }
 
+function shapeRemoteTile(node) {
+  const tile = node.closest?.('.chat-call-tile--remote');
+  if (!tile) return;
+  const grid = tile.parentElement;
+  const vw = node.videoWidth || 0;
+  const vh = node.videoHeight || 0;
+  const fullStage = !grid?.classList.contains('is-multi');
+  const featured = tile.classList.contains('chat-call-tile--screen')
+    || tile.classList.contains('is-pinned')
+    || tile.classList.contains('is-featured');
+  if (fullStage || featured || !vw || !vh) {
+    tile.style.removeProperty('aspect-ratio');
+    return;
+  }
+  tile.style.aspectRatio = `${vw} / ${vh}`;
+}
+
 function layoutFittedVideo(node) {
   if (!node || callMinimized) return;
+  shapeRemoteTile(node);
   const remote = node.closest('.chat-call-tile--remote');
   if (!remote || videoFit !== 'fit') {
     node.style.removeProperty('--call-vw');
@@ -2556,10 +2891,41 @@ function layoutStage() {
     tiles.map((tile) => tile.dataset.source || 'camera'),
     tiles.some((tile) => tile.classList.contains('is-pinned')),
   );
+  const cameras = tiles.filter((tile) => (tile.dataset.source || 'camera') !== 'screen_share');
   grid.classList.toggle('is-multi', flags.multi);
   grid.classList.toggle('is-screenshare', flags.screenshare);
   grid.classList.toggle('is-pinned', flags.pinned);
+  grid.classList.toggle('is-crowd', cameras.length >= 4);
+  featureSpeaker(grid);
   if (callMinimized) updateMinimizedState();
+}
+
+function featureSpeaker(grid) {
+  if (!grid) return;
+  const crowd = grid.classList.contains('is-crowd');
+  const held = grid.classList.contains('is-screenshare') || grid.classList.contains('is-pinned');
+  if (!crowd || held) {
+    grid.classList.remove('is-speaker');
+    grid.querySelectorAll('.is-featured').forEach((tile) => tile.classList.remove('is-featured'));
+    return;
+  }
+  const current = [...grid.querySelectorAll('.chat-call-tile--remote.is-featured')]
+    .find((tile) => tile.classList.contains('is-speaking'));
+  const speaking = grid.querySelector('.chat-call-tile--remote.is-speaking.has-video');
+  const first = grid.querySelector('.chat-call-tile--remote.has-video')
+    || grid.querySelector('.chat-call-tile--remote:not(.chat-call-tile--screen)');
+  const next = current || speaking || first;
+  grid.querySelectorAll('.is-featured').forEach((tile) => {
+    if (tile !== next) tile.classList.remove('is-featured');
+  });
+  if (!next) {
+    grid.classList.remove('is-speaker');
+    return;
+  }
+  const already = next.classList.contains('is-featured') && grid.classList.contains('is-speaker');
+  next.classList.add('is-featured');
+  grid.classList.add('is-speaker');
+  if (!already) grid.querySelectorAll('video').forEach(layoutFittedVideo);
 }
 
 function findStageTile(participant, source) {
@@ -2661,7 +3027,6 @@ function watchVideoFrames(node, track, participant) {
       void node.play?.().catch(() => {});
       const pubs = participant?.videoTrackPublications;
       const pub = pubs ? [...pubs.values()].find((item) => item.track === track || item.trackSid === track.sid) : null;
-      try { pub?.setVideoQuality?.(2); } catch { /* optional */ }
       try { if (pub && pub.isSubscribed === false) pub.setSubscribed(true); } catch { /* optional */ }
     }
     node._airdFrameTimer = setTimeout(tick, 1600);
@@ -2815,10 +3180,12 @@ function onParticipantConnected(participant) {
   bindRemoteVideo(room);
   paintSpeaking();
   paintQuality(participant, participant.connectionQuality);
+  scheduleRoomTune();
 }
 
 function onParticipantDisconnected(participant) {
   if (participant) removeParticipantTiles(participant);
+  scheduleRoomTune();
   if (waitingForAnswer || !room?.remoteParticipants) return;
   if (room.remoteParticipants.size === 0) scheduleRemoteDropCheck();
 }
@@ -2981,9 +3348,8 @@ async function joinSession(session, opts = {}) {
   }
   try {
     await publishLocalMedia(current, staged, profile);
-  } catch (err) {
+  } catch {
     stopHeldTracks(staged);
-    throw err;
   }
   if (room !== current) return;
   await finishJoinedRoom(current);
@@ -3003,35 +3369,39 @@ function dropJoin(current, tracks) {
 }
 
 async function publishLocalMedia(current, staged, profile) {
+  mediaOpening = true;
   const videoCall = activeMode === 'video';
-  if (staged.length) {
-    for (const track of staged) {
-      const opts = track.kind === 'video' ? videoPublishOptions(profile) : { dtx: true, red: false };
-      try {
-        await current.localParticipant.publishTrack(track, opts);
-      } catch (err) {
-        try { track.stop(); } catch { /* released */ }
-        if (!videoCall || !captureProblem(err)) throw err;
-        if (!localMediaNote) setMediaNote(shareAnywayNote(err));
+  try {
+    if (staged.length) {
+      let fitted = profile;
+      for (const track of staged) {
+        if (track.kind !== 'video') continue;
+        try { fitted = await applySensorFit(track, profile); } catch { /* keep the frame that opened */ }
       }
+      const sending = publishProfile(fittedPicture || fitted || profile);
+      for (const track of staged) {
+        const opts = track.kind === 'video' ? videoPublishOptions(sending) : { dtx: true, red: false };
+        try {
+          await current.localParticipant.publishTrack(track, opts);
+        } catch {
+          try { track.stop(); } catch { /* released */ }
+        }
+      }
+      staged.length = 0;
+      try { await applyEncoding(sending); } catch { /* publish options already set */ }
+      return;
     }
-    staged.length = 0;
-    return;
-  }
-  if (videoCall && previewAttempted) return;
-  try {
-    await current.localParticipant.setMicrophoneEnabled(true, undefined, { dtx: true, red: false });
-  } catch (err) {
-    if (!videoCall || !captureProblem(err)) throw err;
-    setMediaNote(shareAnywayNote(err));
-  }
-  if (!videoCall) return;
-  try {
-    await publishCamera(current, profile);
-    if (current.localParticipant.isCameraEnabled) setMediaNote('');
-  } catch (err) {
-    if (!captureProblem(err)) throw err;
-    setMediaNote(current.localParticipant.isMicrophoneEnabled ? 'Camera unavailable' : shareAnywayNote(err));
+    if (videoCall && previewAttempted) return;
+    try {
+      await current.localParticipant.setMicrophoneEnabled(true, undefined, { dtx: true, red: false });
+    } catch { /* no microphone; the room stays up */ }
+    if (!videoCall) return;
+    try {
+      await publishCamera(current, profile);
+    } catch { /* no camera; the room stays up */ }
+  } finally {
+    mediaOpening = false;
+    scheduleRoomTune();
   }
 }
 
@@ -3256,6 +3626,10 @@ async function endLocal(message, notify, rank = 1) {
   const current = room;
   room = null;
   videoProfile = null;
+  fittedPicture = null;
+  sentTier = '';
+  encodingStamp = '';
+  fitStamps.clear();
   raisedHands = new Set();
   fxGeneration += 1;
   clearTimeout(fxTimer);
@@ -3447,7 +3821,11 @@ async function toggleCamera() {
       clearLocalVideo();
       await live.localParticipant.setCameraEnabled(false);
     } else {
-      await publishCamera(live, activeVideoProfile());
+      const opened = await publishCamera(live, activeVideoProfile());
+      if (!opened) {
+        paintCameraButton(enabled);
+        return;
+      }
       scheduleCallEffects();
     }
   } catch (err) {

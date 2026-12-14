@@ -114,6 +114,24 @@
   --fg-share-warning: 95%;
   --fg-share-tone: 68%;
 }
+[data-theme='lumen'] {
+  --fg-share-muted: 80%;
+  --fg-share-status: 82%;
+  --fg-share-warning: 42%;
+  --fg-share-tone: 40%;
+}
+[data-theme='superviolet'] {
+  --fg-share-status: 95%;
+  --fg-share-warning: 95%;
+  --fg-share-tone: 72%;
+}
+[data-theme='supervioletlight'] {
+  --fg-share-muted: 82%;
+  --fg-share-accent: 88%;
+  --fg-share-status: 78%;
+  --fg-share-warning: 40%;
+  --fg-share-tone: 38%;
+}
 
 /* The text colours as Tailwind classes: text-fg-muted, text-fg-accent, … */
 @theme inline {

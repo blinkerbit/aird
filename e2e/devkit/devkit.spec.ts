@@ -17,7 +17,7 @@ const desktopOnly = (name: string) => test.skip(name !== 'desktop', 'desktop lay
 const phoneOnly = (name: string) => test.skip(name !== 'phone', 'phone layout');
 
 // Aird's themes (web/src/kit/tokens THEMES).
-const THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn', 'rainbow'];
+const THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn', 'rainbow', 'lumen', 'superviolet', 'supervioletlight'];
 
 async function seriousProblems(page: Page, where: string, include?: string): Promise<string[]> {
   await settle(page);

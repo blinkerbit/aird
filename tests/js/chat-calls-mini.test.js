@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clampMiniCallPosition,
   defaultMiniCallPosition,
+  fitSend,
+  roomEncoding,
+  sensorPicture,
   stageLayoutFlags,
 } from '/static/js/chat-calls.js';
 
@@ -45,5 +48,171 @@ describe('call stage layout', () => {
       pinned: false,
     });
     expect(stageLayoutFlags(['camera', 'camera'], true).pinned).toBe(true);
+  });
+});
+
+function cameraTrack(settings, caps) {
+  return {
+    mediaStreamTrack: {
+      kind: 'video',
+      getSettings: () => settings,
+      getCapabilities: () => caps,
+    },
+  };
+}
+
+const ask1080 = {
+  width: 1920,
+  height: 1080,
+  maxBitrate: 2500000,
+  maxFramerate: 30,
+  codec: 'h264',
+  showHeight: 1080,
+};
+
+describe('sensor fit', () => {
+  beforeEach(() => {
+    localStorage.removeItem('aird.call.picture');
+  });
+
+  it('spends a 720 sensor at 30fps', () => {
+    const sensor = sensorPicture(cameraTrack(
+      { width: 1280, height: 720, frameRate: 30, deviceId: 'cam' },
+      { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 30 } },
+    ));
+    const fitted = fitSend(ask1080, sensor);
+    expect(fitted.width).toBe(1280);
+    expect(fitted.height).toBe(720);
+    expect(fitted.maxFramerate).toBe(30);
+    expect(fitted.maxBitrate).toBe(2488320);
+  });
+
+  it('sends a 1080 sensor at 24fps', () => {
+    const sensor = sensorPicture(cameraTrack(
+      { width: 1920, height: 1080, frameRate: 30 },
+      { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 60 } },
+    ));
+    const fitted = fitSend(ask1080, sensor);
+    expect(fitted.width).toBe(1920);
+    expect(fitted.height).toBe(1080);
+    expect(fitted.maxFramerate).toBe(24);
+    expect(fitted.maxBitrate).toBe(3234816);
+  });
+
+  it('still thins 1080p30 when the sensor does not answer', () => {
+    const fitted = fitSend(ask1080, null);
+    expect(fitted.height).toBe(1080);
+    expect(fitted.maxFramerate).toBe(24);
+    expect(fitted.maxBitrate).toBe(3234816);
+  });
+
+  it('keeps a profile that is already the fitted picture', () => {
+    const profile = { width: 1280, height: 720, maxBitrate: 2488320, maxFramerate: 30, codec: 'h264' };
+    expect(fitSend(profile, null)).toBe(profile);
+  });
+
+  it('keeps a manual preset bitrate when the sensor can cover it', () => {
+    localStorage.setItem('aird.call.picture', 'sharp');
+    const profile = { width: 1280, height: 720, maxBitrate: 1500000, maxFramerate: 24, codec: 'h264' };
+    const sensor = sensorPicture(cameraTrack(
+      { width: 1280, height: 720, frameRate: 30 },
+      { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 30 } },
+    ));
+    expect(fitSend(profile, sensor)).toBe(profile);
+  });
+
+  it('scales a tight link instead of spending the full frame', () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'connection');
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { effectiveType: '3g' } });
+    try {
+      const profile = {
+        width: 1280,
+        height: 720,
+        maxBitrate: 180000,
+        maxFramerate: 12,
+        showHeight: 270,
+        codec: 'h264',
+      };
+      const sensor = sensorPicture(cameraTrack(
+        { width: 1280, height: 720, frameRate: 30 },
+        { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 30 } },
+      ));
+      const fitted = fitSend(profile, sensor);
+      expect(fitted.maxBitrate).toBe(180000);
+      expect(fitted.maxFramerate).toBe(12);
+      expect(fitted.scaleDown).toBeCloseTo(720 / 270);
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'connection', previous);
+      else delete navigator.connection;
+    }
+  });
+});
+
+describe('room encoding', () => {
+  const profile = {
+    width: 1920,
+    height: 1080,
+    maxBitrate: 3234816,
+    maxFramerate: 24,
+    codec: 'h264',
+  };
+
+  it('keeps a pair on one native layer', () => {
+    const next = roomEncoding(profile, 1);
+    expect(next.tier).toBe('pair');
+    expect(next.profile.scaleDown).toBe(1);
+    expect(next.profile.codec).toBe('h264');
+  });
+
+  it('caps three or four people at 720 on H.264', () => {
+    const next = roomEncoding(profile, 2);
+    expect(next.tier).toBe('few');
+    expect(next.profile.codec).toBe('h264');
+    expect(next.profile.scaleDown).toBeCloseTo(1080 / 720);
+    expect(next.profile.showHeight).toBe(720);
+    expect(next.profile.maxBitrate).toBe(1500000);
+    expect(next.profile.maxFramerate).toBe(24);
+  });
+
+  it('uses VP8 layers once five people are in the call', () => {
+    const next = roomEncoding(profile, 4);
+    expect(next.tier).toBe('group');
+    expect(next.profile.codec).toBe('vp8');
+    expect(next.profile.showHeight).toBe(720);
+    expect(next.profile.maxBitrate).toBe(1500000);
+  });
+});
+
+describe('sensor picture', () => {
+  it('reads the long side of a portrait sensor', () => {
+    const upright = sensorPicture(cameraTrack(
+      { width: 720, height: 1280, frameRate: 30 },
+      { width: { max: 1280 }, height: { max: 1920 } },
+    ));
+    expect(upright.maxWidth).toBe(1920);
+    expect(upright.maxHeight).toBe(1280);
+    const swapped = sensorPicture(cameraTrack(
+      { width: 1080, height: 1920, frameRate: 30 },
+      { width: { max: 1080 }, height: { max: 1920 } },
+    ));
+    expect(swapped.maxWidth).toBe(1920);
+    expect(swapped.maxHeight).toBe(1080);
+  });
+
+  it('prefers the camera track over a processed track', () => {
+    const picture = sensorPicture({
+      _mediaStreamTrack: {
+        kind: 'video',
+        getSettings: () => ({ width: 1280, height: 720 }),
+        getCapabilities: () => ({ width: { max: 1280 }, height: { max: 720 } }),
+      },
+      mediaStreamTrack: {
+        kind: 'video',
+        getSettings: () => ({ width: 320, height: 240 }),
+        getCapabilities: () => ({ width: { max: 320 }, height: { max: 240 } }),
+      },
+    });
+    expect(picture.maxWidth).toBe(1280);
+    expect(picture.maxHeight).toBe(720);
   });
 });
