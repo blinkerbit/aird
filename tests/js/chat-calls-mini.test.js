@@ -3,6 +3,7 @@ import {
   clampMiniCallPosition,
   defaultMiniCallPosition,
   fitSend,
+  paceBackground,
   roomEncoding,
   sensorPicture,
   stageLayoutFlags,
@@ -214,5 +215,60 @@ describe('sensor picture', () => {
     });
     expect(picture.maxWidth).toBe(1280);
     expect(picture.maxHeight).toBe(720);
+  });
+});
+
+describe('background effect pacing', () => {
+  function effect(costMs) {
+    let clock = 0;
+    let slow = 0;
+    const done = [];
+    const dropped = [];
+    const fx = {
+      transformer: {
+        transform(frame) {
+          clock += costMs;
+          done.push(frame.id);
+          return Promise.resolve();
+        },
+      },
+    };
+    paceBackground(fx, () => { slow += 1; }, () => clock);
+    const play = (seconds, fps = 24) => {
+      for (let i = 0; i < seconds * fps; i += 1) {
+        clock = Math.max(clock, (i * 1000) / fps);
+        fx.transformer.transform({ id: i, close: () => dropped.push(i) }, {});
+      }
+    };
+    return { play, done, dropped, slow: () => slow };
+  }
+
+  it('leaves a fast computer alone', () => {
+    const fx = effect(8);
+    fx.play(4);
+    expect(fx.dropped).toEqual([]);
+    expect(fx.slow()).toBe(0);
+  });
+
+  it('closes the frames it skips and leaves the page most of the time', () => {
+    const fx = effect(40);
+    fx.play(4);
+    expect(fx.done.length + fx.dropped.length).toBe(96);
+    expect(fx.done.length * 40).toBeLessThanOrEqual(4000 * 0.45);
+    expect(fx.slow()).toBe(0);
+  });
+
+  it('gives up on a computer that is far too slow', () => {
+    const fx = effect(300);
+    fx.play(15);
+    expect(fx.slow()).toBe(1);
+    expect(fx.done.length).toBeLessThan(12);
+  });
+
+  it('gives up on the first frames when they take seconds', () => {
+    const fx = effect(2000);
+    fx.play(15);
+    expect(fx.slow()).toBe(1);
+    expect(fx.done.length).toBe(2);
   });
 });

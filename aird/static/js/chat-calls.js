@@ -47,11 +47,11 @@ function meName() {
 
 function ensureCallStyles() {
   const existing = document.getElementById('chatCallStyles');
-  if (existing?.dataset.version === '32') return;
+  if (existing?.dataset.version === '33') return;
   existing?.remove();
   const style = document.createElement('style');
   style.id = 'chatCallStyles';
-  style.dataset.version = '32';
+  style.dataset.version = '33';
   style.textContent = `
     .chat-call-btn.btn{min-height:2rem;height:2rem;width:2rem;padding:0}
     .chat-call-btn svg{width:16px;height:16px}
@@ -123,6 +123,14 @@ function ensureCallStyles() {
     .chat-call-stage.is-fit .chat-call-tile--remote video{object-fit:contain !important;width:var(--call-vw,100%) !important;height:var(--call-vh,100%) !important;max-width:100% !important;max-height:100% !important;inset:auto !important;left:50% !important;top:50% !important;transform:translate(-50%,-50%) !important}
     /* Self-view like a mirror; remote stays true-sided so text/gestures match the other person. */
     .chat-call-tile--local video,.chat-call-video--mirror{-webkit-transform:scaleX(-1) !important;transform:scaleX(-1) !important}
+    .chat-call-overlay.is-self-stage .chat-call-tile--local,
+    .chat-call-overlay.is-self-stage.is-device-portrait .chat-call-tile--local,
+    .chat-call-overlay.is-self-stage.is-device-landscape .chat-call-tile--local{inset:.4rem;left:.4rem;top:.4rem;right:.4rem;bottom:.4rem;width:auto;height:auto;max-width:none;max-height:none;aspect-ratio:auto;z-index:1;cursor:pointer}
+    .chat-call-overlay.is-self-stage .chat-call-tile--local video,.chat-call-overlay.is-self-stage .chat-call-video--mirror{-webkit-transform:none !important;transform:none !important}
+    .chat-call-overlay.is-self-stage .chat-call-stage.is-fit .chat-call-tile--local video{object-fit:contain !important;width:var(--call-vw,100%) !important;height:var(--call-vh,100%) !important;max-width:100% !important;max-height:100% !important;inset:auto !important;left:50% !important;top:50% !important;-webkit-transform:translate(-50%,-50%) !important;transform:translate(-50%,-50%) !important}
+    .chat-call-overlay.is-self-stage .chat-call-remote-grid{display:block;position:absolute;inset:auto .75rem .75rem auto;width:min(34vw,11rem);height:auto;aspect-ratio:16/9;z-index:3;padding:0;border-radius:.85rem;overflow:hidden;box-shadow:0 10px 28px rgba(0,0,0,.45);cursor:pointer}
+    .chat-call-overlay.is-self-stage .chat-call-remote-grid .chat-call-tile--remote{display:none !important;position:absolute;inset:0;width:auto !important;height:auto !important;max-width:none;aspect-ratio:auto}
+    .chat-call-overlay.is-self-stage .chat-call-remote-grid .chat-call-tile--remote.is-stage-pip{display:block !important}
     .chat-call-face{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.55rem;padding:.6rem;text-align:center}
     .chat-call-face-name{font-weight:650;font-size:1.55rem;letter-spacing:-.02em}
     .chat-call-tile--local .chat-call-face-name{font-size:.95rem}
@@ -569,8 +577,9 @@ function wireSelfPreview(overlay) {
     tile.style.right = 'auto';
     tile.style.bottom = 'auto';
   };
+  let suppressSelfClick = 0;
   tile.addEventListener('pointerdown', (event) => {
-    if (callMinimized || event.target.closest('button')) return;
+    if (callMinimized || selfOnStage || event.target.closest('button')) return;
     const rect = tile.getBoundingClientRect();
     const bounds = stage.getBoundingClientRect();
     drag = {
@@ -579,19 +588,29 @@ function wireSelfPreview(overlay) {
       dy: event.clientY - rect.top,
       ox: bounds.left,
       oy: bounds.top,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
     };
     tile.setPointerCapture(event.pointerId);
   });
   tile.addEventListener('pointermove', (event) => {
     if (!drag || drag.id !== event.pointerId) return;
+    if (Math.abs(event.clientX - drag.x) > 8 || Math.abs(event.clientY - drag.y) > 8) drag.moved = true;
+    if (!drag.moved) return;
     place(event.clientX - drag.ox - drag.dx, event.clientY - drag.oy - drag.dy);
   });
   const endDrag = (event) => {
     if (!drag || drag.id !== event.pointerId) return;
+    if (drag.moved) suppressSelfClick = Date.now() + 250;
     drag = null;
   };
   tile.addEventListener('pointerup', endDrag);
   tile.addEventListener('pointercancel', endDrag);
+  tile.addEventListener('click', (event) => {
+    if (callMinimized || event.target.closest('button') || Date.now() < suppressSelfClick) return;
+    applySelfStage(!selfOnStage);
+  });
 }
 
 function liveOverlay() {
@@ -649,12 +668,6 @@ function ensureOverlay() {
           <option value="sharper">Sharper</option>
         </select>
         <span id="chatCallPictureHint" class="chat-call-picture-hint"></span>
-      </label>
-      <label>Noise
-        <select id="chatCallNoise" aria-label="Noise cancellation">
-          <option value="krisp">Krisp</option>
-          <option value="browser">Browser</option>
-        </select>
       </label>
       <label>Background
         <select id="chatCallBackground" aria-label="Background">
@@ -778,6 +791,10 @@ function ensureOverlay() {
     document.getElementById('chatCallReactBar')?.classList.add('hidden');
   });
   el.querySelector('#chatCallRemoteGrid')?.addEventListener('click', (event) => {
+    if (selfOnStage) {
+      applySelfStage(false);
+      return;
+    }
     if (event.target.closest('button') || callMinimized) return;
     const tile = event.target.closest('.chat-call-tile--remote');
     if (!tile?.dataset.identity) return;
@@ -803,14 +820,6 @@ function ensureOverlay() {
     picture.addEventListener('change', () => { void applyPictureChoice(picture.value); });
   }
   paintPictureHint();
-  const noise = el.querySelector('#chatCallNoise');
-  if (noise) {
-    noise.value = noiseChoice();
-    noise.addEventListener('change', () => {
-      rememberNoise(noise.value);
-      void applyCallEffects();
-    });
-  }
   const background = el.querySelector('#chatCallBackground');
   if (background) {
     background.value = backgroundChoice();
@@ -1438,6 +1447,7 @@ function clearLocalVideo() {
 
 let modeSwitching = false;
 let videoProfile = null;
+let selfOnStage = false;
 let fittedPicture = null;
 let sentTier = '';
 let encodingStamp = '';
@@ -1455,7 +1465,6 @@ function videoLinkIsTight() {
 }
 
 const PICTURE_KEY = 'aird.call.picture';
-const NOISE_KEY = 'aird.call.noise';
 const BACKGROUND_KEY = 'aird.call.background';
 const BACKGROUND_IMAGES = {
   slate: '/static/img/call-bg/slate.png',
@@ -1502,9 +1511,7 @@ let localMediaNote = '';
 let raisedHands = new Set();
 let reconnecting = false;
 let customBgUrl = '';
-let noiseFilter = null;
 let backgroundFx = null;
-let krispPackage = null;
 let trackFxPackage = null;
 let fxChain = Promise.resolve();
 let fxGeneration = 0;
@@ -2203,7 +2210,7 @@ function otherLabel() {
 function setTileName(tile, name) {
   if (!tile) return;
   tile.querySelectorAll('.chat-call-face-name, .chat-call-caption-name').forEach((el) => {
-    el.textContent = name;
+    if (el.textContent !== name) el.textContent = name;
   });
 }
 
@@ -2262,10 +2269,16 @@ function stopMeters() {
   paintSpeaking();
 }
 
-function paintMeters() {
-  paintPeopleNames();
-  paintSpeaking();
-  if (callMinimized) updateMinimizedState();
+let metersPaintedAt = 0;
+
+function paintMeters(time = 0) {
+  // Names and the speaking ring do not need a repaint on every screen refresh.
+  if (time - metersPaintedAt >= 150 || time < metersPaintedAt) {
+    metersPaintedAt = time;
+    paintPeopleNames();
+    paintSpeaking();
+    if (callMinimized) updateMinimizedState();
+  }
   meterRaf = requestAnimationFrame(paintMeters);
 }
 
@@ -2557,20 +2570,6 @@ async function loadLiveKit() {
   return livekit;
 }
 
-function noiseChoice() {
-  try {
-    const saved = localStorage.getItem(NOISE_KEY);
-    if (saved === 'browser' || saved === 'krisp') return saved;
-  } catch { /* private mode */ }
-  return 'krisp';
-}
-
-function rememberNoise(value) {
-  const next = value === 'browser' ? 'browser' : 'krisp';
-  try { localStorage.setItem(NOISE_KEY, next); } catch { /* ignore */ }
-  return next;
-}
-
 function backgroundChoice() {
   try {
     const saved = localStorage.getItem(BACKGROUND_KEY);
@@ -2586,9 +2585,7 @@ function rememberBackground(value) {
 }
 
 function paintFxControls() {
-  const noise = document.getElementById('chatCallNoise');
   const background = document.getElementById('chatCallBackground');
-  if (noise) noise.value = noiseChoice();
   if (background) background.value = backgroundChoice();
   document.getElementById('chatCallBgFileLabel')?.classList.toggle('hidden', backgroundChoice() !== 'custom');
 }
@@ -2627,16 +2624,6 @@ function localEffectTrack(kind) {
   return previewTracks.find((track) => track.kind === kind) || null;
 }
 
-function loadKrisp() {
-  if (!krispPackage) {
-    krispPackage = import('./vendor/krisp-noise-filter.js').catch((err) => {
-      krispPackage = null;
-      throw err;
-    });
-  }
-  return krispPackage;
-}
-
 function loadTrackFx() {
   if (!trackFxPackage) {
     trackFxPackage = import('./vendor/track-processors.js').catch((err) => {
@@ -2652,55 +2639,116 @@ async function clearTrackProcessor(track, current) {
   await track.stopProcessor().catch(() => {});
 }
 
-async function dropSilentKrisp() {
-  const track = localEffectTrack('audio');
-  if (!track || !noiseFilter || track.getProcessor?.() !== noiseFilter) return;
-  await clearTrackProcessor(track, noiseFilter);
-  noiseFilter = null;
-  rememberNoise('browser');
-  paintFxControls();
-  paintFxHint('Microphone was silent, so noise cancellation is off');
+// The segmenter runs on the page's own thread. Left alone on a busy or slow
+// computer it takes every moment there is: the page stops answering, LiveKit
+// hears nothing for 15 seconds and the call drops. So it gets 720p frames, rests
+// after each one for longer than that frame took, and is switched off when even
+// that leaves less than about 8 pictures a second.
+const BACKGROUND_REST = 1.5;
+const BACKGROUND_SLOW_MS = 50;
+const BACKGROUND_WARMUP = 3;
+const BACKGROUND_SAMPLE = 10;
+const BACKGROUND_ENOUGH_MS = 1500;
+const BACKGROUND_HOPELESS_MS = 3000;
+
+export function paceBackground(fx, onSlow, now = () => performance.now()) {
+  const worker = fx?.transformer;
+  if (typeof worker?.transform !== 'function') return;
+  const process = worker.transform.bind(worker);
+  let restUntil = 0;
+  let seen = 0;
+  let spent = 0;
+  let warming = 0;
+  let gaveUp = false;
+  worker.transform = (frame, controller) => {
+    const start = now();
+    if (gaveUp || start < restUntil) {
+      frame.close();
+      return undefined;
+    }
+    const done = process(frame, controller);
+    const took = now() - start;
+    restUntil = start + took * (1 + BACKGROUND_REST);
+    seen += 1;
+    // The first frames compile shaders, so they only count when they are hopeless.
+    if (seen <= BACKGROUND_WARMUP) warming += took;
+    else spent += took;
+    const sampled = seen - BACKGROUND_WARMUP;
+    const tooSlow = sampled > 1 && spent / sampled > BACKGROUND_SLOW_MS;
+    if (warming > BACKGROUND_HOPELESS_MS || (tooSlow && (sampled >= BACKGROUND_SAMPLE || spent > BACKGROUND_ENOUGH_MS))) {
+      gaveUp = true;
+      onSlow();
+    } else if (sampled >= BACKGROUND_SAMPLE) {
+      seen = BACKGROUND_WARMUP;
+      spent = 0;
+    }
+    return done;
+  };
 }
 
-async function applyNoise(track) {
-  if (!track) return '';
-  if (noiseChoice() !== 'krisp') {
-    await clearTrackProcessor(track, noiseFilter);
-    noiseFilter = null;
-    return '';
-  }
+// Without a graphics card the browser draws with the processor, and one frame of
+// the effect takes seconds.
+function drawsInSoftware() {
   try {
-    const mod = await loadKrisp();
-    if (!mod.isKrispNoiseFilterSupported()) {
-      rememberNoise('browser');
-      paintFxControls();
-      return 'Krisp is not supported in this browser';
-    }
-    if (noiseFilter && track.getProcessor?.() === noiseFilter) return '';
-    const phone = globalThis.matchMedia('(max-width: 1023px)').matches;
-    noiseFilter = mod.KrispNoiseFilter({ quality: phone ? 'low' : 'medium' });
-    await track.setProcessor(noiseFilter);
-    return '';
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return /swiftshader|llvmpipe|softpipe|basic render/i.test(name);
   } catch {
-    noiseFilter = null;
-    return 'Krisp unavailable';
+    return false;
   }
+}
+
+let easedCamera = null;
+
+async function easeCamera(track) {
+  const media = sourceMedia(track);
+  if (!media || easedCamera?.media === media || typeof media.applyConstraints !== 'function') return;
+  const { width = 0, height = 0 } = media.getSettings?.() || {};
+  if (Math.min(width, height) <= 720) return;
+  const before = media.getConstraints?.() || {};
+  const portrait = height > width;
+  try {
+    await media.applyConstraints({
+      ...before,
+      width: { ideal: portrait ? 720 : 1280 },
+      height: { ideal: portrait ? 1280 : 720 },
+      frameRate: { ideal: 24, max: 24 },
+    });
+    easedCamera = { media, before };
+  } catch { /* the camera keeps its size; the pacing still holds */ }
+}
+
+async function dropBackground(track) {
+  await clearTrackProcessor(track, backgroundFx);
+  backgroundFx = null;
+  const eased = easedCamera;
+  easedCamera = null;
+  if (!eased || eased.media.readyState !== 'live') return;
+  try { await eased.media.applyConstraints(eased.before); } catch { /* keep the smaller picture */ }
+}
+
+function backgroundTooSlow(fx) {
+  if (backgroundFx !== fx) return;
+  rememberBackground('none');
+  paintFxControls();
+  setMediaNote('Background turned off. This device is too slow for it');
+  void applyCallEffects();
 }
 
 async function applyBackground(track) {
   if (track?.source === 'screen_share') return '';
   if (backgroundChoice() === 'custom' && !customBgUrl) {
     if (track) {
-      await clearTrackProcessor(track, backgroundFx);
-      backgroundFx = null;
+      await dropBackground(track);
     }
     return 'Choose a background image';
   }
   const request = backgroundRequest(backgroundChoice());
   if (!track) return '';
   if (!request) {
-    await clearTrackProcessor(track, backgroundFx);
-    backgroundFx = null;
+    await dropBackground(track);
     return '';
   }
   try {
@@ -2710,12 +2758,20 @@ async function applyBackground(track) {
       paintFxControls();
       return 'Background effects need a newer browser';
     }
+    if (!backgroundFx && drawsInSoftware()) {
+      rememberBackground('none');
+      paintFxControls();
+      return 'Background effects need a graphics card';
+    }
     if (backgroundFx && track.getProcessor?.() === backgroundFx) {
       await backgroundFx.switchTo(request);
       return '';
     }
-    backgroundFx = mod.BackgroundProcessor({ ...request, assetPaths: MEDIAPIPE_ASSETS });
-    await track.setProcessor(backgroundFx);
+    await easeCamera(track);
+    const fx = mod.BackgroundProcessor({ ...request, assetPaths: MEDIAPIPE_ASSETS });
+    backgroundFx = fx;
+    paceBackground(fx, () => backgroundTooSlow(fx));
+    await track.setProcessor(fx);
     return '';
   } catch {
     backgroundFx = null;
@@ -2729,11 +2785,9 @@ function applyCallEffects() {
   const run = fxChain.catch(() => {}).then(async () => {
     if (generation !== fxGeneration) return;
     if (room && room.state !== 'connected') return;
-    const noiseMsg = await applyNoise(localEffectTrack('audio'));
-    if (generation !== fxGeneration) return;
     const bgMsg = await applyBackground(localEffectTrack('video'));
     if (generation !== fxGeneration) return;
-    paintFxHint(noiseMsg || bgMsg || '');
+    paintFxHint(bgMsg || '');
   });
   fxChain = run.catch(() => {});
   return run;
@@ -2839,7 +2893,8 @@ function layoutFittedVideo(node) {
   if (!node || callMinimized) return;
   shapeRemoteTile(node);
   const remote = node.closest('.chat-call-tile--remote');
-  if (!remote || videoFit !== 'fit') {
+  const selfStage = !remote && selfOnStage && node.closest('#chatCallLocalTile');
+  if ((!remote && !selfStage) || videoFit !== 'fit') {
     node.style.removeProperty('--call-vw');
     node.style.removeProperty('--call-vh');
     return;
@@ -2883,6 +2938,35 @@ function watchFitLayout(root) {
   }).observe(stage);
 }
 
+function applySelfStage(on) {
+  selfOnStage = Boolean(on);
+  const overlay = document.getElementById('chatCallOverlay');
+  const tile = document.getElementById('chatCallLocalTile');
+  overlay?.classList.toggle('is-self-stage', selfOnStage);
+  if (tile) {
+    tile.style.left = '';
+    tile.style.top = '';
+    tile.style.right = '';
+    tile.style.bottom = '';
+    tile.title = selfOnStage ? 'As others see you. Tap to swap back' : 'Tap to see yourself large, as others do';
+  }
+  markStagePip();
+  const video = tile?.querySelector('video');
+  if (video) layoutFittedVideo(video);
+}
+
+function markStagePip() {
+  const grid = document.getElementById('chatCallRemoteGrid');
+  if (!grid) return;
+  grid.querySelectorAll('.is-stage-pip').forEach((node) => node.classList.remove('is-stage-pip'));
+  if (!selfOnStage) return;
+  const pip = grid.querySelector('.chat-call-tile--remote.is-pinned')
+    || grid.querySelector('.chat-call-tile--remote.is-featured')
+    || grid.querySelector('.chat-call-tile--remote.has-video')
+    || grid.querySelector('.chat-call-tile--remote');
+  pip?.classList.add('is-stage-pip');
+}
+
 function layoutStage() {
   const grid = document.getElementById('chatCallRemoteGrid');
   if (!grid) return;
@@ -2897,6 +2981,7 @@ function layoutStage() {
   grid.classList.toggle('is-pinned', flags.pinned);
   grid.classList.toggle('is-crowd', cameras.length >= 4);
   featureSpeaker(grid);
+  markStagePip();
   if (callMinimized) updateMinimizedState();
 }
 
@@ -3263,7 +3348,6 @@ function bindCallRoom(live, RoomEvent) {
   live.on(RoomEvent.DataReceived, onCallDataEvent);
   live.on(RoomEvent.TrackSubscriptionFailed, () => { setStatus('Could not subscribe to a track'); });
   live.on(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
-  live.on(RoomEvent.LocalAudioSilenceDetected, () => { void dropSilentKrisp(); });
 }
 
 async function joinSession(session, opts = {}) {
@@ -3625,6 +3709,7 @@ async function endLocal(message, notify, rank = 1) {
   if (notify && convId && was !== 'idle') signalCall('call_end', convId, endingId);
   const current = room;
   room = null;
+  applySelfStage(false);
   videoProfile = null;
   fittedPicture = null;
   sentTier = '';
@@ -3633,8 +3718,8 @@ async function endLocal(message, notify, rank = 1) {
   raisedHands = new Set();
   fxGeneration += 1;
   clearTimeout(fxTimer);
-  noiseFilter = null;
   backgroundFx = null;
+  easedCamera = null;
   stopPreview();
   previewAttempted = false;
   localMediaNote = '';
