@@ -1,8 +1,8 @@
 {# Blocking theme init — must be first in <head> to prevent light flash #}
 <script nonce="{{ csp_nonce }}">
 (function () {
-  var THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn'];
-  var DARK = { dark: 1, neon: 1, midnight: 1, dracula: 1 };
+  var THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn', 'rainbow'];
+  var DARK = { dark: 1, neon: 1, midnight: 1, dracula: 1, rainbow: 1 };
   /* Each theme's page background (DaisyUI base-100), painted before the stylesheet loads */
   var BG = {
     light: '#ffffff',
@@ -14,7 +14,8 @@
     dracula: '#282a36',
     cyberpunk: '#ffee00',
     retro: '#e4d8b4',
-    autumn: '#faf1e9'
+    autumn: '#faf1e9',
+    rainbow: '#10101d'
   };
   var key = 'aird_theme';
   var cookieRe = new RegExp('(?:^|; )' + key + '=([^;]*)');

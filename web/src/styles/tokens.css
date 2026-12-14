@@ -44,7 +44,7 @@
      and faded text (opacity) fails on tinted surfaces. So text colours are mixed
      toward the base content colour, by shares measured per theme below. Use
      these (or text-fg-* classes), never opacity, for text. The kit gallery's
-     axe test checks all ten themes. */
+     axe test checks every theme. */
   --fg-share-muted: 72%; /* base content in secondary text; the rest is the surface */
   --fg-share-accent: 100%; /* primary in links, selected tabs, soft buttons */
   --fg-share-status: 55%; /* error, success and info colours in text */
@@ -108,6 +108,11 @@
 [data-theme='autumn'] {
   --fg-share-status: 52%;
   --fg-share-tone: 46%;
+}
+[data-theme='rainbow'] {
+  --fg-share-status: 95%;
+  --fg-share-warning: 95%;
+  --fg-share-tone: 68%;
 }
 
 /* The text colours as Tailwind classes: text-fg-muted, text-fg-accent, … */
