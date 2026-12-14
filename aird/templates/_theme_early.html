@@ -1,21 +1,24 @@
 {# Blocking theme init — must be first in <head> to prevent light flash #}
 <script nonce="{{ csp_nonce }}">
 (function () {
-  var THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn', 'rainbow'];
-  var DARK = { dark: 1, neon: 1, midnight: 1, dracula: 1, rainbow: 1 };
+  var THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn', 'rainbow', 'lumen', 'superviolet', 'supervioletlight'];
+  var DARK = { dark: 1, neon: 1, midnight: 1, dracula: 1, rainbow: 1, superviolet: 1 };
   /* Each theme's page background (DaisyUI base-100), painted before the stylesheet loads */
   var BG = {
     light: '#ffffff',
     dark: '#1d232a',
-    neon: '#160824',
-    neonlight: '#f6f3ff',
+    neon: '#0e0d29',
+    neonlight: '#f5f5fe',
     midnight: '#000000',
     nord: '#eceff4',
     dracula: '#282a36',
     cyberpunk: '#ffee00',
     retro: '#e4d8b4',
     autumn: '#faf1e9',
-    rainbow: '#10101d'
+    rainbow: '#10101d',
+    lumen: '#fcf8f0',
+    superviolet: '#140823',
+    supervioletlight: '#f9f5ff'
   };
   var key = 'aird_theme';
   var cookieRe = new RegExp('(?:^|; )' + key + '=([^;]*)');

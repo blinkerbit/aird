@@ -60,6 +60,9 @@ export const THEMES = [
   { id: 'retro', dark: false },
   { id: 'autumn', dark: false },
   { id: 'rainbow', dark: true },
+  { id: 'lumen', dark: false },
+  { id: 'superviolet', dark: true },
+  { id: 'supervioletlight', dark: false },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]['id'];
