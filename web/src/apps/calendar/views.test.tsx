@@ -44,6 +44,16 @@ const blocks = (title: string) => screen.getAllByRole('button', { name: new RegE
 
 const lastUrl = () => nav.urls[nav.urls.length - 1];
 
+// Headings say "Today" and "Tomorrow", the toolbar's Today and the mini month
+// start from now: every test here runs on Thursday 10 Dec 2026, before the
+// seeded week.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T08:00:00Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('views', () => {
   beforeEach(() => {
     nav.to = null;
