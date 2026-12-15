@@ -112,6 +112,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   stopEngine();
   for (const key of changed) void setSetting(key, undefined);
   changed.clear();
@@ -296,6 +297,8 @@ describe('the event card', () => {
   });
 
   it('asks which events before deleting from a repeat', async () => {
+    // The link opens the next one from now: keep "now" before the seeded week.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T08:00:00Z') });
     // The link opens the next Standup: Monday 14 December.
     const { server } = await show({ account: 'a1', event: 'e2' });
     const card = await screen.findByRole('article', { name: 'Standup' });
@@ -574,6 +577,8 @@ describe('answering invitations', () => {
   });
 
   it('answers from the list waiting for an answer', async () => {
+    // Only an invitation still to come waits for an answer: keep "now" before the seeded week.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T08:00:00Z') });
     const { server } = await show(WEEK);
     const side = await screen.findByRole('navigation', { name: 'Calendars and invitations' });
     const waiting = await within(side).findByRole('region', { name: /Waiting for your answer/ });

@@ -112,6 +112,7 @@ function screenAt(query: RouteProps['query']) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   stopEngine();
   resetStore();
   resetCalendars();
@@ -209,6 +210,8 @@ describe('booking screen', () => {
   });
 
   it('opens a booking from its link and cancels it with a reason for the guest', async () => {
+    // Only a booking still to come can be changed: keep "now" before it.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T08:00:00Z') });
     const { server } = startTestEngine();
     const cancels: unknown[] = [];
     server.route('GET', '/api/book/my/pages', () => ({ pages: [pageOf()] }));
@@ -233,6 +236,8 @@ describe('booking screen', () => {
   });
 
   it('approves a request, showing it waits and then that it went through', async () => {
+    // Only a booking still to come can be changed: keep "now" before it.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T08:00:00Z') });
     const { server } = startTestEngine();
     const approvals: unknown[] = [];
     server.route('GET', '/api/book/my/pages', () => ({ pages: [pageOf()] }));
@@ -256,6 +261,8 @@ describe('booking screen', () => {
   });
 
   it('declines a request with a note, and says why when it no longer can', async () => {
+    // Only a booking still to come can be changed: keep "now" before it.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T08:00:00Z') });
     const { server } = startTestEngine();
     const declines: unknown[] = [];
     let refused = true;

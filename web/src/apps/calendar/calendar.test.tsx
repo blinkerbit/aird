@@ -30,10 +30,13 @@ describe('calendar screen', () => {
     toasts.value = [];
   });
   afterEach(() => {
+    vi.useRealTimers();
     stopEngine();
   });
 
   it('has its route, a heading, and the week with the repeat expanded', async () => {
+    // Only an invitation still to come waits for an answer: keep "now" before the seeded week.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T08:00:00Z') });
     expect(manifest.routes[0]?.path).toBe('/calendar');
     await show({ view: 'week', date: '2026-12-16' });
     expect(screen.getByRole('heading', { level: 1, name: 'Calendar' })).toBeTruthy();
