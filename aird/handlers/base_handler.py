@@ -471,8 +471,63 @@ class CookieAuthStrategy:
         stored = get_session(db_conn, session_id)
         if stored is None:
             return None
+        _remember_session_ip(handler, db_conn, session_id)
+        _keep_android_login(handler, db_conn, stored, session_id)
         touch_session(db_conn, session_id)
         return _user_from_stored_session(handler, stored, session_id)
+
+
+def _remember_session_ip(handler: Any, db_conn: Any, session_id: str) -> None:
+    from aird.core.security import client_ip_of
+    from aird.db.sessions import remember_client_ip
+
+    request = getattr(handler, "request", None)
+    if request is None:
+        return
+    remember_client_ip(db_conn, session_id, client_ip_of(request))
+
+
+def _keep_android_login(handler: Any, db_conn: Any, stored: dict, session_id: str) -> None:
+    """The phone's cookie and row stay signed in, the way a browser session does."""
+    from datetime import datetime, timezone
+
+    from aird.constants import (
+        SESSION_ANDROID_COOKIE_DAYS,
+        SESSION_CLIENT_ANDROID,
+        SESSION_TOUCH_INTERVAL_SECONDS,
+    )
+    from aird.db.sessions import (
+        SESSION_COOKIE_NAME,
+        _parse_iso,
+        promote_android_session,
+        user_agent_is_android_app,
+    )
+
+    headers = getattr(getattr(handler, "request", None), "headers", None)
+    user_agent = headers.get("User-Agent") if headers is not None else ""
+    if not user_agent_is_android_app(user_agent):
+        return
+    promoted = stored.get("client") != SESSION_CLIENT_ANDROID
+    if promoted:
+        promote_android_session(db_conn, session_id)
+        stored["client"] = SESSION_CLIENT_ANDROID
+    last_active = _parse_iso(stored.get("last_active_at"))
+    stale = last_active is None or (
+        datetime.now(timezone.utc) - last_active
+    ).total_seconds() >= SESSION_TOUCH_INTERVAL_SECONDS
+    if not promoted and not stale:
+        return
+    if not hasattr(handler, "set_secure_cookie") or not hasattr(handler, "session_cookie_opts"):
+        return
+    opts = handler.session_cookie_opts(expires_days=SESSION_ANDROID_COOKIE_DAYS)
+    handler.set_secure_cookie(SESSION_COOKIE_NAME, session_id, **opts)
+    username = str(stored.get("username") or "")
+    role = str(stored.get("user_role") or "user")
+    if username:
+        handler.set_secure_cookie("user", username, **opts)
+    handler.set_secure_cookie("user_role", role, **opts)
+    if stored.get("is_admin"):
+        handler.set_secure_cookie("admin", "authenticated", **opts)
 
 
 def _token_access_allowed(handler: Any) -> bool:
@@ -545,6 +600,7 @@ class BearerAuthStrategy:
         stored = get_session(db_conn, token)
         if stored is None:
             return None
+        _remember_session_ip(handler, db_conn, token)
         touch_session(db_conn, token)
         return _user_from_stored_session(handler, stored, token)
 

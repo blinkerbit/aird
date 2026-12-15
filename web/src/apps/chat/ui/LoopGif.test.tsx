@@ -39,4 +39,30 @@ describe('LoopGif', () => {
     fireEvent.load(img);
     expect(frame.hasAttribute('data-frozen')).toBe(false);
   });
+
+  it('plays and pauses when the GIF itself is tapped', () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
+    render(<LoopGif src="/party.gif" alt="Party" />);
+    const picture = screen.getByRole('button', { name: 'Party' });
+    fireEvent.click(picture);
+    expect(screen.getByRole('button', { name: 'Pause GIF' })).toBeTruthy();
+    fireEvent.click(picture);
+    expect(screen.getByRole('button', { name: 'Play GIF' })).toBeTruthy();
+  });
+
+  it('restarts a blob GIF without adding a query to its address', () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
+    render(<LoopGif src="blob:https://aird.test/1234" alt="Party" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Play GIF' }));
+    expect(document.querySelector('.chat-gif-img')?.getAttribute('src')).toBe('blob:https://aird.test/1234');
+  });
+
+  it('offers to open it full size when asked', () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
+    const onOpen = vi.fn();
+    render(<LoopGif src="/party.gif" alt="party.gif" onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole('button', { name: 'View party.gif' }));
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Play GIF' })).toBeTruthy();
+  });
 });

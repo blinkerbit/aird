@@ -17,6 +17,10 @@ let endHoldTimer = 0;
 let endNoteRank = 0;
 let endedCall = null;
 let waitingForAnswer = false;
+// The caller's microphone stays closed until someone answers. An open call
+// microphone makes Windows turn other sounds down by 80% (its default), which
+// left one audible ring and then near silence.
+let micHeld = false;
 let activeCallConvId = '';
 let callId = '';
 let phase = 'idle';
@@ -1297,7 +1301,56 @@ function playRing() {
   const src = ringUrl(ringWanted);
   if (el.getAttribute('src') !== src) el.src = src;
   const attempt = el.play();
-  attempt?.catch?.(() => {});
+  attempt?.catch?.(() => { beepRing(); });
+}
+
+// The ring is a short looping sound. Joining the call (the microphone opening
+// on the caller's side), another sound or the phone's audio focus can pause it,
+// and nothing started it again: one ring, then quiet. While a call rings, this
+// starts it again, and if the browser will not play the sound, beeps through
+// Web Audio instead.
+let ringKeeper = 0;
+let beepAt = 0;
+
+function keepRinging() {
+  clearInterval(ringKeeper);
+  ringKeeper = setInterval(() => {
+    if (!ringWanted) {
+      clearInterval(ringKeeper);
+      ringKeeper = 0;
+      return;
+    }
+    const el = ringAudio;
+    if (!el || el.paused || el.ended) playRing();
+  }, 1000);
+}
+
+function beepRing() {
+  if (!ringWanted || !ringAudioCtx) return;
+  const ctx = ringAudioCtx;
+  if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+  const now = ctx.currentTime;
+  const period = ringWanted === 'ringback' ? 3.5 : 2.1;
+  if (now < beepAt) return;
+  beepAt = now + period;
+  try {
+    const gain = ctx.createGain();
+    gain.connect(ctx.destination);
+    const bursts = ringWanted === 'ringback' ? [[0, 1.15]] : [[0, 0.42], [0.6, 0.42]];
+    for (const [at, length] of bursts) {
+      gain.gain.setValueAtTime(0.0001, now + at);
+      gain.gain.exponentialRampToValueAtTime(0.25, now + at + 0.01);
+      gain.gain.setValueAtTime(0.25, now + at + length - 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + at + length);
+      for (const hz of [440, 480]) {
+        const tone = ctx.createOscillator();
+        tone.frequency.value = hz;
+        tone.connect(gain);
+        tone.start(now + at);
+        tone.stop(now + at + length);
+      }
+    }
+  } catch { /* no audio at all */ }
 }
 
 function unlockRingAudio() {
@@ -1336,6 +1389,7 @@ function startRing(kind) {
   document.getElementById('chatCallOverlay')?.classList.toggle('is-ringing', ringWanted === 'ringback');
   document.getElementById('chatCallIncoming')?.classList.toggle('chat-call-incoming--ringing', ringWanted === 'incoming');
   playRing();
+  keepRinging();
   if (ringWanted !== 'incoming') return;
   const pulse = () => { try { navigator.vibrate?.([420, 180, 420, 900]); } catch { /* unsupported */ } };
   pulse();
@@ -1344,6 +1398,9 @@ function startRing(kind) {
 
 function stopRing() {
   ringWanted = '';
+  clearInterval(ringKeeper);
+  ringKeeper = 0;
+  beepAt = 0;
   clearInterval(ringVibrateTimer);
   ringVibrateTimer = 0;
   try { navigator.vibrate?.(0); } catch { /* unsupported */ }
@@ -1398,6 +1455,7 @@ function markAnswered() {
   phase = 'live';
   clearBusyTimer();
   stopRing();
+  void releaseHeldMic();
   setStatus(activeMode === 'video' ? 'Video call' : 'Voice call');
   paintSpeaking();
 }
@@ -1487,10 +1545,12 @@ function pictureChoice() {
 function preferredVideoCodec() {
   const caps = globalThis.RTCRtpSender?.getCapabilities?.('video')?.codecs || [];
   const has = (name) => caps.some((item) => String(item.mimeType || '').toLowerCase() === `video/${name}`);
-  // An empty list means the browser did not answer, not that H.264 is missing.
+  // VP8 first: every browser decodes it, and its simulcast layers keyframe.
+  // With H.264 a phone that could not take it made the server switch codecs a
+  // few seconds into the call, and the picture stalled and came back.
   // AV1/VP9 SVC can leave a black tile on the other browser when layers stall.
-  if (!caps.length || has('h264')) return 'h264';
-  if (has('vp8')) return 'vp8';
+  if (!caps.length || has('vp8')) return 'vp8';
+  if (has('h264')) return 'h264';
   if (has('vp9')) return 'vp9';
   if (has('av1')) return 'av1';
   return 'h264';
@@ -1890,7 +1950,6 @@ function videoPublishOptions(profile) {
     simulcast: codec !== 'h264' && !svc,
     videoCodec: codec,
     ...(svc ? { scalabilityMode: 'L3T3_KEY' } : {}),
-    ...(codec === 'h264' ? {} : { backupCodec: { codec: 'h264' } }),
     degradationPreference: profile.degradation || 'balanced',
     videoEncoding: encoding,
   };
@@ -2488,6 +2547,15 @@ function stopPreview() {
   tracks.forEach((track) => { try { track.stop(); } catch { /* released */ } });
 }
 
+// Permission was asked with the preview; the microphone itself waits for an answer.
+function holdPreviewMic() {
+  previewTracks.filter((track) => track.kind === 'audio').forEach((track) => {
+    try { track.stop(); } catch { /* released */ }
+  });
+  previewTracks = previewTracks.filter((track) => track.kind !== 'audio');
+  micHeld = true;
+}
+
 function takePreviewTracks() {
   const tracks = previewTracks;
   previewTracks = [];
@@ -3083,14 +3151,15 @@ function clearRemotePictures() {
   layoutStage();
 }
 
+// Only adds the picture. A size of 0 is a moment between frames or a re-attach,
+// and taking the picture away for it made the tile flick to the avatar and
+// back. Mute, unpublish and leaving take it away.
 function markTileHasVideo(tile, node) {
   if (!tile || !node) return;
   if (node.videoWidth > 0 && node.videoHeight > 0) {
     tile.classList.add('has-video');
     tile.classList.remove('is-paused');
-    return;
   }
-  tile.classList.remove('has-video');
 }
 
 function watchVideoFrames(node, track, participant) {
@@ -3108,7 +3177,11 @@ function watchVideoFrames(node, track, participant) {
     quiet = moving ? 0 : quiet + 1;
     if (quiet >= 5 && track && !participant?.isLocal) {
       quiet = 0;
-      try { track.attach(node); } catch { /* keep node */ }
+      // Attaching again restarts the element (a blank flash): only when it lost the track.
+      const shown = node.srcObject?.getVideoTracks?.()[0];
+      if (!shown || shown !== track.mediaStreamTrack || shown.readyState !== 'live') {
+        try { track.attach(node); } catch { /* keep node */ }
+      }
       void node.play?.().catch(() => {});
       const pubs = participant?.videoTrackPublications;
       const pub = pubs ? [...pubs.values()].find((item) => item.track === track || item.trackSid === track.sid) : null;
@@ -3298,10 +3371,8 @@ function onStreamState(pub, streamState, participant) {
   if (!tile || pub?.kind === 'audio') return;
   const paused = streamState === 'paused';
   tile.classList.toggle('is-paused', paused);
-  if (paused) {
-    tile.classList.remove('has-video');
-    return;
-  }
+  // A short pause (the link dipped) keeps the last frame; the badge says so.
+  if (paused) return;
   if (pub?.track) attachVideoTrack(pub.track, participant);
 }
 
@@ -3476,9 +3547,12 @@ async function publishLocalMedia(current, staged, profile) {
       return;
     }
     if (videoCall && previewAttempted) return;
-    try {
-      await current.localParticipant.setMicrophoneEnabled(true, undefined, { dtx: true, red: false });
-    } catch { /* no microphone; the room stays up */ }
+    // A held microphone opens when someone answers (releaseHeldMic).
+    if (!micHeld) {
+      try {
+        await current.localParticipant.setMicrophoneEnabled(true, undefined, { dtx: true, red: false });
+      } catch { /* no microphone; the room stays up */ }
+    }
     if (!videoCall) return;
     try {
       await publishCamera(current, profile);
@@ -3496,7 +3570,7 @@ async function finishJoinedRoom(current) {
   await applySavedAudioDevices();
   paintPeopleNames();
   // Both ways: the button is kept between calls, so it may still say Unmute.
-  paintMuteButton(!current.localParticipant.isMicrophoneEnabled);
+  paintMuteButton(!current.localParticipant.isMicrophoneEnabled && !micHeld);
   paintQuality(current.localParticipant, current.localParticipant.connectionQuality);
   paintRecording();
   syncCallModeUi();
@@ -3655,6 +3729,7 @@ async function startCall(mode, permission, targets, explicitConvId = '') {
   try {
     await (permission || ensureMediaPermission(activeMode));
     if (phase !== 'outgoing') return;
+    holdPreviewMic();
     const body = { mode: activeMode };
     if (Array.isArray(targets) && targets.length) body.targets = targets;
     const data = await ctx.api(`/api/chat/conversations/${convId}/call`, {
@@ -3664,7 +3739,10 @@ async function startCall(mode, permission, targets, explicitConvId = '') {
     if (phase !== 'outgoing') return;
     callId = data.call_id || '';
     await joinSession(data, { keepRing: true });
-    if (phase !== 'outgoing') return;
+    if (phase !== 'outgoing') {
+      void releaseHeldMic();
+      return;
+    }
     if (room?.remoteParticipants?.size > 0) markAnswered();
   } catch (err) {
     if (phase === 'outgoing') await endLocal(String(err?.message || 'Call failed'), true);
@@ -3699,6 +3777,7 @@ async function endLocal(message, notify, rank = 1) {
   endedCall = { id: endingId || '', conv: convId || '', until: Date.now() + 4000 };
   const was = phase;
   phase = 'idle';
+  micHeld = false;
   closeCallPip();
   callId = '';
   activeCallConvId = '';
@@ -3745,9 +3824,26 @@ function paintMuteButton(muted) {
   btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
 }
 
+async function releaseHeldMic() {
+  const live = room;
+  if (!micHeld || !live?.localParticipant || live.state !== 'connected') return;
+  micHeld = false;
+  try {
+    await live.localParticipant.setMicrophoneEnabled(true, undefined, { dtx: true, red: false });
+  } catch { /* no microphone; the call goes on */ }
+  paintMuteButton(!live.localParticipant.isMicrophoneEnabled);
+  paintSpeaking();
+}
+
 async function toggleMute() {
   const live = room;
   if (!live?.localParticipant) return;
+  if (micHeld) {
+    // Muted while it rang: the microphone stays off after the answer too.
+    micHeld = false;
+    paintMuteButton(true);
+    return;
+  }
   const enabled = live.localParticipant.isMicrophoneEnabled;
   paintMuteButton(enabled);
   try {

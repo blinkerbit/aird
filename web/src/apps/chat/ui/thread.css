@@ -589,6 +589,23 @@ button.chat-quote:hover {
 .chat-att-image:hover img {
   transform: scale(1.02);
 }
+/* An attached GIF is the GIF player: its own size and its own tap. */
+.chat-att-gif {
+  display: inline-block;
+  max-width: 100%;
+  background: none;
+  cursor: auto;
+}
+.chat-att-gif img,
+.chat-att-gif:hover img {
+  width: auto;
+  object-fit: contain;
+  transform: none;
+  transition: none;
+}
+.chat-att-gif .chat-gif-img-fill {
+  width: 100%;
+}
 .chat-att-video {
   max-width: 100%;
   max-height: 20rem;
@@ -642,6 +659,21 @@ a.chat-gif,
   max-width: 100%;
   line-height: 0;
 }
+button.chat-gif {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 0.75rem;
+}
+@media (hover: hover) {
+  button.chat-gif:hover .chat-gif-frame {
+    filter: brightness(0.94);
+  }
+}
+button.chat-gif:active .chat-gif-frame {
+  filter: brightness(0.88);
+}
 .chat-gif-frame {
   position: relative;
   display: block;
@@ -689,6 +721,14 @@ a.chat-gif,
   inset-inline-start: 0.375rem;
   line-height: 1;
 }
+.chat-gif-open {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0.375rem;
+  inset-inline-end: 0.375rem;
+  line-height: 1;
+}
+.chat-gif-open .btn,
 .chat-gif-toggle .btn {
   border-radius: 999px;
   background: color-mix(in oklab, var(--color-base-100) 92%, transparent);
