@@ -149,6 +149,30 @@ def validate_password(password: str) -> tuple[bool, str]:
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
+def public_session_ip(ip: str | None) -> str | None:
+    """An address worth showing. The proxy's loopback address is not one."""
+    value = str(ip or "").strip()
+    if value.startswith("::ffff:"):
+        value = value[7:]
+    if not value or value in ("127.0.0.1", "::1", "localhost"):
+        return None
+    return value
+
+
+def client_ip_of(request) -> str:
+    """The visitor's address: the proxy's X-Forwarded-For when the peer is loopback."""
+    headers = getattr(request, "headers", None)
+    forwarded = None
+    if headers is not None and hasattr(headers, "get"):
+        raw = headers.get("X-Forwarded-For")
+        if isinstance(raw, str):
+            forwarded = raw
+    peer = getattr(request, "remote_ip", "") or ""
+    if not isinstance(peer, str):
+        peer = ""
+    return client_ip(peer, forwarded)
+
+
 def client_ip(peer: str | None, forwarded: str | None) -> str:
     """Use the proxy-appended address when the immediate peer is loopback.
 

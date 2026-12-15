@@ -90,6 +90,13 @@ function AttachmentView({ c, m, att, index, images, onSave }: Readonly<{ c: Conv
   const url = fileUrl(c.id, m.id, index);
   if (kind === 'image' || kind === 'gif') {
     const at = images.findIndex((img) => img.url === url);
+    if (kind === 'gif' || /\.gif$/i.test(name)) {
+      return (
+        <span class="chat-att-image chat-att-gif">
+          <LoopGif src={url} alt={name} onOpen={() => openImageViewer(images, Math.max(0, at))} />
+        </span>
+      );
+    }
     return (
       <button type="button" class="chat-att-image" onClick={() => openImageViewer(images, Math.max(0, at))} aria-label={t('chat.msg.viewImage', { name })}>
         <img src={url} alt={name} loading="lazy" decoding="async" />
@@ -136,7 +143,7 @@ function AttachmentView({ c, m, att, index, images, onSave }: Readonly<{ c: Conv
 function GifView({ m }: Readonly<{ m: Message }>) {
   const gif = m.metadata?.klipy;
   if (!gif?.url) return null;
-  return <LoopGif src={gif.url} href={gif.page || gif.url} alt={gif.title || 'GIF'} {...(gif.width ? { width: gif.width } : {})} {...(gif.height ? { height: gif.height } : {})} />;
+  return <LoopGif src={gif.url} alt={gif.title || 'GIF'} {...(gif.width ? { width: gif.width } : {})} {...(gif.height ? { height: gif.height } : {})} />;
 }
 
 function CardView({ m }: Readonly<{ m: Message }>) {

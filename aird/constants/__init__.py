@@ -378,6 +378,10 @@ SESSION_CLIENT_WEB = "web"
 SESSION_CLIENT_ANDROID = "android"
 # Android sessions do not idle/age out; logout (or a newer Android login) ends them.
 SESSION_ANDROID_EXPIRES_AT = "9999-12-31T23:59:59Z"
+# Cookie lifetime for the app. The browser caps a cookie near 400 days; each
+# visit from the app slides it again. The row itself does not expire.
+SESSION_ANDROID_COOKIE_DAYS = 400
+ANDROID_APP_MARKER = "AirdAndroid"
 
 # ABAC environment: comma-separated CIDR blocks treated as "corporate" IPs.
 # Admins can override this via the AIRD_CORPORATE_IP_CIDRS env var at startup.

@@ -1,5 +1,7 @@
-// A GIF in a message: it plays three times, then holds the last frame.
-// Play starts it again. Pause holds whatever frame is on screen.
+// A GIF in a message (picked from the GIF search or attached as a file): it
+// plays three times, then holds the last frame. Tapping the GIF, or the button
+// in its corner, plays it again or pauses it on whatever frame is on screen.
+// onOpen adds a corner button that opens it full size.
 import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { Pause, Play } from 'lucide';
@@ -25,7 +27,7 @@ function drawFrame(img: HTMLImageElement | null, canvas: HTMLCanvasElement | nul
   }
 }
 
-export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: string; alt: string; href?: string; width?: number; height?: number }>) {
+export function LoopGif({ src, alt, width, height, onOpen }: Readonly<{ src: string; alt: string; width?: number; height?: number; onOpen?: () => void }>) {
   const frameRef = useRef<HTMLSpanElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -137,7 +139,10 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
     started.current = 0;
     still.value = false;
     playing.value = true;
-    url.value = `${src}${src.includes('?') ? '&' : '?'}_=${Date.now()}`;
+    // A new address makes the browser start the GIF from its first frame. A
+    // blob: or data: address can't take a query, so it is set again as it is.
+    const join = src.includes('?') ? '&' : '?';
+    url.value = /^(?:blob|data):/.test(src) ? src : `${src}${join}_=${Date.now()}`;
   };
 
   useEffect(() => {
@@ -163,6 +168,8 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
       window.clearTimeout(releaseTimer.current);
     };
   }, [src]);
+
+  const toggle = (): void => (playing.peek() ? hold() : play());
 
   const size = { ...(width ? { width } : {}), ...(height ? { height } : {}) };
   const picture = (
@@ -191,13 +198,10 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
 
   return (
     <span class="chat-gif-run">
-      {href ? (
-        <a class="chat-gif" href={href} target="_blank" rel="noopener noreferrer">
-          {picture}
-        </a>
-      ) : (
-        <span class="chat-gif">{picture}</span>
-      )}
+      {/* The corner button is the keyboard way in; this is the big tap target. */}
+      <button type="button" class="chat-gif" tabIndex={-1} onClick={toggle}>
+        {picture}
+      </button>
       <span class="chat-gif-toggle">
         <IconButton
           icon={playing.value ? 'pause' : 'play'}
@@ -205,9 +209,14 @@ export function LoopGif({ src, alt, href, width, height }: Readonly<{ src: strin
           pressed={playing.value}
           size="xs"
           variant="secondary"
-          onClick={() => (playing.value ? hold() : play())}
+          onClick={toggle}
         />
       </span>
+      {onOpen ? (
+        <span class="chat-gif-open">
+          <IconButton icon="maximize" label={t('chat.msg.viewImage', { name: alt })} size="xs" variant="secondary" onClick={onOpen} />
+        </span>
+      ) : null}
     </span>
   );
 }

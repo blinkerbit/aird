@@ -48,6 +48,13 @@ const ACCOUNTS_META = 'accounts';
 /** Records the cache keeps before dropping the oldest. */
 const CACHE_RECORDS = 20_000;
 const XSRF_WAIT_MS = 10_000;
+/**
+ * Every tab listens to the live topics, but the leader syncs. Another tab acts
+ * on a frame itself when the cache hasn't reached the new state this long after
+ * it: a leader in a background tab the browser put to sleep or slowed down left
+ * new mail out of the open Mail tab until something else woke it.
+ */
+const FOLLOWER_WAIT_MS = 1500;
 
 /**
  * Page calls name the call whose result they use by its index in the list
@@ -272,6 +279,7 @@ export class EngineCore {
     });
     this.#tabs.onMessage((message) => void this.#tabMessage(message));
     this.#tabs.onLeader(() => void this.#lead());
+    void this.#updateTopics();
     this.#setStatus({ ready: true });
     void this.#outbox.flush();
   }
@@ -560,7 +568,7 @@ export class EngineCore {
     if (this.#accounts.some(([source, account]) => source === where.source && account === where.account)) return;
     this.#accounts = [...this.#accounts, [where.source, where.account]];
     await this.#cache.putMeta(ACCOUNTS_META, this.#accounts).catch((error: unknown) => this.#report(error, 'cache'));
-    if (this.#tabs.isLeader) await this.#updateTopics();
+    await this.#updateTopics();
   }
 
   async #updateTopics(): Promise<void> {
@@ -603,9 +611,11 @@ export class EngineCore {
     }
   }
 
-  /** The leader brings every cached type up to date (after a reconnect, coming online, …). */
+  /** Brings every cached type up to date (after a reconnect, coming online, …); other tabs after the leader. */
   async #catchUp(): Promise<void> {
-    if (!this.#tabs.isLeader || this.#stopped) return;
+    if (this.#stopped) return;
+    if (!this.#tabs.isLeader) await new Promise((resolve) => setTimeout(resolve, FOLLOWER_WAIT_MS));
+    if (this.#stopped) return;
     const keys = await this.#cache.metaKeys(STATE_PREFIX).catch(() => [] as string[]);
     await Promise.all(
       keys.map((key) => {
@@ -616,7 +626,8 @@ export class EngineCore {
   }
 
   async #liveState(frame: LiveState): Promise<void> {
-    if (!this.#tabs.isLeader) return;
+    if (!this.#tabs.isLeader) await new Promise((resolve) => setTimeout(resolve, FOLLOWER_WAIT_MS));
+    if (this.#stopped) return;
     const sourceIds = [...new Set(this.#accounts.map(([source]) => source))];
     for (const id of sourceIds) {
       const source = await this.#source(id).catch(() => null);

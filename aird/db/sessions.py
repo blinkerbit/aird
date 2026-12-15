@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from aird.constants import (
+    ANDROID_APP_MARKER,
     SESSION_ANDROID_EXPIRES_AT,
     SESSION_CLIENT_ANDROID,
     SESSION_CLIENT_WEB,
@@ -52,6 +53,50 @@ def normalize_session_client(value: str | None) -> str:
     if raw == SESSION_CLIENT_ANDROID:
         return SESSION_CLIENT_ANDROID
     return SESSION_CLIENT_WEB
+
+
+def user_agent_is_android_app(user_agent: str | None) -> bool:
+    if not isinstance(user_agent, str):
+        return False
+    return ANDROID_APP_MARKER in user_agent
+
+
+def _loopback_ip(ip: str) -> bool:
+    value = (ip or "").strip()
+    if value.startswith("::ffff:"):
+        value = value[7:]
+    return value in ("127.0.0.1", "::1", "localhost")
+
+
+def remember_client_ip(conn: sqlite3.Connection, session_id: str, ip: str) -> None:
+    """Replace a missing or loopback address with the visitor's real one.
+
+    Sign-in used to store the reverse proxy (127.0.0.1). The next request from
+    that device fills in the address the proxy forwarded.
+    """
+    address = (ip or "").strip()[:64]
+    if not address or _loopback_ip(address):
+        return
+    conn.execute(
+        """
+        UPDATE user_sessions
+        SET ip_address = ?
+        WHERE id = ? AND (
+            ip_address IS NULL OR ip_address = '' OR ip_address = '127.0.0.1' OR ip_address = '::1'
+        )
+        """,
+        (address, session_id),
+    )
+    conn.commit()
+
+
+def promote_android_session(conn: sqlite3.Connection, session_id: str) -> None:
+    """Keep a phone session the way the app expects: it ends on logout, not on idle."""
+    conn.execute(
+        "UPDATE user_sessions SET client = ?, expires_at = ? WHERE id = ?",
+        (SESSION_CLIENT_ANDROID, SESSION_ANDROID_EXPIRES_AT, session_id),
+    )
+    conn.commit()
 
 
 def create_session(

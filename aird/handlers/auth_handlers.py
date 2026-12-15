@@ -14,7 +14,7 @@ from aird.core.ldap_server import make_ldap_server
 from ldap3.utils.dn import escape_rdn
 from ldap3.utils.conv import escape_filter_chars
 from aird.core.auth_secrets import verify_auth_secret
-from aird.core.security import validate_password
+from aird.core.security import public_session_ip, validate_password
 from aird.core.events import UserAuthenticatedEvent, now_ts
 from aird.domain.contracts import AuthRequest
 import aird.config as config_module
@@ -199,6 +199,12 @@ def _ldap_sync_user(db_conn, username, admin_users, user_service):
     return role_row["role"] if role_row else default_role
 
 
+def _client_ip(handler: BaseHandler) -> str:
+    from aird.core.security import client_ip_of
+
+    return client_ip_of(handler.request)
+
+
 def establish_server_session(
     handler: BaseHandler,
     username: str,
@@ -209,6 +215,13 @@ def establish_server_session(
 ) -> str | None:
     """Create a DB-backed session and set auth cookies."""
     handler.regenerate_session()
+    from aird.constants import SESSION_ANDROID_COOKIE_DAYS, SESSION_CLIENT_ANDROID
+    from aird.db.sessions import normalize_session_client, user_agent_is_android_app
+
+    user_agent = handler.request.headers.get("User-Agent")
+    kind = normalize_session_client(client) if client else (
+        SESSION_CLIENT_ANDROID if user_agent_is_android_app(user_agent) else None
+    )
     session_id = None
     if handler.db_conn is not None:
         session_id = create_session(
@@ -216,11 +229,12 @@ def establish_server_session(
             username=username,
             user_role=user_role,
             is_admin=is_admin,
-            ip_address=handler.request.remote_ip,
-            user_agent=handler.request.headers.get("User-Agent"),
-            client=client,
+            ip_address=_client_ip(handler),
+            user_agent=user_agent,
+            client=kind,
         )
-    opts = handler.session_cookie_opts()
+    days = SESSION_ANDROID_COOKIE_DAYS if kind == SESSION_CLIENT_ANDROID else 1
+    opts = handler.session_cookie_opts(expires_days=days)
     if session_id:
         handler.set_secure_cookie(SESSION_COOKIE_NAME, session_id, **opts)
     handler.set_secure_cookie("user", username, **opts)
@@ -1126,7 +1140,7 @@ def _session_public_view(session: dict, current_session_id: str | None) -> dict:
         "created_at": session["created_at"],
         "last_active_at": session["last_active_at"],
         "expires_at": session["expires_at"],
-        "ip_address": session.get("ip_address") or "",
+        "ip_address": public_session_ip(session.get("ip_address")) or "",
         "user_agent": session.get("user_agent") or "",
         "client": session.get("client") or "web",
         "current": session["id"] == current_session_id,

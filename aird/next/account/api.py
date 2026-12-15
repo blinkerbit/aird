@@ -586,6 +586,7 @@ class SessionsHandler(AccountHandler):
 
     def get(self) -> None:
         self.account()
+        from aird.core.security import public_session_ip
         from aird.db.sessions import list_sessions_for_user
 
         current = self.get_session_id()
@@ -596,7 +597,7 @@ class SessionsHandler(AccountHandler):
                     "handle": session_handle(self, str(row["id"])),
                     "client": "android" if row.get("client") == "android" else "web",
                     "device": str(row.get("user_agent") or "")[:512],
-                    "ip": str(row.get("ip_address") or "") or None,
+                    "ip": public_session_ip(row.get("ip_address")),
                     "createdAt": _iso(row.get("created_at")),
                     "lastActiveAt": _iso(row.get("last_active_at")),
                     "expiresAt": _iso(row.get("expires_at")),

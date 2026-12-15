@@ -3,7 +3,7 @@
 // leader.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Engine, QuerySpec, Where } from '@engine';
-import { FakeJmap, fakeChannels, fakeLocks, startTestTab } from '@engine/testing';
+import { FakeJmap, fakeChannels, fakeLocks, fakeSocket, startTestTab } from '@engine/testing';
 
 const EMAIL: Where = { source: 'jmap', account: 'a1', type: 'Email' };
 const INBOX: QuerySpec = {
@@ -24,8 +24,8 @@ function browser() {
   ]);
   users += 1;
   const shared = { server, user: `tabs-${users}`, locks: fakeLocks(), channel: fakeChannels() };
-  const tab = () => {
-    const engine = startTestTab(shared);
+  const tab = (transport?: ReturnType<typeof fakeSocket>['transport']) => {
+    const engine = startTestTab(transport ? { ...shared, transport } : shared);
     open.push(engine);
     return engine;
   };
@@ -52,6 +52,22 @@ describe('tabs', () => {
     expect(second.status.value).toMatchObject({ ready: true, leader: false, storage: 'idb' });
     first.stop();
     await vi.waitFor(() => expect(second.status.value.leader).toBe(true));
+  });
+
+  it('shows new mail in another tab when the leader is asleep', async () => {
+    const { server, tab } = browser();
+    const leader = tab(fakeSocket().transport);
+    await vi.waitFor(() => expect(leader.status.value.leader).toBe(true));
+    await inbox(leader);
+    const socket = fakeSocket();
+    const shown = tab(socket.transport);
+    const list = await inbox(shown);
+    await vi.waitFor(() => expect(socket.sent).toContainEqual({ type: 'live_subscribe', topics: ['mail:a1'] }));
+
+    // Only the open tab hears it: the leader's page is frozen.
+    server.put('Email', [{ id: 'e3', mailboxIds: { inbox: true }, keywords: {}, subject: 'New', receivedAt: '2026-12-03T10:00:00Z' }]);
+    socket.push({ type: 'live_state', topic: 'mail:a1', accountId: 'a1', changed: { Email: server.state('Email') } });
+    await vi.waitFor(() => expect(list.view.value.ids).toEqual(['e3', 'e2', 'e1']), { timeout: 4000 });
   });
 
   it("shows one tab's change in the other, before and after it is sent", async () => {

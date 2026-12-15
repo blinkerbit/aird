@@ -14,8 +14,10 @@ from aird.db.sessions import (
     create_session,
     get_session,
     list_sessions_for_user,
+    promote_android_session,
     revoke_other_client_sessions,
     revoke_session_for_user,
+    user_agent_is_android_app,
 )
 from aird.handlers.base_handler import _try_cookie_auth
 from aird.db.users import create_user
@@ -57,6 +59,40 @@ def test_idle_timeout_invalidates_session(db_conn):
     )
     db_conn.commit()
     assert get_session(db_conn, session_id) is None
+
+
+def test_a_loopback_address_is_replaced_by_the_visitor(db_conn):
+    from aird.core.security import client_ip, public_session_ip
+    from aird.db.sessions import remember_client_ip
+
+    assert client_ip("127.0.0.1", "203.0.113.9") == "203.0.113.9"
+    assert client_ip("203.0.113.9", "1.2.3.4") == "203.0.113.9"
+    assert public_session_ip("127.0.0.1") is None
+    session_id = create_session(
+        db_conn, username="alice", user_role="user", ip_address="127.0.0.1"
+    )
+    remember_client_ip(db_conn, session_id, "203.0.113.9")
+    assert get_session(db_conn, session_id)["ip_address"] == "203.0.113.9"
+    remember_client_ip(db_conn, session_id, "198.51.100.4")
+    assert get_session(db_conn, session_id)["ip_address"] == "203.0.113.9"
+
+
+def test_a_phone_visit_keeps_a_web_session(db_conn):
+    assert user_agent_is_android_app("okhttp AirdAndroid")
+    assert not user_agent_is_android_app("Mozilla/5.0")
+    session_id = create_session(db_conn, username="alice", user_role="user")
+    promote_android_session(db_conn, session_id)
+    stale = (
+        datetime.now(timezone.utc) - timedelta(days=30)
+    ).isoformat().replace("+00:00", "Z")
+    db_conn.execute(
+        "UPDATE user_sessions SET last_active_at = ? WHERE id = ?",
+        (stale, session_id),
+    )
+    db_conn.commit()
+    session = get_session(db_conn, session_id)
+    assert session is not None
+    assert session["client"] == SESSION_CLIENT_ANDROID
 
 
 def test_android_session_survives_idle_and_age(db_conn):

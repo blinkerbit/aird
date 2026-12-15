@@ -72,6 +72,13 @@ function Attachment({ att }: Readonly<{ att: SecureAttachment }>) {
       </div>
     );
   }
+  if (att.mime === 'image/gif') {
+    return (
+      <span class="chat-att-image chat-att-gif">
+        <LoopGif src={att.url} alt={att.name} onOpen={() => window.open(att.url, '_blank', 'noopener')} />
+      </span>
+    );
+  }
   if (att.mime.startsWith('image/')) {
     return (
       <a class="chat-att-image" href={att.url} target="_blank" rel="noopener noreferrer" aria-label={t('chat.msg.viewImage', { name: att.name })}>
@@ -158,7 +165,7 @@ function secureStatusText(m: SecureMessage, latestMine: boolean): string {
 }
 
 function SecureGifView({ gif }: Readonly<{ gif: SecureGif }>) {
-  return <LoopGif src={gif.u} href={gif.p || gif.u} alt={gif.n || 'GIF'} {...(gif.w ? { width: gif.w } : {})} {...(gif.h ? { height: gif.h } : {})} />;
+  return <LoopGif src={gif.u} alt={gif.n || 'GIF'} {...(gif.w ? { width: gif.w } : {})} {...(gif.h ? { height: gif.h } : {})} />;
 }
 
 function SecureContent({ m, onJump }: Readonly<{ m: SecureMessage; onJump: (id: string) => void }>) {
