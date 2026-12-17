@@ -76,7 +76,8 @@ def test_change_updates_authentik_then_aird_and_tells_the_old_address(conn):
     assert get_user_email(conn, "ada") == "old@example.com"
 
     assert rec.finish_change(conn, "ada", mail.code(), directory=ak, send=mail) is None
-    assert ak.updates == [(7, {"email": "new@example.org"})]
+    # The address is marked proved, which "Forgot password?" checks before sending a link.
+    assert ak.updates == [(7, {"email": "new@example.org", "attributes": {"aird_recovery_verified": "new@example.org"}})]
     assert get_user_email(conn, "ada") == "new@example.org"
     assert rec.pending_change(conn, "ada") == ""
     notice = mail.sent[-1]

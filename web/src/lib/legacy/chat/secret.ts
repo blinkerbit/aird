@@ -73,7 +73,21 @@ export interface SecureSnapshot {
 
 export type SecureEvent =
   | { readonly kind: 'room'; readonly roomId: string }
-  | { readonly kind: 'ended' }
+  | {
+      readonly kind: 'ended';
+      readonly roomId: string;
+      readonly peer: string;
+      /** closed | declined | offline | replaced | gone (the server no longer has it). */
+      readonly reason: string;
+      /** Who ended it ('' when nobody knows). */
+      readonly by: string;
+      /** For offline: how long they were away. */
+      readonly minutes: number;
+      /** The room was on screen. */
+      readonly viewing: boolean;
+    }
+  /** The server sent every invite waiting for this tab. */
+  | { readonly kind: 'invites' }
   | { readonly kind: 'status'; readonly text: string }
   | { readonly kind: 'typing'; readonly roomId: string; readonly from: string }
   | { readonly kind: 'list' };

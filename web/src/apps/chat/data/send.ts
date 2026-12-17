@@ -15,6 +15,8 @@ import {
   requestKeyShare,
   type Envelope,
 } from '@lib/legacy/chat/e2e';
+import { getEngine } from '@engine';
+import { loadTransfers, tracker, transfers, type TransferEngine } from '@lib/legacy/transfers';
 import { chatApi, uploadAttachments } from './api';
 import { acceptedMembers, rememberSent } from './decrypt';
 import { bodyText } from './format';
@@ -197,6 +199,62 @@ export interface FilesInput {
   readonly signal?: AbortSignal;
 }
 
+// -- Big files ------------------------------------------------------------------
+//
+// The server takes one request of at most directUploadMaxBytes (100 MB by
+// default) and drops bigger ones at once; the browser reports that as being
+// offline. Bigger files go up the way Files uploads them, in parts that pick up
+// after a dropped connection, into the folder a direct attachment lands in
+// (.aird-chats/c/<conversation>/, one folder per send so names don't clash),
+// and the message attaches them from there.
+
+const DIRECT_MAX_DEFAULT = 100 * 1024 * 1024;
+const SETTINGS_MS = 10 * 60_000;
+let settings: { readonly at: number; readonly directMax: number } | null = null;
+
+async function bigFileSetup(): Promise<{ engine: TransferEngine; directMax: number }> {
+  const engine = await loadTransfers();
+  if (!settings || Date.now() - settings.at > SETTINGS_MS) {
+    let directMax = settings?.directMax ?? DIRECT_MAX_DEFAULT;
+    try {
+      const config = await getEngine().http.get<Record<string, unknown>>('/api/runtime-config');
+      engine.applyStrategy(config);
+      const value = Number(config['directUploadMaxBytes']);
+      if (Number.isFinite(value) && value > 0) directMax = value;
+      settings = { at: Date.now(), directMax };
+    } catch {
+      // The last known limit (or the default) still works.
+    }
+    return { engine, directMax };
+  }
+  return { engine, directMax: settings.directMax };
+}
+
+/** Under the limit with room for the form around it. */
+const fitsOneRequest = (file: File, directMax: number) => file.size <= directMax - 1024 * 1024;
+
+/** Upload big files in parts; resolves with where each one landed (paths from the person's top folder). */
+async function uploadBig(convId: string, files: readonly File[], engine: TransferEngine, onProgress: (loaded: number) => void, signal?: AbortSignal): Promise<string[]> {
+  const folder = `.aird-chats/c/${convId}/${Date.now().toString(36)}`;
+  const names = new Set(files.map((file) => file.name));
+  const mine = () => transfers.value.filter((item) => item.direction === 'upload' && item.where === folder && names.has(item.name));
+  const stopWatching = transfers.subscribe(() => onProgress(mine().reduce((sum, item) => sum + item.loaded, 0)));
+  const cancel = () => mine().forEach((item) => tracker.cancelTransfer(item.id));
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    const outcomes = await Promise.all(files.map((file) => engine.upload({ file, folder, name: file.name })));
+    if (signal?.aborted || outcomes.includes('cancelled')) throw new DOMException('Upload stopped', 'AbortError');
+    if (outcomes.includes('failed')) {
+      const failed = mine().find((item) => item.status === 'failed');
+      throw new Error(failed?.error || 'The upload failed');
+    }
+    return files.map((file) => `${folder}/${file.name}`);
+  } finally {
+    stopWatching();
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
 /** Send files and/or server paths as one message, with an encrypted caption. */
 export async function sendFiles(convId: string, input: FilesInput): Promise<void> {
   const files = input.files ?? [];
@@ -218,14 +276,20 @@ export async function sendFiles(convId: string, input: FilesInput): Promise<void
     // Every message is encrypted, an empty caption too, as on the old page.
     const { e2e, mentions } = await seal(convId, caption, () => updateLocal(convId, local.id, { waitingForKey: true }));
     updateLocal(convId, local.id, { waitingForKey: false });
+    const { engine, directMax } = files.some((file) => file.size > DIRECT_MAX_DEFAULT / 4) ? await bigFileSetup() : { engine: null, directMax: Infinity };
+    const big = engine ? files.filter((file) => !fitsOneRequest(file, directMax)) : [];
+    const small = files.filter((file) => !big.includes(file));
+    const total = files.reduce((sum, file) => sum + file.size, 0) || 1;
+    const bigBytes = big.reduce((sum, file) => sum + file.size, 0);
+    const landedPaths = big.length && engine ? await uploadBig(convId, big, engine, (loaded) => updateLocal(convId, local.id, { progress: Math.min(loaded, bigBytes) / total }), input.signal) : [];
     const message = await uploadAttachments(convId, {
-      files,
-      sourcePaths: paths,
+      files: small,
+      sourcePaths: [...paths, ...landedPaths],
       e2e,
       mentions,
       replyTo: input.replyTo ?? null,
       voice: input.voice === true,
-      onProgress: (fraction) => updateLocal(convId, local.id, { progress: fraction }),
+      onProgress: (fraction) => updateLocal(convId, local.id, { progress: (bigBytes + fraction * (total - bigBytes)) / total }),
       ...(input.signal ? { signal: input.signal } : {}),
     });
     landed(convId, message, caption);

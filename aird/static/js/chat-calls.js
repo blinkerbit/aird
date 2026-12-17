@@ -4242,7 +4242,13 @@ function onWs(data) {
   if (data.type === 'call_accept' && sameCall(data) && phase === 'outgoing') markAnswered();
   if (data.type === 'call_decline' && endsThisCall(data)) {
     const fromMe = identityBase(data.from) && identityBase(data.from) === identityBase(meName());
-    if (fromMe || phase === 'live') return;
+    if (fromMe) {
+      // Declined on another of my devices (the phone): stop ringing here too, as call_answered does for an
+      // answer. When this tab declined, it is idle before the echo arrives, so this does nothing.
+      if (phase === 'incoming') void endLocal('', false);
+      return;
+    }
+    if (phase === 'live') return;
     if (phase === 'outgoing' || phase === 'joining') void endLocal(declineText(data), false, 2);
     else if (phase === 'incoming') void endLocal('', false);
     else presentCallEnd(declineText(data), 2);

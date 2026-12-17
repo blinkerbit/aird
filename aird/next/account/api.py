@@ -186,26 +186,43 @@ def avatar_state(handler: AccountHandler, username: str) -> dict[str, Any]:
     }
 
 
-def recovery_state(handler: AccountHandler, username: str) -> dict[str, Any]:
-    from aird.core.recovery_email import pending_change
-    from aird.db.invites import get_user_email
+def recovery_state(handler: AccountHandler, username: str, *, with_confirm: bool = True) -> dict[str, Any]:
+    """RecoveryEmailState: the address "Forgot password?" uses, whether it was proved, and a change waiting for its code."""
+    from aird.core.recovery_email import current_state, pending_change
     from aird.mail.settings import mail_domain
 
     try:
-        email = get_user_email(handler.conn, username) or ""
+        current = current_state(handler.conn, username)
     except Exception:
-        email = ""
+        logger.warning("recovery email state could not be read", exc_info=True)
+        current = {"email": "", "verified": None}
     try:
         pending = pending_change(handler.conn, username)
     except Exception:
         pending = ""
-    return {"email": email or None, "pending": pending or None, "domain": mail_domain() or ""}
+    confirm = "password"
+    if with_confirm:
+        from aird.next.account.two_step import confirm_with
+
+        try:
+            confirm = confirm_with(handler.conn, handler.account())
+        except ApiError:
+            confirm = "password"
+    return {
+        "email": current.get("email") or None,
+        "verified": current.get("verified"),
+        "pending": pending or None,
+        "domain": mail_domain() or "",
+        "confirmWith": confirm,
+    }
 
 
 class OverviewHandler(AccountHandler):
     """GET /api/account: who you are and what Profile can change for you."""
 
-    def get(self) -> None:
+    async def get(self) -> None:
+        import asyncio
+
         username = self.username
         if self.is_token_session():
             self.send_json(
@@ -242,7 +259,7 @@ class OverviewHandler(AccountHandler):
                 "createdAt": _iso(row.get("created_at")),
                 "lastLogin": _iso(row.get("last_login")),
                 "password": {"kind": kind, "url": url},
-                "recovery": recovery_state(self, username),
+                "recovery": await asyncio.to_thread(recovery_state, self, username),
                 "storage": storage,
                 "avatar": avatar_state(self, username),
                 "passkeys": passkeys_on(self),
@@ -326,17 +343,36 @@ class RecoveryEmailHandler(AccountHandler):
         self.account()
         self.send_json(recovery_state(self, self.username))
 
-    def post(self) -> None:
-        self.account()
-        email = form_text(self.json_body().get("email"))
+    async def post(self) -> None:
+        """POST {email, confirm}: a new address needs "is it you?" first (the
+        authenticator code when two-step sign-in is on, otherwise the password).
+        Sending a code to the current, unproved address needs nothing more."""
+        import asyncio
+
+        from aird.core.recovery_email import current_state, start_change
+        from aird.db.invites import normalize_email
+        from aird.next.account.two_step import check_identity
+
+        account = self.account()
+        body = self.json_body()
+        email = form_text(body.get("email"))
         if len(email) > 320:
             raise ApiError(400, "bad_request", "email_invalid")
-        from aird.core.recovery_email import start_change
-
-        error = start_change(self.conn, self.username, email, send=_send_system())
+        confirm = body.get("confirm")
+        secret = confirm.strip() if isinstance(confirm, str) else ""
+        current = await asyncio.to_thread(current_state, self.conn, self.username)
+        if current.get("verified") is None:
+            raise ApiError(503, "unavailable", "authentik_down")
+        changing = normalize_email(email) != normalize_email(current.get("email") or "")
+        if changing:
+            if not secret:
+                raise ApiError(400, "bad_request", "secret_missing")
+            await asyncio.to_thread(check_identity, self.conn, account, secret)
+        error = start_change(self.conn, self.username, email, send=_send_system(), current=current)
         if error:
             raise refuse(error)
-        self.send_json(recovery_state(self, self.username))
+        self.audit("recovery_email_code_sent", "new address" if changing else "verify current address")
+        self.send_json(await asyncio.to_thread(recovery_state, self, self.username))
 
 
 class RecoveryConfirmHandler(AccountHandler):
@@ -673,6 +709,7 @@ class NominationsHandler(AccountHandler):
 
 def routes() -> list[tuple[str, type]]:
     from aird.next.account.help import HelpHandler
+    from aird.next.account.two_step import routes as two_step_routes
 
     return [
         (r"/api/account", OverviewHandler),
@@ -690,4 +727,5 @@ def routes() -> list[tuple[str, type]]:
         (r"/api/account/sessions/sign-out-others", OtherSessionsHandler),
         (r"/api/account/sessions/([0-9a-f]{32})", SessionHandler),
         (r"/api/account/nominations", NominationsHandler),
+        *two_step_routes(),
     ]

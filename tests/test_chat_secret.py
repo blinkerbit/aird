@@ -129,3 +129,64 @@ def test_enhanced_secure_invite_reuses_the_same_pair():
     assert first["room_id"] == second["room_id"]
     with pytest.raises(ValueError):
         hub.invite("alice", "alice")
+
+
+# --- invites a tab missed, stale rooms, the offline limit ------------------
+
+
+def _hubs(tmp_path):
+    shared = EnhancedSecureHub()
+    shared.use_shared(str(tmp_path / "enhanced-secure.sqlite3"))
+    return [EnhancedSecureHub(), shared]
+
+
+def test_waiting_invites_are_listed_for_the_invited_person(tmp_path):
+    for hub in _hubs(tmp_path):
+        room = hub.invite("alice", "bob")
+        # No key from alice yet: nothing to accept.
+        assert hub.invites_for("bob") == []
+        hub.join("alice", room["room_id"], _jwk(1), _SIG)
+        invites = hub.invites_for("bob")
+        assert [i["room_id"] for i in invites] == [room["room_id"]]
+        assert invites[0]["from"] == "alice"
+        assert invites[0]["epk"]["x"] == _jwk(1)["x"]
+        assert invites[0]["sig"] == _SIG
+        # Only for the person invited, and gone once they join.
+        assert hub.invites_for("alice") == []
+        hub.join("bob", room["room_id"], _jwk(2), _SIG)
+        assert hub.invites_for("bob") == []
+
+
+def test_a_new_invite_replaces_a_room_the_inviters_tab_lost(tmp_path, monkeypatch):
+    from aird.plugins.chat import secret as secret_mod
+
+    for hub in _hubs(tmp_path):
+        room = hub.invite("alice", "bob")
+        hub.join("alice", room["room_id"], _jwk(1), _SIG)
+        hub.join("bob", room["room_id"], _jwk(2), _SIG)
+        # A room only seconds old is kept (a double tap, a key still landing).
+        assert hub.replace_stale("alice", "bob") == []
+        monkeypatch.setattr(secret_mod, "_STALE_AFTER_SEC", -1.0)
+        assert hub.replace_stale("alice", "bob") == [(room["room_id"], "bob")]
+        fresh = hub.invite("alice", "bob")
+        assert fresh["room_id"] != room["room_id"]
+        assert fresh["ready"] is False
+        monkeypatch.setattr(secret_mod, "_STALE_AFTER_SEC", 10.0)
+
+
+def test_crossed_invites_keep_the_waiting_room(tmp_path, monkeypatch):
+    from aird.plugins.chat import secret as secret_mod
+
+    monkeypatch.setattr(secret_mod, "_STALE_AFTER_SEC", -1.0)
+    for hub in _hubs(tmp_path):
+        room = hub.invite("alice", "bob")
+        hub.join("alice", room["room_id"], _jwk(1), _SIG)
+        # Bob's tab never saw the invite and invites alice: same room, so it opens.
+        assert hub.replace_stale("bob", "alice") == []
+        assert hub.invite("bob", "alice")["room_id"] == room["room_id"]
+
+
+def test_a_chat_survives_half_an_hour_away():
+    from aird.plugins.chat.secret import grace_seconds
+
+    assert grace_seconds() == 30 * 60

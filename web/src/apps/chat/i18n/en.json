@@ -420,7 +420,7 @@
   "screen.shareCancel": "Cancel",
   "screen.sharePick": "Pick a conversation to send {count} item(s) to",
   "secure.backToList": "Back to conversations",
-  "secure.banner": "One tab to one tab only. Closing this tab ends the chat and drops its messages; after 10 minutes away the chat ends.",
+  "secure.banner": "One tab to one tab only. Closing this tab ends the chat and drops its messages; after 30 minutes away the chat ends.",
   "secure.continue": "Continue",
   "secure.deleteBody": "It's removed from both tabs.",
   "secure.direct": "Direct peer link active.",
@@ -428,9 +428,8 @@
   "secure.end": "End",
   "secure.endBody": "The chat and its messages are gone for both of you.",
   "secure.endTitle": "End this Secure Chat?",
-  "secure.endedToast": "Secure Chat ended",
   "secure.gone": "This Secure Chat has ended",
-  "secure.goneBody": "Secure Chats live only while both tabs are open.",
+  "secure.goneBody": "Secure Chats live only while both tabs are open. Start a new one from the conversation list.",
   "secure.invited": "Invited {name} to an Enhanced Secure Chat",
   "secure.live": "Enhanced Secure Chat · live while you are both here",
   "secure.noPaths": "Files from your Aird can't be sent in Enhanced Secure Chat. Upload or paste the file instead.",
@@ -495,5 +494,12 @@
   "thread.typingOne": "{name} is typing…",
   "thread.typingTwo": "{a} and {b} are typing…",
   "thread.unmutedToast": "Unmuted",
-  "thread.yesterday": "Yesterday"
+  "thread.yesterday": "Yesterday",
+  "secure.ended.closed": "{name} ended the Secure Chat.",
+  "secure.ended.declined": "{name} declined the Secure Chat.",
+  "secure.ended.offline": "Secure Chat with {peer} ended: {name} was away for more than {minutes} minutes.",
+  "secure.ended.offlineMe": "Secure Chat with {peer} ended: you were away for more than {minutes} minutes.",
+  "secure.ended.replaced": "{name} started a new Secure Chat, so the old one ended.",
+  "secure.ended.gone": "Secure Chat with {peer} has ended. One of you closed it or was away too long.",
+  "secure.ended.mine": "You ended the Secure Chat."
 }

@@ -24,10 +24,14 @@ from aird.plugins.chat.e2e import _MAX_ENHANCED_CT_CHARS, parse_e2e_payload, val
 logger = logging.getLogger(__name__)
 
 # PWA/mobile often background the tab for several minutes with a half-open socket.
-# Keep rooms alive long enough for wake + rejoin before tearing them down.
-_GRACE_SEC = 600
+# Keep rooms alive long enough for wake + rejoin before tearing them down: a
+# phone locked or switched to another app for a while must not end the chat.
+_GRACE_SEC = 30 * 60
 _WAIT_SEC = 15 * 60
 _PRESENCE_WINDOW = 60.0
+# A room whose inviter already published a key is older than this when a new
+# invite from them means their tab lost it (closed, reloaded away, discarded).
+_STALE_AFTER_SEC = 10.0
 
 # Messages waiting for the other tab, per room, in one worker's memory.
 _HOLD_MAX_FRAMES = 200
@@ -255,6 +259,55 @@ class EnhancedSecureHub:
             self._pair[key] = room.room_id
             return _view(room)
 
+    def replace_stale(self, inviter: str, other: str) -> list[tuple[str, str]]:
+        """End the pair's old room when a new invite shows the inviter's tab lost it.
+
+        The engine sends an invite only from a tab with no room for that
+        person. If the pair's room already holds the inviter's key (and is not
+        brand new), that key belongs to a tab that is gone, and reusing the room
+        would "open" it towards sessions that no longer exist, so the invite
+        never shows. Returns ``[(room_id, other)]`` for the room it ended.
+        """
+        if not inviter or not other or inviter == other:
+            return []
+        if self._db_path:
+            return self._replace_stale_shared(inviter, other)
+        key = tuple(sorted((inviter, other)))
+        with self._lock:
+            room = self._rooms.get(self._pair.get(key, ""))
+            if room is None or inviter not in room.pubs:
+                return []
+            if time.monotonic() - room.created < _STALE_AFTER_SEC:
+                return []
+            self._forget(room)
+            return [(room.room_id, other)]
+
+    def invites_for(self, username: str) -> list[dict]:
+        """Invites waiting for *username*: the inviter's key is in, theirs isn't.
+
+        Sent to a tab that loads Secure Chat, so an invite made while the
+        person was on another page, or away, still shows up.
+        """
+        if not username:
+            return []
+        if self._db_path:
+            return self._invites_shared(username)
+        now = time.monotonic()
+        out: list[dict] = []
+        with self._lock:
+            for room in self._rooms.values():
+                if room.peer != username or room.host not in room.pubs or room.ready():
+                    continue
+                if now - room.created > _WAIT_SEC:
+                    continue
+                out.append({
+                    "room_id": room.room_id,
+                    "from": room.host,
+                    "epk": room.pubs[room.host],
+                    "sig": room.sigs.get(room.host, ""),
+                })
+        return out
+
     def has_epk(self, username: str, room_id: str) -> bool:
         """True if this member already published a room key (rejoin safe)."""
         if not username or not room_id:
@@ -412,6 +465,44 @@ class EnhancedSecureHub:
             db.commit()
             self._sessions.pop(room_id, None)
             return view
+
+    def _replace_stale_shared(self, inviter: str, other: str) -> list[tuple[str, str]]:
+        key = "\0".join(sorted((inviter, other)))
+        with self._lock:
+            db = self._db()
+            row = db.execute("SELECT * FROM rooms WHERE pair_key=?", (key,)).fetchone()
+            if row is None:
+                return []
+            mine = row["host_epk"] if inviter == row["host"] else row["peer_epk"]
+            if not mine or time.time() - float(row["created"]) < _STALE_AFTER_SEC:
+                return []
+            room_id = str(row["room_id"])
+            db.execute("DELETE FROM rooms WHERE room_id=?", (room_id,))
+            db.commit()
+            self._sessions.pop(room_id, None)
+            return [(room_id, other)]
+
+    def _invites_shared(self, username: str) -> list[dict]:
+        cutoff = time.time() - _WAIT_SEC
+        with self._lock:
+            rows = self._db().execute(
+                "SELECT * FROM rooms WHERE peer=? AND host_epk IS NOT NULL "
+                "AND peer_epk IS NULL AND created >= ?",
+                (username, cutoff),
+            ).fetchall()
+        out: list[dict] = []
+        for row in rows:
+            view = self._row_view(row)
+            host = view["host"]
+            if host not in view["pubs"]:
+                continue
+            out.append({
+                "room_id": view["room_id"],
+                "from": host,
+                "epk": view["pubs"][host],
+                "sig": view["sigs"].get(host, ""),
+            })
+        return out
 
     def _drop_shared(self, username: str) -> list[tuple[str, str]]:
         with self._lock:

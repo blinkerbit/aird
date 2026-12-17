@@ -45,6 +45,31 @@ def _new_id() -> str:
     return str(uuid.uuid4())
 
 
+# A client may name its send with `client_id`. The message id is derived from it, so a send that is
+# retried (lost answer, reconnect) finds the first message instead of creating a second one. The
+# sender's name is part of the hash, so nobody can aim a send at another person's message id.
+_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_CLIENT_ID_NS = uuid.UUID("6f6b0f7e-3d8e-4b9a-9b1e-2a1d5c7e9f10")
+
+
+def client_message_id(username: str, conversation_id: str, client_id: Any) -> str | None:
+    cid = str(client_id or "").strip()
+    if not _CLIENT_ID_RE.match(cid):
+        return None
+    return str(uuid.uuid5(_CLIENT_ID_NS, f"{username}\n{conversation_id}\n{cid}"))
+
+
+def existing_client_message(username: str, conversation_id: str, client_id: Any) -> dict | None:
+    """The message an earlier attempt of this send created, if any."""
+    mid = client_message_id(username, conversation_id, client_id)
+    if mid is None:
+        return None
+    msg = get_message(username, mid)
+    if msg and msg["conversation_id"] == conversation_id and msg["sender_username"] == username:
+        return msg
+    return None
+
+
 def legacy_uuid(kind: str, old_id: int) -> str:
     return str(uuid.uuid5(uuid.UUID(LEGACY_NS), f"{kind}:{old_id}"))
 
@@ -1124,6 +1149,7 @@ def insert_message(
     metadata: dict | None = None,
     reply_to_id: str | None = None,
     message_id: str | None = None,
+    client_id: str | None = None,
 ) -> dict:
     maybe_migrate_user(central, username)
     sender = user_record(central, username)
@@ -1134,7 +1160,10 @@ def insert_message(
         raise ValueError(_ERR_CONVERSATION_NOT_FOUND)
     members = conv["members"]
     now = _now_iso()
-    mid = message_id or _new_id()
+    from_client = None if message_id else client_message_id(username, conversation_id, client_id)
+    mid = message_id or from_client or _new_id()
+    if from_client:
+        metadata = {**(metadata or {}), "client_id": str(client_id).strip()}
     member_names = [m["username"] for m in members if m["username"] != username]
     body, meta, mentions, fts_body = _insert_message_fields(
         body=body, metadata=metadata, member_names=member_names

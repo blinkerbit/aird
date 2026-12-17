@@ -1460,14 +1460,66 @@
     },
     "RecoveryEmailState": {
       "title": "RecoveryEmailState",
-      "description": "GET /api/account/recovery-email, and the reply to its POST, /confirm and DELETE /pending. pending: the new address waiting for its code.",
+      "description": "GET /api/account/recovery-email, and the reply to its POST, /confirm and DELETE /pending. email: the address \"Forgot password?\" uses; verified: whether a mailed code proved it (null when the sign-in server could not be asked); pending: the address waiting for its code; confirmWith: what \"is it you?\" asks for before a new address.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["email", "pending", "domain"],
+      "required": ["email", "verified", "pending", "domain", "confirmWith"],
       "properties": {
         "email": { "type": ["string", "null"] },
+        "verified": { "type": ["boolean", "null"] },
         "pending": { "type": ["string", "null"] },
-        "domain": { "type": "string" }
+        "domain": { "type": "string" },
+        "confirmWith": { "enum": ["password", "code"] }
+      }
+    },
+    "TwoStepApp": {
+      "title": "TwoStepApp",
+      "description": "One authenticator app on the person's sign-in account.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "createdAt", "lastUsedAt"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "createdAt": { "type": ["string", "null"] },
+        "lastUsedAt": { "type": ["string", "null"] }
+      }
+    },
+    "TwoStepState": {
+      "title": "TwoStepState",
+      "description": "GET /api/account/two-step. available: the account signs in through Authentik; on: an authenticator app is set up; backupCodes: unused backup codes left (null: none made); confirmWith: what \"is it you?\" asks for.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "on", "apps", "backupCodes", "confirmWith"],
+      "properties": {
+        "available": { "type": "boolean" },
+        "on": { "type": "boolean" },
+        "apps": { "type": "array", "items": { "$ref": "#/definitions/TwoStepApp" } },
+        "backupCodes": { "type": ["integer", "null"] },
+        "confirmWith": { "enum": ["password", "code"] }
+      }
+    },
+    "TwoStepSetup": {
+      "title": "TwoStepSetup",
+      "description": "POST /api/account/two-step/setup: the otpauth:// address for the QR code, its key for typing in by hand, and the account name the app shows.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["otpauth", "key", "account"],
+      "properties": {
+        "otpauth": { "type": "string" },
+        "key": { "type": "string" },
+        "account": { "type": "string" }
+      }
+    },
+    "TwoStepCodes": {
+      "title": "TwoStepCodes",
+      "description": "POST /api/account/two-step/setup/verify and /backup-codes: new backup codes, shown once, and the state after.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codes", "state"],
+      "properties": {
+        "codes": { "type": "array", "items": { "type": "string" } },
+        "state": { "$ref": "#/definitions/TwoStepState" }
       }
     },
     "AppPasswordList": {

@@ -7,7 +7,7 @@ import { startTestEngine } from '@engine/testing';
 import { DialogHost } from '@kit/dialog';
 import { toasts, Toaster } from '@kit/toast';
 import { getSetting } from '@shell';
-import type { AccountOverview, AccountSession, AppPasswordList } from './api';
+import type { AccountOverview, AccountSession, AppPasswordList, RecoveryEmailState, TwoStepState } from './api';
 import manifest from './manifest';
 import { deviceName } from './pages/sessions';
 import ProfileScreen from './ProfileScreen';
@@ -21,7 +21,7 @@ const ANA: AccountOverview = {
   createdAt: '2026-01-05 10:00:00',
   lastLogin: '2026-12-09T08:30:00+00:00',
   password: { kind: 'local', url: null },
-  recovery: { email: null, pending: null, domain: 'example.test' },
+  recovery: { email: null, verified: false, pending: null, domain: 'example.test', confirmWith: 'password' },
   storage: { usedBytes: 512 * 1024 * 1024, quotaBytes: 1024 * 1024 * 1024 },
   avatar: { url: '/api/avatar/ana', hasPhoto: false, color: 2, colors: ['#111111', '#222222', '#333333'] },
   passkeys: false,
@@ -33,9 +33,12 @@ function refuse(status: number, error: string, detail?: string): never {
   throw new Response(JSON.stringify(detail ? { error, detail } : { error }), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
+const TWO_STEP_OFF: TwoStepState = { available: true, on: false, apps: [], backupCodes: null, confirmWith: 'password' };
+
 function show(page: string, account: AccountOverview = ANA) {
   const { server } = startTestEngine();
   server.route('GET', '/api/account', () => account);
+  server.route('GET', '/api/account/two-step', () => TWO_STEP_OFF);
   render(
     <>
       <ProfileScreen params={{ page }} query={{}} />
@@ -151,33 +154,151 @@ describe('security page', () => {
     expect(screen.queryByLabelText('Current password')).toBeNull();
   });
 
-  it('changes the recovery email with a code', async () => {
+  it('changes the recovery email with a code, after the password', async () => {
     const server = show('security');
-    let state = { email: null as string | null, pending: null as string | null, domain: 'example.test' };
+    let state: RecoveryEmailState = { email: null, verified: false, pending: null, domain: 'example.test', confirmWith: 'password' };
+    const bodies: unknown[] = [];
     server.route('POST', '/api/account/recovery-email', (request) => {
+      bodies.push(request.body);
       state = { ...state, pending: (request.body as { email: string }).email };
       return state;
     });
     server.route('POST', '/api/account/recovery-email/confirm', () => {
-      state = { ...state, email: state.pending, pending: null };
+      state = { ...state, email: state.pending, verified: true, pending: null };
       return state;
     });
     server.route('GET', '/api/account', () => ({ ...ANA, recovery: state }));
     fireEvent.input(await screen.findByRole('textbox', { name: 'Recovery email' }), { target: { value: 'ana@elsewhere.test' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    const send = screen.getByRole('button', { name: 'Send code' });
+    expect(send.hasAttribute('disabled')).toBe(true);
+    fireEvent.input(screen.getByLabelText('Your Aird password'), { target: { value: 'Old-password-1!' } });
+    fireEvent.click(send);
     expect(await screen.findByText('We sent a code to ana@elsewhere.test. Enter it below.')).toBeTruthy();
+    expect(bodies).toEqual([{ email: 'ana@elsewhere.test', confirm: 'Old-password-1!' }]);
     fireEvent.input(await screen.findByLabelText('Code from the email'), { target: { value: '12 34 56' } });
     expect(screen.getByLabelText<HTMLInputElement>('Code from the email').value).toBe('123456');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByText('Your recovery email is now ana@elsewhere.test.')).toBeTruthy();
+    expect(await screen.findByText('Verified')).toBeTruthy();
+  });
+
+  it('verifies an unproved current address without the password', async () => {
+    const recovery: RecoveryEmailState = { email: 'ana@home.test', verified: false, pending: null, domain: 'example.test', confirmWith: 'password' };
+    const server = show('security', { ...ANA, recovery });
+    const bodies: unknown[] = [];
+    server.route('POST', '/api/account/recovery-email', (request) => {
+      bodies.push(request.body);
+      return { ...recovery, pending: 'ana@home.test' };
+    });
+    expect(await screen.findByText(/won't send a link until you verify/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify it' }));
+    expect(await screen.findByText('We sent a code to ana@home.test. Enter it below.')).toBeTruthy();
+    expect(bodies).toEqual([{ email: 'ana@home.test' }]);
+  });
+
+  it('asks for the authenticator code, not the password, once two-step is on', async () => {
+    show('security', { ...ANA, recovery: { email: 'ana@home.test', verified: true, pending: null, domain: 'example.test', confirmWith: 'code' } });
+    fireEvent.input(await screen.findByRole('textbox', { name: 'New recovery email' }), { target: { value: 'new@else.test' } });
+    expect(screen.getByLabelText('Code from your authenticator app')).toBeTruthy();
+    expect(screen.queryByLabelText('Your Aird password')).toBeNull();
   });
 
   it('shows how many tries a wrong code leaves', async () => {
-    const server = show('security', { ...ANA, recovery: { email: null, pending: 'ana@elsewhere.test', domain: 'example.test' } });
+    const server = show('security', { ...ANA, recovery: { email: null, verified: false, pending: 'ana@elsewhere.test', domain: 'example.test', confirmWith: 'password' } });
     server.route('POST', '/api/account/recovery-email/confirm', () => refuse(400, 'bad_request', 'code_wrong:2'));
     fireEvent.input(await screen.findByLabelText('Code from the email'), { target: { value: '000000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByText("That code isn't right. 2 tries left.")).toBeTruthy();
+  });
+});
+
+describe('two-step sign-in', () => {
+  it('walks through turning it on: app, password, scan, code, backup codes', async () => {
+    const server = show('security');
+    const asked: unknown[] = [];
+    let state = TWO_STEP_OFF;
+    server.route('GET', '/api/account/two-step', () => state);
+    server.route('POST', '/api/account/two-step/setup', (request) => {
+      asked.push(request.body);
+      if ((request.body as { secret: string }).secret !== 'Old-password-1!') refuse(400, 'bad_request', 'secret_wrong');
+      return { otpauth: 'otpauth://totp/Aird:ana?secret=JBSWY3DPEHPK3PXP&issuer=Aird', key: 'JBSWY3DPEHPK3PXP', account: 'ana' };
+    });
+    server.route('POST', '/api/account/two-step/setup/verify', (request) => {
+      if ((request.body as { code: string }).code !== '246810') refuse(400, 'bad_request', 'code_wrong_app');
+      state = {
+        available: true,
+        on: true,
+        apps: [{ id: '4', name: 'Microsoft Authenticator', createdAt: '2026-12-17T10:00:00Z', lastUsedAt: null }],
+        backupCodes: 10,
+        confirmWith: 'code',
+      };
+      return { codes: ['aaaa1111', 'bbbb2222'], state };
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+    const box = within(await screen.findByRole('dialog'));
+    fireEvent.click(await box.findByRole('radio', { name: /Microsoft Authenticator/ }));
+    expect(box.getByRole('radio', { name: /Microsoft Authenticator/ }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(box.getByRole('button', { name: 'I have the app' }));
+
+    fireEvent.input(await box.findByLabelText('Your Aird password'), { target: { value: 'wrong' } });
+    fireEvent.click(box.getByRole('button', { name: 'Continue' }));
+    expect(await box.findByText("That isn't right. Check it and try again.")).toBeTruthy();
+    fireEvent.input(box.getByLabelText('Your Aird password'), { target: { value: 'Old-password-1!' } });
+    fireEvent.click(box.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked).toEqual([
+      { secret: 'wrong', app: 'microsoft' },
+      { secret: 'Old-password-1!', app: 'microsoft' },
+    ]);
+
+    expect(await box.findByText(/Open Microsoft Authenticator, tap \+, choose Other account/)).toBeTruthy();
+    fireEvent.click(box.getByRole('button', { name: "Can't scan the code?" }));
+    expect(box.getByText('JBSW Y3DP EHPK 3PXP')).toBeTruthy();
+    fireEvent.click(box.getByRole('button', { name: 'Next' }));
+
+    fireEvent.input(await box.findByLabelText('6-digit code'), { target: { value: '111 111' } });
+    fireEvent.click(box.getByRole('button', { name: 'Turn on' }));
+    expect(await box.findByText(/That code didn't match/)).toBeTruthy();
+    fireEvent.input(box.getByLabelText('6-digit code'), { target: { value: '246810' } });
+    fireEvent.click(box.getByRole('button', { name: 'Turn on' }));
+
+    expect(await box.findByText('aaaa1111')).toBeTruthy();
+    const done = box.getByRole('button', { name: 'Done' });
+    expect(done.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(box.getByLabelText("I've saved my backup codes"));
+    fireEvent.click(done);
+    expect(await screen.findByText('Microsoft Authenticator')).toBeTruthy();
+    expect(await screen.findByText(/10 codes left/)).toBeTruthy();
+  });
+
+  it('removes an app only with a code from it', async () => {
+    const server = show('security');
+    const on: TwoStepState = {
+      available: true,
+      on: true,
+      apps: [{ id: '4', name: 'Google Authenticator', createdAt: '2026-12-17T10:00:00Z', lastUsedAt: null }],
+      backupCodes: 3,
+      confirmWith: 'code',
+    };
+    server.route('GET', '/api/account/two-step', () => on);
+    const removed = vi.fn(() => ({ ...on, on: false, apps: [], backupCodes: null, confirmWith: 'password' }));
+    server.route('POST', '/api/account/two-step/apps/4/remove', removed);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(await within(await screen.findByRole('dialog', { name: 'Remove Google Authenticator?' })).findByRole('button', { name: 'Remove' }));
+    const ask = within(await screen.findByRole('dialog', { name: "Confirm it's you" }));
+    fireEvent.input(await ask.findByLabelText('Code from your authenticator app'), { target: { value: '123 456' } });
+    fireEvent.click(ask.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Two-step sign-in is off.')).toBeTruthy();
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+
+  it('points phones at their own store', async () => {
+    const { platform } = await import('./pages/two-step');
+    expect(platform('Mozilla/5.0 (Linux; Android 14; Pixel 8)', 5)).toBe('android');
+    expect(platform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 5)).toBe('ios');
+    expect(platform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe('ios');
+    expect(platform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 0)).toBe('desktop');
   });
 });
 

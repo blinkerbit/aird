@@ -3,6 +3,12 @@
 Authentik's "Forgot password?" sends its link to the email on the Authentik
 account, so that is the address that has to change. AIRD keeps a copy on the
 user row. The code itself lives in the ``backup_emails`` table.
+
+"Forgot password?" sends a link only to an address someone proved they own:
+the Authentik user attribute ``aird_recovery_verified`` must equal the email
+(see ``deploy/authentik/two_step.py``). Typing back the code we mail is that
+proof, so ``finish_change`` sets the attribute. The same code path verifies the
+current address when it was never proved (an admin typed it, for example).
 """
 
 from __future__ import annotations
@@ -22,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 NOT_LINKED = "Your account is not linked to a sign-in account yet. Ask an admin."
 AUTHENTIK_DOWN = "Could not update your sign-in account. Try again in a minute."
+#: Authentik user attribute: the address that was proved with a mailed code.
+VERIFIED_ATTR = "aird_recovery_verified"
 
 
 def _ensure_attempts(conn) -> None:
@@ -52,24 +60,65 @@ def pending_change(conn, username: str) -> str:
     return ""
 
 
-def start_change(conn, username: str, email: str, send=send_system) -> str | None:
-    """Send a code to the new address. Return an error, or None."""
+def current_state(conn, username: str, directory=None) -> dict:
+    """The recovery email "Forgot password?" uses, and whether it was proved.
+
+    For an account linked to Authentik that is the Authentik email; otherwise
+    AIRD's copy. ``verified`` is None when Authentik could not be asked.
+    """
+    account = get_user_by_username(conn, username) or {}
+    local = normalize_email(account.get("email") or get_user_email(conn, username) or "")
+    linked = str(account.get("authentik_username") or "").strip()
+    if not linked:
+        row = store.backup_row(conn, username)
+        proved = bool(row and row["verified"] and normalize_email(row["email"]) == local and local)
+        return {"email": local, "verified": proved, "linked": False}
+    remote = _remote_user(conn, linked, directory)
+    if remote is None:
+        return {"email": local, "verified": None, "linked": True}
+    email = normalize_email(remote.get("email") or "")
+    proved = normalize_email(str((remote.get("attributes") or {}).get(VERIFIED_ATTR) or ""))
+    return {"email": email, "verified": bool(email) and proved == email, "linked": True}
+
+
+def _remote_user(conn, linked: str, directory=None):
+    from aird.core.authentik_directory import AuthentikError, client_from_conn, directory_enabled
+
+    try:
+        client = directory
+        if client is None:
+            if not directory_enabled(conn):
+                return None
+            client = client_from_conn(conn)
+        user = client.get_user(linked)
+    except (AuthentikError, TypeError, ValueError):
+        logger.warning("Authentik user %s could not be read", linked, exc_info=True)
+        return None
+    return user if isinstance(user, dict) and user.get("pk") is not None else None
+
+
+def start_change(conn, username: str, email: str, send=send_system, *, current: dict | None = None) -> str | None:
+    """Send a code to the new address (or to the current one, to verify it). Return an error, or None."""
     address = normalize_email(email)
     domain = mail_domain()
     if not looks_like_email(address):
         return "Enter a valid email address."
     if domain and address.endswith("@" + domain.lower()):
         return f"Use an address outside {domain}, so it still works if Aird mail does not."
-    if address == normalize_email(get_user_email(conn, username)):
+    if current is None:
+        current = {"email": normalize_email(get_user_email(conn, username)), "verified": True}
+    same = address == normalize_email(current.get("email") or "")
+    if same and current.get("verified"):
         return "That is already your recovery email."
-    if email_on_user(conn, address):
+    if email_on_user(conn, address) and not same:
         return "That email belongs to another account."
     if store.backup_send_blocked(conn, username):
         return "Wait a minute before sending another code."
     code = new_code()
+    purpose = "to verify your recovery email" if same else "to make this address your recovery email"
     text = (
         f"Your Aird code is {code}. It expires in 10 minutes.\n\n"
-        "Enter it on your Aird profile to make this address your recovery email.\n"
+        f"Enter it on your Aird profile {purpose}.\n"
         "If you did not ask for this, ignore this email.\n"
     )
     if not send(address, "Your Aird code", text):
@@ -118,10 +167,10 @@ def finish_change(conn, username: str, code: str, *, directory=None, send=send_s
         return "Account not found."
     if email_on_user(conn, address) and normalize_email(account.get("email") or "") != address:
         return "That email belongs to another account."
+    old = normalize_email(current_state(conn, username, directory).get("email") or account.get("email") or "")
     error = _update_authentik(conn, account, address, directory)
     if error:
         return error
-    old = normalize_email(account.get("email") or "")
     try:
         set_user_email(conn, int(account["id"]), address)
     except ValueError as exc:
@@ -163,7 +212,9 @@ def _update_authentik(conn, account: dict, address: str, directory) -> str | Non
         remote = client.get_user(linked)
         if not isinstance(remote, dict) or remote.get("pk") is None:
             return NOT_LINKED
-        client.update_user(int(remote["pk"]), {"email": address})
+        attributes = dict(remote.get("attributes") or {})
+        attributes[VERIFIED_ATTR] = address
+        client.update_user(int(remote["pk"]), {"email": address, "attributes": attributes})
     except (AuthentikError, TypeError, ValueError):
         logger.warning("Authentik email was not updated for %s", linked, exc_info=True)
         return AUTHENTIK_DOWN

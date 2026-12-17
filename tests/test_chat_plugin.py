@@ -181,6 +181,25 @@ def test_message_fanout_same_uuid(chat_env):
     assert chat_db.get_message("bob", msg["id"])["id"] == msg["id"]
 
 
+def test_client_id_makes_a_retried_send_land_once(chat_env):
+    from aird.plugins.chat import db as chat_db
+
+    a = chat_db.resolve_user_id(chat_env, "alice")
+    b = chat_db.resolve_user_id(chat_env, "bob")
+    conv = chat_db.create_dm_conversation(chat_env, a, b)
+    chat_db.respond_to_request(actor="bob", conversation_id=conv, action="accept")
+    assert chat_db.existing_client_message("alice", conv, "send-0001") is None
+    first = chat_db.insert_message(
+        chat_env, username="alice", conversation_id=conv, msg_type="text", body="hi", client_id="send-0001"
+    )
+    assert first["metadata"]["client_id"] == "send-0001"
+    assert chat_db.existing_client_message("alice", conv, "send-0001")["id"] == first["id"]
+    # The same send id from someone else, or a malformed one, is a different message.
+    assert chat_db.existing_client_message("bob", conv, "send-0001") is None
+    assert chat_db.client_message_id("alice", conv, "bad id!") is None
+    assert len(chat_db.list_messages("bob", conv)) == 1
+
+
 def test_add_member_requires_a_connection(chat_env):
     from aird.plugins.chat import db as chat_db
 
@@ -1644,3 +1663,21 @@ def test_meet_chat_is_created_once(chat_env):
     assert chat_db.get_conversation("alice", first) is None
     assert chat_db.get_conversation("bob", first) is None
     assert chat_db.delete_meet_conversation(chat_env, "alice", "meet-1") is False
+
+
+def test_a_big_file_uploaded_into_the_chat_folder_attaches_like_a_direct_upload(chat_env, tmp_path):
+    from aird.plugins.chat.files import owner_abs_path, resolve_media_kind
+    from aird.plugins.chat.handlers import _chat_attachment_already_stored
+
+    rel = ".aird-chats/c/conv1/abc/film.mp4"
+    path = owner_abs_path("alice", rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as out:
+        out.write(b"x" * 10)
+    att, err = _chat_attachment_already_stored(name="alice", source_path=rel, media_kind=None)
+    assert err is None
+    assert att["owner_rel"] == rel and att["size_bytes"] == 10 and att["media_kind"] == resolve_media_kind("film.mp4")
+    assert "share_id" not in att or not att.get("share_id")
+    for bad in (".aird-chats/c/conv1/abc/missing.mp4", ".aird-chats/c/conv1/../../data/x"):
+        att, err = _chat_attachment_already_stored(name="alice", source_path=bad, media_kind=None)
+        assert att is None and err[0] == 400

@@ -6,7 +6,7 @@ import { toasts } from '@kit/toast';
 import type { SecureMessage, SecureRoom, SecureSnapshot } from '@lib/legacy/chat/secret';
 import { navigate } from '@shell';
 import { composerFor } from './composer-state';
-import { bootSecure, secureRooms } from './secure-state';
+import { bootSecure, endedText, secureEndedNotes, secureInvitesLoaded, secureRooms } from './secure-state';
 import { SecureThread } from './SecureThread';
 
 const fake = vi.hoisted(() => {
@@ -66,6 +66,8 @@ describe('SecureThread', () => {
 
   afterEach(() => {
     secureRooms.value = [];
+    secureInvitesLoaded.value = false;
+    secureEndedNotes.value = new Map();
   });
 
   it('asks before joining a requested room', async () => {
@@ -141,9 +143,45 @@ describe('SecureThread', () => {
   });
 
   it('says when the room has ended', async () => {
+    secureInvitesLoaded.value = true;
     await show(null);
     expect(screen.getByText('This Secure Chat has ended')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Back to conversations' }));
     expect(navigate).toHaveBeenCalledWith('/chat');
+  });
+
+  it('waits for the invites waiting for this tab before saying a linked room ended', async () => {
+    await show(null);
+    expect(screen.queryByText('This Secure Chat has ended')).toBeNull();
+    expect(screen.getByRole('status')).toBeTruthy();
+    secureInvitesLoaded.value = true;
+    await waitFor(() => expect(screen.getByText('This Secure Chat has ended')).toBeTruthy());
+  });
+
+  it('says who ended the room and why', async () => {
+    secureEndedNotes.value = new Map([['r1', 'dan ended the Secure Chat.']]);
+    await show(null);
+    expect(screen.getByText('This Secure Chat has ended')).toBeTruthy();
+    expect(screen.getByText('dan ended the Secure Chat.')).toBeTruthy();
+  });
+});
+
+describe('endedText', () => {
+  const base = { kind: 'ended' as const, roomId: 'r1', peer: 'dan', by: 'dan', minutes: 0, viewing: true };
+
+  it('names who ended it', () => {
+    expect(endedText({ ...base, reason: 'closed' }, 'me')).toBe('dan ended the Secure Chat.');
+    expect(endedText({ ...base, reason: 'declined' }, 'me')).toBe('dan declined the Secure Chat.');
+    expect(endedText({ ...base, reason: 'replaced' }, 'me')).toBe('dan started a new Secure Chat, so the old one ended.');
+  });
+
+  it('says who was away, and for how long', () => {
+    expect(endedText({ ...base, reason: 'offline', minutes: 30 }, 'me')).toBe('Secure Chat with dan ended: dan was away for more than 30 minutes.');
+    expect(endedText({ ...base, reason: 'offline', by: 'me', minutes: 30 }, 'me')).toBe('Secure Chat with dan ended: you were away for more than 30 minutes.');
+  });
+
+  it('stays quiet about what this person did, and explains an unknown end', () => {
+    expect(endedText({ ...base, reason: 'closed', by: 'me' }, 'me')).toBe('');
+    expect(endedText({ ...base, reason: 'gone', by: '' }, 'me')).toBe('Secure Chat with dan has ended. One of you closed it or was away too long.');
   });
 });

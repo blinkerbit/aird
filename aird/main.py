@@ -107,6 +107,7 @@ from aird.handlers.auth_handlers import (
     SessionListAPIHandler,
     SessionRevokeAPIHandler,
 )
+from aird.handlers.android_update_handlers import AndroidApkHandler, AndroidLatestHandler
 from aird.handlers.webauthn_handlers import (
     AndroidAssetLinksHandler,
     WebAuthnAndroidFacetHandler,
@@ -272,6 +273,8 @@ def make_app(
         (r"/api/sessions", SessionListAPIHandler),
         (r"/api/sessions/([^/]+)/revoke", SessionRevokeAPIHandler),
         (r"/.well-known/assetlinks.json", AndroidAssetLinksHandler),
+        (r"/api/android/latest", AndroidLatestHandler),
+        (r"/api/android/apk/(\d+)", AndroidApkHandler),
         (r"/api/webauthn/android-facet", WebAuthnAndroidFacetHandler),
         (r"/api/webauthn/status", WebAuthnStatusHandler),
         (r"/api/webauthn/register/options", WebAuthnRegisterOptionsHandler),

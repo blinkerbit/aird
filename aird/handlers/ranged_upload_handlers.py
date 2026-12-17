@@ -34,6 +34,7 @@ from aird.core.http_range import (
     ranges_to_json,
 )
 from aird.db.ranged_uploads import (
+    add_range,
     count_active_sessions,
     create_session,
     delete_session,
@@ -276,6 +277,16 @@ async def _finalize_ranged_upload_if_complete(
     """Finalize when all ranges received. Return True if response was sent."""
     if not ranges_cover_file(new_ranges, session["total_size"]):
         return False
+    return await _finalize_ranged_upload(handler, upload_id, session, temp_path)
+
+
+async def _finalize_ranged_upload(
+    handler: BaseHandler,
+    upload_id: str,
+    session: dict,
+    temp_path: str,
+) -> bool:
+    """Put a complete upload in place and answer 201 (or the error)."""
     try:
         await asyncio.to_thread(
             _ensure_upload_file_size_sync,
@@ -423,16 +434,16 @@ async def _commit_uploaded_chunk_range(
     del session
     lock = _session_lock(upload_id)
     async with lock:
-        stored = get_session(handler.db_conn, upload_id)
+        # Held for a few milliseconds; the file's bytes are already written.
+        stored, new_ranges, finish = add_range(handler.db_conn, upload_id, start, end)
         if not stored:
             handler.set_status(404)
             handler.write({"error": _SESSION_NOT_FOUND})
             return
-        new_ranges = merge_ranges(stored["ranges"] + [ByteRange(start, end)])
-        update_ranges(handler.db_conn, upload_id, new_ranges)
-        if await _finalize_ranged_upload_if_complete(
-            handler, upload_id, stored, stored["temp_path"], new_ranges
-        ):
+        if finish:
+            await _finalize_ranged_upload(
+                handler, upload_id, stored, stored["temp_path"]
+            )
             return
         _chunk_received_response(handler, stored, new_ranges)
 

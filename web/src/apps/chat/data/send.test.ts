@@ -34,6 +34,28 @@ vi.mock('@lib/legacy/chat/e2e', () => ({
   decryptText: vi.fn((_conv: string, envelope: { ct: string }) => Promise.resolve(envelope.ct.replace('sealed:', ''))),
   mentionsIn: vi.fn(() => []),
 }));
+const bigUploads: { file: File; folder: string; name?: string }[] = [];
+vi.mock('@lib/legacy/transfers', async () => {
+  const { signal } = await import('@preact/signals');
+  const transfers = signal<readonly Record<string, unknown>[]>([]);
+  return {
+    transfers,
+    tracker: { cancelTransfer: vi.fn() },
+    loadTransfers: () =>
+      Promise.resolve({
+        applyStrategy: () => true,
+        upload: (item: { file: File; folder: string; name?: string }) => {
+          bigUploads.push(item);
+          transfers.value = [{ id: 1, direction: 'upload', where: item.folder, name: item.name, loaded: item.file.size / 2, status: 'active' }];
+          return Promise.resolve('done');
+        },
+      }),
+  };
+});
+vi.mock('@engine', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  getEngine: () => ({ http: { get: () => Promise.resolve({ profile: 'open', directUploadMaxBytes: 100 * 1024 * 1024 }) } }),
+}));
 vi.mock('./api', () => ({
   chatApi: { sendText: vi.fn(), messages: vi.fn(), read: vi.fn(() => Promise.resolve({})), conversations: vi.fn() },
   uploadAttachments: vi.fn(),
@@ -129,6 +151,21 @@ describe('sending', () => {
     expect(thread(id).local.value).toEqual([]);
     vi.mocked(uploadAttachments).mockRejectedValueOnce(new DOMException('stopped', 'AbortError'));
     await expect(sendFiles(id, { files: [file] })).resolves.toBeUndefined();
+  });
+
+  it('sends a file over the one-request limit in parts first, then attaches it from where it landed', async () => {
+    const id = await openConv();
+    const big = new File(['x'], 'film.mp4', { type: 'video/mp4' });
+    Object.defineProperty(big, 'size', { value: 149 * 1024 * 1024 });
+    const small = new File(['x'], 'note.txt', { type: 'text/plain' });
+    vi.mocked(uploadAttachments).mockClear();
+    vi.mocked(uploadAttachments).mockImplementationOnce(() => Promise.resolve(sealed('m2', id, 'ana')));
+    vi.mocked(chatApi.messages).mockResolvedValue({ messages: [], pins: [], receipts: [] });
+    await sendFiles(id, { files: [big, small] });
+    expect(bigUploads).toHaveLength(1);
+    expect(bigUploads[0]).toMatchObject({ file: big, name: 'film.mp4' });
+    expect(bigUploads[0]?.folder).toMatch(new RegExp(`^\\.aird-chats/c/${id}/`));
+    expect(vi.mocked(uploadAttachments).mock.calls[0]?.[1]).toMatchObject({ files: [small], sourcePaths: [`${bigUploads[0]?.folder}/film.mp4`] });
   });
 
   it('says "typing" at most every 2.5 s and reads once per message', async () => {
