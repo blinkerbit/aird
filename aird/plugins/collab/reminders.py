@@ -34,6 +34,7 @@ def fire_due_reminders() -> int:
                 artifact_id=str(row.get("list_id") or ""),
                 actor="",
                 preview=f"{text} is due",
+                item_id=str(row.get("item_id") or ""),
             )
         return len(due)
     except Exception:

@@ -7,7 +7,13 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-from aird.core.http_range import ByteRange, ranges_from_json, ranges_to_json
+from aird.core.http_range import (
+    ByteRange,
+    merge_ranges,
+    ranges_cover_file,
+    ranges_from_json,
+    ranges_to_json,
+)
 
 
 def create_session(
@@ -74,6 +80,57 @@ def update_ranges(
         (json.dumps(ranges_to_json(ranges)), session_id),
     )
     conn.commit()
+
+
+def _database_file(conn: sqlite3.Connection) -> str:
+    for _seq, name, path in conn.execute("PRAGMA database_list").fetchall():
+        if name == "main":
+            return path or ""
+    return ""
+
+
+def add_range(
+    conn: sqlite3.Connection, session_id: str, start: int, end: int
+) -> tuple[dict[str, Any] | None, list[ByteRange], bool]:
+    """Record one received range; return (session, ranges, finish).
+
+    Aird runs several worker processes, and the parts of one file arrive at
+    several of them at once. Each read the ranges, added its own and wrote them
+    back, so they overwrote each other: no worker saw the whole file, it was
+    never put in place, and the browser was told every part had arrived. Here
+    the read and the write happen under SQLite's write lock (BEGIN IMMEDIATE),
+    which every process shares. The one that completes the file also takes the
+    session out in the same transaction, so exactly one worker finishes it
+    (``finish``); the session dict it gets back is what it finishes from.
+    """
+    path = _database_file(conn)
+    own = sqlite3.connect(path, timeout=30, isolation_level=None) if path else None
+    db = own or conn
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            stored = get_session(db, session_id)
+            if not stored:
+                db.execute("COMMIT")
+                return None, [], False
+            ranges = merge_ranges(stored["ranges"] + [ByteRange(start, end)])
+            finish = ranges_cover_file(ranges, stored["total_size"])
+            if finish:
+                db.execute("DELETE FROM ranged_upload_sessions WHERE id = ?", (session_id,))
+            else:
+                db.execute(
+                    "UPDATE ranged_upload_sessions SET ranges_json = ? WHERE id = ?",
+                    (json.dumps(ranges_to_json(ranges)), session_id),
+                )
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
+        stored["ranges"] = ranges
+        return stored, ranges, finish
+    finally:
+        if own is not None:
+            own.close()
 
 
 def delete_session(conn: sqlite3.Connection, session_id: str) -> None:

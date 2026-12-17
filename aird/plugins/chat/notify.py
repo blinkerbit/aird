@@ -261,13 +261,19 @@ def announce_chat_request(
             logger.debug("chat request push failed", exc_info=True)
 
 
-def announce_enhanced_invite(
-    actor: str, peer: str, peer_id: int, room_id: str, epk
-) -> None:
-    """Live chat sockets only — no push / no other-device wake.
+#: An unanswered Secure Chat invite is swept after 15 minutes; its push goes with it.
+_ENHANCED_INVITE_TTL_S = 15 * 60
 
-    Enhanced Secure Chat is one browser tab ↔ one browser tab. Closing the tab
-    drops the session; other devices must not learn that it existed.
+
+def announce_enhanced_invite(
+    actor: str, peer: str, peer_id: int, room_id: str, epk, *, push: bool = False
+) -> None:
+    """Tell *peer*'s live chat sockets, and with *push*, their phone.
+
+    Enhanced Secure Chat is one browser tab to one browser tab, and the chat
+    itself never reaches other devices. The push only says who is asking, so
+    an invite made while the person is away still finds them; the tab that
+    opens the link asks the server for its waiting invites.
     """
     if not peer or peer == actor or not room_id or peer_id is None:
         return
@@ -285,6 +291,28 @@ def announce_enhanced_invite(
         )
     except Exception:
         logger.debug("enhanced invite notify failed", exc_info=True)
+    if not push:
+        return
+    try:
+        deliver(
+            username=peer,
+            user_id=int(peer_id),
+            kind="enhanced_request",
+            socket_payload=None,
+            push_payload={
+                "title": actor or "Aird",
+                "body": preview,
+                "sender": actor,
+                "preview": preview,
+                "url": f"/chat?secure={room_id}",
+                "tag": f"aird-secure-{room_id}",
+                "kind": "enhanced_request",
+            },
+            expire_s=_ENHANCED_INVITE_TTL_S,
+            push_ttl=_ENHANCED_INVITE_TTL_S,
+        )
+    except Exception:
+        logger.debug("enhanced invite push failed", exc_info=True)
 
 
 def dispatch_e2e_key_ready(username: str, conversation_id: str) -> None:

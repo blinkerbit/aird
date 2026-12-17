@@ -437,6 +437,36 @@ def _chat_attachment_from_source_path(
     )
 
 
+def _chat_attachment_already_stored(
+    *, name: str, source_path: str, media_kind: str | None
+) -> tuple[dict | None, tuple[int, str] | None]:
+    """A file the sender's browser uploaded in parts into this chat's own folder.
+
+    Files over the one-request limit go up the way Files uploads them, into
+    ``.aird-chats/c/{conv}/…`` beside the person's data folder, and are attached
+    from there. That folder isn't under the data folder source paths are read
+    from, so they are taken as the direct upload they replace: the same
+    attachment, no share link, and the quota was counted by the upload.
+    """
+    original_name = os.path.basename(source_path) or "file"
+    try:
+        abs_path = owner_abs_path(name, source_path)
+    except ValueError:
+        return None, (400, f"Invalid source: {original_name}")
+    if os.path.islink(abs_path) or not os.path.isfile(abs_path):
+        return None, (400, f"Invalid source: {original_name}")
+    return (
+        attachment_meta(
+            original_name=original_name,
+            owner_username=name,
+            owner_rel=source_path,
+            size_bytes=os.path.getsize(abs_path),
+            media_kind=resolve_media_kind(original_name, media_kind),
+        ),
+        None,
+    )
+
+
 def _collect_chat_attachments(
     handler: BaseHandler,
     *,
@@ -476,14 +506,22 @@ def _collect_chat_attachments(
         if att is None:
             return None
         atts.append(att)
+    own_folder = f"{CHAT_STORE_FOLDER}/c/{conversation_id}/"
     for source_path in paths:
-        att, err = _chat_attachment_from_source_path(
-            handler,
-            source_path=source_path,
-            sender_root=sender_root,
-            peers=peers,
-            name=name,
-        )
+        if source_path.startswith(own_folder):
+            att, err = _chat_attachment_already_stored(
+                name=name,
+                source_path=source_path,
+                media_kind=requested_kind,
+            )
+        else:
+            att, err = _chat_attachment_from_source_path(
+                handler,
+                source_path=source_path,
+                sender_root=sender_root,
+                peers=peers,
+                name=name,
+            )
         if err is not None:
             status, message = err
             handler.set_status(status)
@@ -1043,6 +1081,11 @@ class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
             self.write({"error": "Use /attach for files"})
             return
         reply_to = str(body.get("reply_to_id") or "") or None
+        client_id = body.get("client_id")
+        earlier = chat_db.existing_client_message(name, conversation_id, client_id)
+        if earlier is not None:
+            self.write({"message": earlier})
+            return
         try:
             e2e_meta = _e2e_from_body(body)
         except ValueError as exc:
@@ -1058,6 +1101,7 @@ class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
                 body="",
                 metadata=e2e_meta,
                 reply_to_id=reply_to,
+                client_id=client_id,
             )
         else:
             text = sanitize_chat_html(body.get("body") or "")
@@ -1072,6 +1116,7 @@ class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
                 msg_type="text",
                 body=text,
                 reply_to_id=reply_to,
+                client_id=client_id,
             )
         dispatch_message(msg, sender_id=uid, sender_username=name)
         self.write({"message": msg})
@@ -1180,6 +1225,7 @@ def _insert_chat_attachment_message(
     reply_to: str | None,
     e2e_meta: dict | None,
     atts: list[dict],
+    client_id: str | None = None,
 ) -> dict:
     packed = pack_attachments(atts)
     if e2e_meta:
@@ -1194,6 +1240,7 @@ def _insert_chat_attachment_message(
         body=caption,
         metadata=packed,
         reply_to_id=reply_to,
+        client_id=client_id,
     )
 
 
@@ -1278,6 +1325,12 @@ class ChatAttachHandler(BaseHandler, XSRFTokenMixin):
                 return
             if _exchange_blocked(self, name, conversation_id):
                 return
+            client_id = self.get_argument("client_id", "") or None
+            earlier = chat_db.existing_client_message(name, conversation_id, client_id)
+            if earlier is not None:
+                # The upload was retried after the first one already went through.
+                self.write({"message": earlier})
+                return
             caption = sanitize_chat_html(self.get_argument("caption", "") or self.get_argument("body", ""))
             reply_to = str(self.get_argument("reply_to_id", "") or "") or None
             e2e_meta, e2e_err = _parse_chat_attach_e2e(self)
@@ -1305,6 +1358,7 @@ class ChatAttachHandler(BaseHandler, XSRFTokenMixin):
                 reply_to=reply_to,
                 e2e_meta=e2e_meta,
                 atts=atts,
+                client_id=client_id,
             )
         except (OSError, ValueError) as exc:
             logger.exception("chat attach failed")

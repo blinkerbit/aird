@@ -613,7 +613,9 @@ def dispatch_call_signal(
         ended_id = str((extra or {}).get("call_id") or "")
         _settle_call(conversation_id, ended_id, "ended")
         clear_call_rings(username, conversation_id, ended_id)
-        _stop_remote_rings(username, conversation_id, ended_id)
+        # The decliner's own browsers too: declined on the phone, a ringing browser notification
+        # (or a tab that missed the socket message) would ring on.
+        _stop_remote_rings(username, conversation_id, ended_id, include_self=True)
         return
     ids = _member_ids(username, conversation_id)
     payload = {
@@ -676,8 +678,11 @@ def dispatch_call_signal(
         _leave_missed_notes(ringing)
 
 
-def _stop_remote_rings(username: str, conversation_id: str, call_id: str) -> None:
-    """Stop every other device now. The socket message already went out."""
+def _stop_remote_rings(username: str, conversation_id: str, call_id: str, *, include_self: bool = False) -> None:
+    """Stop every other member's devices now (and *username*'s own with *include_self*).
+
+    The socket message already went out; this is the push for browsers without an open tab.
+    """
     try:
         drop_pending_calls(conversation_id, call_id)
     except Exception:
@@ -697,7 +702,7 @@ def _stop_remote_rings(username: str, conversation_id: str, call_id: str) -> Non
         "tag": f"aird-call-end-{call_id or conversation_id}",
     }
     for member in members:
-        if member["username"] == username:
+        if member["username"] == username and not include_self:
             continue
         push_now(member["username"], push_payload, ttl=30)
 

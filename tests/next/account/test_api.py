@@ -27,7 +27,10 @@ class OverviewTests(AccountApiTest):
         self.assertEqual(data["role"], "user")
         self.assertFalse(data["token"])
         self.assertEqual(data["password"], {"kind": "local", "url": None})
-        self.assertEqual(data["recovery"], {"email": None, "pending": None, "domain": "example.test"})
+        self.assertEqual(
+            data["recovery"],
+            {"email": None, "verified": False, "pending": None, "domain": "example.test", "confirmWith": "password"},
+        )
         self.assertEqual(data["avatar"]["url"], "/api/avatar/ana")
         self.assertEqual(len(data["avatar"]["colors"]), 10)
         self.assertFalse(data["passkeys"])
@@ -92,10 +95,18 @@ class PasswordTests(AccountApiTest):
 
 
 class RecoveryEmailTests(AccountApiTest):
+    PASSWORD = "Old-password-1!"
+
+    def send(self, email, confirm=PASSWORD):
+        body = {"email": email}
+        if confirm is not None:
+            body["confirm"] = confirm
+        return self.call("/api/account/recovery-email", "POST", body)
+
     def test_send_confirm_cancel(self):
         sent = []
         with mock.patch("aird.core.recovery_email.send_system", lambda to, subject, text: sent.append((to, text)) or True):
-            code, data = self.call("/api/account/recovery-email", "POST", {"email": "Ana@Elsewhere.test"})
+            code, data = self.send("Ana@Elsewhere.test")
             self.assertEqual(code, 200)
             self.check("RecoveryEmailState", data)
             self.assertEqual(data["pending"], "ana@elsewhere.test")
@@ -103,22 +114,54 @@ class RecoveryEmailTests(AccountApiTest):
             self.assertEqual(self.call("/api/account/recovery-email/confirm", "POST", {"code": "000000" if mailed_code != "000000" else "111111"}), (400, {"error": "bad_request", "detail": "code_wrong:4"}))
             code, data = self.call("/api/account/recovery-email/confirm", "POST", {"code": mailed_code})
         self.assertEqual(code, 200)
-        self.assertEqual(data, {"email": "ana@elsewhere.test", "pending": None, "domain": "example.test"})
+        self.assertEqual(
+            data,
+            {"email": "ana@elsewhere.test", "verified": True, "pending": None, "domain": "example.test", "confirmWith": "password"},
+        )
+
+    def test_a_new_address_needs_the_password_first(self):
+        with mock.patch("aird.core.recovery_email.send_system", lambda *a: True):
+            self.assertEqual(self.send("a@b.test", confirm=None), (400, {"error": "bad_request", "detail": "secret_missing"}))
+            self.assertEqual(self.send("a@b.test", confirm="wrong"), (400, {"error": "bad_request", "detail": "secret_wrong"}))
+            self.assertEqual(self.send("a@b.test")[0], 200)
+
+    def test_wrong_passwords_are_limited(self):
+        from aird.core import two_step
+
+        with mock.patch("aird.core.recovery_email.send_system", lambda *a: True):
+            for _ in range(two_step.FAIL_LIMIT):
+                self.assertEqual(self.send("a@b.test", confirm="wrong")[1]["detail"], "secret_wrong")
+            code, data = self.send("a@b.test")
+        self.assertEqual((code, data["detail"]), (429, "too_many_wrong"))
+
+    def test_verifying_the_current_address_needs_no_password(self):
+        from aird.db.invites import set_user_email
+        from aird.db.users import get_user_by_username
+
+        set_user_email(self.conn, int(get_user_by_username(self.conn, "ana")["id"]), "ana@home.test")
+        sent = []
+        with mock.patch("aird.core.recovery_email.send_system", lambda to, subject, text: sent.append((to, text)) or True):
+            code, data = self.send("ana@home.test", confirm=None)
+            self.assertEqual((code, data["verified"], data["pending"]), (200, False, "ana@home.test"))
+            self.assertIn("to verify your recovery email", sent[0][1])
+            mailed_code = sent[0][1].split("Your Aird code is ")[1][:6]
+            code, data = self.call("/api/account/recovery-email/confirm", "POST", {"code": mailed_code})
+            self.assertEqual((code, data["email"], data["verified"]), (200, "ana@home.test", True))
+            # Proved now: asking again is refused, and the old address got no "changed" note.
+            self.assertEqual(self.send("ana@home.test", confirm=None), (400, {"error": "bad_request", "detail": "email_same"}))
+        self.assertEqual([to for to, _ in sent], ["ana@home.test"])
 
     def test_own_domain_and_cancel(self):
         with mock.patch("aird.core.recovery_email.send_system", lambda *a: True):
-            self.assertEqual(
-                self.call("/api/account/recovery-email", "POST", {"email": "ana@example.test"}),
-                (400, {"error": "bad_request", "detail": "email_own_domain"}),
-            )
-            self.assertEqual(self.call("/api/account/recovery-email", "POST", {"email": "a@b.test"})[0], 200)
-            self.assertEqual(self.call("/api/account/recovery-email", "POST", {"email": "c@d.test"}), (400, {"error": "bad_request", "detail": "wait_a_minute"}))
+            self.assertEqual(self.send("ana@example.test"), (400, {"error": "bad_request", "detail": "email_own_domain"}))
+            self.assertEqual(self.send("a@b.test")[0], 200)
+            self.assertEqual(self.send("c@d.test"), (400, {"error": "bad_request", "detail": "wait_a_minute"}))
         code, data = self.call("/api/account/recovery-email/pending", "DELETE")
         self.assertEqual((code, data["pending"]), (200, None))
 
     def test_send_failure(self):
         with mock.patch("aird.core.recovery_email.send_system", lambda *a: False):
-            self.assertEqual(self.call("/api/account/recovery-email", "POST", {"email": "a@b.test"}), (400, {"error": "bad_request", "detail": "send_failed"}))
+            self.assertEqual(self.send("a@b.test"), (400, {"error": "bad_request", "detail": "send_failed"}))
 
 
 class FakeStalwart:

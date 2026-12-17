@@ -24,7 +24,7 @@ import { LoopGif } from './LoopGif';
 import { QUICK_REACTIONS } from './MessageBubble';
 import { replyQuote, slideTransform, SwipeReplyHint, useMessageSwipe, withLongPress } from './swipe-reply';
 import { richText } from './rich-text';
-import { secureAccept, secureClose, secureDecline, secureEnd, secureLoaded, secureReady, secureRooms, secureShow, secureStatus, secureTyping } from './secure-state';
+import { secureAccept, secureClose, secureDecline, secureEnd, secureEndedNotes, secureInvitesLoaded, secureLoaded, secureReady, secureRooms, secureShow, secureStatus, secureTyping } from './secure-state';
 import { fullTime, messageTime } from './time';
 
 const STATUS_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -301,9 +301,21 @@ function Banner({ room }: Readonly<{ room: SecureRoom }>) {
   );
 }
 
-/** Loading, ended, or Secure Chat unavailable in this browser. */
-function NoRoom({ section }: Readonly<{ section: { current: HTMLElement | null } }>) {
-  if (!secureReady.value) {
+/** A link to an invite may open before the server has sent this tab its waiting invites. */
+const INVITE_WAIT_MS = 6000;
+
+/** Loading, ended (and why), or Secure Chat unavailable in this browser. */
+function NoRoom({ roomId, section }: Readonly<{ roomId: string; section: { current: HTMLElement | null } }>) {
+  const waited = useSignal(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      waited.value = true;
+    }, INVITE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const note = secureEndedNotes.value.get(roomId) ?? '';
+  const stillLoading = !secureReady.value || (secureLoaded.value && !note && !secureInvitesLoaded.value && !waited.value);
+  if (stillLoading) {
     return (
       <section ref={section} class="chat-thread chat-thread-empty" aria-busy="true">
         <Spinner label={t('chat.thread.loading')} />
@@ -316,7 +328,7 @@ function NoRoom({ section }: Readonly<{ section: { current: HTMLElement | null }
       <EmptyState
         icon="lock"
         title={works ? t('chat.secure.gone') : t('chat.secure.unavailable')}
-        body={works ? t('chat.secure.goneBody') : ''}
+        body={works ? note || t('chat.secure.goneBody') : ''}
         action={
           <Button variant="soft" onClick={() => navigate('/chat')}>
             {t('chat.secure.backToList')}
@@ -347,7 +359,7 @@ export function SecureThread({ roomId }: Readonly<{ roomId: string }>) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [count]);
 
-  if (!room) return <NoRoom section={section} />;
+  if (!room) return <NoRoom roomId={roomId} section={section} />;
   const typing = secureTyping.value;
   const typingNow = typing && typing.roomId === roomId && typing.until > Date.now() ? typing.from : '';
   const latestMine = [...room.messages].reverse().find((m) => m.mine)?.id ?? '';

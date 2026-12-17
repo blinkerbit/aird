@@ -1127,3 +1127,302 @@
 .profile-theme-preview:is([data-theme="neon"], [data-theme="neonlight"]) .profile-theme-dot {
   background-color: var(--nl-pink);
 }
+
+/* The app bar (the rail on a computer, the bottom bar on a phone) and each
+   workspace window's title bar: the same frosted glass as the menus. A tint
+   that runs from the theme's first colour to its last, over the page, blurred. */
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) {
+  --glass-bar: linear-gradient(
+    155deg,
+    color-mix(in oklab, color-mix(in oklab, var(--art-a) 14%, var(--color-base-100)) 78%, transparent),
+    color-mix(in oklab, color-mix(in oklab, var(--art-c) 10%, var(--color-base-100)) 72%, transparent) 55%,
+    color-mix(in oklab, color-mix(in oklab, var(--art-d) 12%, var(--color-base-100)) 78%, transparent)
+  );
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell[data-layout="desktop"] .shell-rail,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell[data-layout="tablet"] .shell-rail {
+  background-image: var(--glass-bar);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: inset -1px 0 0 oklch(100% 0 0 / 0.3), inset 0 1px 0 oklch(100% 0 0 / 0.35);
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .shell-bottom {
+  background-color: transparent;
+  background-image:
+    linear-gradient(90deg, transparent, var(--art-a), var(--art-b), var(--art-c), var(--art-d), transparent),
+    var(--glass-bar);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.35);
+}
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .workspace-bar {
+  border-bottom-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  background-image: var(--glass-bar);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.35);
+}
+/* The focused window's bar a shade richer; another window's on hover too. */
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .workspace-tile[data-focused] > .workspace-bar,
+:is([data-theme="rainbow"], [data-theme="lumen"], [data-theme="superviolet"], [data-theme="supervioletlight"]) .workspace-tile:not([data-focused]) > .workspace-bar:hover {
+  background-color: color-mix(in oklab, var(--art-a) 8%, transparent);
+}
+
+/* ---------------------------------------------------------------------------
+   Glass and Glass dark: frosted, translucent surfaces over a soft colour wash,
+   after Apple's Liquid Glass (without its lens maths).
+
+   The surface colours themselves are see-through, so every part of the app
+   turns to glass without knowing about it, and depth reads by itself: a part
+   inside another stacks one more pane, so it is a little more solid.
+   - Components (app bar, main area, panels, workspace windows, menus, dialogs,
+     sheets, toasts) blur what is behind them, with a bright top edge, a light
+     outline and a soft shadow.
+   - Sub-components inside them (cards, fields, buttons, tabs, chips) are
+     clearer layers with a hairline edge and a small lift, no blur of their own.
+   --------------------------------------------------------------------------- */
+@plugin "daisyui/theme" {
+  name: "glass";
+  default: false;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: oklch(100% 0 0 / 0.46);
+  --color-base-200: oklch(97% 0.008 255 / 0.32);
+  --color-base-300: oklch(91% 0.014 255 / 0.55);
+  --color-base-content: oklch(22% 0.02 262);
+
+  --color-primary: oklch(57% 0.2 258);
+  --color-primary-content: oklch(99% 0 0);
+  --color-secondary: oklch(58% 0.17 300);
+  --color-secondary-content: oklch(99% 0 0);
+  --color-accent: oklch(66% 0.13 205);
+  --color-accent-content: oklch(20% 0.03 220);
+  --color-neutral: oklch(30% 0.02 262);
+  --color-neutral-content: oklch(98% 0.004 262);
+
+  --color-info: oklch(56% 0.16 245);
+  --color-info-content: oklch(99% 0 0);
+  --color-success: oklch(56% 0.15 150);
+  --color-success-content: oklch(99% 0 0);
+  --color-warning: oklch(72% 0.16 70);
+  --color-warning-content: oklch(22% 0.04 70);
+  --color-error: oklch(58% 0.21 25);
+  --color-error-content: oklch(99% 0 0);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1.25rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "glassdark";
+  default: false;
+  prefersdark: false;
+  color-scheme: dark;
+
+  --color-base-100: oklch(30% 0.02 266 / 0.5);
+  --color-base-200: oklch(20% 0.02 266 / 0.4);
+  --color-base-300: oklch(40% 0.02 266 / 0.55);
+  --color-base-content: oklch(96% 0.006 266);
+
+  --color-primary: oklch(72% 0.15 252);
+  --color-primary-content: oklch(18% 0.03 252);
+  --color-secondary: oklch(74% 0.13 300);
+  --color-secondary-content: oklch(18% 0.03 300);
+  --color-accent: oklch(80% 0.11 200);
+  --color-accent-content: oklch(18% 0.03 200);
+  --color-neutral: oklch(36% 0.02 266);
+  --color-neutral-content: oklch(96% 0.006 266);
+
+  --color-info: oklch(74% 0.13 240);
+  --color-info-content: oklch(18% 0.03 240);
+  --color-success: oklch(76% 0.14 150);
+  --color-success-content: oklch(18% 0.03 150);
+  --color-warning: oklch(82% 0.14 80);
+  --color-warning-content: oklch(20% 0.04 80);
+  --color-error: oklch(70% 0.18 22);
+  --color-error-content: oklch(98% 0.01 22);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1.25rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+[data-theme="glass"] {
+  /* An opaque stand-in for the surface, for colours mixed from it (text). */
+  --glass-solid: oklch(98% 0.006 255);
+  --glass-wash:
+    radial-gradient(ellipse 70% 60% at 0% 0%, oklch(86% 0.09 255 / 0.85), transparent 60%),
+    radial-gradient(ellipse 60% 55% at 100% 0%, oklch(88% 0.08 330 / 0.8), transparent 58%),
+    radial-gradient(ellipse 65% 60% at 100% 100%, oklch(88% 0.09 190 / 0.75), transparent 60%),
+    radial-gradient(ellipse 60% 55% at 0% 100%, oklch(90% 0.08 85 / 0.7), transparent 58%),
+    linear-gradient(160deg, oklch(96% 0.015 255), oklch(94% 0.02 300));
+  --glass-edge: oklch(100% 0 0 / 0.7);
+  --glass-line: oklch(100% 0 0 / 0.55);
+  --glass-shade: oklch(30% 0.04 262 / 0.1);
+  --glass-sub-line: oklch(100% 0 0 / 0.65);
+  --glass-sub-shade: oklch(30% 0.04 262 / 0.08);
+}
+[data-theme="glassdark"] {
+  --glass-solid: oklch(24% 0.02 266);
+  --glass-wash:
+    radial-gradient(ellipse 70% 60% at 0% 0%, oklch(42% 0.14 262 / 0.9), transparent 60%),
+    radial-gradient(ellipse 60% 55% at 100% 0%, oklch(40% 0.14 320 / 0.8), transparent 58%),
+    radial-gradient(ellipse 65% 60% at 100% 100%, oklch(42% 0.1 200 / 0.75), transparent 60%),
+    radial-gradient(ellipse 60% 55% at 0% 100%, oklch(38% 0.1 290 / 0.7), transparent 58%),
+    linear-gradient(160deg, oklch(18% 0.03 266), oklch(16% 0.03 290));
+  --glass-edge: oklch(100% 0 0 / 0.22);
+  --glass-line: oklch(100% 0 0 / 0.14);
+  --glass-shade: oklch(0% 0 0 / 0.35);
+  --glass-sub-line: oklch(100% 0 0 / 0.12);
+  --glass-sub-shade: oklch(0% 0 0 / 0.25);
+}
+
+:is([data-theme="glass"], [data-theme="glassdark"]) {
+  --fg-muted: color-mix(in oklab, var(--color-base-content) var(--fg-share-muted), var(--glass-solid));
+  --fg-accent: color-mix(in oklab, var(--color-primary) var(--fg-share-accent), var(--color-base-content));
+  --elevation-1: 0 1px 2px var(--glass-sub-shade);
+  --elevation-2: 0 8px 28px var(--glass-shade);
+  --elevation-3: 0 18px 50px var(--glass-shade);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]),
+:is([data-theme="glass"], [data-theme="glassdark"]) body {
+  background-color: var(--glass-solid);
+  background-image: var(--glass-wash);
+  background-attachment: fixed;
+}
+/* Native drop-down lists can't show glass. */
+:is([data-theme="glass"], [data-theme="glassdark"]) option {
+  background-color: var(--glass-solid);
+  color: var(--color-base-content);
+}
+
+/* The page behind everything is the colour wash. */
+:is([data-theme="glass"], [data-theme="glassdark"]) .shell {
+  background: transparent;
+}
+
+/* Components: frosted sheets. */
+:is([data-theme="glass"], [data-theme="glassdark"]) :is(
+  .shell-rail, .shell-bottom, .shell-main, .shell-panel, .workspace-tile,
+  .kit-popover:not(.kit-tooltip), .kit-dialog-box, .kit-toast,
+  .auth-card
+) {
+  backdrop-filter: blur(26px) saturate(1.8);
+  border-color: var(--glass-line);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    inset 0 0 0 1px var(--glass-line),
+    var(--elevation-2);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .shell-rail {
+  background-color: var(--color-base-200);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .shell-bottom {
+  border-top-color: var(--glass-line);
+}
+/* Depth: the higher a surface floats, the more solid and the more frosted it
+   is, so what it covers never competes with its own text. The page's panes
+   are the clearest (--color-base-100); dialogs and sheets (a sheet's
+   .kit-dialog-box; .kit-sheet is only its transparent wrapper) above them are
+   firmer; menus, pickers and right-click menus firmer still; a menu opened
+   from a menu, and toasts, nearly solid. */
+:is([data-theme="glass"], [data-theme="glassdark"]) {
+  --glass-float-1: color-mix(in oklab, var(--glass-solid) 74%, transparent);
+  --glass-float-2: color-mix(in oklab, var(--glass-solid) 86%, transparent);
+  --glass-float-3: color-mix(in oklab, var(--glass-solid) 93%, transparent);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .kit-dialog-box {
+  background-color: var(--glass-float-1);
+  backdrop-filter: blur(32px) saturate(1.8);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    inset 0 0 0 1px var(--glass-line),
+    var(--elevation-3);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .kit-popover:not(.kit-tooltip) {
+  background-color: var(--glass-float-2);
+  backdrop-filter: blur(40px) saturate(1.9);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    inset 0 0 0 1px var(--glass-line),
+    var(--elevation-3);
+}
+/* A menu opened from a menu (each later popover in the layer sits above the
+   one before), and plain toasts over everything. Coloured toasts (info,
+   success, warning, error) keep their colour. */
+:is([data-theme="glass"], [data-theme="glassdark"]) .kit-layer > .kit-popover:not(.kit-tooltip) ~ .kit-popover:not(.kit-tooltip),
+:is([data-theme="glass"], [data-theme="glassdark"]) .kit-toast:not(.alert-info, .alert-success, .alert-warning, .alert-error) {
+  background-color: var(--glass-float-3);
+  backdrop-filter: blur(44px) saturate(1.9);
+}
+/* Bars that stay put over content that scrolls under them. */
+:is([data-theme="glass"], [data-theme="glassdark"]) :is(.sticky, .workspace-bar, .shell-page-head, .shell-panel-header) {
+  backdrop-filter: blur(20px) saturate(1.6);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .workspace-bar {
+  border-bottom-color: var(--glass-line);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .workspace-tile[data-focused] {
+  border-color: color-mix(in oklab, var(--color-primary) 45%, var(--glass-line));
+}
+/* Panes inside the main area: a hairline of light between them. */
+:is([data-theme="glass"], [data-theme="glassdark"]) :is(.kit-panes-list, .kit-panes-detail) {
+  border-inline-end-color: var(--glass-line);
+}
+
+/* Sub-components: clearer layers with a hairline edge and a small lift. */
+:is([data-theme="glass"], [data-theme="glassdark"]) :is(
+  .settings-card, .kit-person-card, .card, .kit-tabs-pill, .kit-chip,
+  .kit-input, .input, .textarea, .select, .kit-textarea,
+  .btn:not(.btn-primary, .btn-ghost, .btn-link, .btn-error, .btn-success, .btn-warning, .btn-info)
+) {
+  border-color: var(--glass-sub-line);
+  box-shadow:
+    inset 0 1px 0 var(--glass-sub-line),
+    var(--elevation-1);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) :is(.kit-input, .input, .textarea, .select, .kit-textarea):focus-within {
+  border-color: color-mix(in oklab, var(--color-primary) 60%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--glass-sub-line),
+    0 0 0 3px color-mix(in oklab, var(--color-primary) 22%, transparent);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .btn-primary {
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.35),
+    0 4px 14px color-mix(in oklab, var(--color-primary) 35%, transparent);
+}
+
+/* List rows show the pane's glass; a row being swiped stays solid over its colour. */
+:is([data-theme="glass"], [data-theme="glassdark"]) .kit-row-content {
+  background: transparent;
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .kit-row:hover .kit-row-content {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) :is(.kit-row-selected, .kit-row-selected:hover) .kit-row-content {
+  background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-sub-line);
+}
+:is([data-theme="glass"], [data-theme="glassdark"]) .kit-row:has(.kit-swipe-bg) .kit-row-content {
+  background: var(--glass-solid);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is([data-theme="glass"], [data-theme="glassdark"]) {
+    --color-base-100: var(--glass-solid);
+    --color-base-200: var(--glass-solid);
+    --glass-float-1: var(--glass-solid);
+    --glass-float-2: var(--glass-solid);
+    --glass-float-3: var(--glass-solid);
+  }
+}

@@ -1,6 +1,7 @@
-// Password and security: change the password (or where to change it), the
-// recovery email that "Forgot password?" writes to, passkeys, and the chat
-// encryption key's backup.
+// Password and security: change the password (or where to change it), two-step
+// sign-in, the recovery email that "Forgot password?" writes to (verified with
+// a mailed code; a new address needs the password, or the authenticator code
+// once two-step is on), passkeys, and the chat encryption key's backup.
 import { useEffect, useState } from 'preact/hooks';
 import { useAction } from '@actions';
 import { Button } from '@kit/button';
@@ -26,12 +27,14 @@ import { addPasskey, passkeysSupported } from '../passkeys';
 import type { ProfilePageProps } from '../ProfileScreen';
 import { refreshOverview } from '../state';
 import { agoText, dateText, Outcome, problem, useHoldReloads, useSubmitButton } from './common';
+import { SecretField, TwoStepGroup } from './two-step';
 
 export function SecurityPage({ account }: Readonly<ProfilePageProps>) {
   const who = useMe();
   return (
     <>
       <PasswordGroup account={account} />
+      {account.recovery ? <TwoStepGroup /> : null}
       {account.recovery ? <RecoveryGroup state={account.recovery} /> : null}
       {account.passkeys ? <PasskeysGroup /> : null}
       {who?.plugins['direct_messages'] ? <ChatKeyGroup /> : null}
@@ -131,8 +134,9 @@ function PasswordForm() {
 
 function RecoveryGroup({ state }: Readonly<{ state: RecoveryEmailState }>) {
   const [email, setEmail] = useState('');
+  const [secret, setSecret] = useState('');
   const [code, setCode] = useState('');
-  useHoldReloads(Boolean(email.trim() || code.trim()));
+  useHoldReloads(Boolean(email.trim() || code.trim() || secret));
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const sendForm = useSubmitButton();
@@ -152,13 +156,42 @@ function RecoveryGroup({ state }: Readonly<{ state: RecoveryEmailState }>) {
     }
   };
 
+  const verifyCurrent = () => act(() => sendRecoveryCode(state.email ?? ''), (next) => t('profile.recovery.codeSent', { email: next.pending ?? '' }));
+  const sendNew = () =>
+    act(
+      () => sendRecoveryCode(email.trim(), secret.trim()),
+      (next) => t('profile.recovery.codeSent', { email: next.pending ?? '' }),
+    ).then(() => {
+      setEmail('');
+      setSecret('');
+    });
+
   return (
     <SettingsGroup title={t('profile.recovery.title')} hint={t('profile.recovery.hint', { domain: state.domain || t('profile.recovery.ourDomain') })}>
-      <div class="settings-row profile-note">
+      <div class="settings-row profile-note recovery-current">
         {state.email ? (
-          <p>
-            {t('profile.recovery.current')} <strong>{state.email}</strong>
-          </p>
+          <>
+            <p>
+              {t('profile.recovery.current')} <strong>{state.email}</strong>{' '}
+              {state.verified ? (
+                <span class="recovery-badge is-verified">
+                  <Icon name="circle-check" size={14} />
+                  {t('profile.recovery.verified')}
+                </span>
+              ) : null}
+            </p>
+            {state.verified === false && !state.pending ? (
+              <div class="recovery-unverified">
+                <p class="settings-warning">
+                  <Icon name="warning" size={16} />
+                  {t('profile.recovery.unverified')}
+                </p>
+                <Button size="sm" variant="primary" icon="mail" onClick={verifyCurrent} onError={() => undefined}>
+                  {t('profile.recovery.verify')}
+                </Button>
+              </div>
+            ) : null}
+          </>
         ) : (
           <p class="settings-warning">
             <Icon name="warning" size={16} />
@@ -197,7 +230,7 @@ function RecoveryGroup({ state }: Readonly<{ state: RecoveryEmailState }>) {
           </div>
         </form>
       ) : (
-        <form class="settings-row profile-inline-form" onSubmit={sendForm.onSubmit} onKeyDown={sendForm.onKeyDown} noValidate>
+        <form class="settings-row profile-form recovery-change" onSubmit={sendForm.onSubmit} onKeyDown={sendForm.onKeyDown} noValidate>
           <TextField
             type="email"
             label={state.email ? t('profile.recovery.newLabel') : t('profile.recovery.label')}
@@ -206,14 +239,17 @@ function RecoveryGroup({ state }: Readonly<{ state: RecoveryEmailState }>) {
             autoComplete="email"
             maxLength={320}
           />
-          <Button
-            ref={sendForm.ref}
-            variant="secondary"
-            icon="send"
-            onClick={() => act(() => sendRecoveryCode(email.trim()), (next) => t('profile.recovery.codeSent', { email: next.pending ?? '' })).then(() => setEmail(''))}
-          >
-            {t('profile.recovery.send')}
-          </Button>
+          {email.trim() ? (
+            <>
+              <SecretField confirmWith={state.confirmWith} value={secret} onValue={setSecret} />
+              <p class="settings-hint">{state.confirmWith === 'code' ? t('profile.recovery.whyCode') : t('profile.recovery.whyPassword')}</p>
+            </>
+          ) : null}
+          <div class="settings-row-actions">
+            <Button ref={sendForm.ref} variant="secondary" icon="send" onClick={sendNew} disabled={!email.trim() || !secret.trim()}>
+              {t('profile.recovery.send')}
+            </Button>
+          </div>
         </form>
       )}
       <Outcome error={error} done={done} />

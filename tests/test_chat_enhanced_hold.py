@@ -359,3 +359,84 @@ def test_presence_tick_no_longer_polls_the_outbox(monkeypatch, tmp_path):
     ws_mod.flush_enhanced(object())
     assert hub.recently_online("alice")
     assert ws_mod._PRESENCE_TICK_SEC >= 5
+
+
+# --- who ended it, invites a tab missed, invite errors ----------------------
+
+
+def test_closing_says_who_ended_it_and_why(ws):
+    handler, hub, out, pushed, _store = ws
+    room_id = _ready_room(hub)
+    handler._handle_enhanced_close(None, {"room_id": room_id, "reason": "declined"})
+    note = {"type": "enhanced_ended", "room_id": room_id, "reason": "declined", "by": "alice"}
+    assert out == [note]
+    assert pushed == [("bob", note)]
+
+
+def test_closing_without_a_reason_is_closed(ws):
+    handler, hub, out, _pushed, _store = ws
+    room_id = _ready_room(hub)
+    handler._handle_enhanced_close(None, {"room_id": room_id, "reason": "<b>anything</b>"})
+    assert out[0]["reason"] == "closed"
+
+
+def test_pending_sends_waiting_invites_to_this_tab(ws):
+    handler, hub, out, _pushed, _store = ws
+    room = hub.invite("bob", "alice")
+    hub.join("bob", room["room_id"], _jwk(2), _SIG)
+    handler._handle_enhanced_pending({"session_id": "s_alice"})
+    assert out[0]["type"] == "enhanced_request"
+    assert out[0]["room_id"] == room["room_id"]
+    assert out[0]["from"] == "bob"
+    assert out[0]["sig"] == _SIG
+    assert out[0]["to_session"] == "s_alice"
+    assert out[-1] == {"type": "enhanced_pending_done", "to_session": "s_alice"}
+
+
+def test_pending_with_nothing_waiting_still_says_done(ws):
+    handler, _hub, out, _pushed, _store = ws
+    handler._handle_enhanced_pending({"session_id": "s_alice"})
+    assert out == [{"type": "enhanced_pending_done", "to_session": "s_alice"}]
+
+
+def test_invite_errors_are_marked_for_the_sender(ws, monkeypatch):
+    handler, _hub, out, _pushed, _store = ws
+    monkeypatch.setattr(ws_mod.chat_db, "resolve_user_id", lambda conn, name: 2)
+    monkeypatch.setattr(ws_mod.chat_db, "find_dm_conversation", lambda a, b: None)
+    handler._handle_enhanced_invite(None, {"peer": "bob", "session_id": "s_alice"})
+    assert out[0]["type"] == "enhanced_error"
+    assert out[0]["code"] == "invite"
+    assert "normal chat with bob first" in out[0]["message"]
+
+
+def test_a_new_invite_ends_the_stale_room_and_tells_them(ws, monkeypatch):
+    handler, hub, out, pushed, _store = ws
+    room_id = _ready_room(hub)
+    monkeypatch.setattr(secret_mod, "_STALE_AFTER_SEC", -1.0)
+    monkeypatch.setattr(ws_mod.chat_db, "resolve_user_id", lambda conn, name: 2)
+    monkeypatch.setattr(ws_mod.chat_db, "find_dm_conversation", lambda a, b: "dm-1")
+    monkeypatch.setattr(ws_mod.chat_db, "exchange_open", lambda a, b: True)
+    monkeypatch.setattr(ws_mod, "announce_enhanced_invite", lambda *a, **k: None)
+    handler._handle_enhanced_invite(None, {"peer": "bob", "session_id": "s_alice"})
+    ended = [p for name, p in pushed if name == "bob" and p["type"] == "enhanced_ended"]
+    assert ended == [{"type": "enhanced_ended", "room_id": room_id, "reason": "replaced", "by": "alice"}]
+    fresh = [m for m in out if m["type"] == "enhanced_room"]
+    assert fresh and fresh[0]["room_id"] != room_id and fresh[0]["waiting"] is True
+
+
+def test_an_invite_push_says_who_and_nothing_else(monkeypatch):
+    from aird.plugins.chat import notify as notify_mod
+
+    sent: list[dict] = []
+    monkeypatch.setattr(notify_mod, "get_chat_hub", lambda: _FakeChatHub())
+    monkeypatch.setattr(notify_mod, "deliver", lambda **kw: sent.append(kw))
+    notify_mod.announce_enhanced_invite("alice", "bob", 2, "room-1", _jwk(1))
+    assert sent == []
+    notify_mod.announce_enhanced_invite("alice", "bob", 2, "room-1", _jwk(1), push=True)
+    assert len(sent) == 1
+    push = sent[0]["push_payload"]
+    assert sent[0]["username"] == "bob"
+    assert push["url"] == "/chat?secure=room-1"
+    assert push["body"] == "alice wants to start an Enhanced Secure Chat."
+    assert "epk" not in push
+    assert sent[0]["expire_s"] == 15 * 60

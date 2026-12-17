@@ -11,6 +11,7 @@ import {
   secureEngine,
   secureSnapshot,
   setSecureFailHandler,
+  type SecureEvent,
   type SecureRoom,
 } from '@lib/legacy/chat/secret';
 
@@ -24,6 +25,10 @@ export const secureTyping = signal<{ readonly roomId: string; readonly from: str
 export const secureReady = signal(false);
 /** The engine loaded and works here. */
 export const secureLoaded = signal(false);
+/** The server has sent this tab every invite waiting for it (a link to one can open now). */
+export const secureInvitesLoaded = signal(false);
+/** Why each room this tab saw end has ended, for its page. */
+export const secureEndedNotes = signal<ReadonlyMap<string, string>>(new Map());
 
 const TYPING_MS = 1600;
 /** How long a started Secure Chat waits for the server to name its room before it stops trying to open it. */
@@ -67,6 +72,42 @@ function mirror(): void {
   openStarted(snap.rooms);
 }
 
+type EndedEvent = Extract<SecureEvent, { kind: 'ended' }>;
+
+/** What to tell this person about a room that ended ('' when they ended it themselves). */
+export function endedText(event: EndedEvent, me: string): string {
+  const peer = event.peer || event.by || '';
+  const name = event.by || peer;
+  const mine = Boolean(me) && event.by === me;
+  switch (event.reason) {
+    case 'closed':
+      return mine ? '' : t('chat.secure.ended.closed', { name });
+    case 'declined':
+      return mine ? '' : t('chat.secure.ended.declined', { name });
+    case 'offline': {
+      const minutes = event.minutes || 30;
+      return mine
+        ? t('chat.secure.ended.offlineMe', { peer, minutes })
+        : t('chat.secure.ended.offline', { peer, name, minutes });
+    }
+    case 'replaced':
+      return mine ? '' : t('chat.secure.ended.replaced', { name });
+    default:
+      return t('chat.secure.ended.gone', { peer });
+  }
+}
+
+function noteEnded(event: EndedEvent): void {
+  const page = (globalThis as { __AIRD_CHAT_USER__?: unknown }).__AIRD_CHAT_USER__;
+  const me = typeof page === 'string' ? page : '';
+  const text = endedText(event, me);
+  const own = Boolean(me) && event.by === me;
+  const notes = new Map(secureEndedNotes.value);
+  notes.set(event.roomId, text || t('chat.secure.ended.mine'));
+  secureEndedNotes.value = notes;
+  if (text && !own) toast({ message: text, tone: 'info' });
+}
+
 function refresh(): void {
   if (queued) return;
   queued = true;
@@ -90,7 +131,9 @@ export function bootSecure(): Promise<boolean> {
       else if (event.kind === 'typing') {
         secureTyping.value = event.roomId ? { roomId: event.roomId, from: event.from, until: Date.now() + TYPING_MS } : null;
       } else if (event.kind === 'ended') {
-        toast({ message: t('chat.secure.endedToast'), tone: 'info' });
+        noteEnded(event);
+      } else if (event.kind === 'invites') {
+        secureInvitesLoaded.value = true;
       }
       refresh();
     });

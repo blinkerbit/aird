@@ -155,6 +155,7 @@ def notify_event(
     actor: str,
     preview: str,
     recipients: set[str] | None = None,
+    item_id: str = "",
 ) -> None:
     try:
         _notify_event(
@@ -164,6 +165,7 @@ def notify_event(
             actor=actor,
             preview=preview,
             recipients=recipients,
+            item_id=item_id,
         )
     except Exception:
         logger.debug("collab notify failed", exc_info=True)
@@ -206,6 +208,7 @@ def _notify_event(
     actor: str,
     preview: str,
     recipients: set[str] | None,
+    item_id: str = "",
 ) -> None:
     kind = str(kind or "").strip().lower()
     artifact_id = str(artifact_id or "").strip()
@@ -221,6 +224,22 @@ def _notify_event(
     from aird.notifications.engine import deliver
     from aird.plugins.chat import db as chat_db
 
+    socket_payload = {
+        "type": "chat_notify",
+        "kind": "collab",
+        "conversation_id": conv,
+        "sender": actor or title,
+        "preview": text,
+        "title": title,
+        "url": url,
+        "collab_kind": kind,
+        "collab_id": artifact_id,
+    }
+    # The line a list reminder is about, so apps can open on it.
+    item_id = str(item_id or "").strip()
+    if item_id:
+        socket_payload["collab_item_id"] = item_id
+
     for name in names:
         uid = chat_db.resolve_user_id(conn, name)
         if not uid:
@@ -229,17 +248,7 @@ def _notify_event(
             username=name,
             user_id=int(uid),
             kind="collab",
-            socket_payload={
-                "type": "chat_notify",
-                "kind": "collab",
-                "conversation_id": conv,
-                "sender": actor or title,
-                "preview": text,
-                "title": title,
-                "url": url,
-                "collab_kind": kind,
-                "collab_id": artifact_id,
-            },
+            socket_payload=dict(socket_payload),
             push_payload={
                 "title": title,
                 "body": text,

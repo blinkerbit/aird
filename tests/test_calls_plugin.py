@@ -120,6 +120,30 @@ def test_accept_tells_callers_other_devices_to_stop(monkeypatch, tmp_path):
     assert answered["call_id"] == "k3"
 
 
+def test_decline_stops_the_decliners_other_devices_too(monkeypatch, tmp_path):
+    _call_env(monkeypatch, tmp_path)
+    stopped = []
+    monkeypatch.setattr(call_notify, "_stop_remote_rings", lambda *a, **k: stopped.append((a, k)))
+    call_notify.dispatch_call_signal(
+        username="bob", conversation_id="c1", actor_id=2, signal_type="call_decline", extra={"call_id": "k9"}
+    )
+    assert stopped == [(("bob", "c1", "k9"), {"include_self": True})]
+
+
+def test_stop_remote_rings_skips_the_actor_unless_asked(monkeypatch):
+    pushed = []
+    monkeypatch.setattr(call_notify, "drop_pending_calls", lambda *a, **k: None)
+    monkeypatch.setattr(
+        call_notify.chat_db, "members_of", lambda username, conv: [{"username": "alice"}, {"username": "bob"}]
+    )
+    monkeypatch.setattr(call_notify, "push_now", lambda user, payload, ttl=None: pushed.append(user))
+    call_notify._stop_remote_rings("bob", "c1", "k9")
+    assert pushed == ["alice"]
+    pushed.clear()
+    call_notify._stop_remote_rings("bob", "c1", "k9", include_self=True)
+    assert pushed == ["alice", "bob"]
+
+
 def test_ended_call_is_not_missed(monkeypatch, tmp_path):
     hub = _call_env(monkeypatch, tmp_path)
     call_notify._record_call("k4", "c1", "alice")

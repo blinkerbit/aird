@@ -1293,7 +1293,11 @@ import { armGif } from './gif-run.js';
     });
   }
 
-  function wipe(roomId) {
+  /**
+   * Drop a room from this tab. *why* says who ended it and why
+   * ({ reason, by, minutes }); the page shows that instead of a bare "ended".
+   */
+  function wipe(roomId, why) {
     const room = rooms.get(roomId);
     if (room) {
       closeRtc(room);
@@ -1304,9 +1308,21 @@ import { armGif } from './gif-run.js';
     pendingInbound.delete(roomId);
     rejectRoomPending(roomId, 'Secure chat ended');
     saveStore();
-    if (viewing === roomId) {
+    const wasViewing = viewing === roomId;
+    if (wasViewing) {
       viewing = null;
       paintEnded();
+    }
+    if (room || wasViewing) {
+      emitView({
+        kind: 'ended',
+        roomId: String(roomId || ''),
+        peer: String(room?.peer || ''),
+        reason: String(why?.reason || 'gone'),
+        by: String(why?.by || ''),
+        minutes: Number(why?.minutes) || 0,
+        viewing: wasViewing,
+      });
     }
     global.AirdChatPage?.refreshList?.();
   }
@@ -1396,7 +1412,6 @@ import { armGif } from './gif-run.js';
   }
 
   function paintEnded() {
-    emitView({ kind: 'ended' });
     const header = document.getElementById('chatThreadHeader');
     const messages = document.getElementById('chatMessages');
     document.getElementById('chatComposer')?.classList.add('hidden');
@@ -1697,8 +1712,8 @@ import { armGif } from './gif-run.js';
     const id = roomId || viewing;
     const room = id ? rooms.get(id) : null;
     if (!room) return;
-    global.AirdChatWS?.send({ type: 'enhanced_close', room_id: room.roomId });
-    wipe(room.roomId);
+    global.AirdChatWS?.send({ type: 'enhanced_close', room_id: room.roomId, reason: 'closed' });
+    wipe(room.roomId, { reason: 'closed', by: me() });
   }
 
   async function accept(roomId) {
@@ -1737,8 +1752,8 @@ import { armGif } from './gif-run.js';
   function decline(roomId) {
     const room = rooms.get(roomId);
     if (!room) return;
-    global.AirdChatWS?.send({ type: 'enhanced_close', room_id: room.roomId });
-    wipe(room.roomId);
+    global.AirdChatWS?.send({ type: 'enhanced_close', room_id: room.roomId, reason: 'declined' });
+    wipe(room.roomId, { reason: 'declined', by: me() });
   }
 
   function newMessageId() {
@@ -2512,9 +2527,14 @@ import { armGif } from './gif-run.js';
       if (!pending && !partWait && roomId) failMessage(roomId, messageId, text);
     }
     if (roomId && msg.code === 'gone' && rooms.has(roomId)) {
-      const peer = rooms.get(roomId)?.peer || 'them';
-      wipe(roomId);
-      status(`Enhanced Secure Chat with ${peer} has ended`);
+      wipe(roomId, { reason: 'gone' });
+      return;
+    }
+    // An invite the server refused: the sender has no room on screen, so a
+    // status line would go unseen. Say it out loud.
+    if (msg.code === 'invite' || (!roomId && !messageId)) {
+      draftPeer = null;
+      failUser(text);
       return;
     }
     if (!messageId) status(text);
@@ -2559,6 +2579,7 @@ import { armGif } from './gif-run.js';
 
   function rejoin() {
     publishSession();
+    global.AirdChatWS?.send({ type: 'enhanced_pending', ...endpointMeta() });
     rooms.forEach((room) => {
       if (room.requested || !room.publicJwk) return;
       sendJoin(room).catch(() => {});
@@ -2575,7 +2596,7 @@ import { armGif } from './gif-run.js';
     const enhancedTypes = new Set([
       'enhanced_request', 'enhanced_room', 'enhanced_open', 'enhanced_msg',
       'enhanced_receipt', 'enhanced_part_ack', 'enhanced_typing', 'enhanced_ended',
-      'enhanced_error',
+      'enhanced_error', 'enhanced_pending_done',
     ]);
     if (enhancedTypes.has(msg.type) && !forThisSession(msg)) return;
     try {
@@ -2588,8 +2609,9 @@ import { armGif } from './gif-run.js';
       else if (msg.type === 'enhanced_typing') onTyping(msg);
       else if (msg.type === 'enhanced_ended') {
         clearTyping();
-        wipe(msg.room_id);
+        wipe(msg.room_id, { reason: msg.reason, by: msg.by, minutes: msg.minutes });
       }
+      else if (msg.type === 'enhanced_pending_done') emitView({ kind: 'invites' });
       else if (msg.type === 'enhanced_error') onEnhancedError(msg);
       else if (msg.type === 'error' && msg.message === 'Message too large') {
         rejectPartAcks('Attachment chunk was too large');

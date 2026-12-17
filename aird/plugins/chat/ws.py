@@ -53,6 +53,11 @@ def msg_is_heartbeat(message) -> bool:
     return message.strip().startswith('{"type":"ping"') or message.strip().startswith('{"type": "ping"')
 
 
+def _log_ended(room_id: str, reason: str, by: str) -> None:
+    """One line per ended Secure Chat: why and who. Never any content."""
+    logger.info("Secure Chat %s ended: %s (%s)", (room_id or "")[:6], reason, by)
+
+
 def flush_enhanced(conn) -> None:
     """Mark this worker's users present and drop held messages past their time.
 
@@ -213,10 +218,13 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             conn = app.settings.get("db_conn")
             for room_id, peer in ended:
                 forget_held_room(room_id)
+                _log_ended(room_id, "offline", username)
                 self._emit_enhanced(conn, peer, {
                     "type": "enhanced_ended",
                     "room_id": room_id,
                     "reason": "offline",
+                    "by": username,
+                    "minutes": grace_seconds() // 60,
                 })
 
         tornado.ioloop.IOLoop.current().call_later(grace_seconds(), _fire)
@@ -279,6 +287,8 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             self._handle_enhanced_typing(conn, data)
         elif msg_type == "enhanced_close":
             self._handle_enhanced_close(conn, data)
+        elif msg_type == "enhanced_pending":
+            self._handle_enhanced_pending(data)
         elif msg_type in ("call_accept", "call_end", "call_decline", "call_mode", "call_invite_more"):
             self._handle_call_signal(data, msg_type)
 
@@ -323,6 +333,12 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             self.write_message(json.dumps({"type": "error", "message": "Forbidden"}))
             return
         reply_to = str(data.get("reply_to_id") or "") or None
+        client_id = data.get("client_id")
+        earlier = chat_db.existing_client_message(self._username, conversation_id, client_id)
+        if earlier is not None:
+            # A retried send: answer this socket with the message the first attempt created.
+            self.write_message(json.dumps({"type": "chat_message", "message": earlier}))
+            return
         try:
             if data.get("e2e"):
                 meta = metadata_from_e2e_request(data)
@@ -334,6 +350,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                     body="",
                     metadata=meta,
                     reply_to_id=reply_to,
+                    client_id=client_id,
                 )
             else:
                 body = sanitize_chat_html(data.get("body") or "")
@@ -347,6 +364,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                     msg_type="text",
                     body=body,
                     reply_to_id=reply_to,
+                    client_id=client_id,
                 )
         except ValueError as exc:
             self.write_message(json.dumps({"type": "error", "message": str(exc)}))
@@ -486,19 +504,34 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         return self._session_id
 
     def _handle_enhanced_invite(self, conn, data: dict) -> None:
+        # code "invite": the engine shows these to the sender (they have no
+        # room on screen yet, so a status line would go unseen).
         peer = str(data.get("peer") or "").strip()
         if not peer or peer == self._username:
-            self._enhanced_error("Choose someone else")
+            self._enhanced_error("Choose someone else", code="invite")
             return
         if chat_db.resolve_user_id(conn, peer) is None:
-            self._enhanced_error("No such user")
+            self._enhanced_error("No such user", code="invite")
             return
         dm_id = chat_db.find_dm_conversation(self._username, peer)
         if not dm_id or not chat_db.exchange_open(self._username, dm_id):
-            self._enhanced_error("Start a normal chat with them first")
+            self._enhanced_error(
+                f"Secure Chat needs a normal chat with {peer} first. "
+                "Start one, and once they accept it, try again.",
+                code="invite",
+            )
             return
         session_id = self._remember_session(data)
         hub = get_enhanced_secure_hub()
+        for old_room, other in hub.replace_stale(self._username, peer):
+            forget_held_room(old_room)
+            _log_ended(old_room, "replaced", self._username)
+            self._emit_enhanced(conn, other, {
+                "type": "enhanced_ended",
+                "room_id": old_room,
+                "reason": "replaced",
+                "by": self._username,
+            })
         try:
             view = hub.invite(self._username, peer)
             if data.get("epk"):
@@ -509,7 +542,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                 view["room_id"], self._username, session_id, replace=True
             )
         except ValueError as exc:
-            self._enhanced_error(str(exc))
+            self._enhanced_error(str(exc), code="invite")
             return
         self.write_message(json.dumps({
             "type": "enhanced_room",
@@ -579,6 +612,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                     uid,
                     view["room_id"],
                     view["pubs"].get(self._username),
+                    push=True,
                 )
             if data.get("sig"):
                 self._emit_enhanced(conn, peer, {
@@ -756,7 +790,30 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         if view is None:
             return
         forget_held_room(room_id)
+        reason = "declined" if data.get("reason") == "declined" else "closed"
+        _log_ended(room_id, reason, self._username)
         other = view["peer"] if self._username == view["host"] else view["host"]
-        note = {"type": "enhanced_ended", "room_id": room_id, "reason": "closed"}
+        note = {"type": "enhanced_ended", "room_id": room_id, "reason": reason, "by": self._username}
         self.write_message(json.dumps(note))
         self._emit_enhanced(conn, other, note)
+
+    def _handle_enhanced_pending(self, data: dict) -> None:
+        """Send this tab the invites waiting for it, then say the list is complete.
+
+        An invite reaches live tabs that have Secure Chat loaded; a tab that
+        loads it later (another page, the phone was away) asks here.
+        """
+        session_id = self._remember_session(data)
+        if not self._username:
+            return
+        for invite in get_enhanced_secure_hub().invites_for(self._username):
+            frame = {"type": "enhanced_request", **invite}
+            if not frame.get("sig"):
+                frame.pop("sig", None)
+            if session_id:
+                frame["to_session"] = session_id
+            self.write_message(json.dumps(frame))
+        done = {"type": "enhanced_pending_done"}
+        if session_id:
+            done["to_session"] = session_id
+        self.write_message(json.dumps(done))

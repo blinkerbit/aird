@@ -12,10 +12,16 @@ import type {
   AppPasswordMade,
   CalendarCopy,
   RecoveryEmailState,
+  TwoStepCodes,
+  TwoStepSetup,
+  TwoStepState,
 } from '@contracts/wire.generated';
 import { EngineError, getEngine } from '@engine';
 
-export type { AccountMail, AccountOverview, AppPasswordList, AppPasswordMade, CalendarCopy, RecoveryEmailState };
+export type { AccountMail, AccountOverview, AppPasswordList, AppPasswordMade, CalendarCopy, RecoveryEmailState, TwoStepCodes, TwoStepSetup, TwoStepState };
+export type TwoStepApp = TwoStepState['apps'][number];
+/** Which authenticator app the person picked; it names the app in their list. */
+export type AuthenticatorChoice = 'google' | 'microsoft' | 'other';
 
 export type AvatarState = NonNullable<AccountOverview['avatar']>;
 export type AccountSession = AccountSessions['items'][number];
@@ -36,8 +42,16 @@ export const loadOverview = () => http().get<AccountOverview>('/api/account');
 export const changePassword = (current: string, next: string) =>
   http().post<AccountPasswordChanged>('/api/account/password', { current, new: next });
 
-export const sendRecoveryCode = (email: string) => http().post<RecoveryEmailState>('/api/account/recovery-email', { email });
+/** A new address needs `confirm` (the password, or the authenticator code when two-step is on); verifying the current one doesn't. */
+export const sendRecoveryCode = (email: string, confirm?: string) =>
+  http().post<RecoveryEmailState>('/api/account/recovery-email', confirm ? { email, confirm } : { email });
 export const confirmRecoveryCode = (code: string) => http().post<RecoveryEmailState>('/api/account/recovery-email/confirm', { code });
+export const loadTwoStep = () => http().get<TwoStepState>('/api/account/two-step');
+export const startTwoStep = (secret: string, app: AuthenticatorChoice) => http().post<TwoStepSetup>('/api/account/two-step/setup', { secret, app });
+export const verifyTwoStep = (code: string) => http().post<TwoStepCodes>('/api/account/two-step/setup/verify', { code });
+export const cancelTwoStep = () => http().del<{ ok: boolean }>('/api/account/two-step/setup');
+export const newBackupCodes = (secret: string) => http().post<TwoStepCodes>('/api/account/two-step/backup-codes', { secret });
+export const removeTwoStepApp = (id: string, secret: string) => http().post<TwoStepState>(`/api/account/two-step/apps/${encodeURIComponent(id)}/remove`, { secret });
 export const cancelRecoveryChange = () => http().del<RecoveryEmailState>('/api/account/recovery-email/pending');
 
 export const loadAppPasswords = () => http().get<AppPasswordList>('/api/account/app-passwords');
