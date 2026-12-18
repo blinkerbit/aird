@@ -1,72 +1,88 @@
 # Contributing to Aird
 
-Primary package path: `aird/`.
+Pull requests are welcome. Small ones get merged fastest. If you use an AI coding tool, point it at [AGENTS.md](AGENTS.md); it says the same things in fewer words.
 
-## Setup
+## Set up
 
-Python 3.10 or newer. A virtual environment keeps dependencies off the system interpreter.
+You need Python 3.10 or newer (CI uses 3.12) and Node.js 22. The server runs on Linux and macOS. On Windows, use WSL2: see [Windows](#windows) for why.
 
 ```bash
+git clone https://github.com/<you>/aird.git
+cd aird
 python -m venv .venv
+. .venv/bin/activate                     # PowerShell: .\.venv\Scripts\Activate.ps1
+npm ci                                   # before pip: installing aird builds the web app
+python -m pip install -e ".[chat]"
+python -m pip install -r requirements-test.txt
 ```
 
-Windows PowerShell:
+## Run it
+
+```bash
+python -m aird --root ~/aird-data --port 8000
+npm run web:watch                        # in a second terminal, while you edit web/
+```
+
+The first start saves an admin token to `~/aird-data/.aird/secrets/admin_token`. Sign in with it at `http://localhost:8000/admin/login` and add a user under Users. Without a web build the app's pages answer 503: run `npm run web:build` once.
+
+The server writes `.aird/`, `.aird-chats/` and `.aird-shares/` under the root. Never commit them, or any token, database or bench file.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `aird/` | The Tornado server. `aird/next/` holds the newer APIs the web app uses; `aird/plugins/` holds chat, calls, lists, polls and meetings. |
+| `aird/static/js/` | Engines the web app bundles (chat, calls, transfers). Tested by `tests/js/`. |
+| `web/` | The web app: Preact and TypeScript. See [web/README.md](web/README.md). |
+| `src/themes.css` | The themes. |
+| `tests/` | pytest. `tests/js/` is Vitest; `e2e/` is Playwright against a staging server. |
+| `deploy/` | Compose files for LiveKit (calls) and Stalwart (mail). |
+| `native/aird_transfer/` | An optional Rust extension for uploads. The server works without it. |
+| `docs/` | Notes for each page and admin setting. |
+
+## Test
+
+| What | Command |
+|---|---|
+| Python | `python -m pytest` |
+| One file, one process | `python -m pytest -n0 tests/test_super_search_handler.py -k scanning` |
+| JS engines | `npm run test:js` |
+| Web app: types, lint, unit tests | `npm run web:check` |
+| Web app build (size limits) | `npm run web:build` |
+| Lint for `aird/static/js` | `npm run lint:js` |
+| Everything CI runs | `python -m pip install nox` then `nox -s js quality web tests` |
+
+`pytest.ini` runs tests in parallel (`-n 18`); pass `-n0` to use a debugger. Tests that depend on today's date pin the clock, and new ones should too.
+
+Add a test when it pins down a bug or a rule that's easy to break. There is no coverage target.
+
+## Windows
+
+The server does not start natively on Windows. `aird/plugins/chat/db.py` imports `fcntl`, which only exists on Linux and macOS, and chat, calls, lists, polls, meetings and mail all load it. Use WSL2.
+
+Most of the Python tests still run on Windows: about 3,300 pass. Five files can't even be imported there, for the same reason:
+
+- `tests/test_calls_plugin.py`
+- `tests/test_chat_enhanced_hold.py`
+- `tests/test_chat_upload_stream.py`
+- `tests/test_collab_reminders.py`
+- `tests/test_meet_by_slug.py`
+
+Skip those, and the rest runs:
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[chat]"
-python -m pip install -r requirements-test.txt
-npm ci
+python -m pytest --ignore=tests/test_calls_plugin.py --ignore=tests/test_chat_enhanced_hold.py --ignore=tests/test_chat_upload_stream.py --ignore=tests/test_collab_reminders.py --ignore=tests/test_meet_by_slug.py
 ```
 
-Unix:
+About 80 more tests then fail on Windows. Most reach the chat storage (`fcntl`): `tests/test_chat_plugin.py`, and parts of `tests/test_main.py` and the lists, polls and collab tests. `tests/test_chat_hub_bus.py` needs Unix sockets. These are known Windows failures, not your change. CI runs on Linux, and WSL2 runs the whole suite.
 
-```bash
-source .venv/bin/activate
-python -m pip install -e ".[chat]"
-python -m pip install -r requirements-test.txt
-npm ci
-```
+`requirements-test.txt` installs `tzdata` on Windows, which has no time zone database of its own. Without it, `import aird.main` fails, and so does every test that loads it.
 
-`requirements-test.txt` is for local pytest. CI installs the hashed lockfile `requirements-ci.txt`.
+## Pull requests
 
-Running the server creates `.aird/`, `.aird-chats/`, and `.aird-shares/` next to the working directory. Those directories, bench binaries, and tokens stay untracked. Do not commit them.
+- Branch from `main` and open the pull request against `main`.
+- Say what changed and how you checked it. For UI changes, a screenshot helps, and [docs/developer-ui-quality.md](docs/developer-ui-quality.md) applies.
+- CI runs the frontend checks, the Python tests and CodeQL. Codecov comments with the coverage change; it doesn't block. SonarCloud shows its quality gate when the maintainers' token is set.
+- Dependabot keeps dependencies current. `requirements-ci.txt` is a hashed lockfile: change `requirements-ci.in` and regenerate with `uv pip compile --generate-hashes -o requirements-ci.txt requirements-ci.in`.
 
-## Tests and lint
-
-```bash
-python -m pip install "nox>=2024.4.15"
-nox -s js quality tests
-```
-
-`pytest.ini` skips `@pytest.mark.slow` packaging tests. CI sets `AIRD_CI=1` and runs the full suite through the same Nox sessions.
-
-## Branches
-
-| Pull request | Push publishes |
-|--------------|----------------|
-| feature → `dev` | `dev` → `0.x.Y.devN` |
-| `dev` → `pre-release` | `pre-release` → `0.x.YrcN` |
-| `pre-release` → `main` | `main` → `0.x.Y` |
-
-Required checks on those pull requests are `frontend`, `tests`, and `promote`. Dependabot targets `dev` and is auto-merged after those checks pass. PyPI publish runs on push only when the repository secret `PYPI_API_TOKEN` is set. Repo settings that must be on: Allow auto-merge, and Allow GitHub Actions to create and approve pull requests. Branch protection on `dev` should require the three checks above.
-
-UI expectations, ESLint, and Sonar scope: [docs/developer-ui-quality.md](docs/developer-ui-quality.md).
-
-## Coverage for Sonar
-
-```bash
-python -m pytest --cov=aird --cov-report=xml:coverage.xml
-```
-
-`sonar-project.properties` points Sonar at `coverage.xml` and `tests/`. CI writes `coverage.xml` on the `tests` job. The `sonar` job uploads it when the repository secret `SONAR_TOKEN` is set. Turn off SonarCloud Automatic Analysis after that, so the CI scan is the one that records coverage. See [docs/developer-ui-quality.md](docs/developer-ui-quality.md).
-
-## Before a pull request
-
-Open the pull request against `dev`. Use the pull request template.
-
-- `python -m pytest` passes
-- `npm run lint:js` passes
-- UI changes follow [docs/developer-ui-quality.md](docs/developer-ui-quality.md)
-
-Security reports go through [SECURITY.md](SECURITY.md), not a public issue.
+Security problems go through [SECURITY.md](SECURITY.md), not a public issue.

@@ -66,6 +66,8 @@ aird.sqlite3
 !CODE_OF_CONDUCT.md
 !SECURITY.md
 !README.md
+!AGENTS.md
+!CLAUDE.md
 !docs/**/*.md
 !deploy/**/*.md
 !.github/**/*.md
