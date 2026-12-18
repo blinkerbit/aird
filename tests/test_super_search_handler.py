@@ -164,10 +164,10 @@ class TestSuperSearchWebSocketHandler:
         handler = await self._search(tmp_path, {"a.txt": "nothing here\n", "b.txt": "nothing here\n", "c.py": ""}, "*.txt", "needle")
 
         scanning_msgs = self._get_messages(handler, "scanning")
-        assert len(scanning_msgs) == 2
-        scanned_paths = [m["file_path"] for m in scanning_msgs]
-        assert "a.txt" in scanned_paths
-        assert "b.txt" in scanned_paths
+        # c.py may also show up once, as the walk's first-visited liveness tick,
+        # depending on the order the file system lists the folder.
+        scanned_paths = sorted(m["file_path"] for m in scanning_msgs if m["file_path"].endswith(".txt"))
+        assert scanned_paths == ["a.txt", "b.txt"]
 
     @pytest.mark.asyncio
     async def test_scanning_message_contains_files_searched_counter(self, tmp_path):

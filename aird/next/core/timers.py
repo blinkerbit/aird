@@ -307,13 +307,13 @@ def _settle(conn: sqlite3.Connection, timer: dict[str, Any], error: Exception | 
     return "pending"
 
 
-async def _run_one(conn: sqlite3.Connection, timer: dict[str, Any], handler: Handler | None) -> str:
+async def _run_one(conn: sqlite3.Connection, timer: dict[str, Any], handler: Handler | None, now: float) -> str:
     if handler is None:
-        late = time.time() - parse_time(timer["dueAt"]).timestamp()
+        late = now - parse_time(timer["dueAt"]).timestamp()
         if late > GIVE_UP_AFTER_S:
             _finish(conn, timer["id"], state="failed", last_error="no handler for this kind")
             return "failed"
-        wait = datetime.now(timezone.utc) + timedelta(seconds=NO_HANDLER_WAIT_S)
+        wait = datetime.fromtimestamp(now, timezone.utc) + timedelta(seconds=NO_HANDLER_WAIT_S)
         _finish(conn, timer["id"], state="pending", due_at=iso(wait), due_ts=wait.timestamp(), last_error="no handler for this kind yet")
         return "pending"
     error: Exception | None = None
@@ -389,7 +389,7 @@ async def run_due(conn: sqlite3.Connection | None = None, *, now: float | None =
 
     async def one(timer: dict[str, Any]) -> None:
         async with gate:
-            state = await _run_one(conn, timer, table.get(timer["kind"]))
+            state = await _run_one(conn, timer, table.get(timer["kind"]), moment)
         tally[state] = tally.get(state, 0) + 1
 
     await asyncio.gather(*(one(timer) for timer in due))
