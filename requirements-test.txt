@@ -11,3 +11,5 @@ zipp>=4.1.1 # not directly required, pinned by Snyk to avoid a vulnerability
 fastjsonschema>=2.21.1
 # Optional at run time (thumbnails and avatar crops); the tests need it.
 pillow>=12
+# Windows has no time zone database; zoneinfo needs this one there.
+tzdata; sys_platform == "win32"

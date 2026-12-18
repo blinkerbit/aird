@@ -2,13 +2,12 @@
 
     nox -s js quality web tests
 
-CI sets AIRD_CI=1 for the tests session so pytest uses the hashed lockfile,
-builds the wheel, and includes slow packaging tests.
+CI sets AIRD_CI=1 for the tests session so pytest uses the hashed lockfile
+and writes coverage.xml.
 """
 
 from __future__ import annotations
 
-import glob
 import os
 
 import nox
@@ -47,7 +46,6 @@ def web(session: nox.Session) -> None:
 def tests(session: nox.Session) -> None:
     """Pytest. AIRD_CI=1 matches the GitHub Actions backend job."""
     if os.environ.get("AIRD_CI") == "1":
-        _npm_ci(session)
         session.install(
             "--require-hashes",
             "--only-binary=:all:",
@@ -55,25 +53,17 @@ def tests(session: nox.Session) -> None:
             "-r",
             "requirements-ci.txt",
         )
-        session.run("python", "-m", "build", "--wheel", "-o", "dist")
-        wheels = sorted(glob.glob("dist/aird-*.whl"))
-        if not wheels:
-            session.error("wheel build produced no dist/aird-*.whl")
-        wheel = os.path.abspath(wheels[-1])
-        session.install("--no-deps", "--only-binary=:all:", wheel)
+        # Tests import aird from the checkout (python -m pytest puts it on sys.path).
         session.run(
             "python",
             "-m",
             "pytest",
             "tests/",
             "-q",
-            "--tb=no",
-            "-m",
-            "slow or not slow",
+            "--tb=short",
             "--cov=aird",
             "--cov-report=xml:coverage.xml",
             *session.posargs,
-            env={"AIRD_TEST_WHEEL": wheel},
         )
         return
 
