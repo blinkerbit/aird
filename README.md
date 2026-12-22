@@ -12,47 +12,122 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSL%201.1-blue" alt="License: BSL 1.1"></a>
 </p>
 
-Aird is a small office you run on your own machine. A group signs in and finds what an office has: shelves for its files, a table to talk at, a phone, a mailbox, and a calendar on the wall. Chat is encrypted on the device. The office is one Python process; calls and mail run beside it when you want them.
+Aird is a self-hosted workspace for a group: files, chat, calls, mail, calendar, contacts, booking, lists and polls on one server you run. People can turn on end-to-end encryption for their own data.
 
-On Android: [airchat-android](https://github.com/blinkerbit/airchat-android).
+- **Server:** one Python process (Tornado) with SQLite. Calls (LiveKit) and mail (Stalwart) are optional, and run beside it.
+- **Web app:** Preact, Signals and TypeScript, built with esbuild. It installs as a PWA and has push notifications.
+- **Android app:** [airchat-android](https://github.com/blinkerbit/airchat-android).
+- **Live instance:** [example.net](https://example.net).
+
+## What's in it
+
+The web app has 21 sections. Each one is listed, item by item, with the test that proves it, in [`web/features/*.yml`](web/features). The "Switch" column gives the switch under Admin → Feature switches; a dash means the section is always on.
+
+| Section | What it does | Switch |
+|---|---|---|
+| Files | Browse, view, edit, stream logs, play images, PDF, audio and video. Upload and download with resume, zip, trash with undo, favourites, thumbnails, folder sizes, tags. | always on (each action has its own switch) |
+| Share | Links with access codes, expiry, file patterns, live folders and editors. Received files. P2P transfer over WebRTC, also with people who have no account. | `file_share`, `p2p_transfer` |
+| Super Search | Searches file contents and names across the server, with results streamed as they're found. | `super_search` |
+| Chat | DMs and groups, requests, replies, reactions, pins, forwarding, voice messages, GIFs, files and folders, @mentions, a floating dock. Messages are encrypted on the device. Enhanced Secure Chat: peer-to-peer rooms where nothing is stored. | `direct_messages` |
+| Calls | LiveKit voice and video, group calls, screen share, noise filter, backgrounds. They ring on every page and on Android. | `voice_video` |
+| Meet | Meeting links: start now, schedule on the calendar, or book through a booking page. Call limits apply. | `meet` |
+| Mail | A JMAP client for Stalwart: conversations, rules (Sieve), snooze, send later, undo send, templates, shared and team mailboxes, delegates, import from Gmail or Outlook.com, OpenPGP. | `mail_client` |
+| Calendar | Day to year views, invitations and RSVP, free/busy, ICS feeds, rooms and equipment, time zones, reminders. Tasks come from Lists. | `calendar` |
+| Contacts | Address books, groups, a directory, duplicates, import and export. | `contacts` |
+| Booking | Calendly-style meeting types, open slots, approve-first, teams, no double booking, scheduling polls. | `booking` |
+| Lists | Checklists and outlines, groups, sharing, live co-editing, offline edits, due dates, change tracking. | `lists` |
+| Polls | Single or multiple choice, anonymous votes, cards in chat. | `polls` |
+| Blinks | Posts that last 24 hours. | `blinks` (on) |
+| Notifications | A bell, settings for each kind, quiet hours, push. | — |
+| References | Tokens (`@`, `@@`, `#`, `$$`, `%%`, `//`, `>>`, `!!`, `~/`) become chips with peeks, `/r/<word>/<name>` links, shared copies and access requests. Automatic tags for attachments and files. | `references`, `auto_tags` (both on) |
+| Tags | Personal tags on files, lists, polls and meetings. ABAC tags and policies. | `abac_engine` for policies |
+| GitLab | Link folders to projects and see their tickets, merge requests and pipelines. | `gitlab_integration` |
+| Profile | Password, TOTP, passkeys, app passwords, sessions, theme, keyboard shortcuts, storage. | `webauthn` for passkeys |
+| Admin | Users and invites, LDAP sync, Authentik, mailboxes, who can use each plugin, quotas, upload limits, audit log with CSV export, ABAC, WebDAV and SMB network shares, OneDrive host backup. | — |
+| Help | Help topics, and this server's mail settings. | — |
+| Shell | One layout for every app. Tabs with split panes, a command palette, shortcuts you can change, offline use, phone and tablet layouts. | — |
+
+Cloud drives (OneDrive, Google Drive), the WebDAV and SMB servers, email notifications and reminders each have their own switch. The default for every switch is in [`aird/constants/__init__.py`](aird/constants/__init__.py), and [`aird/next/flags.py`](aird/next/flags.py) says what each new-app switch controls.
+
+The text in the app is in English only for now. The catalogs are `web/src/**/i18n/en.json`.
+
+## End-to-end encryption
+
+- **Opt-in for each person,** under the `e2ee` switch, which is off by default. It covers chats, lists, polls, blinks, Encrypted storage (files), mail (OpenPGP, a separate switch) and calls (LiveKit E2EE). Search and previews are rebuilt on the device.
+- **Crypto:**
+  - X-Wing (ML-KEM-768 + X25519) for encrypting keys to people and devices;
+  - Ed25519 + ML-DSA-65 signatures;
+  - AES-256-GCM, HKDF and Argon2id;
+  - unlock with a 24-word recovery kit, a passphrase or a passkey.
+- **Devices:** an existing device approves each new one by QR code or 6 words. Every key change is signed into a key log that devices check.
+- **No back door.** The one exception is admin recovery for *managed* accounts, picked by domain, account or pattern. The admin holds an offline kit. It's off unless the operator sets `AIRD_E2EE_ADMIN_RECOVERY=1`.
+- **Specs:**
+  - format: [docs/e2ee-format.md](docs/e2ee-format.md);
+  - API: [docs/e2ee-api.md](docs/e2ee-api.md);
+  - Android brief: [docs/e2ee-android.md](docs/e2ee-android.md);
+  - admin recovery: [docs/e2ee-admin-recovery.md](docs/e2ee-admin-recovery.md).
+  - The test vectors are in `web/src/lib/e2ee/vectors.json`.
 
 ## Run it
 
-Linux or macOS (on Windows, use WSL2), Python 3.10+, Node.js 22.
+You need Linux or macOS (on Windows, use WSL2), Python 3.10 or newer (CI uses 3.12) and Node.js 22.
 
 ```bash
 git clone https://github.com/blinkerbit/aird.git
 cd aird
 python -m venv .venv && . .venv/bin/activate
-npm ci                      # tools for the web app
-pip install -e ".[chat]"    # also builds the web app
-python -m aird --root ~/aird-data --port 8000
+npm ci                      # first: installing aird builds the web app
+pip install -e ".[chat]"
+python -m aird --root ~/aird-data --port 8000 -mu
 ```
 
-The first start saves an admin token to `<root>/.aird/secrets/admin_token`. Sign in with it at `http://localhost:8000/admin/login` and add people under Users. They sign in with a username and password.
+- The first start saves an admin token to `<root>/.aird/secrets/admin_token`. Sign in with it at `/admin/login`, then add people under Users.
+- `-mu` gives each person a private home folder. Without it, everyone shares `--root`.
+- Other options: `--config <json>`, `--workers N`, `--ssl-cert`/`--ssl-key`, `--ldap …`, `--hostname`. Run `python -m aird --help` for the list.
+- **Production:**
+  - put TLS on Caddy or nginx in front, and pass WebSocket upgrades through;
+  - set `AIRD_COOKIE_SECRET`;
+  - single sign-on works through Authentik `forward_auth`. [scripts/staging/Caddyfile.in](scripts/staging/Caddyfile.in) and [deploy/edge-caddy-aird-websockets.caddy](deploy/edge-caddy-aird-websockets.caddy) show the setup.
+- **Staging:** `scripts/staging/up.sh` runs a private, all-fake copy with seeded people, mail and files, behind a fake Authentik. See [scripts/staging/README.md](scripts/staging/README.md).
+- The running server serves its API reference at `/api/docs`.
 
-In production, put TLS on Caddy or nginx in front, set `AIRD_COOKIE_SECRET`, and pass WebSocket upgrades through. [docs/README.md](docs/README.md) has notes for each page and setting.
+## Settings (environment)
 
-## Optional pieces
-
-| Piece | What it needs |
+| Variable | What it sets |
 |---|---|
-| Calls | A [LiveKit](https://livekit.io) server beside Aird. [docs/calls.md](docs/calls.md) |
-| Mail | [Stalwart](https://stalw.art) beside Aird. [deploy/stalwart/README.md](deploy/stalwart/README.md) |
-| GIF search in chat | `KLIPY_API_KEY` |
-| LDAP, passkeys | [docs/admin-ldap.md](docs/admin-ldap.md), [docs/admin-settings.md](docs/admin-settings.md) |
-| Cloud drives, WebDAV, SMB, GitLab | Admin → feature flags |
+| `AIRD_COOKIE_SECRET` | Cookie signing key. It's also the encryption key for stored secrets, unless `AIRD_SECRETS_KEY` is set. |
+| `AIRD_PUBLIC_BASE_URL` | The public address used in links and emails. |
+| `AIRD_BIND_ADDRESS`, `AIRD_WORKERS` | Where the server listens, and how many worker processes it runs. |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Calls. See [docs/calls.md](docs/calls.md). |
+| `AIRD_STALWART_URL`, `AIRD_STALWART_TOKEN`, `AIRD_MAIL_DOMAIN`, `AIRD_MAIL_*` | Mail. Read from `<root>/mail.env` too. See [deploy/stalwart/README.md](deploy/stalwart/README.md). |
+| `AIRD_SMTP_DETAILS`, `AIRD_BREVO_*` | Outgoing system email: invites, alerts, reminders. |
+| `AIRD_WEBAUTHN_RP_ID`, `AIRD_WEBAUTHN_ORIGIN` | Passkeys. |
+| `AIRD_E2EE_ADMIN_RECOVERY` | `1` turns on admin recovery for managed accounts. Off by default. |
+| `AIRD_TRANSFER_PROFILE`, `AIRD_BULK_PORT` | The upload and download tuning profile, and an optional raw TCP bulk port. |
+| `AIRD_CORPORATE_IP_CIDRS` | The networks ABAC treats as corporate. |
+| `AIRD_ANDROID_PACKAGE`, `AIRD_ANDROID_CERT_SHA256`, `AIRD_ANDROID_RELEASES_DIR` | App links for the Android app, and its update feed. |
+| `KLIPY_API_KEY` | GIF search in chat. |
 
-The running server serves its API reference at `/api/docs`.
+## Code
+
+| Path | What |
+|---|---|
+| `aird/` | The server. `aird/next/` holds the newer APIs (keys, mail, calendar, booking, blinks, refs and more), `aird/plugins/` holds chat, calls, lists, polls and meet, and `aird/next/contracts/wire.schema.json` is the source of the wire types. |
+| `aird/static/js/` | The chat, calls and transfer engines that the web app bundles. |
+| `web/` | The web app: one folder per section in `web/src/apps/`, with shared code in `web/src/kit/` and `web/src/lib/`. See [web/README.md](web/README.md). |
+| `tests/`, `tests/js/`, `e2e/` | pytest, Vitest for the engines, Playwright against staging. |
+| `deploy/` | LiveKit, Stalwart, Authentik and Caddy pieces. |
+| `native/aird_transfer/` | An optional Rust extension for uploads. |
+| `docs/` | Notes for each page, API specs for each feature (`*-api.md`), and Android briefs (`*-android.md`). |
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers setup and tests. [AGENTS.md](AGENTS.md) is the same for AI coding tools. Issues labelled [good first issue](https://github.com/blinkerbit/aird/labels/good%20first%20issue) are a place to start.
-
-Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
+- [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, tests and the Windows limits. [AGENTS.md](AGENTS.md) says the same for AI coding tools.
+- CI runs on every pull request: pytest, Vitest, ESLint, TypeScript, a web build with size budgets, CodeQL, Sonar and Codecov. To run all of it locally: `nox -s js quality web tests`.
+- Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 
-Business Source License 1.1. See [LICENSE](LICENSE). It converts to Apache 2.0 after the change date in that file.
+Business Source License 1.1 ([LICENSE](LICENSE)). It's free for non-production use, and for production use except a competing hosted service. It also may not be used to train AI. Each version becomes Apache 2.0 at its change date.
 
-A commercial File-Management-as-a-Service license is separate. Contact Viswanatha Srinivas P.
+For a commercial license, contact Viswanatha Srinivas P.
