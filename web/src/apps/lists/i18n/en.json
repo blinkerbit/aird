@@ -318,6 +318,8 @@
   "duplicate.done": "Copied. The copy is yours and private.",
   "copyMention": "Copy reference",
   "copied.mention": "Reference copied.",
+  "copied.lineMention": "Reference to this line copied. Paste it in a chat to talk about this line.",
+  "copied.lineFailed": "Couldn't copy a reference to this line. Try again.",
   "ref.lines": "Lines",
   "ref.line": "Line",
   "ref.more": "{count, plural, one {and # more line} other {and # more lines}}",

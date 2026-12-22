@@ -1276,6 +1276,24 @@ items:
       - The short name is set in the list dialog (lists.list.create, lists.list.settings).
     note: "Chat's #token still finds lists by short name or title; new lists have no short name (ledger:
       \"List short names\")."
+  - id: lists.chat.line-token
+    title: Point a chat at one line
+    from: Lists, 2026-12-22
+    sources:
+      - A
+    status: done
+    test: "web/src/apps/lists/ui/outline/menu.test.ts › a line’s Copy reference; web/src/kit/ref/input.test.tsx
+      › suggestions while typing › $$ with words offers a line from any list, and picks it as
+      $$<list>/<line>"
+    detail: |-
+      - A line's menu (⋯, right-click or long-press) has "Copy reference" after Details, when the list
+        has a short name. It copies $$<list>/<line> (and a link where the clipboard takes HTML); pasted
+        into a chat, a mail or another list, it is a chip for that very line, and opening it opens the
+        list at that line.
+      - In any reference box, $$ plus 2 or more characters also finds lines in any list, under the
+        lists; $$ alone still shows recent lists, and $$<list>/ still scopes to that list's lines.
+      - The line's short name comes from POST /api/refs/names with no title: the server names the
+        line from its stored text, so an end-to-end line's words never leave the device.
   - id: lists.access.view
     title: Who can open a list
     from: Lists access

@@ -272,7 +272,9 @@ const line: Def = {
   icon: 'check',
   label: 'core.refs.kind.line',
   search: (text, { limit, signal }) => searchLines(text, limit, signal),
-  name: (option) => serverName(option),
+  // The server names a line from its stored text, so the words shown here (an end-to-end line's,
+  // opened on this device) never go with the request.
+  name: (option) => serverName({ ...option, title: '' }),
   peek: () => import('./ui/refs/peek').then((module) => ({ default: module.LinePeek })),
   view: () => import('./ui/refs/peek').then((module) => ({ default: module.ListRefView })),
   href: listHref,

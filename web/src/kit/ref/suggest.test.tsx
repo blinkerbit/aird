@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { RefKindDef, RefOption } from '@contracts/refs';
 import { forgetUses, noteUse, rankOptions, useScore } from '@lib/refs/frecency';
 import { useRefInput } from './input';
-import { kindsForTrigger } from './suggest';
+import { kindsForTrigger, suggestKinds } from './suggest';
 import { fakeListKind, setupFakeRefs, type FakeRefs } from './testing';
 
 const PEOPLE: RefOption[] = [
@@ -125,6 +125,15 @@ describe('suggestions', () => {
     expect(kindsForTrigger({ kind: 'person' })).toEqual(['person', 'contact']);
     expect(kindsForTrigger({ kind: 'person' }, ['person'])).toEqual(['person']);
     expect(kindsForTrigger({ kind: 'list' }, ['person'])).toEqual([]);
+  });
+
+  it('suggestKinds: $$ with words finds lines too, where lines are allowed', () => {
+    expect(suggestKinds({ kind: 'list', query: 'bunny' })).toEqual(['list', 'line']);
+    expect(suggestKinds({ kind: 'list', query: '' })).toEqual(['list']);
+    expect(suggestKinds({ kind: 'list', query: 'b' })).toEqual(['list']);
+    expect(suggestKinds({ kind: 'list', query: 'bunny' }, ['list'])).toEqual(['list']);
+    expect(suggestKinds({ kind: 'line', query: 'bunny' })).toEqual(['line']);
+    expect(suggestKinds({ kind: 'person', query: 'an' })).toEqual(['person', 'contact']);
   });
 });
 

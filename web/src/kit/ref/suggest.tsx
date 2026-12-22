@@ -35,6 +35,21 @@ export function kindsForTrigger(trigger: Pick<RefTrigger, 'kind'>, allowed?: rea
   return allowed ? kinds.filter((kind) => allowed.includes(kind)) : kinds;
 }
 
+/** Characters typed after '$$' before lines are searched too (as the lines' own search needs). */
+const LINE_WORDS_MIN = 2;
+
+/**
+ * What a typed trigger suggests: as {@link kindsForTrigger}, and '$$' with words also finds lines
+ * in any list ('$$bunny' offers the line "Hello, I am the bugs bunny"), so one line can be named in a
+ * chat without knowing its list's short name. '$$' alone still shows recent lists, and '$$<list>/'
+ * still scopes to that list's lines.
+ */
+export function suggestKinds(trigger: Pick<RefTrigger, 'kind' | 'query'>, allowed?: readonly RefKind[]): RefKind[] {
+  const kinds = kindsForTrigger(trigger, allowed);
+  const words = trigger.query.trim().length >= LINE_WORDS_MIN;
+  return trigger.kind === 'list' && words && (!allowed || allowed.includes('line')) ? [...kinds, 'line'] : kinds;
+}
+
 export function optionKey(option: RefOption): string {
   return `${option.kind}:${option.accountId ?? ''}:${option.id}`;
 }
@@ -254,7 +269,7 @@ export function useRefSuggest(options: RefSuggestOptions): RefSuggest {
   const [arrowed, setArrowed] = useState(false);
   const [picking, setPicking] = useState(false);
   const [closedOutside, setClosedOutside] = useState<string | null>(null);
-  const kinds = trigger ? kindsForTrigger(trigger, allowed) : [];
+  const kinds = trigger ? suggestKinds(trigger, allowed) : [];
   const enabled = !!trigger && !composing && dismissed !== word && kinds.length > 0;
   const search = useRefSearch(kinds, trigger?.query ?? '', enabled, trigger?.kind === 'line' ? trigger.list : undefined);
   const count = search.options.length;

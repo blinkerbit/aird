@@ -1,5 +1,7 @@
 // A line's menu (its ⋯ button, right click or long press).
 import type { MenuEntry } from '@kit/menu';
+import { toast } from '@kit/toast';
+import { copyReference, nameFor } from '@lib/refs';
 import { t } from '@shell';
 import type { Row } from '../../data/model';
 import { indent } from '../../data/model';
@@ -7,6 +9,28 @@ import type { EditorContext } from './edits';
 import { addAfter, duplicateBranch, indentRow, moveRow, outdentRow, removeBranch, setKind, toggleFold } from './edits';
 
 const KINDS = ['checkbox', 'bullet', 'paragraph'] as const;
+
+/**
+ * "Copy reference" for one line: `$$<list>/<line>`, which becomes a chip for this very line when
+ * pasted into a chat, an email or another list (docs/references-plan.md, "every item's menu").
+ * The server names the line from its stored text, so no words go with the request (an end-to-end
+ * line's words stay on the device).
+ */
+export async function copyLineReference(ctx: EditorContext, row: Row): Promise<void> {
+  try {
+    const named = await nameFor({ kind: 'line', id: row.item.id, title: '' });
+    const first = ctx.valueOf(row.item).trim().split('\n')[0] ?? '';
+    await copyReference({ kind: 'line', name: named.name }, first || ctx.list.title);
+    toast({ message: t('lists.copied.lineMention'), tone: 'success' });
+  } catch {
+    toast({ message: t('lists.copied.lineFailed'), tone: 'error' });
+  }
+}
+
+function referenceEntries(ctx: EditorContext, row: Row): MenuEntry[] {
+  if (!ctx.list.slug) return [];
+  return [{ id: 'mention', label: t('lists.copyMention'), icon: 'at-sign', run: () => void copyLineReference(ctx, row) }];
+}
 
 function structureEntries(ctx: EditorContext, row: Row): MenuEntry[] {
   if (!ctx.structure) return [];
@@ -56,6 +80,7 @@ function deleteEntries(ctx: EditorContext, row: Row): MenuEntry[] {
 export function lineEntries(ctx: EditorContext, row: Row): MenuEntry[] {
   return [
     { id: 'details', label: t('lists.item.details'), icon: 'info', shortcut: 'Alt+Enter', run: () => ctx.onDetails(row.item.id) },
+    ...referenceEntries(ctx, row),
     ...structureEntries(ctx, row),
     ...kindEntries(ctx, row),
     ...foldEntries(ctx, row),

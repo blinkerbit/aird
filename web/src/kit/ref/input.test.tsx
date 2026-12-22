@@ -121,6 +121,21 @@ describe('suggestions while typing', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it('$$ with words offers a line from any list, and picks it as $$<list>/<line>', async () => {
+    const line = fakeListKind([{ kind: 'line', id: 'it-1', title: 'Hello i am the bugs bunny', subtitle: 'bug fix' }], {
+      kind: 'line',
+      icon: 'check',
+      label: 'core.refs.kind.line',
+      name: () => Promise.resolve('bug-fix/hello-i-am-the-bugs-bunny-ab12'),
+    });
+    refs = setupFakeRefs({ kinds: [fakeListKind(OPTIONS), line] });
+    render(<Box />);
+    type('$$bunny');
+    await screen.findByRole('option', { name: /Hello i am the bugs bunny/ });
+    key('Enter');
+    await waitFor(() => expect(box().value).toBe('$$bug-fix/hello-i-am-the-bugs-bunny-ab12 '));
+  });
+
   it('Escape keeps what was typed, and Enter then sends', async () => {
     setup();
     const onSend = vi.fn();
