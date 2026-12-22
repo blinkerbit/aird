@@ -17,7 +17,6 @@ Aird is a self-hosted workspace for a group: files, chat, calls, mail, calendar,
 - **Server:** one Python process (Tornado) with SQLite. Calls (LiveKit) and mail (Stalwart) are optional, and run beside it.
 - **Web app:** Preact, Signals and TypeScript, built with esbuild. It installs as a PWA and has push notifications.
 - **Android app:** [airchat-android](https://github.com/blinkerbit/airchat-android).
-- **Live instance:** [example.net](https://example.net).
 
 ## What's in it
 
