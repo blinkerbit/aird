@@ -213,6 +213,14 @@ class GateTest(tornado.testing.AsyncHTTPTestCase):
     def no_build(self):
         shell.use_manifest(__import__("pathlib").Path(self.tmp) / "gone.json")
 
+    def test_the_page_carries_the_public_address(self):
+        # siteOrigin() in @lib/site hands this out for links people share.
+        with mock.patch("aird.config.PUBLIC_BASE_URL", "https://Aird.Example.com/base/"):
+            body = self.get("/chat").body.decode()
+        assert 'data-site="https://aird.example.com"' in body
+        with mock.patch("aird.config.PUBLIC_BASE_URL", None):
+            assert "data-site" not in self.get("/chat").body.decode()
+
     def test_a_page_load_gets_the_page(self):
         response = self.get("/chat")
         body = response.body.decode()
