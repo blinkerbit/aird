@@ -1,4 +1,5 @@
 // The agenda: the coming days as a list, one heading per day with events.
+// The tasks view lists Aird list items; with the Planner on, its to-dos.
 import { useMemo } from 'preact/hooks';
 import { Button } from '@kit/button';
 import { EmptyState } from '@kit/states';
@@ -12,6 +13,7 @@ import { timeRange } from './format';
 import { placeName } from './model/links';
 import type { Occurrence } from './model/occurrences';
 import { byDay, isLong, isoKey } from './model/occurrences';
+import { TodoAgenda } from './Todo';
 
 export function AgendaView({ days, occurrences, onMore, tasks = false }: Readonly<{ days: readonly PlainDate[]; occurrences: readonly Occurrence[]; onMore: () => void; tasks?: boolean }>) {
   const cal = useCal();
@@ -24,6 +26,18 @@ export function AgendaView({ days, occurrences, onMore, tasks = false }: Readonl
   ) : (
     <EmptyState icon="calendar" title={t('calendar.agenda.emptyTitle')} body={t('calendar.agenda.emptyBody')} />
   );
+  if (tasks && cal.todos) {
+    return (
+      <div class="cal-agenda">
+        <TodoAgenda days={days} empty={<EmptyState icon="list-checks" title={t('calendar.todo.emptyTitle')} body={t('calendar.todo.emptyBody')} />} />
+        <div class="flex justify-center p-4">
+          <Button variant="ghost" icon="chevron-down" onClick={onMore}>
+            {t('calendar.agenda.more')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div class="cal-agenda">
       {withEvents.length === 0 ? (

@@ -49,5 +49,14 @@
   "emptyFilter.meetings": "Meeting invitations, meetings starting and missed calls show up here.",
   "emptyFilter.calendar": "Calendar invitations and bookings from other people show up here.",
   "e2e.on": "End-to-end",
-  "e2e.locked": "End-to-end: open Aird on a device with your keys to read this"
+  "e2e.locked": "End-to-end: open Aird on a device with your keys to read this",
+  "kind.list.assigned": "Task assigned",
+  "kind.list.taken": "Task taken",
+  "kind.list.status": "Task status",
+  "kind.list.comment": "Task comment",
+  "kind.list.overdue": "Task overdue",
+  "kind.planner.digest": "Your day",
+  "kind.poll.closing": "Poll closing soon",
+  "kind.poll.remind": "Vote reminder",
+  "kind.poll.decided": "Poll decided"
 }

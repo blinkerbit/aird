@@ -1441,3 +1441,210 @@
     list-style: disc;
   }
 }
+
+/* ── Planner to-dos ──────────────────────────────────────────────────────────
+   A task with a due day: a tick box (hollow while open, filled when done),
+   its time, its title and who has it; a red edge when overdue. Never a block
+   of time. In the day and week grids they sit in a row under the all-day lane
+   (inside .cal-tg-allday, so they stay in view while the hours scroll). */
+.cal-tg-todo-label {
+  border-top: 1px solid var(--cal-line-soft);
+}
+.cal-tg-todo-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cal-days), minmax(0, 1fr));
+  border-top: 1px solid var(--cal-line-soft);
+}
+.cal-todo-cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--cal-bar-gap);
+  padding: 2px;
+  border-inline-start: 1px solid var(--cal-line);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.cal-todo-cell[data-today] {
+  background: var(--cal-tint-today);
+}
+.cal-todo-cell[data-drop] {
+  background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+  outline: 2px dashed var(--color-primary);
+  outline-offset: -2px;
+}
+.cal-todo {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: var(--cal-bar);
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.125rem;
+  padding-inline: 0 0.25rem;
+  border-inline-start: 3px solid transparent;
+  border-radius: var(--cal-radius);
+  color: var(--color-base-content);
+  font-size: 0.75rem;
+  line-height: 1.25;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
+}
+.cal-todo:hover {
+  background: var(--cal-hover);
+}
+.cal-todo:has(.cal-todo-main:active) {
+  background: var(--cal-press);
+}
+.cal-todo[data-overdue] {
+  border-inline-start-color: var(--color-error);
+  background: color-mix(in oklab, var(--color-error) 8%, transparent);
+}
+.cal-todo[data-overdue]:hover {
+  background: color-mix(in oklab, var(--color-error) 14%, transparent);
+}
+.cal-todo[data-done] .cal-todo-title {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+}
+.cal-todo[data-busy] {
+  opacity: 0.75;
+}
+.cal-todo[data-dragging] {
+  opacity: 0.45;
+}
+.cal-todo[data-failed] {
+  box-shadow: inset 0 0 0 1px var(--color-error);
+}
+.cal-todo-box {
+  display: inline-grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  margin-block: -0.25rem;
+  place-items: center;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.cal-todo-box:hover .cal-todo-mark {
+  border-color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+}
+.cal-todo-box:active .cal-todo-mark {
+  transform: scale(0.85);
+}
+.cal-todo-box:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.cal-todo-box:disabled {
+  cursor: default;
+}
+.cal-todo-box:disabled .cal-todo-mark {
+  border-style: dotted;
+}
+.cal-todo-mark {
+  display: inline-grid;
+  width: 0.875rem;
+  height: 0.875rem;
+  place-items: center;
+  border: 1.5px solid var(--fg-muted);
+  border-radius: 0.25rem;
+  color: var(--color-primary-content);
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+.cal-todo[data-done] .cal-todo-mark,
+.cal-todo[data-done] .cal-todo-box:hover .cal-todo-mark {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+.cal-todo[data-overdue] .cal-todo-mark {
+  border-color: var(--fg-error);
+}
+.cal-todo[data-busy] .cal-todo-mark {
+  animation: cal-todo-busy 0.8s var(--ease-standard) infinite alternate;
+}
+@keyframes cal-todo-busy {
+  to {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cal-todo[data-busy] .cal-todo-mark {
+    animation: none;
+  }
+}
+.cal-todo-main {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: var(--cal-radius);
+  text-align: start;
+  cursor: pointer;
+}
+.cal-todo-main:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.cal-todo-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-todo[data-sealed] .cal-todo-title {
+  font-style: italic;
+}
+.cal-todo-time {
+  color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cal-todo-list {
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-todo-who {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+.cal-todo-more {
+  color: var(--fg-muted);
+  font-size: 0.625rem;
+}
+.cal-todo[data-variant="row"] {
+  height: auto;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.25rem;
+  font-size: 0.875rem;
+}
+.cal-todo[data-variant="row"] .cal-todo-box {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.cal-todo[data-variant="row"] .cal-todo-mark {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.cal-screen[data-size="phone"] .cal-todo-box {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.cal-day-popover .cal-todo {
+  height: auto;
+  min-height: var(--cal-bar);
+}

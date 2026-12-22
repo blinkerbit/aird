@@ -75,7 +75,8 @@ export async function sealPoll(pollId: string, props: Props): Promise<Props> {
       (props['options'] as readonly { id: string; label: string }[]).map(async (option) => {
         const sealed = await handle.seal(optionField(option.id), option.label);
         remember(sealed, option.label);
-        return { id: option.id, label: sealed };
+        // Only the label is sealed: a time poll's slot (startsAt, endsAt) stays plain.
+        return { ...option, label: sealed };
       }),
     );
   }

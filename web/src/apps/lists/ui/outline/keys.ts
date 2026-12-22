@@ -6,9 +6,12 @@
 // outdents or joins the line above, Delete at the end joins the line below,
 // Alt+Shift+Up/Down move the branch, Up/Down at the first/last text line go to
 // the next line, Ctrl+Enter ticks a checkbox, Ctrl+. folds, Alt+Enter opens the
-// details and Escape leaves the line.
+// details and Escape leaves the line. In a task line with chips (Planner:
+// outline/capture.tsx), Enter first moves what they say into the task's
+// fields; with the caret at the end it then starts a new line too.
 import type { Row } from '../../data/model';
 import { flushText } from '../../data/store';
+import { applyCapture } from './capture';
 import type { EditorContext } from './edits';
 import { indentRow, join, moveRow, outdentRow, removeEmpty, rowIndex, split, toggleDone, toggleFold } from './edits';
 
@@ -44,6 +47,14 @@ const tick: Handler = (ctx, row, press) => {
 
 const enter: Handler = (ctx, row, press) => {
   if (press.key !== 'Enter' || press.shift) return false;
+  const found = ctx.capture?.read(row.item, press.value) ?? null;
+  if (found) {
+    applyCapture(ctx, row.item, found);
+    const atEnd = press.start === press.value.length && press.end === press.start;
+    if (atEnd && ctx.structure) split(ctx, { ...row, item: { ...row.item, text: found.text } }, found.text, found.text.length, found.text.length);
+    else ctx.focusOn(row.item.id, 'end');
+    return true;
+  }
   if (ctx.structure) split(ctx, row, press.value, press.start, press.end);
   return true;
 };

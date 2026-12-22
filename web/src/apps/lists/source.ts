@@ -7,7 +7,9 @@
 // (accountId) changed and its new ListItem state. The account '~unread' holds
 // no records: watching it (AlwaysOn.tsx) makes the engine follow
 // 'notifications', whose ListUnread frames the page listens to for the unseen
-// counts (data/live.ts); the engine itself has nothing to sync there.
+// counts (data/live.ts); the engine itself has nothing to sync there. So does
+// '~planner:<username>' (Planner: My tasks), for topic 'planner:<username>',
+// whose frames say which tasks changed; My tasks fetches them again.
 import { EngineError } from '@engine/source';
 import type {
   ChangesResult,
@@ -24,6 +26,9 @@ export const LISTS_TOPIC = 'lists';
 const NOTIFICATIONS_TOPIC = 'notifications';
 /** Not a list (list ids have no '~'): the account whose only use is following the unseen counts' topic. */
 const UNREAD_ACCOUNT = '~unread';
+/** My tasks' account: '~planner:<username>' follows topic 'planner:<username>'. */
+export const PLANNER_ACCOUNT = '~planner:';
+const TYPES: ReadonlySet<string> = new Set(['List', 'ListGroup', 'ListItem']);
 
 interface ChangesReply {
   readonly cannotCalculateChanges?: boolean;
@@ -116,12 +121,17 @@ const source: SourceDef = {
     });
   },
 
-  topics: (account) => (account === UNREAD_ACCOUNT ? [NOTIFICATIONS_TOPIC] : [LISTS_TOPIC]),
+  topics: (account) => {
+    if (account === UNREAD_ACCOUNT) return [NOTIFICATIONS_TOPIC];
+    if (account.startsWith(PLANNER_ACCOUNT)) return [`planner:${account.slice(PLANNER_ACCOUNT.length)}`];
+    return [LISTS_TOPIC];
+  },
 
   fromLive(frame: LiveState) {
     if (frame.topic !== LISTS_TOPIC || !frame.accountId) return null;
     const changed: Record<string, string> = {};
-    for (const [type, state] of Object.entries(frame.changed)) if (typeof state === 'string') changed[type] = state;
+    // Other keys on the topic ({comments: <itemId>}) are for the page (data/comments.ts), not records.
+    for (const [type, state] of Object.entries(frame.changed)) if (TYPES.has(type) && typeof state === 'string') changed[type] = state;
     return { account: frame.accountId, changed };
   },
 };

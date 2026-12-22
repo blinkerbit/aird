@@ -22,6 +22,7 @@ CALENDAR_FEEDS = "calendar_feeds"
 REFERENCES = "references"
 AUTO_TAGS = "auto_tags"
 E2EE = "e2ee"
+PLANNER = "planner"
 
 DESCRIPTIONS: dict[str, str] = {
     MAIL_CLIENT: "The Mail section (plugin 'mail').",
@@ -37,6 +38,7 @@ DESCRIPTIONS: dict[str, str] = {
     AUTO_TAGS: "Automatic tags: the past-items job that tags older chat and mail attachments and files by type.",
     REFERENCES: "References everywhere (@ @@ # $$ %% // >> !! ~/): chips, peeks, /r/ links, mentions, shared copies, access requests.",
     E2EE: "End-to-end encryption: /api/keys/*, Encrypted storage links (/v/) and every section's sealed fields (docs/e2ee-plan.md).",
+    PLANNER: "The Planner space: task fields, My tasks, calendar to-dos, poll kinds, digests (docs/planner-api.md). Shown only to the people in server config planner_preview while that list is set.",
 }
 
 ALL: tuple[str, ...] = tuple(DESCRIPTIONS)
@@ -51,6 +53,7 @@ def _register_defaults() -> None:
         constants.FEATURE_FLAGS.setdefault(name, True)
     # Flags with no entry in aird.constants start off, like every other new flag.
     constants.FEATURE_FLAGS.setdefault(E2EE, False)
+    constants.FEATURE_FLAGS.setdefault(PLANNER, False)
 
 
 _register_defaults()

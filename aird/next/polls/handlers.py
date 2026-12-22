@@ -27,6 +27,19 @@ End-to-end polls (``e2ee`` flag; :mod:`aird.next.polls.e2ee`):
     ``conflicts``. Its short name becomes random. Answers ``{done, conflicts, refused}``.
 
 The old Android app gets ``"e2e": "required-app-update"`` on end-to-end records.
+
+Planner (flag ``planner`` too, for organizers the Planner applies to; docs/planner-api.md §9,
+see :mod:`aird.next.polls.planner`):
+
+``POST /api/next/polls/<id>/remind`` ``{push?}``
+    The organizer asks the people who may vote and haven't (``poll.remind``), at
+    most once an hour: ``{sent, nextAt}``; 429 ``too_soon`` (``retryAt``), 409
+    ``closed``. ``push`` is the device's sealed push for an end-to-end poll.
+``POST /api/next/polls/<id>/event`` ``{optionId, title}``
+    A time poll, closed or decided: an event in the organizer's calendar at that
+    slot, inviting the voters who picked it (flag ``calendar``): ``{eventId}``
+    (the same id when that slot already has one). 409 ``open``, 422 ``not_time``
+    / ``malformed``, 502 ``calendar_unavailable``.
 """
 
 from __future__ import annotations
@@ -156,6 +169,89 @@ def _sealed_in(reply: dict[str, Any]) -> set[str]:
     return found
 
 
+POLL_ID = r"([A-Za-z0-9_-]{6,64})"
+
+
+class _PlannerHandler(_PollsHandler):
+    """A Planner route on one poll: the ``planner`` flag as well as Polls' own."""
+
+    def prepare(self) -> None:
+        super().prepare()
+        from aird.next import planner as planner_flag
+
+        if not planner_flag.on():
+            raise ApiError(404, "disabled", planner_flag.FLAG)
+
+    def refused(self, refusal: Any) -> ApiError:
+        return ApiError(refusal.status, refusal.code, refusal.detail, retry_after=refusal.retry_after, extra=refusal.extra)
+
+
+class RemindHandler(_PlannerHandler):
+    def post(self, poll_id: str) -> None:
+        from aird.next.polls import planner
+
+        body = self.json_body()
+        conn = _conn()
+        try:
+            try:
+                reply = planner.remind(conn, poll_id, self.username, push=body.get("push"))
+            except planner.Refusal as refusal:
+                raise self.refused(refusal) from None
+            self.send_json(reply)
+        finally:
+            conn.close()
+
+
+class EventHandler(_PlannerHandler):
+    async def post(self, poll_id: str) -> None:
+        from aird.next import flags
+        from aird.next.polls import event, planner
+        from aird.next.refs.people import name_of
+
+        if not flags.enabled(flags.CALENDAR):
+            raise ApiError(404, "disabled", flags.CALENDAR)
+        if not self._plugin_allowed("calendar"):
+            raise ApiError(403, "forbidden", "plugin_not_allowed")
+        body = self.json_body()
+        conn = _conn()
+        try:
+            try:
+                plan = planner.event_plan(conn, poll_id, self.username, body)
+            except planner.Refusal as refusal:
+                raise self.refused(refusal) from None
+            if isinstance(plan, str):
+                self.send_json({"eventId": plan})
+                return
+            cal = event.calendar()
+            host_email = cal._jmap.address(self.username)
+            if not host_email:
+                raise ApiError(409, "no_mailbox", "The organizer has no mailbox.")
+            minutes = max(1, int((plan.end - plan.start).total_seconds() // 60))
+            spec = event.PollEventSpec(
+                uid=planner.event_uid(plan, host_email),
+                sequence=0,
+                title=plan.title,
+                description=plan.description,
+                start=plan.start,
+                duration_minutes=minutes,
+                host_time_zone="",
+                host_name=name_of(self.db_conn, self.username),
+                host_email=host_email,
+                guest_name="",
+                guest_email="",
+                guests=plan.guests,
+            )
+            try:
+                ref = await cal.create_event(self.username, spec)
+            except event.HostCalendarError as problem:
+                logger.warning("polls: event for %s not made: %s", poll_id, problem.reason)
+                raise ApiError(502, "calendar_unavailable", problem.reason) from None
+            planner.event_made(conn, plan, ref.event_id, ref.account_id)
+            self.send_json({"eventId": ref.event_id})
+        finally:
+            conn.close()
+
+
 class ClaimHandler(_PollsHandler):
     flag = e2ee.FLAG
 
@@ -261,11 +357,15 @@ def migrate(conn: sqlite3.Connection, username: str, polls: list[Any]) -> dict[s
             options = entry.get("options")
             have = {str(r[0]) for r in conn.execute("SELECT id FROM poll_options WHERE poll_id = ?", (poll_id,))}
             labels = {str(o.get("id") or ""): o.get("label") for o in options if isinstance(o, dict)} if isinstance(options, list) else {}
-            if not e2ee.sealed_ok(entry.get("question")) or set(labels) != have or not all(e2ee.sealed_ok(v) for v in labels.values()):
+            # A time poll's slot may have no label (its times stay plain).
+            slots = _slot_ids(conn, poll_id)
+            if not e2ee.sealed_ok(entry.get("question")) or set(labels) != have or not all(
+                e2ee.sealed_ok(v) or (k in slots and v in (None, "")) for k, v in labels.items()
+            ):
                 refused[poll_id] = "plain_rejected"
                 continue
             conn.execute("UPDATE polls SET question = ? WHERE id = ?", (str(entry["question"]), poll_id))
-            conn.executemany("UPDATE poll_options SET label = ? WHERE id = ? AND poll_id = ?", [(str(v), k, poll_id) for k, v in labels.items()])
+            conn.executemany("UPDATE poll_options SET label = ? WHERE id = ? AND poll_id = ?", [(str(v or ""), k, poll_id) for k, v in labels.items()])
             assign_slug(conn, "polls", poll_id, str(entry["question"]), random_slug())
             done.append(poll_id)
         conn.commit()
@@ -280,8 +380,19 @@ def migrate(conn: sqlite3.Connection, username: str, polls: list[Any]) -> dict[s
     return {"done": done, "conflicts": conflicts, "refused": refused}
 
 
+def _slot_ids(conn: sqlite3.Connection, poll_id: str) -> set[str]:
+    """Option ids of a time poll's slots (none before the Planner's columns)."""
+    try:
+        rows = conn.execute("SELECT id FROM poll_options WHERE poll_id = ? AND starts_at IS NOT NULL", (poll_id,)).fetchall()
+    except sqlite3.OperationalError:
+        return set()
+    return {str(r[0]) for r in rows}
+
+
 def routes() -> list[tuple[str, type]]:
     return [
+        (rf"/api/next/polls/{POLL_ID}/remind", RemindHandler),
+        (rf"/api/next/polls/{POLL_ID}/event", EventHandler),
         (r"/api/next/polls/e2ee/claim", ClaimHandler),
         (r"/api/next/polls/e2ee/migrate", MigrateHandler),
         (r"/api/next/polls/e2ee/sync", SyncHandler),

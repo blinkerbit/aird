@@ -14,6 +14,7 @@ Each newer feature has a plan (what people see, and why), a contract (routes, sh
 | References (chips, peeks, `/r/` links) | [references-plan.md](references-plan.md) | [references-api.md](references-api.md) | [references-android.md](references-android.md) |
 | Blinks, Notifications, list changes | [blinks-notifications-lists-plan.md](blinks-notifications-lists-plan.md) | [blinks-notifications-api.md](blinks-notifications-api.md) | [blinks-notifications-android.md](blinks-notifications-android.md) |
 | Lists and polls in chats | [chat-list-access-plan.md](chat-list-access-plan.md) | [chat-list-access-api.md](chat-list-access-api.md) | [chat-list-access-android.md](chat-list-access-android.md) |
+| Planner (tasks, My tasks, calendar to-dos, poll kinds) | [planner-release.md](planner-release.md) | [planner-api.md](planner-api.md) | [planner-android.md](planner-android.md) |
 
 The web app's sections are listed item by item, each with the test that proves it, in [`web/features/*.yml`](../web/features).
 

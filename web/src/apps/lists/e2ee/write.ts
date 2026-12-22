@@ -6,15 +6,19 @@
 //   refs         the references it uses ($$groceries…), as {kind, name}
 //   remindPush   the reminder's words, sealed (sent when a time is set, and again when the line changes)
 //   push         the change alert's words, sealed ("Groceries: Milk")
+//   calendarTitle the first line of a task with a due date, in plain, for the
+//                calendar entries of its people (docs/planner-api.md §5); not
+//                sent while the list hides task titles in calendars
 //
 // Sealing takes a moment, so a change for an end-to-end list goes through
 // `inOrder`: the engine gets them one after another, in the order made, and
 // the screen gets a handle at once (`deferred`).
+import type { E2EELib } from '@kit/e2ee/lib';
 import type { ChangeHandle, ChangeOutcome } from '@engine';
 import { getEngine } from '@engine';
 import { findTokens } from '@lib/refs/parse';
 import { t } from '@shell';
-import { EVENT_TITLE_FIELD, itemField, keysOn, listSpace, NOTES_FIELD, remember, TITLE_FIELD } from './sealed';
+import { commentField, EVENT_TITLE_FIELD, itemField, keysOn, listSpace, NOTES_FIELD, plannerOn, remember, TITLE_FIELD } from './sealed';
 
 type Props = Readonly<Record<string, unknown>>;
 
@@ -66,7 +70,25 @@ export interface LineContext {
   readonly listId: string;
   readonly listTitle: string;
   /** The line as it is now (for fields the change leaves alone), plain. */
-  readonly current?: { readonly text: string; readonly notes: string; readonly remindAt: string | null };
+  readonly current?: { readonly text: string; readonly notes: string; readonly remindAt: string | null; readonly dueAt?: string | null; readonly kind?: string };
+  /** The list's calendar entries say "Aird task" (hideCalendarTitles): no calendarTitle. */
+  readonly hideTitles?: boolean;
+}
+
+/** How long a calendar title may be (the entry's summary). */
+const CALENDAR_TITLE_MAX = 200;
+
+/** The words a task's calendar entries show, when it has a due date (planner only). */
+export function calendarTitleOf(props: Props, context: LineContext): string | undefined {
+  if (context.hideTitles) return undefined;
+  const touched = 'text' in props || 'dueAt' in props || 'kind' in props || 'dueDate' in props;
+  if (!touched) return undefined;
+  const kind = typeof props['kind'] === 'string' ? props['kind'] : (context.current?.kind ?? 'checkbox');
+  const dueAt = 'dueAt' in props ? props['dueAt'] : context.current?.dueAt;
+  if (kind !== 'checkbox' || typeof dueAt !== 'string' || !dueAt) return undefined;
+  const text = typeof props['text'] === 'string' ? props['text'] : (context.current?.text ?? '');
+  const words = (text.trim().split('\n', 1)[0] ?? '').trim().slice(0, CALENDAR_TITLE_MAX);
+  return words || undefined;
 }
 
 /** Why a write can't go: this device has no keys (the screen says so; nothing is sent). */
@@ -74,6 +96,15 @@ export class NoKeys extends Error {
   constructor() {
     super('lists: this device has no keys for the list');
   }
+}
+
+/** A line's labels sealed as one value (a one-element list); null when there are none to seal. */
+async function sealLabels(handle: ReturnType<E2EELib['space']>, itemId: string, value: unknown): Promise<string[] | null> {
+  if (!Array.isArray(value) || !value.length) return null;
+  const labels = value as readonly string[];
+  const sealed = await handle.sealJSON(itemField(itemId, 'labels'), labels);
+  remember(sealed, JSON.stringify(labels));
+  return [sealed];
 }
 
 /** A line's create or update with its text fields sealed (and the lists the server needs beside them). */
@@ -90,14 +121,8 @@ export async function sealLine(itemId: string, props: Props, context: LineContex
   };
   if ('text' in props) out['text'] = await seal(itemField(itemId, 'text'), props['text']);
   if ('notes' in props) out['notes'] = await seal(itemField(itemId, 'notes'), props['notes']);
-  if (Array.isArray(props['labels'])) {
-    const labels = props['labels'] as readonly string[];
-    if (labels.length) {
-      const sealed = await handle.sealJSON(itemField(itemId, 'labels'), labels);
-      remember(sealed, JSON.stringify(labels));
-      out['labels'] = [sealed];
-    }
-  }
+  const labels = await sealLabels(handle, itemId, props['labels']);
+  if (labels) out['labels'] = labels;
   const textChanged = 'text' in props || 'notes' in props;
   const text = typeof props['text'] === 'string' ? props['text'] : (context.current?.text ?? '');
   const notes = typeof props['notes'] === 'string' ? props['notes'] : (context.current?.notes ?? '');
@@ -107,6 +132,10 @@ export async function sealLine(itemId: string, props: Props, context: LineContex
     out['refs'] = named.refs;
     const words = text.trim().split('\n', 1)[0] ?? '';
     out['push'] = await handle.sealPush({ title: context.listTitle || t('lists.untitled'), body: words || t('lists.e2ee.changed'), url: lineUrl(context.listId, itemId) });
+  }
+  if (plannerOn()) {
+    const calendarTitle = calendarTitleOf(props, context);
+    if (calendarTitle !== undefined) out['calendarTitle'] = calendarTitle;
   }
   const remindAt = 'remindAt' in props ? props['remindAt'] : context.current?.remindAt;
   const dueSet = 'remindAt' in props || 'dueAt' in props;
@@ -120,6 +149,35 @@ export async function sealLine(itemId: string, props: Props, context: LineContex
 
 export function lineUrl(listId: string, itemId: string): string {
   return `/lists?id=${encodeURIComponent(listId)}&note=${encodeURIComponent(itemId)}`;
+}
+
+/**
+ * A comment on an end-to-end list's line: claim its id, then seal the body
+ * (field comment:<id>) with the people it names and the alert's words.
+ */
+export async function sealComment(context: { readonly listId: string; readonly listTitle: string; readonly itemId: string }, body: string, claim: () => Promise<string>): Promise<Props> {
+  const lib = await keysOn();
+  if (!lib) throw new NoKeys();
+  const handle = lib.space(listSpace(context.listId));
+  const id = await claim();
+  const sealed = await handle.seal(commentField(id), body);
+  remember(sealed, body);
+  const words = body.trim().split('\n', 1)[0] ?? '';
+  return {
+    id,
+    body: sealed,
+    mentions: namedIn(body).mentions,
+    push: await handle.sealPush({ title: context.listTitle || t('lists.untitled'), body: words || t('lists.e2ee.changed'), url: lineUrl(context.listId, context.itemId) }),
+  };
+}
+
+/** A comment's new words, sealed under its own id. */
+export async function sealCommentEdit(listId: string, commentId: string, body: string): Promise<string> {
+  const lib = await keysOn();
+  if (!lib) throw new NoKeys();
+  const sealed = await lib.space(listSpace(listId)).seal(commentField(commentId), body);
+  remember(sealed, body);
+  return sealed;
 }
 
 /** A list's title and description sealed (other fields as they are). */

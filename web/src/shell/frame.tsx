@@ -21,7 +21,7 @@ import { t } from '@lib/i18n';
 import { openCommandBar } from './command-state';
 import { signOut } from './sign-out';
 import { beginDrag, endDrag } from './drag';
-import { badges, closePanel, focusOpenSection, mayUse, me, navigate, openPanel, panel, sections, wideWorkspace } from './state';
+import { badges, closePanel, flagOn, focusOpenSection, mayUse, me, navigate, openPanel, panel, sections, wideWorkspace } from './state';
 import { setTheme, theme } from './theme';
 
 const PHONE_SLOTS = 4;
@@ -43,9 +43,10 @@ function currentEngine(): Engine | null {
 }
 
 function navSections(): SectionManifest[] {
-  return sections.value
-    .filter((section) => section.nav && mayUse(section))
-    .sort((a, b) => (a.nav?.order ?? 0) - (b.nav?.order ?? 0));
+  // A section that stands in for others (NavEntry.replaces) shows once /api/me says its flag is on; they hide then.
+  const shown = sections.value.filter((section) => section.nav && mayUse(section) && (!section.nav.replaces || (me.value !== null && flagOn(section))));
+  const replaced = new Set(shown.flatMap((section) => section.nav?.replaces ?? []));
+  return shown.filter((section) => !replaced.has(section.id)).sort((a, b) => (a.nav?.order ?? 0) - (b.nav?.order ?? 0));
 }
 
 function isCurrent(path: string, here: string): boolean {

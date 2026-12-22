@@ -23,6 +23,8 @@ export const NOTES_FIELD = 'notes';
 export const EVENT_TITLE_FIELD = 'event:title';
 export const itemField = (itemId: string, part: 'text' | 'notes' | 'labels') => `item:${itemId}:${part}`;
 export const listSpace = (listId: string) => `list:${listId}`;
+/** A comment's body on an end-to-end list (docs/planner-api.md §4). */
+export const commentField = (commentId: string) => `comment:${commentId}`;
 
 const SEALED = /^e2e1\.\d{1,9}\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}$/;
 /** What openSafe gives for a value this device can't open. */
@@ -38,6 +40,11 @@ export function looksSealed(value: unknown): value is string {
 /** The e2ee flag, as /api/me says (nothing here runs without it). */
 export function e2eeFlag(): boolean {
   return useMe()?.flags['e2ee'] === true;
+}
+
+/** The planner flag, as /api/me says (task fields, roles, comments, calendar titles). */
+export function plannerOn(): boolean {
+  return useMe()?.flags['planner'] === true;
 }
 
 let settling: Promise<void> | null = null;
@@ -175,6 +182,15 @@ export function shownLabels(space: string, field: string, labels: readonly strin
   } catch {
     return [];
   }
+}
+
+/**
+ * Every value opened so far: a new map each time more open. Read it where
+ * opened words are worked out ahead of a render (a memo's inputs), so they are
+ * worked out again once more have opened.
+ */
+export function openedValues(): ReadonlyMap<string, string> {
+  return opened.value;
 }
 
 /** Whether a sealed value is known to be closed to this device. */

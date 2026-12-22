@@ -25,6 +25,10 @@ list the reader may open (404 otherwise).
 ``GET /api/next/lists/<id>/preview[?item=<itemId>]``: what the list preview
 page shows (title, the first 40 items, a link to open the list).
 
+Comments on lines (``planner`` flag; :mod:`aird.next.lists.comments`):
+``GET|POST /api/next/lists/<listId>/items/<itemId>/comments``,
+``PATCH|DELETE /api/next/lists/<listId>/comments/<id>``.
+
 Who changed what (see docs/blinks-notifications-api.md):
 ``GET /api/next/lists/activity?list=<id>``, ``POST /api/next/lists/seen
 {listId}``, ``GET /api/next/lists/unread``.
@@ -303,11 +307,67 @@ class UnreadHandler(_ListsHandler):
         self.run(lambda ctx: list_activity.unread(ctx.conn, ctx.username))
 
 
+class CommentsHandler(_ListsHandler):
+    """``GET|POST /api/next/lists/<listId>/items/<itemId>/comments`` (see :mod:`aird.next.lists.comments`)."""
+
+    def get(self, list_id: str, item_id: str) -> None:
+        from aird.next.lists import comments
+
+        conn = _conn()
+        try:
+            self.send_json(comments.list_comments(conn, list_id, item_id, self.username))
+        finally:
+            conn.close()
+
+    def post(self, list_id: str, item_id: str) -> None:
+        from aird.next.lists import comments
+
+        body = self.json_body()
+        conn = _conn()
+        try:
+            made = comments.add(conn, list_id, item_id, self.username, body)
+            comments.announce(conn, self.username, list_id, item_id)
+            self.send_json(made)
+        finally:
+            conn.close()
+
+
+class CommentHandler(_ListsHandler):
+    """``PATCH|DELETE /api/next/lists/<listId>/comments/<id>``."""
+
+    def patch(self, list_id: str, comment_id: str) -> None:
+        from aird.next.lists import comments
+
+        body = self.json_body()
+        conn = _conn()
+        try:
+            changed = comments.edit(conn, list_id, comment_id, self.username, body)
+            row = conn.execute("SELECT item_id FROM list_item_comments WHERE id = ?", (comment_id,)).fetchone()
+            if row is not None:
+                comments.announce(conn, self.username, list_id, str(row[0]))
+            self.send_json(changed)
+        finally:
+            conn.close()
+
+    def delete(self, list_id: str, comment_id: str) -> None:
+        from aird.next.lists import comments
+
+        conn = _conn()
+        try:
+            item_id = comments.remove(conn, list_id, comment_id, self.username)
+            comments.announce(conn, self.username, list_id, item_id)
+            self.send_json({"deleted": comment_id})
+        finally:
+            conn.close()
+
+
 def routes() -> list[tuple[str, type]]:
     from aird.next.lists import e2ee_handlers
 
     return [
         *e2ee_handlers.routes(),
+        (r"/api/next/lists/([A-Za-z0-9_-]{1,64})/items/([A-Za-z0-9_-]{1,64})/comments", CommentsHandler),
+        (r"/api/next/lists/([A-Za-z0-9_-]{1,64})/comments/([A-Za-z0-9_-]{1,64})", CommentHandler),
         (r"/api/next/lists/activity", ActivityHandler),
         (r"/api/next/lists/seen", SeenHandler),
         (r"/api/next/lists/unread", UnreadHandler),

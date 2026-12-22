@@ -6,6 +6,11 @@
 // private poll's people take groups too ("Everyone in Family, now and later"
 // or "Just the 4 people now"), with exceptions. Editing keeps votes wherever
 // it can: a renamed option keeps its votes, a removed one loses them.
+//
+// With the Planner (flag 'planner') "Let people pick more than one" becomes
+// the poll's kind (pick one, pick any, rank them, find a time: slots instead
+// of options), with a quorum that closes it and "Show who voted". Those three
+// change only until the first vote.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { TargetedClipboardEvent, TargetedKeyboardEvent } from 'preact';
 import type { RefPlace } from '@contracts/refs';
@@ -18,13 +23,16 @@ import type { PlainDate, PlainTime } from '@lib/time';
 import { addDays, localTimeZone, toInstant, todayIn, zonedParts } from '@lib/time';
 import { navigate, t } from '@shell';
 import { UserTagField, useUserTags } from '@shell/parts/tags';
-import type { PollRecord } from '../data/model';
-import { LABEL_MAX, linesOf, MAX_OPTIONS, MIN_OPTIONS, ms, newOptionId, pollPeople, QUESTION_MAX, slugFrom, soloPeople, tally } from '../data/model';
+import type { PollKind, PollRecord } from '../data/model';
+import { LABEL_MAX, linesOf, MAX_OPTIONS, MIN_OPTIONS, ms, newOptionId, pollPeople, QUESTION_MAX, QUORUM_MAX, slugFrom, soloPeople, tally } from '../data/model';
 import type { PollOptionInput, PollPatch } from '../data/store';
 import { createPoll, refusal, updatePoll } from '../data/store';
 import { chatNames } from './chats';
 import type { PeopleValue } from './PeopleField';
 import { groupsPatch, PeopleField, peopleParts, peopleValue, sameSet } from './PeopleField';
+import { usePlanner } from './PollView';
+import type { SlotInput } from './SlotsField';
+import { checkSlots, slotsOf, SlotsField } from './SlotsField';
 
 export interface PollDialogProps {
   readonly open: boolean;
@@ -76,12 +84,25 @@ function checkOptions(options: readonly PollOptionInput[]): { readonly options: 
   return { options: kept, error: kept.length < MIN_OPTIONS ? t('polls.form.needOptions') : null };
 }
 
+const optionKey = (option: { readonly id: string; readonly label: string; readonly startsAt?: string | null; readonly endsAt?: string | null }) => `${option.id}\n${option.label}\n${ms(option.startsAt) ?? ''}\n${ms(option.endsAt) ?? ''}`;
+
+type Patch = { -readonly [K in keyof PollPatch]: PollPatch[K] };
+
+/** The Planner's fields that changed (the kind, the quorum, "Show who voted"). */
+function plannerChanges(poll: PollRecord, next: PollPatch): Patch {
+  const patch: Patch = {};
+  if (next.kind !== undefined && next.kind !== poll.kind) patch.kind = next.kind;
+  if (next.quorum !== undefined && next.quorum !== poll.quorum) patch.quorum = next.quorum;
+  if (next.showVoters !== undefined && next.showVoters !== poll.showVoters) patch.showVoters = next.showVoters;
+  return patch;
+}
+
 /** What changed between the poll and the form (edits send only that). */
 function changes(poll: PollRecord, next: PollPatch & { readonly options: readonly PollOptionInput[] }): PollPatch {
-  const patch: { -readonly [K in keyof PollPatch]: PollPatch[K] } = {};
+  const patch: Patch = plannerChanges(poll, next);
   if (next.question !== poll.question) patch.question = next.question;
-  const before = poll.options.map((option) => `${option.id}\n${option.label}`).join('\n\n');
-  if (next.options.map((option) => `${option.id}\n${option.label}`).join('\n\n') !== before) patch.options = next.options;
+  const before = poll.options.map(optionKey).join('\n\n');
+  if (next.options.map(optionKey).join('\n\n') !== before) patch.options = next.options;
   if (next.multi !== poll.multi) patch.multi = next.multi;
   if (next.visibility !== poll.visibility) patch.visibility = next.visibility;
   // Only the people invited one by one are edited here: the server keeps the chats' people.
@@ -184,6 +205,75 @@ function DeadlineField({ deadline, onChange }: Readonly<{ deadline: Deadline; on
   );
 }
 
+const KINDS: readonly PollKind[] = ['single', 'multi', 'ranked', 'time'];
+
+interface PlannerFields {
+  readonly kind: PollKind;
+  readonly quorumOn: boolean;
+  readonly quorum: string;
+  readonly showVoters: boolean;
+}
+
+function plannerFieldsOf(poll: PollRecord | null): PlannerFields {
+  return { kind: poll?.kind ?? 'single', quorumOn: poll?.quorum != null, quorum: String(poll?.quorum ?? 5), showVoters: poll?.showVoters ?? false };
+}
+
+/** The quorum to send (null: none), or why it isn't one. */
+function quorumOf(fields: PlannerFields): { readonly quorum: number | null; readonly error: string | null } {
+  if (!fields.quorumOn) return { quorum: null, error: null };
+  const value = Number(fields.quorum.trim());
+  return Number.isInteger(value) && value >= 1 && value <= QUORUM_MAX ? { quorum: value, error: null } : { quorum: null, error: t('polls.form.quorumBad', { max: QUORUM_MAX }) };
+}
+
+/** How many may be picked: with the Planner the kind says it (multi mirrors kind === 'multi'), else the switch. */
+function kindPatch(planned: PlannerFields | null, multi: boolean, quorum: number | null): PollPatch {
+  if (!planned) return { multi };
+  return { multi: planned.kind === 'multi', kind: planned.kind, quorum, showVoters: planned.showVoters };
+}
+
+/** The kind, the quorum and "Show who voted"; fixed once someone has voted. */
+function PlannerKindFields({ fields, voted, onChange }: Readonly<{ fields: PlannerFields; voted: boolean; onChange: (next: PlannerFields) => void }>) {
+  return (
+    <>
+      <RadioGroup
+        label={t('polls.form.kind')}
+        value={fields.kind}
+        onChange={(kind) => onChange({ ...fields, kind })}
+        options={KINDS.map((kind) => ({
+          value: kind,
+          label: t(`polls.form.kind.${kind}`),
+          description: t(`polls.form.kind.${kind}Hint`),
+          // Single and multiple choice swap at any time (as before); the rest only until the first vote.
+          disabled: voted && kind !== fields.kind && !(['single', 'multi'].includes(kind) && ['single', 'multi'].includes(fields.kind)),
+        }))}
+      />
+      <div class="polls-form-deadline">
+        <Check
+          variant="switch"
+          label={t('polls.form.quorum')}
+          description={voted ? t('polls.form.fixedAfterVote') : t('polls.form.quorumHint')}
+          checked={fields.quorumOn}
+          disabled={voted}
+          onChange={(quorumOn) => onChange({ ...fields, quorumOn })}
+        />
+        {fields.quorumOn ? (
+          <div class="polls-form-when">
+            <TextField label={t('polls.form.quorumCount')} type="number" inputMode="numeric" min={1} max={QUORUM_MAX} value={fields.quorum} onValue={(quorum) => onChange({ ...fields, quorum })} disabled={voted} size="sm" />
+          </div>
+        ) : null}
+      </div>
+      <Check
+        variant="switch"
+        label={t('polls.form.showVoters')}
+        description={voted ? t('polls.form.fixedAfterVote') : t('polls.form.showVotersHint')}
+        checked={fields.showVoters}
+        disabled={voted}
+        onChange={(showVoters) => onChange({ ...fields, showVoters })}
+      />
+    </>
+  );
+}
+
 function Warnings({ poll, multi }: Readonly<{ poll: PollRecord | null; multi: boolean }>) {
   if (!poll) return null;
   const { voters } = tally(poll);
@@ -197,8 +287,18 @@ function Warnings({ poll, multi }: Readonly<{ poll: PollRecord | null; multi: bo
 }
 
 function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
+  const planner = usePlanner();
+  const [planned, setPlanned] = useState<PlannerFields>(() => plannerFieldsOf(poll));
+  const [slots, setSlots] = useState<SlotInput[]>(() => slotsOf(poll));
+  const voted = poll ? tally(poll).voters > 0 : false;
+  const time = planner && planned.kind === 'time';
+  // The Planner's kind, quorum and "Show who voted" (null with it off: the multi switch).
+  const kindFields = planner ? planned : null;
   const [question, setQuestion] = useState(poll?.question ?? '');
-  const [options, setOptions] = useState<PollOptionInput[]>(() => (poll ? poll.options.map((option) => ({ id: option.id, label: option.label })) : [blank(), blank()]));
+  const [options, setOptions] = useState<PollOptionInput[]>(() =>
+    // A time poll's slots stay with `slots`: switching it to another kind starts the options afresh.
+    poll && !(planner && poll.kind === 'time') ? poll.options.map((option) => ({ id: option.id, label: option.label })) : [blank(), blank()],
+  );
   const [multi, setMulti] = useState(poll?.multi ?? false);
   const [deadline, setDeadline] = useState<Deadline>(() => deadlineOf(poll));
   const [visibility, setVisibility] = useState<'public' | 'private'>(poll?.visibility ?? 'public');
@@ -232,8 +332,10 @@ function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
   const save = async () => {
     const text = question.trim();
     if (!text) fail(t('polls.form.needQuestion'));
-    const checked = checkOptions(options);
+    const checked = time ? checkSlots(slots) : checkOptions(options);
     if (checked.error) fail(checked.error);
+    const quorum = quorumOf(kindFields ?? plannerFieldsOf(null));
+    if (quorum.error) fail(quorum.error);
     const closesAt = closesAtOf(deadline);
     const closingChanged = ms(closesAt) !== ms(poll?.closesAt ?? null);
     if (closesAt && closingChanged && Date.parse(closesAt) <= Date.now()) fail(t('polls.form.pastClose'));
@@ -244,7 +346,7 @@ function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
     const next = {
       question: text,
       options: checked.options,
-      multi,
+      ...kindPatch(kindFields, multi, quorum.quorum),
       visibility,
       people: parts.usernames,
       ...groups,
@@ -279,8 +381,9 @@ function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
     >
       <TextArea ref={questionBox} label={t('polls.form.question')} hint={t('polls.form.questionHint')} value={question} onValue={setQuestion} rows={2} maxRows={5} maxLength={QUESTION_MAX} required autoFocus labelAction={<RefGuideButton onOpen={refs.openGuide} />} />
       {refs.ui}
-      <OptionsField options={options} onChange={setOptions} />
-      <Check label={t('polls.form.multi')} description={t('polls.form.multiHint')} checked={multi} onChange={setMulti} variant="switch" />
+      {planner ? <PlannerKindFields fields={planned} voted={voted} onChange={setPlanned} /> : null}
+      {time ? <SlotsField slots={slots} onChange={setSlots} /> : <OptionsField options={options} onChange={setOptions} />}
+      {planner ? null : <Check label={t('polls.form.multi')} description={t('polls.form.multiHint')} checked={multi} onChange={setMulti} variant="switch" />}
       <DeadlineField deadline={deadline} onChange={setDeadline} />
       <RadioGroup
         label={t('polls.form.who')}
@@ -306,7 +409,7 @@ function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
       ) : null}
       <UserTagField tags={tags} hint={t('polls.form.tagsHint')} />
       <TextField label={t('polls.form.slug')} hint={t('polls.form.slugHint')} placeholder={slugFrom(question) || t('polls.form.slugPlaceholder')} value={slug} onValue={setSlug} maxLength={40} size="sm" />
-      <Warnings poll={poll} multi={multi} />
+      <Warnings poll={poll} multi={planner ? planned.kind === 'multi' : multi} />
       {error ? (
         <p class="text-sm text-fg-error" role="alert">
           {error}

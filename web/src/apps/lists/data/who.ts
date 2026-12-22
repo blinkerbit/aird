@@ -73,7 +73,7 @@ export function sinceText(activity: Pick<Activity, 'changes' | 'seenAt'>, now = 
   return t('lists.who.since', { count: activity.changes, when: whenSince(activity.seenAt, now) });
 }
 
-const ACTIONS = new Set(['add', 'edit', 'check', 'uncheck', 'delete', 'restore', 'move', 'note', 'due', 'members', 'labels', 'rename']);
+const ACTIONS = new Set(['add', 'edit', 'check', 'uncheck', 'delete', 'restore', 'move', 'note', 'due', 'members', 'labels', 'rename', 'status', 'priority', 'start', 'repeat', 'assign', 'blocked', 'repeat-done']);
 
 /** What an entry did, before the item's text (the Activity panel): "checked", "changed notes on", "renamed the list to". */
 export function actionVerb(action: string): string {

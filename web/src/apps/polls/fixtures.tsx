@@ -52,6 +52,13 @@ export function pollRecord(id: string, question: string, labels: readonly string
   };
 }
 
+/** A ranked vote (the Planner) is stored as the reader's ranking, as the server does; taking it back clears it. */
+function rankedVote(before: Rec, patch: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  if (Array.isArray(patch['ranking'])) return { myRanking: patch['ranking'], myVotes: patch['ranking'] };
+  const takenBack = before['kind'] === 'ranked' && Array.isArray(patch['myVotes']) && !(patch['myVotes'] as unknown[]).length;
+  return takenBack ? { myRanking: [] } : {};
+}
+
 export class FakePolls {
   readonly records = new Map<string, Rec>();
   /** Every set request, in order. */
@@ -122,7 +129,7 @@ export class FakePolls {
     this.sets.push(request);
     const oldState = String(this.#state);
     const created: Record<string, Rec> = {};
-    const updated: Record<string, null> = {};
+    const updated: Record<string, Rec | null> = {};
     const destroyed: string[] = [];
     const touched: string[] = [];
     for (const [cid, props] of Object.entries(request.create ?? {})) {
@@ -136,8 +143,9 @@ export class FakePolls {
     for (const [id, patch] of Object.entries(request.update ?? {})) {
       const before = this.records.get(id);
       if (!before) continue;
-      this.records.set(id, { ...before, ...patch, updatedAt: '2026-12-10T09:30:00Z' });
-      updated[id] = null;
+      this.records.set(id, { ...before, ...patch, ...rankedVote(before, patch), updatedAt: '2026-12-10T09:30:00Z' });
+      // A ranked vote answers with the record, as the server does for every update.
+      updated[id] = 'ranking' in patch ? (this.records.get(id) ?? null) : null;
       touched.push(id);
     }
     for (const id of request.destroy ?? []) {
@@ -176,6 +184,9 @@ export function seedPolls(polls: FakePolls): void {
 /** Where the screen navigated, and the hook that moves the rendered screen there. */
 export const nav = { to: null as ((url: string) => void) | null, urls: [] as string[] };
 
+/** ana's flags (tests switch the Planner on here; put them back afterwards). */
+export const meFlags: Record<string, boolean> = {};
+
 /** '@shell' with navigation recorded and ana signed in. */
 export function mockShell(real: typeof ShellApi): typeof ShellApi {
   return {
@@ -187,7 +198,7 @@ export function mockShell(real: typeof ShellApi): typeof ShellApi {
     useMe: (): Me => ({
       user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: false },
       plugins: { polls: true },
-      flags: {},
+      flags: { ...meFlags },
       mail: { primary: 'ana@example.com', shared: [] },
       build: 'test',
     }),

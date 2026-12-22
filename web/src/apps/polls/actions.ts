@@ -38,6 +38,20 @@ const actions: readonly ActionDef[] = [
       await postChatCard(chat.id, poll.id, poll.title ?? '');
     },
   },
+  // Never shown: a chat card's "Vote" (the Planner) runs it to vote without leaving the chat.
+  // Selection: the poll.
+  {
+    id: 'polls.vote',
+    label: 'polls.vote.title',
+    group: 'polls',
+    when: () => false,
+    run: async (ctx) => {
+      const poll = ctx.selection.find((ref) => ref.kind === 'polls.poll');
+      if (!poll?.id) return;
+      const { openVote } = await import('./ui/VoteDialog');
+      await openVote(poll.id);
+    },
+  },
 ];
 
 export default actions;

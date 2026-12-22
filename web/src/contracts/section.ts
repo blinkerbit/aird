@@ -38,6 +38,13 @@ export interface NavEntry {
   path: string;
   /** Live topic whose unread count shows as a badge, if any. */
   badge?: string;
+  /**
+   * Sections this one stands in for (the Planner for Lists and Polls). Once
+   * /api/me says this section's `flag` is on, their nav items hide and this
+   * one shows; until then this one hides. Their URLs open here through this
+   * section's `legacyUrls`, which apply only while its flag is on.
+   */
+  replaces?: readonly string[];
 }
 
 export interface SettingDef {
@@ -58,6 +65,7 @@ export interface SectionManifest {
    * Feature flag the section needs (Admin → Features), for example
    * 'super_search'. While it is off, the section's nav item, actions and search
    * hide, as when its plugin is off; its screens still say why if opened.
+   * Its `legacyUrls` apply only once /api/me says the flag is on.
    */
   flag?: string;
   /** Absent: the section has no nav item (Help, for example). */

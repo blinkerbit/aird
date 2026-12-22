@@ -15,7 +15,10 @@ import { fullWhen, isOverdue, whenLabel } from '../../data/format';
 import type { ItemRecord, Row } from '../../data/model';
 import { flushText, typeText } from '../../data/store';
 import type { EditorContext } from './edits';
+import { mayTick } from '../../data/tasks';
+import { CaptureChips } from './capture';
 import { indentRow, mayEditItem, moveRow, outdentRow, pasteLines, toggleDone, toggleFold } from './edits';
+import { TaskChips, waitedOn } from './TaskChips';
 import { RowMark } from '../who/RowMark';
 import type { RowChange } from '../who/view';
 import { onLineKey } from './keys';
@@ -59,7 +62,11 @@ function doneLabel(item: ItemRecord): string {
 function Mark({ ctx, item, editable }: Readonly<{ ctx: EditorContext; item: ItemRecord; editable: boolean }>) {
   if (item.kind === 'bullet') return <span class="lists-bullet" aria-hidden="true" />;
   if (item.kind === 'paragraph') return <span class="lists-para" aria-hidden="true" />;
-  return <input type="checkbox" class="checkbox checkbox-sm checkbox-primary lists-box" checked={item.done} disabled={!editable} aria-label={doneLabel(item)} onChange={() => toggleDone(ctx, item)} />;
+  // Planner: commenters tick the tasks they have; on one everyone must finish the tick is your own part.
+  const may = ctx.capture ? mayTick(ctx.list, item, ctx.me) : editable;
+  const mine = item.allMustFinish ? item.assignees.find((person) => person.user.toLowerCase() === ctx.me.toLowerCase()) : undefined;
+  const checked = ctx.capture && mine ? mine.doneAt !== null || item.done : item.done;
+  return <input type="checkbox" class="checkbox checkbox-sm checkbox-primary lists-box" checked={checked} disabled={!may} aria-label={doneLabel(item)} onChange={() => toggleDone(ctx, item)} />;
 }
 
 function Meta({ ctx, item }: Readonly<{ ctx: EditorContext; item: ItemRecord }>) {
@@ -101,6 +108,7 @@ function Meta({ ctx, item }: Readonly<{ ctx: EditorContext; item: ItemRecord }>)
           <Icon name="file-text" size={12} />
         </button>
       ) : null}
+      {ctx.capture ? <TaskChips ctx={ctx} item={item} /> : null}
     </span>
   );
 }
@@ -146,6 +154,8 @@ export function LineRow({ ctx, row, flash, dragged, grip, hint, change = null, e
   // The mouse is over a changed row: its history shows after a moment.
   const [hover, setHover] = useState(false);
   const chips = useMemo(() => findTokens(item.text).length > 0, [item.text]) && !editing;
+  // Planner: what the words being typed say, as chips under the line.
+  const found = editing && ctx.capture ? ctx.capture.read(item, item.text) : null;
   useLayoutEffect(() => fit(field.current), [item.text, chips]);
   useLayoutEffect(() => {
     register(item.id, field.current, line.current);
@@ -162,6 +172,7 @@ export function LineRow({ ctx, row, flash, dragged, grip, hint, change = null, e
       data-flash={flash ? '' : undefined}
       data-dragged={dragged ? '' : undefined}
       data-mentioned={mentioned ? '' : undefined}
+      data-waited={waitedOn.value.has(item.id) ? '' : undefined}
       style={{ '--depth': String(item.depth) }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -217,6 +228,7 @@ export function LineRow({ ctx, row, flash, dragged, grip, hint, change = null, e
           }}
         />
       ) : null}
+      {found ? <CaptureChips found={found} onKeep={(part) => ctx.capture?.keep(item, item.text, part)} /> : null}
       {mentioned ? <span class="lists-mention-dot" role="img" aria-label={t('lists.mention.line')} title={t('lists.mention.line')} /> : null}
       <Meta ctx={ctx} item={item} />
       {change ? <RowMark change={change} text={item.text} hover={hover} /> : null}

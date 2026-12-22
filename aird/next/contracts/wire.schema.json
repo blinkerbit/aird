@@ -338,7 +338,8 @@
       "type": "string",
       "enum": [
         "mail.snooze", "mail.follow_up", "mail.send_later",
-        "booking.reminder", "calendar.feed_refresh"
+        "booking.reminder", "calendar.feed_refresh",
+        "poll.closing"
       ]
     },
     "TimerState": {

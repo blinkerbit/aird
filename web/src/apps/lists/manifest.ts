@@ -21,6 +21,8 @@ const manifest: SectionManifest = {
     { key: 'lists.pinned', default: [], scope: 'account' },
     // Lists whose finished lines are hidden: { [listId]: true }.
     { key: 'lists.hide_done', default: {}, scope: 'account' },
+    // Planner: the view each list shows here, { [listId]: 'outline' | 'board' | 'timeline' | 'workload' }.
+    { key: 'lists.view', default: {}, scope: 'account' },
   ],
   // 'notifications' brings the ListUnread frames the badge and rail counts follow.
   liveTopics: ['lists', 'notifications'],

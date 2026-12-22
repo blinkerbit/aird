@@ -13,16 +13,19 @@ import { Picker } from '@kit/picker';
 import { RefGuideButton, RefText, useRefInput } from '@kit/ref';
 import { findTokens } from '@lib/refs';
 import type { PlainDate, PlainTime } from '@lib/time';
-import { localTimeZone, toInstant, zonedParts } from '@lib/time';
+import { localTimeZone, toInstant, toISODate, zonedParts } from '@lib/time';
 import { t } from '@shell';
 import { ms } from '../data/format';
 import type { ItemRecord, ItemSend, ListRecord } from '../data/model';
-import { changeItems, isSealedList } from '../data/store';
+import { changeItems, isSealedList, useListRecord } from '../data/store';
+import { plannerOn } from '../data/tasks';
+import { Comments } from './Comments';
 import { Meetings } from './Meetings';
 import { mayEditItem } from './Outline';
 import { linePlace } from './outline/place';
 import type { PeopleValue } from './PeopleField';
 import { PeopleField, peopleParts, peopleValue } from './PeopleField';
+import { TaskFields } from './TaskFields';
 
 export interface ItemDialogProps {
   readonly list: ListRecord;
@@ -162,11 +165,59 @@ export function ItemDialog({ list, item, items, me, onClose }: Readonly<ItemDial
   );
 }
 
+/** The due day and time: with the Planner, a day without a time is kept as a day (dueDate). */
+function dueStamp(date: PlainDate | null, time: PlainTime | null, planner: boolean): ItemSend {
+  const dueAt = stamp(date, time);
+  if (!planner) return { dueAt };
+  return { dueAt, dueDate: date && !time ? toISODate(date) : null };
+}
+
+/** When it is due and when to remind (a checkbox line). */
+function WhenFields({ list, item, editable, planner, save }: Readonly<{ list: ListRecord; item: ItemRecord; editable: boolean; planner: boolean; save: (patch: ItemSend) => void }>) {
+  const due = parts(item.dueAt);
+  // With the Planner, a day without a time (dueDate) shows without one.
+  const dueTime = planner && item.dueDate ? null : due.time;
+  const remind = parts(item.remindAt);
+  const clear: ItemSend = planner ? { dueAt: null, remindAt: null, dueDate: null, ...(item.repeat ? { repeat: null } : {}) } : { dueAt: null, remindAt: null };
+  let calendar = '';
+  if (isSealedList(list.id)) {
+    calendar = t('lists.e2ee.calendarNote');
+    if (planner) calendar = t(list.hideCalendarTitles ? 'lists.e2ee.calendarHidden' : 'lists.e2ee.calendarTitles');
+  }
+  return (
+    <fieldset class="lists-when" disabled={!editable}>
+      <legend class="lists-section-title">{t('lists.item.due')}</legend>
+      <div class="lists-schedule-row">
+        <DateField label={t('lists.item.dueDate')} value={due.date} onValue={(date) => save(dueStamp(date, dueTime, planner))} size="sm" />
+        <TimeField label={t('lists.item.dueTime')} value={dueTime} onValue={(time) => due.date && save(dueStamp(due.date, time, planner))} size="sm" />
+        {item.dueAt ? (
+          <Button size="sm" variant="ghost" icon="x" onClick={() => save(clear)}>
+            {t('lists.clear')}
+          </Button>
+        ) : null}
+      </div>
+      <div class="lists-schedule-row">
+        <DateField label={t('lists.item.remindDate')} value={remind.date} onValue={(date) => save({ remindAt: stamp(date, remind.time) })} size="sm" />
+        <TimeField label={t('lists.item.remindTime')} value={remind.time} onValue={(time) => remind.date && save({ remindAt: stamp(remind.date, time) })} size="sm" />
+        {item.remindAt ? (
+          <Button size="sm" variant="ghost" icon="bell-off" onClick={() => save({ remindAt: null })}>
+            {t('lists.item.noReminder')}
+          </Button>
+        ) : null}
+      </div>
+      <p class="text-xs text-fg-muted">{t('lists.item.remindHint')}</p>
+      {calendar ? <p class="text-xs text-fg-muted">{calendar}</p> : null}
+    </fieldset>
+  );
+}
+
 function ItemForm({ list, item, items, me }: Readonly<{ list: ListRecord; item: ItemRecord; items: readonly ItemRecord[]; me: string }>) {
   const editable = mayEditItem(list, item, me);
+  const planner = plannerOn();
+  // The list's title as shown (an end-to-end list's opened), for the words of a comment's alert.
+  const shownList = useListRecord(list.id);
+  const people = useMemo(() => [...new Set([list.organizer, ...list.participants].filter(Boolean))].map((username) => ({ username, name: '' })), [list.organizer, list.participants]);
   const [notes, setNotes] = useState(item.notes);
-  const due = parts(item.dueAt);
-  const remind = parts(item.remindAt);
   const known = useMemo(() => [...new Set(items.flatMap((entry) => entry.labels))].sort((a, b) => a.localeCompare(b)), [items]);
   // Arrays kept across renders: a new one restarts the Picker's search.
   const labels = useMemo(() => [labelsProvider(() => known)], [known]);
@@ -190,31 +241,8 @@ function ItemForm({ list, item, items, me }: Readonly<{ list: ListRecord; item: 
           if (notes !== item.notes) save({ notes });
         }}
       />
-      {item.kind === 'checkbox' ? (
-        <fieldset class="lists-when" disabled={!editable}>
-          <legend class="lists-section-title">{t('lists.item.due')}</legend>
-          <div class="lists-schedule-row">
-            <DateField label={t('lists.item.dueDate')} value={due.date} onValue={(date) => save({ dueAt: stamp(date, due.time) })} size="sm" />
-            <TimeField label={t('lists.item.dueTime')} value={due.time} onValue={(time) => due.date && save({ dueAt: stamp(due.date, time) })} size="sm" />
-            {item.dueAt ? (
-              <Button size="sm" variant="ghost" icon="x" onClick={() => save({ dueAt: null, remindAt: null })}>
-                {t('lists.clear')}
-              </Button>
-            ) : null}
-          </div>
-          <div class="lists-schedule-row">
-            <DateField label={t('lists.item.remindDate')} value={remind.date} onValue={(date) => save({ remindAt: stamp(date, remind.time) })} size="sm" />
-            <TimeField label={t('lists.item.remindTime')} value={remind.time} onValue={(time) => remind.date && save({ remindAt: stamp(remind.date, time) })} size="sm" />
-            {item.remindAt ? (
-              <Button size="sm" variant="ghost" icon="bell-off" onClick={() => save({ remindAt: null })}>
-                {t('lists.item.noReminder')}
-              </Button>
-            ) : null}
-          </div>
-          <p class="text-xs text-fg-muted">{t('lists.item.remindHint')}</p>
-          {isSealedList(list.id) ? <p class="text-xs text-fg-muted">{t('lists.e2ee.calendarNote')}</p> : null}
-        </fieldset>
-      ) : null}
+      {item.kind === 'checkbox' ? <WhenFields list={list} item={item} editable={editable} planner={planner} save={save} /> : null}
+      {planner && item.kind === 'checkbox' ? <TaskFields list={list} item={item} items={items} me={me} people={people} onSave={save} /> : null}
       <People list={list} item={item} me={me} onSave={save} />
       {list.canEdit ? (
         <Picker
@@ -233,6 +261,7 @@ function ItemForm({ list, item, items, me }: Readonly<{ list: ListRecord; item: 
         />
       ) : null}
       <Meetings scope={{ kind: 'list', id: list.id, itemId: item.id }} canSchedule={editable} title={item.text} />
+      {planner ? <Comments list={list} item={item} me={me} listTitle={shownList?.title ?? list.title} /> : null}
       <p class="text-xs text-fg-muted">
         {item.createdAt ? t('lists.item.created', { when: new Date(item.createdAt).toLocaleString() }) : ''}
         {item.updatedAt ? ` · ${t('lists.item.updated', { when: new Date(item.updatedAt).toLocaleString() })}` : ''}

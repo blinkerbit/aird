@@ -57,13 +57,21 @@ def item_rows(conn: sqlite3.Connection, list_id: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def item_record(row: sqlite3.Row, members: list[str], events: int, groups: tuple[list[dict[str, Any]], list[str]] | None = None) -> dict[str, Any]:
+def item_record(
+    row: sqlite3.Row,
+    members: list[str],
+    events: int,
+    groups: tuple[list[dict[str, Any]], list[str]] | None = None,
+    planner: tuple[dict[str, Any] | None, dict[str, int] | None] | None = None,
+) -> dict[str, Any]:
+    """One line's record. *planner*: (its assignees, blockers and comment count; its sub-task counts) while the
+    ``planner`` flag is on, which adds the Planner's fields (docs/planner-api.md §2); None leaves them out."""
     kind = lists_db.item_kind(row["kind"])
     text = str(row["text"] or "")
     # The old sync engine stores an empty item as a single space.
     if text == " ":
         text = ""
-    return {
+    record = {
         "id": str(row["id"]),
         "listId": str(row["list_id"]),
         "kind": kind,
@@ -84,24 +92,47 @@ def item_record(row: sqlite3.Row, members: list[str], events: int, groups: tuple
         "createdAt": str(row["created_at"] or ""),
         "updatedAt": str(row["updated_at"] or ""),
     }
+    if planner is not None:
+        from aird.next.lists import tasks
+
+        record.update(tasks.fields(row, kind, planner[0], planner[1]))
+    return record
+
+
+def _planner_on() -> bool:
+    from aird.next.lists import tasks
+
+    return tasks.on()
+
+
+def _chunks(values: list[str], size: int = 400) -> list[list[str]]:
+    return [values[start : start + size] for start in range(0, len(values), size)]
 
 
 def _line_groups(conn: sqlite3.Connection, list_id: str) -> dict[str, tuple[list[dict[str, Any]], list[str]]]:
     """Groups and exceptions on each line's people, by line id (only lines that have some)."""
+    return _line_groups_of(conn, [list_id])
+
+
+def _line_groups_of(conn: sqlite3.Connection, list_ids: list[str]) -> dict[str, tuple[list[dict[str, Any]], list[str]]]:
     from aird.next.tags import groups as tag_groups
 
     out: dict[str, tuple[list[dict[str, Any]], list[str]]] = {}
+    rows: list[Any] = []
+    excepted: list[Any] = []
     try:
-        rows = conn.execute(
-            "SELECT g.item_id, g.group_id, g.title, g.created_by FROM collab_people_groups g "
-            "JOIN list_items i ON i.id = g.item_id WHERE g.kind = 'line' AND i.list_id = ? ORDER BY g.added_at, g.group_id",
-            (list_id,),
-        ).fetchall()
-        excepted = conn.execute(
-            "SELECT e.item_id, e.username FROM collab_people_except e "
-            "JOIN list_items i ON i.id = e.item_id WHERE e.kind = 'line' AND i.list_id = ?",
-            (list_id,),
-        ).fetchall()
+        for chunk in _chunks(sorted(set(list_ids))):
+            marks = ",".join("?" for _ in chunk)
+            rows += conn.execute(
+                "SELECT g.item_id, g.group_id, g.title, g.created_by FROM collab_people_groups g "
+                f"JOIN list_items i ON i.id = g.item_id WHERE g.kind = 'line' AND i.list_id IN ({marks}) ORDER BY g.added_at, g.group_id",
+                chunk,
+            ).fetchall()
+            excepted += conn.execute(
+                "SELECT e.item_id, e.username FROM collab_people_except e "
+                f"JOIN list_items i ON i.id = e.item_id WHERE e.kind = 'line' AND i.list_id IN ({marks})",
+                chunk,
+            ).fetchall()
     except sqlite3.OperationalError:
         return out
     for row in rows:
@@ -116,17 +147,37 @@ def _line_groups(conn: sqlite3.Connection, list_id: str) -> dict[str, tuple[list
 
 
 def _members_by_item(conn: sqlite3.Connection, list_id: str) -> dict[str, list[str]]:
+    return _members_of(conn, [list_id])
+
+
+def _members_of(conn: sqlite3.Connection, list_ids: list[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     try:
-        for row in conn.execute(
-            "SELECT item_id, username FROM list_item_members WHERE list_id = ?", (list_id,)
-        ):
-            name = str(row["username"] or "").strip()
-            if name:
-                out.setdefault(str(row["item_id"]), []).append(name)
+        for chunk in _chunks(sorted(set(list_ids))):
+            marks = ",".join("?" for _ in chunk)
+            for row in conn.execute(f"SELECT item_id, username FROM list_item_members WHERE list_id IN ({marks})", chunk):
+                name = str(row[1] or "").strip()
+                if name:
+                    out.setdefault(str(row[0]), []).append(name)
     except sqlite3.OperationalError:
         pass
     return out
+
+
+def _item_event_counts(conn: sqlite3.Connection, list_ids: list[str]) -> dict[str, int]:
+    per_item: dict[str, int] = {}
+    try:
+        for chunk in _chunks(sorted(set(list_ids))):
+            marks = ",".join("?" for _ in chunk)
+            for item_id, count in conn.execute(
+                f"SELECT item_id, COUNT(*) FROM list_events WHERE list_id IN ({marks}) AND item_id IS NOT NULL AND item_id != '' "
+                "GROUP BY item_id",
+                chunk,
+            ):
+                per_item[str(item_id)] = int(count)
+    except sqlite3.OperationalError:
+        pass
+    return per_item
 
 
 def _event_counts(conn: sqlite3.Connection, list_id: str) -> tuple[dict[str, int], int]:
@@ -151,9 +202,60 @@ def items(conn: sqlite3.Connection, list_id: str) -> list[dict[str, Any]]:
     members = _members_by_item(conn, list_id)
     events, _whole = _event_counts(conn, list_id)
     groups = _line_groups(conn, list_id)
+    rows = item_rows(conn, list_id)
+    planner = None
+    if _planner_on():
+        from aird.next.lists import tasks
+
+        # A few queries for the whole list, never one per line.
+        planner = (tasks.parts(conn, [list_id]), tasks.subtasks(rows))
     return [
-        item_record(row, members.get(str(row["id"]), []), events.get(str(row["id"]), 0), groups.get(str(row["id"])))
-        for row in item_rows(conn, list_id)
+        item_record(
+            row,
+            members.get(str(row["id"]), []),
+            events.get(str(row["id"]), 0),
+            groups.get(str(row["id"])),
+            (planner[0].get(str(row["id"])), planner[1].get(str(row["id"]))) if planner is not None else None,
+        )
+        for row in rows
+    ]
+
+
+def task_records(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+    """Records of *rows*, lines from any number of lists (My tasks), loaded together: a few queries per 400 lists."""
+    if not rows:
+        return []
+    list_ids = sorted({str(row["list_id"]) for row in rows})
+    members = _members_of(conn, list_ids)
+    events = _item_event_counts(conn, list_ids)
+    groups = _line_groups_of(conn, list_ids)
+    planner = None
+    if _planner_on():
+        from aird.next.lists import tasks
+
+        nested: dict[str, dict[str, int]] = {}
+        for chunk in _chunks(list_ids):
+            marks = ",".join("?" for _ in chunk)
+            outline = conn.execute(
+                f"SELECT id, list_id, kind, done, depth FROM list_items WHERE list_id IN ({marks}) "
+                "ORDER BY list_id, COALESCE(order_key, printf('%020d', sort_order)), created_at, id",
+                chunk,
+            ).fetchall()
+            by_list: dict[str, list[Any]] = {}
+            for line in outline:
+                by_list.setdefault(str(line["list_id"]), []).append(line)
+            for lines in by_list.values():
+                nested.update(tasks.subtasks(lines))
+        planner = (tasks.parts(conn, list_ids), nested)
+    return [
+        item_record(
+            row,
+            members.get(str(row["id"]), []),
+            events.get(str(row["id"]), 0),
+            groups.get(str(row["id"])),
+            (planner[0].get(str(row["id"])), planner[1].get(str(row["id"]))) if planner is not None else None,
+        )
+        for row in rows
     ]
 
 
@@ -258,6 +360,15 @@ def _list_record(
     if sealed is not None:
         # Only with the e2ee flag: whether its space is end-to-end (title, notes and lines are sealed).
         record["e2e"] = list_id in sealed
+    if _planner_on():
+        # The Planner's list fields (docs/planner-api.md §3, §5, §7).
+        record["role"] = lists_db.list_role(conn, row, username) or "viewer"
+        if organizer == username:
+            record["roles"] = lists_db.participant_roles(conn, row)
+        view = str(row["view"] or "") if "view" in keys else ""
+        record["view"] = view if view in ("outline", "board", "timeline", "workload") else "outline"
+        record["hideCalendarTitles"] = bool(row["hide_calendar_titles"]) if "hide_calendar_titles" in keys else False
+        record["isTemplate"] = bool(row["is_template"]) if "is_template" in keys else False
     return record
 
 
@@ -321,17 +432,52 @@ def _group_list_ids(conn: sqlite3.Connection, username: str) -> set[str]:
     return ids
 
 
+def _candidate_list_ids(conn: sqlite3.Connection, username: str) -> set[str]:
+    """Lists that might open for *username*: every way the access rule can say yes, as one query each.
+
+    A superset (each is checked with :func:`lists_db._user_may_view` after):
+    their own, public ones, ones they're on (as a person, on a line, in a
+    shared list group), ones a chat or a group gives them, and ones a tag is
+    linked to.
+    """
+    from aird.plugins.collab import chat_access
+
+    ids: set[str] = set()
+    queries = (
+        ("SELECT id FROM collab_lists WHERE organizer = ?", (username,)),
+        ("SELECT id FROM collab_lists WHERE lower(trim(visibility)) != 'private'", ()),
+        ("SELECT list_id FROM list_participants WHERE lower(username) = lower(?)", (username,)),
+        ("SELECT DISTINCT list_id FROM list_item_members WHERE username = ? COLLATE NOCASE", (username,)),
+        (
+            """SELECT i.list_id FROM list_group_items i
+               JOIN list_groups g ON g.id = i.group_id AND g.owner_username = i.owner_username
+               JOIN list_group_participants p ON p.group_id = g.id
+               WHERE lower(p.username) = lower(?)""",
+            (username,),
+        ),
+        ("SELECT DISTINCT resource_key FROM user_tag_links WHERE kind = 'list'", ()),
+    )
+    for sql, args in queries:
+        try:
+            ids.update(str(row[0]) for row in conn.execute(sql, args).fetchall() if row[0])
+        except sqlite3.OperationalError:
+            continue
+    try:
+        ids |= chat_access.live_item_ids(conn, "list", username)
+    except Exception:  # noqa: BLE001 - chats are one way among several
+        pass
+    ids |= _group_list_ids(conn, username)
+    return ids
+
+
 def visible_list_rows(conn: sqlite3.Connection, username: str) -> list[sqlite3.Row]:
-    """Lists *username* may open, as the old page offered them (newest first, at most 200 looked at), and those a group gives them."""
-    rows = conn.execute("SELECT * FROM collab_lists ORDER BY updated_at DESC LIMIT 200").fetchall()
-    seen = {str(row["id"]) for row in rows}
-    extra = sorted(_group_list_ids(conn, username) - seen)
-    for start in range(0, len(extra), 500):
-        chunk = extra[start : start + 500]
+    """Every list *username* may open, newest first (a per-person query: no cap on the lists looked at)."""
+    ids = sorted(_candidate_list_ids(conn, username))
+    rows: list[sqlite3.Row] = []
+    for chunk in _chunks(ids, 500):
         marks = ",".join("?" for _ in chunk)
         rows.extend(conn.execute(f"SELECT * FROM collab_lists WHERE id IN ({marks})", chunk).fetchall())
-    if extra:
-        rows.sort(key=lambda row: str(row["updated_at"] or ""), reverse=True)
+    rows.sort(key=lambda row: str(row["updated_at"] or ""), reverse=True)
     return [row for row in rows if lists_db._user_may_view(conn, row, username)]
 
 

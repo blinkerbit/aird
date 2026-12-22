@@ -19,6 +19,16 @@ destroy
     The organizer deletes the poll with its votes, people, chat pins and tag
     links.
 
+With the ``planner`` flag (docs/planner-api.md §9; :mod:`aird.next.polls.planner`)
+create and the organizer's update also take ``kind`` (``single``, ``multi``,
+``ranked``, ``time``), ``quorum`` (a number, or null) and ``showVoters``; those
+three change only until the first vote (``invalidProperties`` with
+``description: "voted"`` after). A time poll's options are
+``{id?, label?, startsAt, endsAt}`` (the label may be empty). A vote on a
+ranked poll is ``{ranking: [optionId…]}`` (``myVotes`` there is taken as a
+ranking in its order; ``[]`` takes the vote back). When the voters reach the
+quorum the poll closes and is decided.
+
 Refusals are JMAP SetErrors: ``notFound`` (missing, or not shown to the
 reader), ``forbidden`` (not the organizer; ``description: "closed"`` for a
 vote on a closed poll) and ``invalidProperties`` with ``properties``.
@@ -58,6 +68,9 @@ POLL_FIELDS = EDIT_FIELDS | {"myVotes"}
 #: With the e2ee flag: the claimed id of a new end-to-end poll; mentions and references the device read from the question.
 E2EE_CREATE = frozenset({"id"})
 E2EE_FIELDS = frozenset({"mentions", "refs", "push"})
+#: With the planner flag: the organizer's (until the first vote), and a ranked vote.
+PLANNER_EDIT = frozenset({"kind", "quorum", "showVoters"})
+PLANNER_VOTE = frozenset({"ranking"})
 
 
 class StoreError(Exception):
@@ -255,13 +268,19 @@ def _question(value: Any, sealed: bool = False) -> str | None:
 class _Option:
     id: str
     label: str
+    #: A time poll's slot (ISO 8601 UTC); None on other kinds.
+    starts_at: str | None = None
+    ends_at: str | None = None
 
 
-def _options(value: Any, sealed: bool = False) -> list[_Option] | None:
+def _options(value: Any, sealed: bool = False, *, time: bool = False) -> list[_Option] | None:
     """The options asked for, each with an id (a new one when none was given); None when they don't make a poll.
 
     *sealed*: an end-to-end poll's options, each ``{id, label: sealed}`` (the id is in the sealed field's name).
+    *time*: a time poll's slots, each ``{id?, label?, startsAt, endsAt}`` (a label may be empty).
     """
+    if time:
+        return _slot_options(value, sealed)
     if sealed:
         return _sealed_options(value)
     if not isinstance(value, list) or not MIN_OPTIONS <= len(value) <= MAX_OPTIONS:
@@ -299,6 +318,40 @@ def _sealed_options(value: Any) -> list[_Option] | None:
             return None
         ids.add(option_id)
         out.append(_Option(option_id, str(label)))
+    return out
+
+
+def _slot_options(value: Any, sealed: bool) -> list[_Option] | None:
+    """A time poll's slots: plain times, labels optional (sealed or empty on an end-to-end poll)."""
+    if not isinstance(value, list) or not MIN_OPTIONS <= len(value) <= MAX_OPTIONS:
+        return None
+    out: list[_Option] = []
+    ids: set[str] = set()
+    slots: set[tuple[str, str]] = set()
+    labels: set[str] = set()
+    for raw in value:
+        if not isinstance(raw, Mapping):
+            return None
+        starts, ends = records.iso(raw.get("startsAt")), records.iso(raw.get("endsAt"))
+        if not (isinstance(raw.get("startsAt"), str) and isinstance(raw.get("endsAt"), str)) or starts is None or ends is None or ends <= starts:
+            return None
+        option_id = str(raw.get("id") or "") or (_new_id() if not sealed else "")
+        if not ID_RE.match(option_id) or option_id in ids or (starts, ends) in slots:
+            return None
+        raw_label = raw.get("label")
+        if sealed:
+            if raw_label not in (None, "") and not e2ee.sealed_ok(raw_label):
+                return None
+            label = str(raw_label or "")
+        else:
+            label = " ".join(str(raw_label or "").split()) if raw_label is None or isinstance(raw_label, str) else None
+            if label is None or len(label) > LABEL_MAX or (label and label.casefold() in labels):
+                return None
+            if label:
+                labels.add(label.casefold())
+        ids.add(option_id)
+        slots.add((starts, ends))
+        out.append(_Option(option_id, label, starts, ends))
     return out
 
 
@@ -374,27 +427,66 @@ class _Edit:
     refs: list[Any] | None = None
     #: The device's sealed push for the people it mentions (format §8).
     push: Any = None
+    #: Planner (None: not sent): the kind, (sent, quorum), named voters, a ranked vote.
+    kind: str | None = None
+    quorum: tuple[bool, int | None] = (False, None)
+    show_voters: bool | None = None
+    ranking: list[str] | None = None
 
 
-def _plain_code(props: Mapping[str, Any]) -> list[str]:
-    """Fields of an end-to-end poll that came plain (they are refused as ``plain_rejected``)."""
+def _plain_code(props: Mapping[str, Any], *, time: bool = False) -> list[str]:
+    """Fields of an end-to-end poll that came plain (they are refused as ``plain_rejected``).
+
+    *time*: a time poll, whose slots may have no label at all (their times are plain).
+    """
     plain: list[str] = []
     if "question" in props and not e2ee.sealed_ok(props.get("question")):
         plain.append("question")
     options = props.get("options")
     if "options" in props and isinstance(options, list):
-        if any(not (isinstance(raw, Mapping) and e2ee.sealed_ok(raw.get("label"))) for raw in options):
+
+        def sealed_label(raw: Any) -> bool:
+            if not isinstance(raw, Mapping):
+                return False
+            return e2ee.sealed_ok(raw.get("label")) or (time and raw.get("label") in (None, ""))
+
+        if any(not sealed_label(raw) for raw in options):
             plain.append("options")
     return plain
 
 
-def _checked(ctx: Ctx, props: Mapping[str, Any], *, creating: bool, sealed: bool = False) -> _Edit:
-    """The edit asked for. *sealed*: the poll is (or is made) end-to-end: sealed question and labels only."""
+def _planner_kind(props: Mapping[str, Any], current: str | None) -> str | None:
+    """The kind *props* makes the poll (a new poll: *current* None), for reading its options."""
+    from aird.next.polls import planner
+
+    if not planner.on():
+        return None
+    kind = props.get("kind")
+    if isinstance(kind, str) and kind in planner.KINDS:
+        return kind
+    if isinstance(props.get("multi"), bool):
+        if props["multi"]:
+            return "multi"
+        return "single" if current in (None, "single", "multi") else current
+    return current or "single"
+
+
+def _checked(ctx: Ctx, props: Mapping[str, Any], *, creating: bool, sealed: bool = False, kind: str | None = None) -> _Edit:
+    """The edit asked for. *sealed*: the poll is (or is made) end-to-end: sealed question and labels only.
+
+    *kind*: the poll's kind now (an update with the planner flag on).
+    """
+    from aird.next.polls import planner
+
+    planned = planner.on()
     allowed = (EDIT_FIELDS if creating else POLL_FIELDS) | (E2EE_FIELDS | (E2EE_CREATE if creating else frozenset()) if e2ee.on() else frozenset())
+    if planned:
+        allowed |= PLANNER_EDIT | (frozenset() if creating else PLANNER_VOTE)
     bad = sorted(str(name) for name in props if name not in allowed)
     edit = _Edit()
+    final_kind = _planner_kind(props, None if creating else kind)
     if sealed:
-        plain = _plain_code(props)
+        plain = _plain_code(props, time=final_kind == "time")
         if plain:
             raise _Refused("invalidProperties", "plain_rejected", plain)
         if props.get("visibility") == "public":
@@ -404,9 +496,32 @@ def _checked(ctx: Ctx, props: Mapping[str, Any], *, creating: bool, sealed: bool
         if edit.question is None:
             bad.append("question")
     if "options" in props or creating:
-        edit.options = _options(props.get("options"), sealed)
+        edit.options = _options(props.get("options"), sealed, time=final_kind == "time")
         if edit.options is None:
             bad.append("options")
+    if planned:
+        if "kind" in props:
+            if isinstance(props["kind"], str) and props["kind"] in planner.KINDS:
+                edit.kind = props["kind"]
+            else:
+                bad.append("kind")
+        if "quorum" in props:
+            value = props["quorum"]
+            if value is None or (isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= planner.QUORUM_MAX):
+                edit.quorum = (True, value)
+            else:
+                bad.append("quorum")
+        if "showVoters" in props:
+            if isinstance(props["showVoters"], bool):
+                edit.show_voters = props["showVoters"]
+            else:
+                bad.append("showVoters")
+        if "ranking" in props:
+            value = props["ranking"]
+            if isinstance(value, list) and value and all(isinstance(v, str) for v in value) and len(set(value)) == len(value) and len(value) <= MAX_OPTIONS:
+                edit.ranking = list(value)
+            else:
+                bad.append("ranking")
     if creating and "id" in props:
         edit.claimed = str(props["id"] or "")
         if not ID_RE.match(edit.claimed):
@@ -482,11 +597,22 @@ def _taken_option_ids(conn: sqlite3.Connection, poll_id: str, options: list[_Opt
 
 def _write_options(conn: sqlite3.Connection, poll_id: str, options: list[_Option]) -> None:
     """Make the poll's options exactly *options*: kept ids keep their votes, dropped ones lose them."""
+    from aird.next.polls import planner
+
     keep = [option.id for option in options]
     marks = ",".join("?" * len(keep))
     conn.execute(f"DELETE FROM poll_votes WHERE poll_id = ? AND option_id NOT IN ({marks})", (poll_id, *keep))
     conn.execute(f"DELETE FROM poll_options WHERE poll_id = ? AND id NOT IN ({marks})", (poll_id, *keep))
     for index, option in enumerate(options):
+        if planner.on():
+            # A time poll's slots (other kinds: none).
+            conn.execute(
+                "INSERT INTO poll_options (id, poll_id, label, sort_order, starts_at, ends_at) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET label = excluded.label, sort_order = excluded.sort_order, "
+                "starts_at = excluded.starts_at, ends_at = excluded.ends_at",
+                (option.id, poll_id, option.label, index, option.starts_at, option.ends_at),
+            )
+            continue
         conn.execute(
             "INSERT INTO poll_options (id, poll_id, label, sort_order) VALUES (?,?,?,?) "
             "ON CONFLICT(id) DO UPDATE SET label = excluded.label, sort_order = excluded.sort_order",
@@ -614,11 +740,20 @@ def _create(ctx: Ctx, props: Mapping[str, Any]) -> str:
         raise _Refused("invalidProperties", "already closed", ["closesAt"])
     private = edit.visibility == "private"
     now = _now()
+    from aird.next.polls import planner
+
+    kind = _planner_kind(props, None) if planner.on() else None
+    multi = (kind in planner.MANY) if kind is not None else bool(edit.multi)
     with conn:
         conn.execute(
             "INSERT INTO polls (id, organizer, question, visibility, allow_multi, closes_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
-            (poll_id, ctx.username, edit.question, "private" if private else "public", 1 if edit.multi else 0, edit.closes[1], now, now),
+            (poll_id, ctx.username, edit.question, "private" if private else "public", 1 if multi else 0, edit.closes[1], now, now),
         )
+        if kind is not None:
+            conn.execute(
+                "UPDATE polls SET kind = ?, quorum = ?, show_voters = ? WHERE id = ?",
+                (kind, edit.quorum[1], 1 if edit.show_voters else 0, poll_id),
+            )
         _write_options(conn, poll_id, edit.options)
         _write_people(conn, poll_id, ctx.username, private, edit.people or [])
         from aird.plugins.collab.slugs import assign_slug
@@ -634,6 +769,8 @@ def _create(ctx: Ctx, props: Mapping[str, Any]) -> str:
         conn.commit()
     if private:
         _tell(conn, poll_id, ctx.username, "Shared with you", {name for name in edit.people or [] if name != ctx.username})
+    if kind is not None and edit.closes[1] is not None:
+        planner.schedule_closing(conn, poll_id)
     if sealed:
         _sealed_saved(ctx, poll_id, edit)
         return poll_id
@@ -642,14 +779,48 @@ def _create(ctx: Ctx, props: Mapping[str, Any]) -> str:
     return poll_id
 
 
-def _edit(ctx: Ctx, row: sqlite3.Row, edit: _Edit) -> None:
+def _planner_edit(ctx: Ctx, row: sqlite3.Row, edit: _Edit, props: Mapping[str, Any]) -> tuple[str, bool] | None:
+    """The poll's kind after the edit and whether the Planner's columns change; None with the flag off.
+
+    Kind, quorum and named voters change only before the first vote (single and
+    multiple choice switch as before); a poll becoming a time poll needs its slots.
+    """
+    from aird.next.polls import planner
+
+    if not planner.on():
+        return None
+    poll_id = str(row["id"])
+    current = planner.kind_of(row)
+    kind = _planner_kind(props, current) or current
+    voted = ctx.conn.execute("SELECT 1 FROM poll_votes WHERE poll_id = ? LIMIT 1", (poll_id,)).fetchone() is not None
+    late: list[str] = []
+    if kind != current and voted and not {kind, current} <= {"single", "multi"}:
+        late.append("kind" if "kind" in props else "multi")
+    if edit.quorum[0] and edit.quorum[1] != planner.quorum_of(row) and voted:
+        late.append("quorum")
+    if edit.show_voters is not None and edit.show_voters != planner.show_voters(row) and voted:
+        late.append("showVoters")
+    if late:
+        raise _Refused("invalidProperties", "voted", sorted(late))
+    if kind == "time" and current != "time" and edit.options is None:
+        raise _Refused("invalidProperties", "slots", ["options"])
+    changed = kind != current or edit.quorum[0] or edit.show_voters is not None or str(planner._col(row, "kind") or "") != kind
+    return kind, bool(changed)
+
+
+def _edit(ctx: Ctx, row: sqlite3.Row, edit: _Edit, props: Mapping[str, Any] | None = None) -> None:
     conn = ctx.conn
     poll_id = str(row["id"])
     if edit.options is not None and _taken_option_ids(conn, poll_id, edit.options):
         raise _Refused("invalidProperties", "option ids in use", ["options"])
+    planned = _planner_edit(ctx, row, edit, props or {})
     _write_groups(ctx, poll_id, edit, strict=True)
     private = records.is_private(row) if edit.visibility is None else edit.visibility == "private"
     multi = bool(row["allow_multi"]) if edit.multi is None else edit.multi
+    if planned is not None:
+        from aird.next.polls import planner
+
+        multi = planned[0] in planner.MANY
     before_people = records.participants(conn, poll_id) if private else set()
     with conn:
         conn.execute(
@@ -663,6 +834,18 @@ def _edit(ctx: Ctx, row: sqlite3.Row, edit: _Edit) -> None:
                 poll_id,
             ),
         )
+        if planned is not None and planned[1]:
+            from aird.next.polls import planner
+
+            conn.execute(
+                "UPDATE polls SET kind = ?, quorum = ?, show_voters = ? WHERE id = ?",
+                (
+                    planned[0],
+                    edit.quorum[1] if edit.quorum[0] else planner.quorum_of(row),
+                    1 if (planner.show_voters(row) if edit.show_voters is None else edit.show_voters) else 0,
+                    poll_id,
+                ),
+            )
         if edit.options is not None:
             _write_options(conn, poll_id, edit.options)
         if bool(row["allow_multi"]) and not multi:
@@ -695,23 +878,64 @@ def _edit(ctx: Ctx, row: sqlite3.Row, edit: _Edit) -> None:
         ctx.refs_changed.add(poll_id)
     if edit.closes[0] and edit.closes[1] != records.iso(row["closes_at"]):
         ctx.refs_changed.add(poll_id)
+        if planned is not None:
+            _deadline_moved(ctx, poll_id)
 
 
-def _vote(ctx: Ctx, row: sqlite3.Row, picks: list[str]) -> None:
+def _deadline_moved(ctx: Ctx, poll_id: str) -> None:
+    """The organizer moved the deadline: a reopened poll has no decision, a past one is decided now; timers follow."""
+    from aird.next.polls import planner
+
+    row = records.poll_row(ctx.conn, poll_id)
+    if row is None:
+        return
+    if records.is_open(row):
+        planner.undecide(ctx.conn, poll_id)
+        planner.schedule_closing(ctx.conn, poll_id)
+        return
+    planner.schedule_closing(ctx.conn, poll_id)
+    planner.decide(ctx.conn, poll_id, actor=ctx.username)
+
+
+def _vote(ctx: Ctx, row: sqlite3.Row, picks: list[str], ranking: list[str] | None = None) -> None:
+    """Store the reader's vote: option ids (single, multiple, time) or, on a ranked poll, their order."""
+    from aird.next.polls import planner
+
     conn = ctx.conn
     poll_id = str(row["id"])
+    kind = planner.kind_of(row) if planner.on() else ("multi" if row["allow_multi"] else "single")
+    field_name = "ranking" if ranking is not None else "myVotes"
+    if ranking is not None and kind != "ranked":
+        raise _Refused("invalidProperties", "", ["ranking"])
+    if ranking is not None:
+        picks = ranking
     if not records.is_open(row):
         raise _Refused("forbidden", "closed")
     valid = {str(r[0]) for r in conn.execute("SELECT id FROM poll_options WHERE poll_id = ?", (poll_id,)).fetchall()}
-    if any(pick not in valid for pick in picks) or (len(picks) > 1 and not row["allow_multi"]):
-        raise _Refused("invalidProperties", "", ["myVotes"])
-    before = {str(r[0]) for r in conn.execute("SELECT option_id FROM poll_votes WHERE poll_id = ? AND username = ?", (poll_id, ctx.username)).fetchall()}
-    if before == set(picks):
+    many = kind == "ranked" or kind in planner.MANY or bool(row["allow_multi"])
+    if any(pick not in valid for pick in picks) or (len(picks) > 1 and not many):
+        raise _Refused("invalidProperties", "", [field_name])
+    ranked = kind == "ranked"
+    if ranked:
+        before_rows = planner.ballots(
+            [(o, v, r) for o, v, r in planner.vote_rows(conn, poll_id) if v == ctx.username], planner.option_ids(conn, poll_id)
+        ).get(ctx.username, [])
+        unchanged = before_rows == picks
+    else:
+        before = {str(r[0]) for r in conn.execute("SELECT option_id FROM poll_votes WHERE poll_id = ? AND username = ?", (poll_id, ctx.username)).fetchall()}
+        unchanged = before == set(picks)
+    if unchanged:
         return
     now = _now()
     with conn:
         conn.execute("DELETE FROM poll_votes WHERE poll_id = ? AND username = ?", (poll_id, ctx.username))
-        for pick in picks:
+        for index, pick in enumerate(picks):
+            if ranked:
+                conn.execute(
+                    "INSERT OR IGNORE INTO poll_votes (poll_id, option_id, username, created_at, rank) VALUES (?,?,?,?,?)",
+                    (poll_id, pick, ctx.username, now, index + 1),
+                )
+                continue
             conn.execute(
                 "INSERT OR IGNORE INTO poll_votes (poll_id, option_id, username, created_at) VALUES (?,?,?,?)",
                 (poll_id, pick, ctx.username, now),
@@ -720,6 +944,9 @@ def _vote(ctx: Ctx, row: sqlite3.Row, picks: list[str]) -> None:
     organizer = str(row["organizer"] or "")
     if picks and organizer != ctx.username:
         _tell(conn, poll_id, ctx.username, "Voted", {organizer})
+    if picks and planner.after_vote(conn, poll_id, actor=ctx.username):
+        # The quorum is reached: closed now and decided; chips show it closed.
+        ctx.refs_changed.add(poll_id)
 
 
 def _update(ctx: Ctx, poll_id: str, props: Mapping[str, Any]) -> None:
@@ -727,17 +954,21 @@ def _update(ctx: Ctx, poll_id: str, props: Mapping[str, Any]) -> None:
     if not records.may_view(ctx.conn, row, ctx.username):
         raise _Refused("notFound")
     assert row is not None
-    edit = _checked(ctx, props, creating=False, sealed=e2ee.is_e2e(ctx.conn, poll_id))
-    if set(props) & (EDIT_FIELDS | E2EE_FIELDS):
+    from aird.next.polls import planner
+
+    edit = _checked(ctx, props, creating=False, sealed=e2ee.is_e2e(ctx.conn, poll_id), kind=planner.kind_of(row))
+    if set(props) & (EDIT_FIELDS | E2EE_FIELDS | PLANNER_EDIT):
         if str(row["organizer"] or "") != ctx.username:
             raise _Refused("forbidden", "Only the organizer changes a poll.")
         from aird.next.polls import live
 
         ctx.also_tell |= live.audience(ctx.conn, poll_id)
-        _edit(ctx, row, edit)
+        _edit(ctx, row, edit, props)
         row = records.poll_row(ctx.conn, poll_id)
         assert row is not None
-    if edit.votes is not None:
+    if edit.ranking is not None:
+        _vote(ctx, row, [], edit.ranking)
+    elif edit.votes is not None:
         _vote(ctx, row, edit.votes)
     ctx.touched.add(poll_id)
 
@@ -756,6 +987,11 @@ def _destroy(ctx: Ctx, poll_id: str) -> None:
     # Old pages and chat cards hear about it while the poll can still be found.
     live.fan_out(ctx.conn, poll_id)
     polls_db.delete_poll(ctx.conn, poll_id, ctx.username)
+    from aird.next.polls import planner
+
+    if planner.on():
+        # Its closing reminders go with it.
+        planner.forget(ctx.conn, poll_id, ctx.username)
     ctx.deleted.add(poll_id)
     ctx.refs_changed.add(poll_id)
 

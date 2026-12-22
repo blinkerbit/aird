@@ -1,10 +1,15 @@
 // One message: who and when, a reply's quote, the body (decrypted here),
 // attachments, GIFs and cards, reactions, my receipt, and its actions (hover
 // toolbar, right-click or long-press menu, keyboard menu button).
+// With the Planner (flag 'planner'): a list card shows a progress ring, a
+// list line's card ticks the task in place, a poll card votes in a dialog
+// (Polls' hidden polls.vote), and the menu has "Add as task" (planner.add-task).
 import { useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
 import type { IconName } from '@contracts/ui';
-import { useRef } from 'preact/hooks';
+import type { EntityRef } from '@contracts/wire.generated';
+import { useRef, useState } from 'preact/hooks';
+import { actionContext, ensureAction } from '@actions';
 import { Avatar } from '@kit/avatar';
 import { Button, IconButton } from '@kit/button';
 import { confirmDialog } from '@kit/dialog';
@@ -13,7 +18,8 @@ import { Icon } from '@kit/icons';
 import { Menu, MenuButton, type MenuEntry } from '@kit/menu';
 import { pointAnchor, Popover } from '@kit/popover';
 import { toast } from '@kit/toast';
-import { beginDrag, endDrag, navigate, t } from '@shell';
+import { changeTask } from '@shell/parts/planner';
+import { beginDrag, endDrag, navigate, t, useMe } from '@shell';
 import { attachmentName, chatApi, fileUrl } from '../data/api';
 import { collabHref, mentionTokens, resolveToken } from '../data/collab';
 import { textOf } from '../data/decrypt';
@@ -32,7 +38,7 @@ import { openForward, openImageViewer } from './dialogs/host';
 import { LoopGif } from './LoopGif';
 import { selectMode } from './MessageList';
 import { EmojiPicker, FileBrowserDialog } from './pickers';
-import { messageActionEntries, selectMessages } from './message-actions';
+import { messageActionEntries, messageRef, selectMessages } from './message-actions';
 import { quoteRuns, richText } from './rich-text';
 import { fullTime, messageTime } from './time';
 
@@ -152,44 +158,107 @@ function GifView({ m }: Readonly<{ m: Message }>) {
   return <LoopGif src={gif.url} alt={gif.title || 'GIF'} {...(gif.width ? { width: gif.width } : {})} {...(gif.height ? { height: gif.height } : {})} />;
 }
 
+/** How far a list is done, as a ring (the Planner's list cards). */
+function ProgressRing({ done, total }: Readonly<{ done: number; total: number }>) {
+  const share = total > 0 ? Math.min(1, done / total) : 0;
+  const around = 2 * Math.PI * 8;
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" class="shrink-0 -rotate-90" aria-hidden="true" data-share={Math.round(share * 100)}>
+      <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-20" />
+      <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" class="text-primary" stroke-dasharray={`${share * around} ${around}`} />
+    </svg>
+  );
+}
+
+/** Runs another section's hidden action on `selection`; false when it isn't here. */
+async function runHidden(id: string, selection: readonly EntityRef[]): Promise<boolean> {
+  const action = await ensureAction(id);
+  if (!action) return false;
+  await action.run({ ...actionContext.peek(), selection });
+  return true;
+}
+
+/** A list line's card (the Planner): tick the task in place; a refusal puts it back. */
+function LineCard({ m, card }: Readonly<{ m: Message; card: NonNullable<NonNullable<Message['metadata']>['card']> }>) {
+  const [done, setDone] = useState<boolean | null>(null);
+  const shown = done ?? card.snapshot?.['done'] === true;
+  const title = cardTitle(m, card);
+  const tick = async () => {
+    const next = !shown;
+    setDone(next);
+    try {
+      const item = await changeTask(card.id, { done: next });
+      setDone(item.done);
+      toast({ message: item.done ? t('chat.msg.taskDone') : t('chat.msg.taskOpen'), tone: 'success' });
+    } catch (error) {
+      setDone(!next);
+      toast({ message: t('chat.msg.taskFailed'), tone: 'error' });
+      throw error;
+    }
+  };
+  return (
+    <div class="chat-card" data-done={shown ? '' : undefined}>
+      <Button size="xs" variant={shown ? 'primary' : 'secondary'} icon={shown ? 'circle-check' : 'check'} role="checkbox" aria-checked={shown} aria-label={shown ? t('chat.msg.taskMarkOpen', { title }) : t('chat.msg.taskMarkDone', { title })} onClick={tick}>
+        {shown ? t('chat.msg.taskIsDone') : t('chat.msg.taskTick')}
+      </Button>
+      <span class="chat-card-text">
+        <span class={`chat-card-title ${shown ? 'line-through opacity-70' : ''}`}>{title}</span>
+      </span>
+      <Button size="xs" variant="ghost" onClick={() => navigate(`/lists?note=${encodeURIComponent(card.id)}`)}>
+        {t('chat.msg.openTask')}
+      </Button>
+    </div>
+  );
+}
+
+/** A card's line under its title, its icon and where it opens. */
+function cardLook(kind: string, id: string, snap: Readonly<Record<string, unknown>>): { readonly meta: string; readonly icon: IconName; readonly href: string } {
+  if (kind === 'poll') return { meta: t('chat.msg.pollVotes', { count: Number(snap['total_votes'] ?? 0) }), icon: 'vote', href: collabHref('poll', id) };
+  if (kind === 'list') return { meta: t('chat.msg.listDone', { done: Number(snap['done'] ?? 0), total: Number(snap['total'] ?? 0) }), icon: 'list-checks', href: collabHref('list', id) };
+  return { meta: snap['live'] ? t('chat.msg.meetLive') : t('chat.msg.meetEnded'), icon: 'video', href: collabHref('meet', id, typeof snap['slug'] === 'string' ? snap['slug'] : '') };
+}
+
 function CardView({ m }: Readonly<{ m: Message }>) {
+  const planner = useMe()?.flags['planner'] === true;
   const card = m.metadata?.card;
   if (!card || m.msg_type !== 'card') return null;
   const kind = card.kind.toLowerCase();
+  if (kind === 'line') return planner ? <LineCard m={m} card={card} /> : null;
   // The counts now, from the chat's refs (reloaded on every collab_update), over the ones from when it was posted.
   const live = kind === 'list' || kind === 'poll' ? findRef(m.conversation_id, kind, card.id)?.counts : undefined;
   const snap: Readonly<Record<string, unknown>> = { ...(card.snapshot ?? {}), ...(live ?? {}) };
-  let meta: string;
-  let icon: IconName;
-  let href: string;
-  if (kind === 'poll') {
-    meta = t('chat.msg.pollVotes', { count: Number(snap['total_votes'] ?? 0) });
-    icon = 'vote';
-    href = collabHref('poll', card.id);
-  } else if (kind === 'list') {
-    meta = t('chat.msg.listDone', { done: Number(snap['done'] ?? 0), total: Number(snap['total'] ?? 0) });
-    icon = 'list-checks';
-    href = collabHref('list', card.id);
-  } else {
-    meta = snap['live'] ? t('chat.msg.meetLive') : t('chat.msg.meetEnded');
-    icon = 'video';
-    href = collabHref('meet', card.id, typeof snap['slug'] === 'string' ? snap['slug'] : '');
-  }
+  const { meta, icon, href } = cardLook(kind, card.id, snap);
   // Who can open it, from the conversation's refs (loaded by the shelf); none when it isn't linked there.
   const access = kind === 'list' || kind === 'poll' ? accessOf(findRef(m.conversation_id, kind, card.id)) : null;
+  const title = cardTitle(m, card);
+  const vote = async () => {
+    // Polls opens the ballot in a dialog; without it, the poll's page.
+    if (!(await runHidden('polls.vote', [{ kind: 'polls.poll', id: card.id, title }]))) navigate(href);
+  };
   return (
     <div class="chat-card">
-      <Icon name={icon} size={20} />
+      {planner && kind === 'list' ? <ProgressRing done={Number(snap['done'] ?? 0)} total={Number(snap['total'] ?? 0)} /> : <Icon name={icon} size={20} />}
       <span class="chat-card-text">
-        <span class="chat-card-title">{cardTitle(m, card)}</span>
+        <span class="chat-card-title">{title}</span>
         {access ? <AccessLine access={access} /> : null}
         <span class="chat-card-meta">{meta}</span>
       </span>
+      {planner && kind === 'poll' ? (
+        <Button size="xs" variant="secondary" icon="vote" aria-label={t('chat.msg.voteOn', { title })} onClick={vote}>
+          {t('chat.msg.vote')}
+        </Button>
+      ) : null}
       <Button size="xs" variant="ghost" onClick={() => navigate(href)}>
         {kind === 'list' ? t('chat.msg.viewList') : t('chat.msg.openPage')}
       </Button>
     </div>
   );
+}
+
+/** "Add as task": the message's words go to the Planner's add-task. */
+async function addAsTask(c: Conversation, m: Message, text: string): Promise<void> {
+  const ref = { ...messageRef(c, m), title: text.trim().slice(0, 2000) };
+  if (!(await runHidden('planner.add-task', [ref]))) toast({ message: t('chat.msg.addTaskMissing'), tone: 'error' });
 }
 
 /** A reaction as shown: sealed ones (end-to-end chats) once opened here, a lock until then. */
@@ -250,7 +319,7 @@ function quoteFor(data: Thread, c: Conversation, replyTo: string): { name: strin
   return { name: senderName(c, target), text: text || t('chat.msg.message') };
 }
 
-function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () => void, onSave: (index: number) => void): MenuEntry[] {
+function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () => void, onSave: (index: number) => void, planner = false): MenuEntry[] {
   const mine = m.sender_username === me.value;
   const shown = textOf(m);
   const text = bodyText(shown.body);
@@ -306,6 +375,7 @@ function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () 
   );
   // Other sections' actions ("Add to list"), when they apply.
   entries.push(...messageActionEntries(c, m));
+  if (planner && text) entries.push({ id: 'add-task', label: t('chat.msg.addTask'), icon: 'list-checks', run: () => addAsTask(c, m, text) });
   sealed.forEach((file, index) => {
     entries.push({ id: `dl${index}`, label: t('chat.msg.downloadNamed', { name: file.name }), icon: 'download', run: () => downloadSealed(c, m, file) });
     if (!mine) entries.push({ id: `save${index}`, label: t('chat.msg.saveNamed', { name: file.name }), icon: 'upload', run: () => onSave(index) });
@@ -572,6 +642,7 @@ export function MessageBubble({ m, c, data, first, last, receipt, highlighted, o
   const picking = useSignal(false);
   const saving = useSignal<readonly number[] | null>(null);
   const pickerAnchor = useRef<HTMLDivElement>(null);
+  const planner = useMe()?.flags['planner'] === true;
   const mode = selectMode.value;
   const selecting = mode?.convId === c.id;
   const swipe = useMessageSwipe(() => replyTo(c, m), !selecting && m.msg_type !== 'missed' && m.msg_type !== 'call');
@@ -597,7 +668,7 @@ export function MessageBubble({ m, c, data, first, last, receipt, highlighted, o
     if (isV2Message(m)) void import('../e2ee/save').then(async (e2ee) => { if (!(await e2ee.saveEncrypted(c, m, indexes)) && (await confirmPlainCopy())) saving.value = indexes; });
     else saving.value = indexes;
   };
-  const entries = (): MenuEntry[] => messageMenu(c, m, data, () => (picking.value = true), (index) => onSave([index]));
+  const entries = (): MenuEntry[] => messageMenu(c, m, data, () => (picking.value = true), (index) => onSave([index]), planner);
   return (
     <div
       class={rowClass(m, first, last, highlighted, ticked)}

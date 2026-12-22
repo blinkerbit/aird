@@ -38,12 +38,14 @@ def routes() -> list[Any]:
 
 
 def ensure_schema(conn: Any) -> None:
-    from aird.next.lists import e2ee, live, refs, states, store
+    from aird.next.lists import e2ee, live, refs, states, store, tasks
 
     # The space kind ``list`` (end-to-end lists, behind the ``e2ee`` flag); its tables are made on first use.
     e2ee.register()
     states.ensure_schema(conn)
     store.ensure_schema(conn)
+    # Who made each line (the Planner's "took a task" and My tasks' created scope).
+    tasks.ensure_schema(conn)
     live.ensure_schema(conn)
     refs.ensure_schema(conn)
 

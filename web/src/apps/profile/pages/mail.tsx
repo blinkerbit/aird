@@ -1,5 +1,7 @@
 // Mail and calendar: your address, mailboxes shared with you, the calendar
 // feed for other calendar apps, and calendars your events are copied to.
+// With the Planner on (flag 'planner') the feed carries task titles too, and
+// "Reset link" makes a new private link (the old one stops working).
 import type { ComponentType } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { Button } from '@kit/button';
@@ -9,6 +11,7 @@ import { Icon } from '@kit/icons';
 import { ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { formatSize } from '@lib/files';
+import { resetFeed } from '@shell/parts/planner';
 import { navigate, t, useMe } from '@shell';
 import { markSaved, SettingsGroup } from '@shell/parts/settings';
 import { addCalendarCopy, loadMail, removeCalendarCopy, type AccountMail } from '../api';
@@ -53,19 +56,46 @@ export function MailPage() {
           </ul>
         </SettingsGroup>
       ) : null}
-      <SettingsGroup title={t('profile.mail.feed')} hint={t('profile.mail.feedHint')}>
+      <SettingsGroup title={t('profile.mail.feed')} hint={who?.flags['planner'] === true ? t('profile.mail.feedHintTasks') : t('profile.mail.feedHint')}>
         <CopyRow label={t('profile.mail.feedWebcal')} value={data.webcalUrl} />
         <CopyRow label={t('profile.mail.feedHttps')} value={data.feedUrl} hint={t('profile.mail.feedPrivate')} />
-        <div class="settings-row">
+        <div class="settings-row flex-wrap gap-2">
           <a class="btn btn-sm btn-soft btn-primary kit-btn" href={data.webcalUrl}>
             <Icon name="calendar" size={16} />
             {t('profile.mail.feedOpen')}
           </a>
+          {who?.flags['planner'] === true && data.feedUrl ? <ResetFeedButton onReset={(feedUrl, webcalUrl) => setData({ ...data, feedUrl, webcalUrl })} /> : null}
         </div>
       </SettingsGroup>
       <CopiesGroup data={data} onChange={setData} />
       {who?.flags['e2ee'] === true ? <MailE2EEGroup /> : null}
     </>
+  );
+}
+
+/** "Reset link": a new private feed link, after a confirm (apps subscribed to the old one stop updating). */
+function ResetFeedButton({ onReset }: Readonly<{ onReset: (feedUrl: string, webcalUrl: string) => void }>) {
+  const reset = async () => {
+    const ok = await confirmDialog({
+      title: t('profile.mail.feedResetTitle'),
+      body: t('profile.mail.feedResetBody'),
+      confirmLabel: t('profile.mail.feedReset'),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const answer: { url: string; webcalUrl?: string } = await resetFeed();
+      onReset(answer.url, answer.webcalUrl ?? answer.url.replace(/^https?:\/\//, 'webcal://'));
+      toast({ message: t('profile.mail.feedResetDone'), tone: 'success' });
+    } catch (failure) {
+      toast({ message: t('profile.mail.feedResetFailed', { reason: problem(failure) }), tone: 'error' });
+      throw failure;
+    }
+  };
+  return (
+    <Button size="sm" variant="ghost" icon="refresh" onClick={reset}>
+      {t('profile.mail.feedReset')}
+    </Button>
   );
 }
 

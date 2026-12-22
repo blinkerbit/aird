@@ -218,7 +218,10 @@ def upsert_event(
     description: str = "",
     location: str = "",
     rrule: str = "",
+    all_day: bool = False,
+    free: bool = False,
 ) -> dict:
+    """Store one calendar copy. *all_day*: a whole-day entry (the dates of *starts_at* and *ends_at*); *free*: it never counts as busy."""
     ensure_mail_schema(conn)
     existing = conn.execute(
         "SELECT id FROM calendar_events WHERE username = ? AND source = ? AND source_id = ?",
@@ -227,32 +230,51 @@ def upsert_event(
     event_id = (_cell(existing, "id", 0) if existing else None) or secrets.token_urlsafe(12)
     now = _now()
     conn.execute(
-        "INSERT INTO calendar_events (id, username, source, source_id, title, starts_at, ends_at, description, location, rrule, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO calendar_events (id, username, source, source_id, title, starts_at, ends_at, description, location, rrule, updated_at, all_day, free) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(username, source, source_id) DO UPDATE SET "
         "title = excluded.title, starts_at = excluded.starts_at, ends_at = excluded.ends_at, "
         "description = excluded.description, location = excluded.location, rrule = excluded.rrule, "
-        "updated_at = excluded.updated_at",
-        (event_id, username, source, source_id, title, starts_at, ends_at, description, location, rrule or "", now),
+        "updated_at = excluded.updated_at, all_day = excluded.all_day, free = excluded.free",
+        (
+            event_id,
+            username,
+            source,
+            source_id,
+            title,
+            starts_at,
+            ends_at,
+            description,
+            location,
+            rrule or "",
+            now,
+            1 if all_day else 0,
+            1 if free else 0,
+        ),
     )
     conn.commit()
     return get_event(conn, username, source, source_id) or {}
 
 
+#: The columns :func:`_event` reads, in its order.
+_EVENT_COLUMNS = "id, username, source, source_id, title, starts_at, ends_at, description, location, rrule, all_day, free"
+
+
 def get_event(conn: sqlite3.Connection, username: str, source: str, source_id: str) -> dict | None:
-    row = conn.execute(
-        "SELECT id, username, source, source_id, title, starts_at, ends_at, description, location, rrule "
-        "FROM calendar_events WHERE username = ? AND source = ? AND source_id = ?",
-        (username, source, source_id),
-    ).fetchone()
+    sql = f"SELECT {_EVENT_COLUMNS} FROM calendar_events WHERE username = ? AND source = ? AND source_id = ?"
+    try:
+        row = conn.execute(sql, (username, source, source_id)).fetchone()
+    except sqlite3.OperationalError:
+        # A database from before the all_day/free columns (read paths don't make the schema on every call).
+        ensure_mail_schema(conn)
+        row = conn.execute(sql, (username, source, source_id)).fetchone()
     return _event(row) if row else None
 
 
 def delete_source(conn: sqlite3.Connection, source: str, source_id: str) -> list[dict]:
     ensure_mail_schema(conn)
     rows = conn.execute(
-        "SELECT id, username, source, source_id, title, starts_at, ends_at, description, location, rrule "
-        "FROM calendar_events WHERE source = ? AND source_id = ?",
+        f"SELECT {_EVENT_COLUMNS} FROM calendar_events WHERE source = ? AND source_id = ?",
         (source, source_id),
     ).fetchall()
     events = [_event(row) for row in rows]
@@ -264,11 +286,43 @@ def delete_source(conn: sqlite3.Connection, source: str, source_id: str) -> list
     return events
 
 
+def events_of_source(conn: sqlite3.Connection, source: str, source_id: str) -> list[dict]:
+    """Every person's copy of one thing (a list line: ``source='list'``, its id)."""
+    ensure_mail_schema(conn)
+    rows = conn.execute(
+        f"SELECT {_EVENT_COLUMNS} FROM calendar_events WHERE source = ? AND source_id = ? ORDER BY username",
+        (source, source_id),
+    ).fetchall()
+    return [_event(row) for row in rows]
+
+
+def source_ids(conn: sqlite3.Connection, source: str) -> list[str]:
+    """The ids of everything with copies from *source*."""
+    ensure_mail_schema(conn)
+    rows = conn.execute(
+        "SELECT DISTINCT source_id FROM calendar_events WHERE source = ? ORDER BY source_id", (source,)
+    ).fetchall()
+    return [str(_cell(row, "source_id", 0) or "") for row in rows if _cell(row, "source_id", 0)]
+
+
+def delete_event(conn: sqlite3.Connection, username: str, source: str, source_id: str) -> dict | None:
+    """Remove one person's copy; returns it (for the remote delete), or None when there was none."""
+    ensure_mail_schema(conn)
+    event = get_event(conn, username, source, source_id)
+    if event is None:
+        return None
+    conn.execute(
+        "DELETE FROM calendar_events WHERE username = ? AND source = ? AND source_id = ?",
+        (username, source, source_id),
+    )
+    conn.commit()
+    return event
+
+
 def events_for_user(conn: sqlite3.Connection, username: str) -> list[dict]:
     ensure_mail_schema(conn)
     rows = conn.execute(
-        "SELECT id, username, source, source_id, title, starts_at, ends_at, description, location, rrule "
-        "FROM calendar_events WHERE username = ? ORDER BY starts_at",
+        f"SELECT {_EVENT_COLUMNS} FROM calendar_events WHERE username = ? ORDER BY starts_at",
         (username,),
     ).fetchall()
     return [_event(row) for row in rows]
@@ -286,6 +340,8 @@ def _event(row) -> dict:
         "description": _cell(row, "description", 7) or "",
         "location": _cell(row, "location", 8) or "",
         "rrule": _cell(row, "rrule", 9) or "",
+        "all_day": bool(_cell(row, "all_day", 10)),
+        "free": bool(_cell(row, "free", 11)),
     }
 
 
@@ -299,6 +355,19 @@ def ensure_feed_token(conn: sqlite3.Connection, username: str) -> str:
     token = secrets.token_urlsafe(24)
     conn.execute(
         "INSERT INTO calendar_feeds (username, token) VALUES (?, ?)",
+        (username, token),
+    )
+    conn.commit()
+    return token
+
+
+def rotate_feed_token(conn: sqlite3.Connection, username: str) -> str:
+    """A new feed token for *username*; the old ``/calendar/feed/<token>.ics`` stops working at once."""
+    ensure_mail_schema(conn)
+    token = secrets.token_urlsafe(24)
+    conn.execute(
+        "INSERT INTO calendar_feeds (username, token) VALUES (?, ?) "
+        "ON CONFLICT(username) DO UPDATE SET token = excluded.token",
         (username, token),
     )
     conn.commit()

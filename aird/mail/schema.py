@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS calendar_events (
     location TEXT NOT NULL DEFAULT '',
     rrule TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL,
+    all_day INTEGER NOT NULL DEFAULT 0,
+    free INTEGER NOT NULL DEFAULT 0,
     UNIQUE(username, source, source_id)
 );
 CREATE TABLE IF NOT EXISTS calendar_feeds (
@@ -85,4 +87,13 @@ def ensure_mail_schema(conn: sqlite3.Connection) -> None:
     cols = {row[1] for row in conn.execute("PRAGMA table_info(calendar_events)")}
     if "rrule" not in cols:
         conn.execute("ALTER TABLE calendar_events ADD COLUMN rrule TEXT NOT NULL DEFAULT ''")
+    # Planner task entries (docs/planner-api.md §5): a whole day (DTSTART;VALUE=DATE), and free (TRANSP:TRANSPARENT).
+    for name in ("all_day", "free"):
+        if name in cols:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE calendar_events ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError as exc:  # another worker added it first
+            if "duplicate column" not in str(exc).lower():
+                raise
     conn.commit()

@@ -149,6 +149,12 @@ function RouterBridge() {
       shown.current = id;
     }
   }, [url, path, route]);
+  // Old URLs that move only while a section's flag is on (movedTo) move once /api/me has said so, in the same tile.
+  const who = me.value;
+  useEffect(() => {
+    const moved = who ? movedTo(url + globalThis.location.hash) : null;
+    if (moved && moved !== url) navigate(moved, { replace: true });
+  }, [who]);
   return null;
 }
 

@@ -15,4 +15,6 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'calendar.hidden', default: [], scope: 'account' },
   { key: 'calendar.colors', default: {}, scope: 'account' },
   { key: 'calendar.birthdays', default: false, scope: 'account' },
+  // With the Planner on: tasks with a due day show as to-dos.
+  { key: 'calendar.todos', default: true, scope: 'account' },
 ];

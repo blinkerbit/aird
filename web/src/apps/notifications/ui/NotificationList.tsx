@@ -16,7 +16,7 @@ import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { closePanel, navigate, openLink, t } from '@shell';
 import { fetchMuted, fetchPage, FILTERS, markRead, setMuted, type NotificationFilter, type NotificationItem } from '../data/api';
-import { actorNames, fullTime, groupByDay, isSecurityKind, kindIcon, muteTarget, whenText, type DaySection } from '../data/format';
+import { actorNames, fullTime, groupByDay, isSecurityKind, kindIcon, kindLabel, muteTarget, whenText, type DaySection } from '../data/format';
 import { appendOlder, firstPage, LOADING, mergeFresh, withoutRead, withRead, type Listing } from '../data/listing';
 import { openSealed, shownText } from '../data/sealed';
 import { changes, refreshUnread, setUnread, unread } from '../data/store';
@@ -62,7 +62,7 @@ function Visual({ item }: Readonly<{ item: NotificationItem }>) {
           </span>
         ) : null}
       </span>
-      <span class="notif-kind">
+      <span class="notif-kind" title={kindLabel(item.kind) || undefined}>
         <Icon name={icon} size={12} />
       </span>
       <span class="sr-only">{actorNames(item)}</span>

@@ -273,6 +273,10 @@ def _delete_block(conn, list_id: str, block_id: str) -> None:
             (depth - 1, row["id"], list_id),
         )
     conn.execute("DELETE FROM list_items WHERE id = ? AND list_id = ?", (block_id, list_id))
+    from aird.next.lists import tasks
+
+    # Its assignees, dependencies and comments (docs/planner-api.md §2, §4).
+    tasks.drop_rows(conn, item_ids=[block_id])
     refs = []
     try:
         refs = conn.execute(
@@ -403,6 +407,15 @@ def _apply_type(conn, list_id, block_id, payload, now) -> None:
             "WHERE id = ? AND list_id = ?",
             (typ, now, block_id, list_id),
         )
+        try:
+            # Not a task any more: the Planner's dates and status go with its due time.
+            conn.execute(
+                "UPDATE list_items SET status = NULL, due_date = NULL, start_at = NULL, repeat_rule = NULL, calendar_title = NULL "
+                "WHERE id = ? AND list_id = ?",
+                (block_id, list_id),
+            )
+        except sqlite3.OperationalError:
+            pass
 
 
 def _apply_tags(conn, list_id, block_id, payload, now) -> None:

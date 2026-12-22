@@ -94,4 +94,73 @@ def ensure_collab_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE list_events ADD COLUMN rrule TEXT NOT NULL DEFAULT ''")
     if event_cols and "group_id" not in event_cols:
         conn.execute("ALTER TABLE list_events ADD COLUMN group_id TEXT NOT NULL DEFAULT ''")
+    ensure_planner_columns(conn)
     conn.commit()
+
+
+#: Planner fields on lines, lists and polls (docs/planner-api.md §2, §3, §5, §7, §9). Additive; NULL means the old default.
+PLANNER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS list_item_assignees (
+    item_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    done_at TEXT,
+    assigned_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (item_id, username)
+);
+CREATE INDEX IF NOT EXISTS idx_list_item_assignees_user ON list_item_assignees(username);
+CREATE TABLE IF NOT EXISTS list_item_deps (
+    item_id TEXT NOT NULL,
+    blocked_by TEXT NOT NULL,
+    PRIMARY KEY (item_id, blocked_by)
+);
+CREATE INDEX IF NOT EXISTS idx_list_item_deps_blocker ON list_item_deps(blocked_by);
+CREATE TABLE IF NOT EXISTS list_item_comments (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL,
+    list_id TEXT NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    edited_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_list_item_comments_item ON list_item_comments(item_id, created_at);
+"""
+
+
+def ensure_planner_columns(conn: sqlite3.Connection) -> None:
+    """Columns and tables the Planner adds (all additive, safe to run again)."""
+    conn.executescript(PLANNER_SCHEMA)
+    adds = {
+        "list_items": (
+            ("status", "TEXT"),
+            ("priority", "TEXT"),
+            ("start_at", "TEXT"),
+            ("due_date", "TEXT"),
+            ("repeat_rule", "TEXT"),
+            ("all_must_finish", "INTEGER NOT NULL DEFAULT 0"),
+            ("calendar_title", "TEXT"),
+        ),
+        "collab_lists": (
+            ("view", "TEXT"),
+            ("hide_calendar_titles", "INTEGER NOT NULL DEFAULT 0"),
+            ("is_template", "INTEGER NOT NULL DEFAULT 0"),
+        ),
+        "list_participants": (("role", "TEXT"),),
+        "polls": (
+            ("kind", "TEXT"),
+            ("quorum", "INTEGER"),
+            ("show_voters", "INTEGER NOT NULL DEFAULT 0"),
+            ("decided_at", "TEXT"),
+            ("result_json", "TEXT"),
+        ),
+        "poll_options": (("starts_at", "TEXT"), ("ends_at", "TEXT")),
+        "poll_votes": (("rank", "INTEGER"),),
+    }
+    for table, columns in adds.items():
+        have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if not have:
+            continue
+        for name, decl in columns:
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")

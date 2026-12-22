@@ -13,7 +13,11 @@ HOME, data folder, mail.env and Stalwart token), after Aird is up:
   with the credential Aird keeps for each mailbox, and one message from an
   unverified outside sender injected over SMTP on 127.0.0.1:28025;
 * repeating events and contacts over JMAP, and lists, chats and files through
-  Aird's own modules.
+  Aird's own modules;
+* three Planner polls among ana, ben and cleo (single choice, ranked with a
+  quorum, and find-a-time with slots), written with Aird's poll tables. They
+  show their kinds once the ``planner`` flag is on
+  (``AIRD_STAGING_FLAGS="planner=1"``).
 
 Everything is fake. Dates are relative to the first run, so a fresh seed looks recent.
 """
@@ -711,6 +715,71 @@ def seed_lists(anchor: datetime) -> None:
     say(f"lists: {made} new (groceries, a trip shared with ben, a reading list, ben's Q3 tasks)")
 
 
+def seed_polls(anchor: datetime) -> None:
+    """Three private polls among ana, ben and cleo: one per new kind the Planner shows (idempotent)."""
+    from aird.plugins.collab import polls_db
+    from aird.plugins.collab.schema import collab_conn
+
+    conn = collab_conn()
+
+    def at(days: int, hour: int) -> datetime:
+        return (anchor + timedelta(days=days)).replace(hour=hour, minute=0, second=0, microsecond=0)
+
+    def stamp(moment: datetime) -> str:
+        return moment.astimezone(timezone.utc).isoformat()
+
+    wanted = [
+        # organizer, question, kind, people, options [(label, start hour/day or None)], votes {who: [option index…]}, quorum, closes
+        ("ana", "Team lunch on Friday?", "single", ["ben", "cleo"],
+         [("Dosa", None), ("Pizza", None), ("Thali", None)], {"ben": [1], "cleo": [0]}, None, at(4, 9)),
+        ("ben", "Where should the offsite be?", "ranked", ["ana", "cleo"],
+         [("Lisbon", None), ("Porto", None), ("Madrid", None), ("Seville", None)],
+         {"ana": [1, 0], "cleo": [2, 1, 0]}, 3, at(7, 17)),
+        ("cleo", "Design review: which slot suits?", "time", ["ana", "ben"],
+         [("", (2, 10)), ("", (2, 15)), ("", (3, 11))], {"ana": [0, 2], "ben": [2]}, None, at(1, 17)),
+    ]  # fmt: skip
+    made = 0
+    for organizer, question, kind, people, options, votes, quorum, closes in wanted:
+        if conn.execute("SELECT 1 FROM polls WHERE organizer = ? AND question = ?", (organizer, question)).fetchone():
+            continue
+        poll = polls_db.create_poll(conn, organizer=organizer, question=question, visibility="private",
+                                    allow_multi=kind == "time", options=[], participants=people)
+        poll_id = poll["id"]
+        ids = []
+        for index, (label, slot) in enumerate(options):
+            option_id = f"{poll_id[:10]}-o{index}"
+            starts = ends = None
+            if slot is not None:
+                start = at(slot[0], slot[1])
+                starts, ends = stamp(start), stamp(start + timedelta(hours=1))
+            conn.execute(
+                "INSERT INTO poll_options (id, poll_id, label, sort_order, starts_at, ends_at) VALUES (?,?,?,?,?,?)",
+                (option_id, poll_id, label, index, starts, ends),
+            )
+            ids.append(option_id)
+        conn.execute(
+            "UPDATE polls SET kind = ?, quorum = ?, show_voters = ?, closes_at = ? WHERE id = ?",
+            (kind, quorum, 1 if kind == "time" else 0, stamp(closes), poll_id),
+        )
+        for who, picks in votes.items():
+            for rank, index in enumerate(picks, start=1):
+                conn.execute(
+                    "INSERT OR IGNORE INTO poll_votes (poll_id, option_id, username, created_at, rank) VALUES (?,?,?,?,?)",
+                    (poll_id, ids[index], who, stamp(anchor), rank if kind == "ranked" else None),
+                )
+        conn.commit()
+        try:
+            # The closing reminders, when the planner flag and the timer kind are there.
+            from aird.next.polls import planner
+
+            planner.schedule_closing(conn, poll_id)
+        except Exception:  # noqa: BLE001 - the poll stands without them
+            log.debug("no closing timers for %s", poll_id, exc_info=True)
+        made += 1
+    conn.close()
+    say(f"polls: {made} new (ana's lunch, ben's ranked offsite with a quorum of 3, cleo's find-a-time)")
+
+
 def seed_chats(conn) -> None:
     from aird.db.users import get_user_by_username
     from aird.plugins.chat import db as chat_db
@@ -844,6 +913,7 @@ def main() -> None:
     seed_calendar(conn, domain, anchor)
     seed_contacts(conn, domain)
     seed_lists(anchor)
+    seed_polls(anchor)
     seed_chats(conn)
     seed_files(people, state)
     say("done")

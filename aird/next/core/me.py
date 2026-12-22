@@ -41,6 +41,11 @@ def flag_map(conn: sqlite3.Connection | None = None, username: str = "") -> dict
     flags = {str(name): bool(value) for name, value in get_current_feature_flags().items()}
     if flags.get("e2ee") and not e2ee_preview_allows(conn, username):
         flags["e2ee"] = False
+    if flags.get("planner"):
+        from aird.next.planner import preview_allows
+
+        if not preview_allows(conn, username):
+            flags["planner"] = False
     return flags
 
 

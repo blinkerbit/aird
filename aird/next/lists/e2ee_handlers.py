@@ -5,6 +5,9 @@
     device makes epoch 1 of ``list:<id>`` (just the caller, until the list
     exists), seals the title and creates the list with ``{id, title: sealed}``.
     409 ``not_on`` for someone who hasn't turned encryption on.
+    With ``{kind: "comment"}`` (``planner`` flag): an id for a comment the caller
+    is about to write on an end-to-end list; the body is sealed for field
+    ``comment:<id>`` and sent with that ``id`` (:mod:`aird.next.lists.comments`).
 
 ``GET /api/next/lists/e2ee/events?list=<id>``
     ``{events: [{id, title}]}``: the meetings on one of the caller's own lists
@@ -72,10 +75,20 @@ class ClaimHandler(NextJsonHandler):
         from aird.next import keys
 
         _lists_on()
+        kind = str(self.json_body().get("kind") or "list") if self.request.body else "list"
+        if kind not in ("list", "comment"):
+            raise ApiError(400, "bad_request", "kind")
         conn = _conn()
         try:
             if not keys.is_on(conn, self.username):
                 raise ApiError(409, "not_on", "e2ee")
+            if kind == "comment":
+                from aird.next.lists import comments, tasks
+
+                if not tasks.on():
+                    raise ApiError(404, "disabled", "planner")
+                self.send_json({"id": e2ee.claim(conn, comments.CLAIM_KIND, self.username)})
+                return
             self.send_json({"id": e2ee.claim(conn, e2ee.KIND, self.username)})
         finally:
             conn.close()
@@ -243,8 +256,10 @@ def migrate(conn: sqlite3.Connection, username: str, *, lists: list[Any], items:
         raise
     from aird.plugins.collab import lists_db
 
+    from aird.mail.bridge import on_task
+
     for item_id in calendar:
-        e2ee.sync_calendar(conn, username, item_id)
+        on_task(conn, item_id, actor=username, e2e=True)
     for event_id in event_ids:
         try:
             people = lists_db._event_copy_names(conn, "list-event", event_id)

@@ -17,7 +17,7 @@
 import { getEngine, isEngineError } from '@engine';
 import type { Migration } from '@lib/e2ee';
 import { keysRequest, space } from '@lib/e2ee';
-import { EVENT_TITLE_FIELD, itemField, listSpace, looksSealed, NOTES_FIELD, remember, TITLE_FIELD } from './sealed';
+import { EVENT_TITLE_FIELD, itemField, listSpace, looksSealed, NOTES_FIELD, plannerOn, remember, TITLE_FIELD } from './sealed';
 
 /** Records in one PUT (the server's limit). */
 export const BATCH = 50;
@@ -89,10 +89,10 @@ function sealer(handle: Handle) {
 }
 
 /** The list's lines that still have plain text, notes or labels, sealed for the PUT. */
-async function sealedLines(handle: Handle, listId: string): Promise<Raw[]> {
+async function sealedLines(handle: Handle, listId: string, raws: readonly Raw[]): Promise<Raw[]> {
   const seal = sealer(handle);
   const items: Raw[] = [];
-  for (const raw of await lines(listId)) {
+  for (const raw of raws) {
     const id = str(raw['id']);
     const labels = plainLabels(raw);
     if (!isPlain(raw['text']) && !isPlain(raw['notes']) && !labels) continue;
@@ -108,13 +108,31 @@ async function sealedLines(handle: Handle, listId: string): Promise<Raw[]> {
   return items;
 }
 
+/**
+ * Open tasks with a due date that still read in plain: their first line, as the
+ * calendar title their entries show (the move carries only sealed words, so
+ * without it every entry would say "Aird task", docs/planner-api.md §5).
+ */
+function calendarTitles(record: Raw, raws: readonly Raw[]): Record<string, { calendarTitle: string }> {
+  const out: Record<string, { calendarTitle: string }> = {};
+  if (!plannerOn() || record['hideCalendarTitles'] === true) return out;
+  for (const raw of raws) {
+    const words = (str(raw['text']).trim().split('\n', 1)[0] ?? '').trim();
+    const due = Boolean(raw['dueAt'] || raw['dueDate']);
+    if (raw['kind'] === 'checkbox' && due && raw['done'] !== true && isPlain(raw['text']) && words) out[str(raw['id'])] = { calendarTitle: words.slice(0, 200) };
+  }
+  return out;
+}
+
 export async function moveList(listId: string, signal?: AbortSignal): Promise<boolean> {
   const record = await listRecord(listId);
   if (!record || record['mine'] !== true || record['visibility'] === 'public') return false;
   const handle = space(listSpace(listId));
   if (!(await handle.ensure())) return false;
   const seal = sealer(handle);
-  const items = await sealedLines(handle, listId);
+  const raws = await lines(listId);
+  const titles = calendarTitles(record, raws);
+  const items = await sealedLines(handle, listId, raws);
   let left = false;
   for (let start = 0; start < items.length; start += BATCH) {
     if (signal?.aborted) return false;
@@ -127,6 +145,19 @@ export async function moveList(listId: string, signal?: AbortSignal): Promise<bo
     await put({ events: sealedEvents.slice(start, start + BATCH) }, signal);
   }
   if (left) return false;
+  const moved = await moveTitle(listId, record, seal, signal);
+  // Only after the list's own move: a change to its lines changes the list's updatedAt, which that
+  // move is matched on. Best effort: an entry left saying "Aird task" gets its title when the task next changes.
+  if (Object.keys(titles).length) {
+    void getEngine()
+      .http.post('/api/next/lists/set', { type: 'ListItem', account: listId, update: titles })
+      .catch(() => undefined);
+  }
+  return moved;
+}
+
+/** The list's own title and description, last: true once they are sealed. */
+async function moveTitle(listId: string, record: Raw, seal: ReturnType<typeof sealer>, signal?: AbortSignal): Promise<boolean> {
   if (!isPlain(record['title']) && !isPlain(record['notes'])) return true;
   const reply = await put(
     {

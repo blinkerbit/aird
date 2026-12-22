@@ -13,13 +13,21 @@ import { MenuButton } from '@kit/menu';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { copyReference } from '@lib/refs';
+import type { ListView as ListViewName } from '@lib/planner/types';
 import { navigate, t, useSetting } from '@shell';
 import type { Removed } from '../data/activity';
 import { progressLabel } from '../data/format';
 import type { GroupRecord, ItemRecord, ListRecord } from '../data/model';
 import { chatsOf, HIDE_DONE, newItemId, progress, soloPeople, toMarkdown } from '../data/model';
 import { readListMentions, useLineMentions } from '../data/mentions';
-import { changeItems, createList, flushText, refusal, removeList, updateList, useListRecord, useOutline } from '../data/store';
+import { changeItems, createList, flushText, isSealedList, refusal, removeList, updateList, useListRecord, useOutline } from '../data/store';
+import { plannerOn } from '../data/tasks';
+import { personOf } from '../data/who';
+import { registerListsIcons } from '../icons';
+import { Board } from './views/Board';
+import { Timeline } from './views/Timeline';
+import { useListView, ViewSwitch } from './views/ViewSwitch';
+import { WorkloadView } from './views/Workload';
 import { ListBadge, ListLocked } from '../e2ee/ui';
 import type { ActivityGroup } from '../data/who';
 import { restoreDepth } from '../data/who';
@@ -122,7 +130,22 @@ interface BodyProps {
   readonly me: string;
 }
 
+/** The view this person picked for the list (Planner), but the outline while a line is asked for (?note=), until another is picked. */
+function useShownView(list: ListRecord, note: string | null): readonly [boolean, ListViewName, (next: ListViewName) => void] {
+  const planner = plannerOn();
+  if (planner) registerListsIcons();
+  const [chosenView, setChosenView] = useListView(list);
+  const [toNote, setToNote] = useState(note !== null);
+  useEffect(() => setToNote(note !== null), [note]);
+  const setView = (next: ListViewName) => {
+    setToNote(false);
+    setChosenView(next);
+  };
+  return [planner, planner && !toNote ? chosenView : 'outline', setView];
+}
+
 function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>) {
+  const [planner, view, setView] = useShownView(list, note);
   const [showActivity, setShowActivity] = useState(false);
   const [hidden, setHidden] = useSetting<Readonly<Record<string, boolean>> | undefined>(HIDE_DONE);
   const hideDone = Boolean(hidden?.[list.id]);
@@ -150,10 +173,10 @@ function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>)
   const body = useRef<HTMLElement>(null);
   const place = useRef<Place | null>(null);
   const people = useMemo(() => whoPeople(who), [who.opened, who.latest]);
-  const view = useMemo(() => whoView(who, items, restored, people), [who.opened, who.latest, who.calm, who.live, who.settled, items, restored, people]);
+  const whoRows = useMemo(() => whoView(who, items, restored, people), [who.opened, who.latest, who.calm, who.live, who.settled, items, restored, people]);
   const lineOpen = Boolean(who.opened && who.opened.changes > 0 && !who.calm && !folded);
   // Not while showing only changes: folding then would drop the reader back into the whole list.
-  usePassed(body, lineOpen && !onlyChanges, view.key, () => setFolded(true));
+  usePassed(body, lineOpen && !onlyChanges, whoRows.key, () => setFolded(true));
 
   /** Turn Show only changes off, keeping the reader's place (unless a jump is about to move it anyway). */
   const showAll = (keep = true) => {
@@ -180,7 +203,7 @@ function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>)
     const here = group.itemIds.filter((id) => items.some((item) => item.id === id));
     const first = here[0];
     if (!first) return;
-    if (onlyChanges && here.some((id) => !view.changed.has(id))) showAll(false);
+    if (onlyChanges && here.some((id) => !whoRows.changed.has(id))) showAll(false);
     setJump({ id: first, seq: (jump?.seq ?? 0) + 1 });
     who.wash(here, group.by, false);
   };
@@ -209,16 +232,17 @@ function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>)
   return (
     <div class="lists-view-wrap" data-activity={showActivity ? '' : undefined}>
     <article ref={body} class="lists-view" aria-labelledby={`list-${list.id}`}>
-      <ListHeader list={list} items={items}>
+      <ListHeader list={list} items={items} planner={planner}>
         <IconButton icon="history" label={t('lists.who.activity')} size="sm" variant="ghost" pressed={showActivity} onClick={() => setShowActivity((on) => !on)} />
         <IconButton icon="search" label={t('lists.find.label')} size="sm" variant="ghost" pressed={finding} onClick={toggleFind} />
         <IconButton icon={hideDone ? 'eye' : 'eye-off'} label={hideDone ? t('lists.showDone') : t('lists.hideDone')} size="sm" variant="ghost" pressed={hideDone} onClick={toggleHide} />
         {list.mine ? <IconButton icon="user-plus" label={t('lists.share')} size="sm" variant="ghost" onClick={() => setSettings(true)} /> : null}
-        <MenuButton entries={listMenu(list, items, { settings: () => setSettings(true), chat: () => setShare(true) })} label={t('lists.more')} icon="more" variant="ghost" size="sm" />
+        <MenuButton entries={listMenu(list, items, { settings: () => setSettings(true), chat: () => setShare(true) }, planner)} label={t('lists.more')} icon="more" variant="ghost" size="sm" />
       </ListHeader>
+      {planner ? <ViewSwitch list={list} value={view} onChange={setView} /> : null}
       {who.opened ? (
         <Folding open={lineOpen}>
-          <SinceLine activity={who.opened} people={view.people} onlyChanges={onlyChanges} onOnlyChanges={() => (onlyChanges ? showAll() : setOnlyChanges(true))} onMarkSeen={markSeen} />
+          <SinceLine activity={who.opened} people={whoRows.people} onlyChanges={onlyChanges} onOnlyChanges={() => (onlyChanges ? showAll() : setOnlyChanges(true))} onMarkSeen={markSeen} />
         </Folding>
       ) : null}
       {finding ? <FindBar items={items} find={find} label={label} onFind={setFind} onLabel={setLabel} /> : null}
@@ -229,21 +253,25 @@ function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>)
           {t('lists.stale')}
         </p>
       ) : null}
-      <Outline
-        list={list}
-        items={items}
-        me={me}
-        hideDone={hideDone}
-        find={find}
-        label={label}
-        target={note}
-        onDetails={setDetails}
-        who={view}
-        onlyChanges={onlyChanges}
-        onRestore={onRestore}
-        jump={jump}
-        mentioned={mentioned}
-      />
+      {view === 'outline' ? (
+        <Outline
+          list={list}
+          items={items}
+          me={me}
+          hideDone={hideDone}
+          find={find}
+          label={label}
+          target={note}
+          onDetails={setDetails}
+          who={whoRows}
+          onlyChanges={onlyChanges}
+          onRestore={onRestore}
+          jump={jump}
+          mentioned={mentioned}
+        />
+      ) : (
+        <OtherView view={view} list={list} items={items} me={me} onDetails={setDetails} nameOf={(username) => personOf(people, username).name || username} />
+      )}
       <ItemDialog list={list} item={detailItem} items={items} me={me} onClose={() => setDetails(null)} />
       <ListDialog open={settings} list={list} groups={groups} me={me} onClose={() => setSettings(false)} />
       <ChatShare open={share} listId={list.id} title={list.title} onClose={() => setShare(false)} />
@@ -251,6 +279,13 @@ function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>)
     {showActivity ? <ActivityPanel data={panelData} onClose={() => setShowActivity(false)} /> : null}
     </div>
   );
+}
+
+/** Board, Timeline or Workload (Planner). */
+function OtherView({ view, ...props }: Readonly<{ view: 'board' | 'timeline' | 'workload'; list: ListRecord; items: readonly ItemRecord[]; me: string; onDetails: (id: string) => void; nameOf: (username: string) => string }>) {
+  if (view === 'board') return <Board {...props} />;
+  if (view === 'timeline') return <Timeline {...props} />;
+  return <WorkloadView {...props} />;
 }
 
 /** Who has the list: its owner, everyone, or the chats it's shared in and the people invited one by one ("Family group chat · LSVK"). */
@@ -275,7 +310,7 @@ function whoHasIt(list: ListRecord): string {
 }
 
 /** The list's name (double-click or the pencil renames it), who has it, progress and tags; `children` are the tools. */
-function ListHeader({ list, items, children }: Readonly<{ list: ListRecord; items: readonly ItemRecord[]; children: ComponentChildren }>) {
+function ListHeader({ list, items, planner, children }: Readonly<{ list: ListRecord; items: readonly ItemRecord[]; planner: boolean; children: ComponentChildren }>) {
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState('');
   const rename = () => {
@@ -315,6 +350,7 @@ function ListHeader({ list, items, children }: Readonly<{ list: ListRecord; item
           </h2>
         )}
         <ListBadge list={list} onMakePrivate={() => updateList(list.id, { visibility: 'private' }).done.then(() => undefined)} />
+        {planner && isSealedList(list.id) ? <p class="lists-e2ee-calendar text-xs text-fg-muted">{t(list.hideCalendarTitles ? 'lists.e2ee.calendarHidden' : 'lists.e2ee.calendarTitles')}</p> : null}
         <p class="lists-view-meta">
           <span class="inline-flex items-center gap-1">
             <Icon name={list.visibility === 'private' ? 'lock' : 'globe'} size={12} />
@@ -396,7 +432,18 @@ function copyMention(list: ListRecord): void {
   );
 }
 
-function listMenu(list: ListRecord, items: readonly ItemRecord[], open: { readonly settings: () => void; readonly chat: () => void }): MenuEntry[] {
+/** A copy of the list kept as a template (offered under New from template; not in the rail). */
+export async function saveAsTemplate(list: ListRecord): Promise<void> {
+  flushText(list.id);
+  try {
+    await createList({ title: list.title || t('lists.untitled'), copyOf: list.id, kind: list.kind, notes: list.notes, visibility: 'private', isTemplate: true, ...(list.view ? { view: list.view } : {}) }).done;
+    toast({ message: t('lists.template.saved'), tone: 'success' });
+  } catch (failure) {
+    toast({ message: refusal(failure), tone: 'error' });
+  }
+}
+
+function listMenu(list: ListRecord, items: readonly ItemRecord[], open: { readonly settings: () => void; readonly chat: () => void }, planner = false): MenuEntry[] {
   const link = `${location.origin}/lists?id=${encodeURIComponent(list.id)}`;
   const markdown = () => toMarkdown(list.title, list.notes, items);
   const chat: MenuEntry[] = list.mayShare ? [{ id: 'chat', label: t('lists.chat.title'), icon: 'message', run: open.chat }] : [];
@@ -407,6 +454,7 @@ function listMenu(list: ListRecord, items: readonly ItemRecord[], open: { readon
     { id: 'copy', label: t('lists.copyLink'), icon: 'link', run: () => copy(link) },
     ...mention,
     { id: 'duplicate', label: t('lists.duplicate.label'), icon: 'copy', run: () => void duplicateList(list) },
+    ...(planner ? [{ id: 'template', label: t('lists.template.save'), icon: 'layout-template', run: () => void saveAsTemplate(list) } satisfies MenuEntry] : []),
     { id: 'preview', label: t('lists.preview'), icon: 'external-link', run: () => window.open(`/lists/${encodeURIComponent(list.id)}/preview`, '_blank', 'noopener') },
     { kind: 'separator' },
     { id: 'markdown', label: t('lists.export.download'), icon: 'download', run: () => download(`${list.title || 'list'}.md`, markdown()) },

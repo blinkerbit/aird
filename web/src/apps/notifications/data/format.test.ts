@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { safePath, toItem, type NotificationItem } from './api';
-import { actorNames, dayOf, groupByDay, kindIcon, muteTarget, whenText } from './format';
+import { actorNames, dayOf, groupByDay, kindIcon, kindLabel, muteTarget, whenText } from './format';
 import { appendOlder, firstPage, mergeFresh, withoutRead, withRead } from './listing';
 
 // 19 Dec 2026, 15:00 local time.
@@ -72,6 +72,14 @@ describe('kinds', () => {
     expect(kindIcon('poll.votes')).toBe('vote');
     expect(kindIcon('blink.reply')).toBe('bell');
     expect(kindIcon('toString')).toBe('bell');
+  });
+
+  it('knows the Planner kinds: their icons, names and what muting them names', () => {
+    const kinds = ['list.assigned', 'list.taken', 'list.status', 'list.comment', 'list.overdue', 'planner.digest', 'poll.closing', 'poll.remind', 'poll.decided'];
+    expect(kinds.map(kindIcon)).toEqual(['user-plus', 'user', 'circle-check', 'message', 'circle-alert', 'sun', 'clock', 'bell', 'flag']);
+    expect(kinds.map(kindLabel)).toEqual(['Task assigned', 'Task taken', 'Task status', 'Task comment', 'Task overdue', 'Your day', 'Poll closing soon', 'Vote reminder', 'Poll decided']);
+    expect(kinds.map(muteTarget)).toEqual(['list', 'list', 'list', 'list', 'list', 'other', 'poll', 'poll', 'poll']);
+    expect(kindLabel('list.changes')).toBe('');
   });
 
   it('names what muting turns off', () => {

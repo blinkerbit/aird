@@ -541,7 +541,8 @@ def _line_item(conn: sqlite3.Connection, key: str) -> dict[str, Any] | None:
         "key": key,
         "title": str(row[0] or ""),
         "list": str(row[4] or ""),
-        "url": f"/lists?id={quote(str(row[1]), safe='')}&item={quote(key, safe='')}",
+        # Lists opens a line from ``note`` (as line references and alerts link it).
+        "url": f"/lists?id={quote(str(row[1]), safe='')}&note={quote(key, safe='')}",
         "due": str(row[2] or "") or None,
         "done": bool(row[3]),
         "exists": True,

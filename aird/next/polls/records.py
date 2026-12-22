@@ -6,6 +6,11 @@ its own picks, so a vote shows at once and an undo puts the counts back,
 before the server has answered. Votes stay anonymous: nobody, the organizer
 included, learns who picked what.
 
+With the ``planner`` flag, records also carry ``kind``, ``quorum``,
+``showVoters``, ``myRanking``, ``result`` and ``decided``, and options their
+``startsAt``/``endsAt`` (and ``voters`` with ``showVoters``); see
+:mod:`aird.next.polls.planner`.
+
 Who sees a poll (and may vote while it is open): its organizer; everyone, for
 a public poll; the people on a private poll; and people on one of the
 organizer's tags linked to the poll. Only the organizer changes or deletes it.
@@ -145,23 +150,40 @@ def _options(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, list[sql
     found: dict[str, list[sqlite3.Row]] = defaultdict(list)
     for chunk in _chunks(ids):
         marks = ",".join("?" * len(chunk))
-        for row in conn.execute(
-            f"SELECT id, poll_id, label, sort_order FROM poll_options WHERE poll_id IN ({marks}) ORDER BY sort_order, rowid",
-            tuple(chunk),
-        ).fetchall():
+        try:
+            # A time poll's slots (the Planner's columns) come along.
+            rows = conn.execute(
+                f"SELECT id, poll_id, label, sort_order, starts_at, ends_at FROM poll_options WHERE poll_id IN ({marks}) ORDER BY sort_order, rowid",
+                tuple(chunk),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = conn.execute(
+                f"SELECT id, poll_id, label, sort_order FROM poll_options WHERE poll_id IN ({marks}) ORDER BY sort_order, rowid",
+                tuple(chunk),
+            ).fetchall()
+        for row in rows:
             found[str(row["poll_id"])].append(row)
     return found
 
 
-def _votes(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, list[tuple[str, str]]]:
-    """(option id, username) of every vote, by poll."""
-    found: dict[str, list[tuple[str, str]]] = defaultdict(list)
+def _votes(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, list[tuple[str, str, Any]]]:
+    """(option id, username, rank) of every vote, by poll (rank: ranked polls only, else None)."""
+    found: dict[str, list[tuple[str, str, Any]]] = defaultdict(list)
     for chunk in _chunks(ids):
         marks = ",".join("?" * len(chunk))
-        for row in conn.execute(
-            f"SELECT poll_id, option_id, username FROM poll_votes WHERE poll_id IN ({marks})", tuple(chunk)
-        ).fetchall():
-            found[str(row[0])].append((str(row[1]), str(row[2])))
+        try:
+            rows = conn.execute(
+                f"SELECT poll_id, option_id, username, rank FROM poll_votes WHERE poll_id IN ({marks})", tuple(chunk)
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = [
+                (*row, None)
+                for row in conn.execute(
+                    f"SELECT poll_id, option_id, username FROM poll_votes WHERE poll_id IN ({marks})", tuple(chunk)
+                ).fetchall()
+            ]
+        for row in rows:
+            found[str(row[0])].append((str(row[1]), str(row[2]), row[3]))
     return found
 
 
@@ -206,7 +228,7 @@ def _tags(main: sqlite3.Connection | None, organizer: str, poll_id: str, usernam
 def _record(
     row: sqlite3.Row,
     options: list[sqlite3.Row],
-    votes: list[tuple[str, str]],
+    votes: list[tuple[str, str, Any]],
     people: set[str],
     tags: tuple[list[dict[str, Any]], list[int]],
     username: str,
@@ -216,14 +238,14 @@ def _record(
     others: dict[str, int] = defaultdict(int)
     other_voters: set[str] = set()
     mine: set[str] = set()
-    for option_id, voter in votes:
+    for option_id, voter, _rank in votes:
         if voter == username:
             mine.add(option_id)
         else:
             others[option_id] += 1
             other_voters.add(voter)
     keys = row.keys()
-    return {
+    record = {
         "id": str(row["id"]),
         "slug": str(row["slug"] or "") if "slug" in keys else "",
         "question": str(row["question"] or ""),
@@ -244,6 +266,12 @@ def _record(
         # Add to chat: anyone may pin a public poll; a private one only its organizer.
         "canShare": organizer == username or not private,
     }
+    from aird.next.polls import planner
+
+    if planner.on():
+        # Kinds, ranked votes, time slots, quorum, named voters and the decision (docs/planner-api.md §9).
+        record.update(planner.record_fields(row, record["options"], options, votes, username))
+    return record
 
 
 def records(conn: sqlite3.Connection, main: sqlite3.Connection | None, username: str, rows: Sequence[sqlite3.Row]) -> list[dict[str, Any]]:

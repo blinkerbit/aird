@@ -25,6 +25,7 @@ What is new:
 
 from __future__ import annotations
 
+import logging
 import re
 import sqlite3
 import time
@@ -33,17 +34,22 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from aird.next.lists import e2ee, records, states
+from aird.next.lists import e2ee, records, states, tasks
 from aird.next.lists import refs as line_refs
 from aird.next.lists.records import ME, TYPE_GROUP, TYPE_ITEM, TYPE_LIST
 from aird.plugins.collab import lists_db, list_sync
+
+logger = logging.getLogger(__name__)
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 ORDER_RE = re.compile(r"^[!-~]{1,200}$")
 MAX_SET = 200
 TEXT_MAX = 8000
-#: Fields where the newest edit wins (see the module docstring).
-NEWEST_WINS = ("text", "done", "notes", "dueAt", "remindAt", "kind", "labels")
+#: Fields where the newest edit wins (see the module docstring); the Planner's from status on.
+NEWEST_WINS = (
+    "text", "done", "notes", "dueAt", "remindAt", "kind", "labels",
+    "status", "priority", "startAt", "dueDate", "repeat", "allMustFinish", "blockedBy",
+)
 #: Ops this package writes to the old op log say who made them as ``next:<username>``.
 ACTOR_PREFIX = "next:"
 
@@ -61,15 +67,27 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
 
 ITEM_STRUCTURE = frozenset({"depth", "order", "collapsed", "labels", "kind", "members", "groups", "except"})
-ITEM_CONTENT = frozenset({"text", "done", "notes", "dueAt", "remindAt"})
-ITEM_FIELDS = ITEM_STRUCTURE | ITEM_CONTENT | {"editedAt"}
+#: The Planner's task fields (docs/planner-api.md §2), only while the ``planner`` flag is on. Anyone who may
+#: change the line may change them (its own people too); assigning people who can't open the list needs more.
+ITEM_PLANNER = frozenset({"status", "priority", "startAt", "dueDate", "repeat", "assignees", "allMustFinish", "blockedBy"})
+ITEM_CONTENT = frozenset({"text", "done", "notes", "dueAt", "remindAt"}) | ITEM_PLANNER
+#: The Planner's actions on a task, for the caller's own part: ``take`` / ``drop`` (become or stop being an
+#: assignee) and ``finish`` (true or false). Commenters may do these too (docs/planner-api.md §3).
+ITEM_ACTIONS = frozenset({"take", "drop", "finish"})
+ITEM_FIELDS = ITEM_STRUCTURE | ITEM_CONTENT | ITEM_ACTIONS | {"editedAt"}
 #: Only when creating: ``quiet`` (Undo of a delete, a copy) keeps the line's references but notifies nobody.
 ITEM_CREATE_ONLY = frozenset({"quiet"})
 #: Only with the ``e2ee`` flag, for end-to-end lists: what the device worked out from the sealed text
 #: (``mentions``: usernames named now; ``refs``: reference tokens) and its sealed pushes
 #: (``push``: the change alert; ``remindPush``: the reminder text). See :mod:`aird.next.lists.e2ee`.
-ITEM_E2EE_ONLY = frozenset({"mentions", "refs", "push", "remindPush"})
-LIST_FIELDS = frozenset({"title", "notes", "visibility", "participants", "readOnly", "allowForward", "groupId", "tagIds", "kind", "groups", "except"})
+#: ``calendarTitle`` (with the ``planner`` flag): the line's text in plain, for its calendar entries only;
+#: stored in ``list_items.calendar_title`` and never sent back (docs/planner-api.md §5).
+ITEM_E2EE_ONLY = frozenset({"mentions", "refs", "push", "remindPush", "calendarTitle"})
+#: The Planner's list fields (docs/planner-api.md §3, §5, §7), only while the ``planner`` flag is on:
+#: ``roles`` ({name: editor|commenter|viewer|null}, owner), ``view`` (owner and editors),
+#: ``hideCalendarTitles`` and ``isTemplate`` (owner).
+LIST_PLANNER = frozenset({"roles", "view", "hideCalendarTitles", "isTemplate"})
+LIST_FIELDS = frozenset({"title", "notes", "visibility", "participants", "readOnly", "allowForward", "groupId", "tagIds", "kind", "groups", "except"}) | LIST_PLANNER
 #: Only when creating: ``copyOf`` (a list id you may open) copies its lines, keeping their references, notifying nobody.
 LIST_CREATE_ONLY = frozenset({"copyOf"})
 #: Only with the ``e2ee`` flag, when creating: ``id``, an id claimed for an end-to-end list (POST /api/next/lists/e2ee/claim).
@@ -112,6 +130,8 @@ class Ctx:
     refs_people: set[str] = field(default_factory=set)
     #: Lists whose people may have changed: their key spaces look again (``keys.members_changed``).
     members_touched: set[str] = field(default_factory=set)
+    #: Lines changed by this call, by list (the Planner's ``planner:<username>`` topics).
+    tasks_touched: dict[str, set[str]] = field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- reading
@@ -482,18 +502,41 @@ def _clock(conn: sqlite3.Connection, list_id: str) -> list_sync.HybridClock:
     return clock
 
 
+#: The ApiError-style code a bad Planner field is reported with (``description`` of the SetError).
+PLANNER_CODES = {"status": "bad_status", "priority": "bad_priority", "repeat": "bad_repeat", "startAt": "bad_date", "dueDate": "bad_date"}
+
+
 def _check_item_patch(patch: Mapping[str, Any]) -> list[str]:
     """Properties of *patch* that are not valid."""
     bad: list[str] = []
     sealing = e2ee.on()
+    planning = tasks.on()
     for name, value in patch.items():
         if sealing and name in ITEM_E2EE_ONLY:
             if name in ("mentions", "refs") and not (isinstance(value, list) and len(value) <= 200):
                 bad.append(name)
             elif name in ("push", "remindPush") and value is not None and not isinstance(value, dict):
                 bad.append(name)
+            elif name == "calendarTitle" and not (planning and (value is None or (isinstance(value, str) and len(value) <= 1000))):
+                bad.append(name)
             continue
-        if name not in ITEM_FIELDS:
+        if name not in ITEM_FIELDS or (name in ITEM_PLANNER | ITEM_ACTIONS and not planning):
+            bad.append(name)
+        elif name == "status" and not tasks.valid_status(value):
+            bad.append(name)
+        elif name == "priority" and not tasks.valid_priority(value):
+            bad.append(name)
+        elif name == "startAt" and not _stamp(value)[0]:
+            bad.append(name)
+        elif name == "dueDate" and not tasks.clean_date(value)[0]:
+            bad.append(name)
+        elif name == "repeat" and not tasks.clean_repeat(value)[0]:
+            bad.append(name)
+        elif name in ("allMustFinish", "take", "drop", "finish") and not isinstance(value, bool):
+            bad.append(name)
+        elif name in ("assignees", "blockedBy") and not (
+            isinstance(value, list) and len(value) <= tasks.MAX_ASSIGNEES and all(isinstance(entry, str) for entry in value)
+        ):
             bad.append(name)
         elif name == "text" and not isinstance(value, str):
             bad.append(name)
@@ -518,13 +561,20 @@ def _check_item_patch(patch: Mapping[str, Any]) -> list[str]:
     return bad
 
 
-def _apply_item_details(ctx: Ctx, list_id: str, item_id: str, patch: Mapping[str, Any]) -> None:
-    """Notes, due and reminder times, done and kind: the old item route's rules (reminders, calendar copies)."""
+def _apply_item_details(
+    ctx: Ctx, list_id: str, item_id: str, patch: Mapping[str, Any], *, done: bool | None = None, finishing: bool = False
+) -> bool:
+    """Notes, due and reminder times, done and kind, and the Planner's fields: the old item route's rules
+    (reminders, calendar copies) through :func:`lists_db.patch_item`. *done*: a tick worked out from
+    assignees finishing (*finishing*), used when the patch has none. Returns whether anything was written."""
     args: dict[str, Any] = {}
     if "kind" in patch:
         args["kind"] = _item_kind(patch["kind"])
     if "done" in patch:
         args["done"] = bool(patch["done"])
+    elif done is not None:
+        args["done"] = done
+        args["finishing"] = finishing
     if "notes" in patch:
         args["notes"] = str(patch["notes"] or "")
     if "dueAt" in patch:
@@ -533,8 +583,166 @@ def _apply_item_details(ctx: Ctx, list_id: str, item_id: str, patch: Mapping[str
     if "remindAt" in patch:
         args["remind_at"] = _stamp(patch["remindAt"])[1]
         args["remind_set"] = True
+    if tasks.on():
+        if "status" in patch:
+            args["status"] = str(patch["status"])
+        if "priority" in patch:
+            args["priority"] = str(patch["priority"])
+        if "startAt" in patch:
+            args["start_at"] = _stamp(patch["startAt"])[1]
+            args["start_set"] = True
+        if "dueDate" in patch:
+            args["due_date"] = tasks.clean_date(patch["dueDate"])[1]
+            args["due_date_set"] = True
+        if "repeat" in patch:
+            args["repeat"] = tasks.clean_repeat(patch["repeat"])[1]
+            args["repeat_set"] = True
+        if "allMustFinish" in patch:
+            args["all_must_finish"] = bool(patch["allMustFinish"])
+        if "calendarTitle" in patch:
+            args["calendar_title"] = patch["calendarTitle"] if isinstance(patch["calendarTitle"], str) else None
+            args["calendar_title_set"] = True
     if args:
         lists_db.patch_item(ctx.conn, list_id, item_id, ctx.username, **args)
+        return True
+    return False
+
+
+def _reminders_allowed(ctx: Ctx, row: sqlite3.Row) -> bool:
+    """Reminder times are taken while reminders are on, or for lists whose organizer has the Planner (docs/planner-api.md §8)."""
+    from aird.plugins.collab.reminders import is_reminders_enabled
+
+    return is_reminders_enabled() or tasks.allows(ctx.conn, str(row["organizer"] or ""))
+
+
+@dataclass
+class _TaskPlan:
+    """What the Planner part of one line's change will do, checked before anything is written."""
+
+    deps: list[str] | None = None
+    adds: list[str] = field(default_factory=list)
+    removes: list[str] = field(default_factory=list)
+    #: Of *adds*, people who can't open the list: they become line people of the task.
+    outsiders: list[str] = field(default_factory=list)
+    take: bool | None = None
+    finish: bool | None = None
+
+
+def _plan_task(ctx: Ctx, row: sqlite3.Row, item_id: str | None, props: Mapping[str, Any], *, full: bool, when: int, creating: bool = False) -> tuple[_TaskPlan, dict[str, Any] | None]:
+    """The Planner's checks for one line (docs/planner-api.md §2, §3): its plan, or the SetError that refuses it."""
+    conn = ctx.conn
+    list_id = str(row["id"])
+    plan = _TaskPlan()
+    if not tasks.on():
+        return plan, None
+    current = conn.execute("SELECT * FROM list_items WHERE id = ?", (item_id,)).fetchone() if item_id and not creating else None
+    kind = _item_kind(props.get("kind")) or (lists_db.item_kind(current["kind"]) if current is not None else "checkbox")
+    if props.get("repeat") and kind == "checkbox":
+        due = props["dueAt"] if "dueAt" in props else (current["due_at"] if current is not None else None)
+        if not due and not props.get("dueDate"):
+            return plan, _err("invalidProperties", "repeat_needs_due", ["repeat"])
+    if "blockedBy" in props:
+        deps = tasks.check_deps(conn, list_id, item_id or "", props["blockedBy"])
+        if deps is None:
+            return plan, _err("invalidProperties", "bad_dependency", ["blockedBy"])
+        plan.deps = deps
+    have = {person["user"].casefold(): person["user"] for person in tasks.assignees(conn, item_id)} if item_id and not creating else {}
+    if "assignees" in props:
+        names = _usernames(ctx, props["assignees"])
+        if names is None:
+            return plan, _err("invalidProperties", "assignees", ["assignees"])
+        wanted = {name.casefold(): name for name in names}
+        newer = _newer_fields(conn, list_id, item_id or "", [_person_field(name) for name in set(wanted) | set(have)], when) if item_id else set()
+        plan.adds = [name for key, name in wanted.items() if key not in have and _person_field(key) not in newer]
+        plan.removes = [name for key, name in have.items() if key not in wanted and _person_field(key) not in newer]
+    me = ctx.username.casefold()
+    if props.get("take") is True or (props.get("finish") is True and me not in have):
+        if me not in have and ctx.username not in plan.adds:
+            plan.adds.append(ctx.username)
+        plan.take = True
+    if props.get("drop") is True:
+        plan.adds = [name for name in plan.adds if name.casefold() != me]
+        if me in have and have[me] not in plan.removes:
+            plan.removes.append(have[me])
+    if props.get("finish") is True or (props.get("finish") is False and me in have):
+        # Finishing your part makes you one of its people; un-finishing is only for those who are.
+        plan.finish = bool(props["finish"])
+    for name in plan.adds:
+        if not records.may_view(conn, row, name):
+            plan.outsiders.append(name)
+    if plan.outsiders and not (full and lists_db.user_may_share(conn, list_id, ctx.username)):
+        # Giving someone the line needs someone who may pass the list on (docs/planner-api.md §3).
+        return plan, _err("forbidden", "not_allowed", ["assignees"])
+    return plan, None
+
+
+def _person_field(name: str) -> str:
+    """The edit time of one assignee (``next_list_edits``): take, drop and finish never lose another person's change."""
+    return f"assignee:{name.casefold()}"
+
+
+def _apply_task_people(ctx: Ctx, list_id: str, item_id: str, plan: _TaskPlan, when: int) -> tuple[list[str], bool]:
+    """Assignees added and removed, the caller's own part (finish). Returns (who was added, whether anything changed)."""
+    from aird.plugins.collab import list_activity
+
+    conn = ctx.conn
+    if not (plan.adds or plan.removes or plan.finish is not None or plan.outsiders):
+        return [], False
+    if plan.outsiders:
+        # They can't open the list: they get this line, as "members" does.
+        current = [str(r[0]) for r in conn.execute("SELECT username FROM list_item_members WHERE item_id = ?", (item_id,))]
+        _set_members(ctx, list_id, item_id, current + plan.outsiders)
+    before = list_activity.snapshot(conn, item_id)
+    added = [name for name in plan.adds if tasks.add_assignee(conn, item_id, name, ctx.username)]
+    removed = [name for name in plan.removes if tasks.remove_assignee(conn, item_id, name)]
+    if plan.finish is not None:
+        tasks.set_finished(conn, item_id, ctx.username, plan.finish)
+    touched = {*added, *removed} | ({ctx.username} if plan.finish is not None or plan.take else set())
+    _note_edits(conn, item_id, [_person_field(name) for name in touched], when)
+    list_activity.record_item(conn, list_id, item_id, ctx.username, before)
+    conn.commit()
+    return added, bool(added or removed or plan.finish is not None)
+
+
+def _task_access(ctx: Ctx, row: sqlite3.Row, item_id: str, patch: Mapping[str, Any], *, full: bool) -> dict[str, Any] | None:
+    """Who may make this change (docs/planner-api.md §3); the SetError when they may not."""
+    conn = ctx.conn
+    names = set(patch) - {"editedAt"}
+    if names & ITEM_STRUCTURE and not full:
+        return _err("forbidden", "You can only change the items you were given.")
+    content = names & (ITEM_CONTENT | {"calendarTitle"})
+    actions = names & ITEM_ACTIONS
+    if content and not records.may_edit_item(conn, row, item_id, ctx.username):
+        # A commenter ticks or sets the status of a task that is theirs (or that they take now).
+        mine = ctx.username.casefold() in {name.casefold() for name in tasks.assignee_names(conn, item_id)} or patch.get("take") is True
+        if not (tasks.on() and content <= {"done", "status"} and mine and lists_db.may_act(conn, row, item_id, ctx.username)):
+            return _err("forbidden", "This list is read-only for you.")
+    if actions and not lists_db.may_act(conn, row, item_id, ctx.username):
+        return _err("forbidden", "not_allowed")
+    return None
+
+
+def _status_asked(patch: Mapping[str, Any], derived: bool | None) -> str | None:
+    """The status this change asks for (to tell the task's people), or None."""
+    if patch.get("done") is True:
+        return "done"
+    if "status" in patch:
+        return str(patch["status"])
+    if patch.get("done") is False:
+        return "todo"
+    if derived is not None:
+        return "done" if derived else "todo"
+    return None
+
+
+def _touch_task(ctx: Ctx, list_id: str, item_id: str) -> None:
+    ctx.tasks_touched.setdefault(list_id, set()).add(item_id)
+
+
+def _invalid(bad: list[str]) -> dict[str, Any]:
+    """The SetError for invalid properties: the Planner's codes (``bad_status``…) as the description."""
+    codes = [PLANNER_CODES.get(name, name) for name in bad]
+    return _err("invalidProperties", ", ".join(dict.fromkeys(codes)), bad)
 
 
 def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str, Any], destroy: list[str], result: SetResult) -> None:
@@ -550,6 +758,7 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
     actor = ACTOR_PREFIX + ctx.username
     calendar: set[str] = set()
     changed = False
+    reminders_ok = _reminders_allowed(ctx, row)
 
     def labels_setter(item_id: str, when: int) -> Callable[[list[str]], None]:
         def set_labels(labels: list[str]) -> None:
@@ -572,13 +781,21 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         if "quiet" in props and not isinstance(props["quiet"], bool):
             bad.append("quiet")
         if bad:
-            result.not_created[creation_id] = _err("invalidProperties", ", ".join(bad), bad)
+            result.not_created[creation_id] = _invalid(bad)
             continue
+        if not reminders_ok and "remindAt" in props:
+            # Reminders are off for this list: the time isn't taken (as the old route does).
+            props = {key: value for key, value in props.items() if key != "remindAt"}
         elsewhere = conn.execute("SELECT list_id FROM list_items WHERE id = ?", (item_id,)).fetchone()
         if elsewhere is not None and str(elsewhere["list_id"]) != list_id:
             result.not_created[creation_id] = _err("invalidProperties", "That id is taken.", ["id"])
             continue
         if elsewhere is None:
+            when = _edit_time(ctx, props.get("editedAt"))
+            plan, refused = _plan_task(ctx, row, item_id, props, full=full, when=when, creating=True)
+            if refused:
+                result.not_created[creation_id] = refused
+                continue
             kind = _item_kind(props.get("kind")) or "checkbox"
             payload = {
                 "content": _text(props.get("text")),
@@ -594,13 +811,20 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
             if not applied.get("ok"):
                 result.not_created[creation_id] = _err("invalidProperties", str(applied.get("reason") or ""))
                 continue
+            tasks.note_creator(conn, item_id, ctx.username)
             conn.commit()
             known.add(item_id)
-            details = {key: props[key] for key in ("notes", "dueAt", "remindAt") if props.get(key)}
-            if details:
-                _apply_item_details(ctx, list_id, item_id, details)
             if isinstance(props.get("members"), list) and props["members"]:
                 _set_members(ctx, list_id, item_id, props["members"])
+            added, _people_changed = _apply_task_people(ctx, list_id, item_id, plan, when)
+            planner_keys = (ITEM_PLANNER - {"assignees", "blockedBy"}) | {"calendarTitle"}
+            details = {key: props[key] for key in ("notes", "dueAt", "remindAt") if props.get(key)}
+            details.update({key: props[key] for key in planner_keys if key in props and props[key] not in (None, "")})
+            if details:
+                _apply_item_details(ctx, list_id, item_id, details)
+            if plan.deps:
+                tasks.set_deps(conn, item_id, plan.deps)
+                conn.commit()
             if props.get("groups") or props.get("except"):
                 # A group the writer may not add is left off; the line is made all the same.
                 _set_item_groups(ctx, item_id, props)
@@ -610,8 +834,11 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
                 ctx, row, item_id, quiet=bool(props.get("quiet")), full=full, set_labels=labels_setter(item_id, _edit_time(ctx, props.get("editedAt")))
             ):
                 ctx.members_touched.add(list_id)
+            if added and not props.get("quiet"):
+                tasks.tell_assigned(conn, item_id, ctx.username, added, push=props.get("push"))
             calendar.add(item_id)
             ctx.refs_changed.add(list_id)
+            _touch_task(ctx, list_id, item_id)
         # Already there (a retry after a lost answer): report it as made.
         result.created[creation_id] = {"id": item_id}
         changed = True
@@ -623,14 +850,13 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
             continue
         bad = _check_item_patch(patch)
         if bad:
-            result.not_updated[item_id] = _err("invalidProperties", ", ".join(bad), bad)
+            result.not_updated[item_id] = _invalid(bad)
             continue
-        names = set(patch) - {"editedAt"}
-        if names & ITEM_STRUCTURE and not full:
-            result.not_updated[item_id] = _err("forbidden", "You can only change the items you were given.")
-            continue
-        if names & ITEM_CONTENT and not records.may_edit_item(conn, row, item_id, ctx.username):
-            result.not_updated[item_id] = _err("forbidden", "This list is read-only for you.")
+        if not reminders_ok and "remindAt" in patch:
+            patch = {key: value for key, value in patch.items() if key != "remindAt"}
+        refused = _task_access(ctx, row, item_id, patch, full=full)
+        if refused:
+            result.not_updated[item_id] = refused
             continue
         when = _edit_time(ctx, patch.get("editedAt"))
         contested = [name for name in NEWEST_WINS if name in patch]
@@ -638,12 +864,16 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         if older:
             # Someone changed these after this edit was made: theirs stays.
             patch = {name: value for name, value in patch.items() if name not in older}
+        plan, refused = _plan_task(ctx, row, item_id, patch, full=full, when=when)
+        if refused:
+            result.not_updated[item_id] = refused
+            continue
         if "groups" in patch or "except" in patch:
             refused = _set_item_groups(ctx, item_id, patch)
             if refused:
                 result.not_updated[item_id] = refused
                 continue
-        prior = conn.execute("SELECT text, notes, done, kind FROM list_items WHERE id = ?", (item_id,)).fetchone()
+        prior = conn.execute("SELECT * FROM list_items WHERE id = ?", (item_id,)).fetchone()
         if "text" in patch:
             text = _text(patch["text"])
             _op(clock, list_id, item_id, "UPDATE_CONTENT", {"content": text}, actor, conn)
@@ -662,11 +892,29 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
                 continue
         if "labels" in patch:
             _op(clock, list_id, item_id, "SET_TAGS", {"tags": _labels(patch["labels"]) or []}, actor, conn)
-        _note_edits(conn, item_id, [name for name in contested if name not in older], when)
+        noted = [name for name in contested if name not in older]
+        if {"done", "status"} & set(noted):
+            # Done and status are one thing: a tick is also a status change, and the other way round.
+            noted = list(dict.fromkeys([*noted, "done", "status"]))
+        _note_edits(conn, item_id, noted, when)
         conn.commit()
-        _apply_item_details(ctx, list_id, item_id, patch)
         if "members" in patch:
             _set_members(ctx, list_id, item_id, patch["members"])
+            calendar.add(item_id)
+        details_patch, derived, finishing = _finish_rules(ctx, row, item_id, patch, plan, prior)
+        added, people_changed = _apply_task_people(ctx, list_id, item_id, plan, when)
+        if plan.finish is not None:
+            derived = _finished_tick(conn, item_id, plan, details_patch, prior)
+            finishing = True
+        wrote = _apply_item_details(ctx, list_id, item_id, details_patch, done=derived, finishing=finishing)
+        if plan.deps is not None and tasks.set_deps(conn, item_id, plan.deps):
+            from aird.plugins.collab import list_activity
+
+            list_activity.record_list(conn, list_id, ctx.username, "blocked", item_id=item_id, after=",".join(plan.deps))
+            conn.commit()
+        if people_changed or wrote:
+            # Assignees, finishing, status and dates all shape the task's calendar entries (aird.mail.bridge.on_task).
+            calendar.add(item_id)
         if sealed:
             _sealed_line_saved(ctx, row, item_id, patch)
         elif prior is not None and ("text" in patch or "notes" in patch):
@@ -681,10 +929,13 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
             ):
                 calendar.add(item_id)
                 ctx.members_touched.add(list_id)
-        if prior is not None and ("done" in patch or "kind" in patch):
+        if prior is not None and ("done" in patch or "kind" in patch or derived is not None or "status" in patch):
             after = conn.execute("SELECT done, kind FROM list_items WHERE id = ?", (item_id,)).fetchone()
             if after is not None and (bool(after["done"]) != bool(prior["done"]) or str(after["kind"] or "") != str(prior["kind"] or "")):
                 ctx.refs_changed.add(list_id)
+        if tasks.on() and prior is not None:
+            _tell_task_people(ctx, item_id, {**details_patch, "push": patch.get("push")}, prior, added=added, taken=bool(plan.take), derived=derived)
+        _touch_task(ctx, list_id, item_id)
         result.updated[item_id] = None
         changed = True
 
@@ -706,6 +957,7 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         known.discard(item_id)
         calendar.discard(item_id)
         result.destroyed.append(item_id)
+        _touch_task(ctx, list_id, item_id)
         changed = True
 
     for item_id, refs in gone:
@@ -719,6 +971,50 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         lists_db._sync_list_calendar(conn, ctx.username, item_id)
     if changed:
         ctx.touched.add(list_id)
+
+
+def _finish_rules(
+    ctx: Ctx, row: sqlite3.Row, item_id: str, patch: Mapping[str, Any], plan: _TaskPlan, prior: sqlite3.Row | None
+) -> tuple[dict[str, Any], bool | None, bool]:
+    """"Everyone must finish": a tick from someone who isn't an editor is their own part (``finish``), not the task's."""
+    details = dict(patch)
+    if not tasks.on() or prior is None:
+        return details, None, False
+    must = bool(patch["allMustFinish"]) if "allMustFinish" in patch else bool(prior["all_must_finish"])
+    asks = patch.get("done") if isinstance(patch.get("done"), bool) else (True if patch.get("status") == "done" else None)
+    if must and asks is not None and not records.may_edit_item(ctx.conn, row, item_id, ctx.username):
+        details.pop("done", None)
+        details.pop("status", None)
+        plan.finish = asks
+    return details, None, False
+
+
+def _finished_tick(conn: sqlite3.Connection, item_id: str, plan: _TaskPlan, patch: Mapping[str, Any], prior: sqlite3.Row | None) -> bool | None:
+    """The tick that the caller finishing (or un-finishing) their part makes, when the patch sets none."""
+    if prior is None or "done" in patch or "status" in patch:
+        return None
+    must = bool(patch["allMustFinish"]) if "allMustFinish" in patch else bool(prior["all_must_finish"])
+    if plan.finish:
+        if not must or tasks.everyone_finished(conn, item_id):
+            return None if prior["done"] else True
+        return None
+    return False if prior["done"] else None
+
+
+def _tell_task_people(
+    ctx: Ctx, item_id: str, patch: Mapping[str, Any], prior: sqlite3.Row, *, added: list[str], taken: bool, derived: bool | None
+) -> None:
+    """The Planner's alerts for one change: assigned, taken, status (docs/planner-api.md §8)."""
+    conn = ctx.conn
+    push = patch.get("push")
+    others = [name for name in added if name.casefold() != ctx.username.casefold()]
+    if others:
+        tasks.tell_assigned(conn, item_id, ctx.username, others, push=push)
+    if taken and any(name.casefold() == ctx.username.casefold() for name in added):
+        tasks.tell_taken(conn, item_id, ctx.username, push=push)
+    asked = _status_asked(patch, derived)
+    if asked and asked != tasks.status_of(prior):
+        tasks.tell_status(conn, item_id, ctx.username, asked, push=push)
 
 
 def _require_lines(ctx: Ctx, list_id: str, create: Mapping[str, Any], update: Mapping[str, Any]) -> None:
@@ -818,6 +1114,18 @@ def _check_list_props(props: Mapping[str, Any], *, creating: bool) -> list[str]:
                 bad.append(name)
             continue
         if name not in LIST_FIELDS and not (creating and name in LIST_CREATE_ONLY) and not (not creating and name in LIST_UPDATE_ONLY):
+            bad.append(name)
+        elif name in LIST_PLANNER and not tasks.on():
+            bad.append(name)
+        elif name == "view" and value not in tasks.VIEWS:
+            bad.append(name)
+        elif name in ("hideCalendarTitles", "isTemplate") and not isinstance(value, bool):
+            bad.append(name)
+        elif name == "roles" and not (
+            isinstance(value, dict)
+            and len(value) <= 200
+            and all(isinstance(key, str) and (role is None or role in tasks.SETTABLE_ROLES) for key, role in value.items())
+        ):
             bad.append(name)
         elif name == "addPeople" and not (isinstance(value, list) and all(isinstance(entry, str) for entry in value)):
             bad.append(name)
@@ -929,6 +1237,11 @@ def _set_lists(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destroy
             _set_list_groups(ctx, list_id, props)
         if props.get("copyOf"):
             _copy_lines(ctx, str(props["copyOf"]), list_id)
+        if LIST_PLANNER & set(props):
+            refused = _set_planner_list(ctx, list_id, props)
+            if refused:
+                # The list is made; the part that was refused is left out.
+                logger.info("lists: planner fields of a new list refused: %s", refused)
         if claimed:
             e2ee.drop_claim(conn, e2ee.KIND, list_id)
             conn.commit()
@@ -948,9 +1261,13 @@ def _set_lists(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destroy
             result.not_updated[list_id] = _err("invalidProperties", ", ".join(bad), bad)
             continue
         mine = str(row["organizer"]) == ctx.username
-        owner_fields = set(patch) - {"groupId", "addPeople"}
+        owner_fields = set(patch) - {"groupId", "addPeople", "view"}
         if owner_fields and not mine:
             result.not_updated[list_id] = _err("forbidden", "Only the list's owner can change that.")
+            continue
+        if "view" in patch and not records.may_edit_items(conn, row, ctx.username):
+            # The default view: owner and editors (docs/planner-api.md §7).
+            result.not_updated[list_id] = _err("forbidden", "not_allowed")
             continue
         if e2ee.is_e2e(conn, list_id):
             refused = _check_sealed_update(ctx, list_id, patch)
@@ -978,9 +1295,14 @@ def _set_lists(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destroy
             if refused:
                 result.not_updated[list_id] = refused
                 continue
+        if LIST_PLANNER & set(patch):
+            refused = _set_planner_list(ctx, list_id, patch)
+            if refused:
+                result.not_updated[list_id] = refused
+                continue
         if "title" in patch and str(patch["title"]).strip() != str(row["title"] or ""):
             ctx.refs_changed.add(list_id)
-        if owner_fields - {"tagIds", "groups", "except"}:
+        if owner_fields - {"tagIds", "groups", "except"} - LIST_PLANNER:
             participants = None
             if "participants" in patch:
                 participants = _usernames(ctx, patch["participants"])
@@ -1038,6 +1360,37 @@ def _set_lists(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destroy
         result.destroyed.append(list_id)
         ctx.touched.add(list_id)
         ctx.index_changed = True
+
+
+def _set_planner_list(ctx: Ctx, list_id: str, props: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Roles, default view, hidden calendar titles and the template mark (the caller checked who may). The SetError when refused."""
+    conn = ctx.conn
+    if "roles" in props:
+        roles: dict[str, str | None] = {}
+        for raw, role in props["roles"].items():
+            names = _usernames(ctx, [raw])
+            if not names:
+                return _err("invalidProperties", "roles", ["roles"])
+            roles[names[0]] = role
+        before = set(lists_db.shared_with_usernames(conn, list_id))
+        added = lists_db.set_roles(conn, list_id, ctx.username, roles)
+        if added is None:
+            return _err("forbidden", "Only the list's owner can change that.")
+        if added:
+            ctx.also_tell |= set(added) - before
+            ctx.members_touched.add(list_id)
+            ctx.refs_changed.add(list_id)
+            ctx.refs_people |= set(added)
+        ctx.index_changed = True
+    if {"view", "hideCalendarTitles", "isTemplate"} & set(props):
+        lists_db.set_planner_list(
+            conn,
+            list_id,
+            view=props.get("view"),
+            hide_calendar_titles=props.get("hideCalendarTitles"),
+            is_template=props.get("isTemplate"),
+        )
+    return None
 
 
 def _check_sealed_create(ctx: Ctx, list_id: str, props: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1134,6 +1487,8 @@ def _copy_lines(ctx: Ctx, source_id: str, list_id: str) -> None:
     clock = _clock(conn, list_id)
     actor = ACTOR_PREFIX + ctx.username
     made: list[str] = []
+    copied: dict[str, str] = {}
+    planning = tasks.on()
     for item in records.items(conn, source_id)[:2000]:
         new_id = lists_db._new_id()
         payload = {
@@ -1147,10 +1502,40 @@ def _copy_lines(ctx: Ctx, source_id: str, list_id: str) -> None:
         }
         if _op(clock, list_id, new_id, "INSERT", payload, actor, conn).get("ok"):
             made.append(new_id)
+            copied[str(item["id"])] = new_id
+            tasks.note_creator(conn, new_id, ctx.username)
             if item["notes"]:
                 conn.execute("UPDATE list_items SET notes = ? WHERE id = ?", (str(item["notes"]), new_id))
+            if planning and item["kind"] == "checkbox":
+                _copy_task_fields(ctx, target, item, new_id)
+    if planning:
+        # Dependencies point at the copies.
+        for item in records.items(conn, source_id)[:2000]:
+            blockers = [copied[dep] for dep in item.get("blockedBy") or [] if dep in copied]
+            if str(item["id"]) in copied and blockers:
+                tasks.set_deps(conn, copied[str(item["id"])], blockers)
     conn.commit()
     line_refs.copy_line_refs(ctx, target, made)
+
+
+def _copy_task_fields(ctx: Ctx, target: sqlite3.Row, item: Mapping[str, Any], new_id: str) -> None:
+    """A copied task keeps its status, priority, "everyone must finish" and the assignees who may open the copy (their parts start
+    unfinished). Dates aren't copied, as before, so neither is a repeat (it needs a due date)."""
+    conn = ctx.conn
+    status = str(item.get("status") or "todo")
+    conn.execute(
+        "UPDATE list_items SET status = ?, priority = ?, all_must_finish = ? WHERE id = ?",
+        (
+            status if status in tasks.STATUSES else None,
+            str(item.get("priority") or "none"),
+            1 if item.get("allMustFinish") else 0,
+            new_id,
+        ),
+    )
+    for person in item.get("assignees") or []:
+        name = str(person.get("user") or "")
+        if name and records.may_view(conn, target, name):
+            tasks.add_assignee(conn, new_id, name, ctx.username)
 
 
 def _changed_names(before: list[str], after: list[str]) -> set[str]:

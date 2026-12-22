@@ -3,6 +3,8 @@
 // quick create, the editor and the calendar dialogs over it. The address
 // keeps the view and date (/calendar?view=week&date=2026-12-10), and
 // /calendar?account=…&event=… opens an event (calendar notifications link there).
+// With the Planner on (flag 'planner'), tasks with a due day show as to-dos
+// (todos.ts) instead of their Stalwart copies.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { RouteProps } from '@contracts/section';
@@ -33,6 +35,7 @@ import type { CalendarCtx, CalendarInfo, Slot } from './context';
 import { calendarAccounts, sortCalendars, useCalendarSettings, useEvents, useJmapSession, useMyAddresses, useWholeLists } from './data';
 import type { AccountEvents, CalendarAccount } from './data';
 import { draftOf, newDraft } from './draft';
+import type { Draft } from './draft';
 import { Editor } from './Editor';
 import type { EditorRequest } from './Editor';
 import { EventCard } from './EventCard';
@@ -40,11 +43,14 @@ import { BIRTHDAYS, birthdayEvents, useCards } from './extras';
 import { registerCalendarIcons } from './icons';
 import { ImportDialog } from './ImportDialog';
 import { calendarTone } from './model/colors';
+import { airdCopy } from './model/links';
 import { buildOccurrences, isoKey } from './model/occurrences';
 import type { EventSet, Occurrence } from './model/occurrences';
 import { iOrganize } from './model/people';
 import { eventSpan, isRecurring, nextInstance } from './model/recur';
 import { DAY_MS, dayStart, HOUR_MS, MINUTE_MS } from './model/time';
+import { copyTitles, quickDays } from './model/todos';
+import type { Todo } from './model/todos';
 import type { Calendar, CalendarEvent } from './model/types';
 import { MonthView } from './MonthView';
 import { useNotices } from './notices';
@@ -59,6 +65,9 @@ import type { Place, View } from './range';
 import { SettingsDialog } from './SettingsDialog';
 import { SubscribeDialog } from './SubscribeDialog';
 import { TimeGrid } from './TimeGrid';
+import { mayChange } from './Todo';
+import { openTask, taskLink, TODOS_SETTING, useTodos } from './todos';
+import type { TodoCtx } from './todos';
 import { Toolbar } from './Toolbar';
 import { YearView } from './YearView';
 
@@ -84,7 +93,11 @@ interface PendingCreate {
   readonly slot: Slot;
   readonly at: Anchor | null;
   readonly full: boolean;
+  /** What the new event starts with (a to-do's "Block time": its title and link). */
+  readonly prefill?: Prefill;
 }
+
+type Prefill = Partial<Pick<Draft, 'title' | 'description'>>;
 
 type Tone = (account: string, calendarId: string) => TagColor;
 
@@ -176,12 +189,20 @@ export function pickDefault(infos: readonly CalendarInfo[]): CalendarInfo | null
   return own.find((info) => info.calendar.isDefault) ?? own[0] ?? infos.find((info) => info.writeAll) ?? null;
 }
 
-/** Each account's events, the changes still on their way, and the extra calendars. */
-function eventSets(accountEvents: readonly AccountEvents[], birthdays: readonly CalendarEvent[]): EventSet[] {
-  const out: EventSet[] = accountEvents.map((item) => ({ account: item.account, events: item.events }));
+/** Not a Stalwart copy of a list item (with the Planner on, those show as to-dos instead). */
+const notListCopy = (event: CalendarEvent) => airdCopy(event)?.kind !== 'list';
+
+/**
+ * Each account's events, the changes still on their way, and the extra
+ * calendars. `todosInstead`: the Planner is on, so copies of list items are
+ * left out (their tasks show as to-dos, and nothing shows twice).
+ */
+function eventSets(accountEvents: readonly AccountEvents[], birthdays: readonly CalendarEvent[], todosInstead = false): EventSet[] {
+  const keep = (events: readonly CalendarEvent[]) => (todosInstead ? events.filter(notListCopy) : events);
+  const out: EventSet[] = accountEvents.map((item) => ({ account: item.account, events: keep(item.events) }));
   for (const item of accountEvents) {
     const known = new Set(item.events.map((event) => event.id));
-    const pending = item.pending.filter((event) => !known.has(event.id));
+    const pending = keep(item.pending.filter((event) => !known.has(event.id)));
     if (pending.length) out.push({ account: item.account, events: pending, pending: true });
   }
   if (birthdays.length) out.push({ account: BIRTHDAYS, events: birthdays });
@@ -401,12 +422,12 @@ function useScreenUi(): ScreenUi {
 }
 
 /** Run a new event asked for while the calendars were loading, once they're in (the loading bar shows meanwhile). */
-function usePendingCreate(ui: ScreenUi, waiting: boolean, create: (slot: Slot, at: Anchor | null, full: boolean) => void): void {
+function usePendingCreate(ui: ScreenUi, waiting: boolean, create: (slot: Slot, at: Anchor | null, full: boolean, prefill?: Prefill) => void): void {
   useEffect(() => {
     const pending = ui.pending;
     if (!pending || waiting) return;
     ui.setPending(null);
-    create(pending.slot, pending.at, pending.full);
+    create(pending.slot, pending.at, pending.full, pending.prefill);
   }, [ui.pending, waiting]);
 }
 
@@ -444,10 +465,10 @@ interface VerbInput {
 }
 
 /** A new event in `slot`: the quick form by the slot, or the full editor (always on phones). */
-function startCreate(input: VerbInput, slot: Slot, at: Anchor | null, full: boolean): void {
+function startCreate(input: VerbInput, slot: Slot, at: Anchor | null, full: boolean, prefill?: Prefill): void {
   const target = input.defaultCalendar;
   if (!target && input.calendarsLoading) {
-    input.ui.setPending({ slot, at, full });
+    input.ui.setPending({ slot, at, full, ...(prefill ? { prefill } : {}) });
     return;
   }
   if (!target) {
@@ -455,7 +476,7 @@ function startCreate(input: VerbInput, slot: Slot, at: Anchor | null, full: bool
     return;
   }
   input.ui.setCard(null);
-  if (full || input.phone) input.ui.setEditor({ draft: newDraft(slot, input.zone, target), occurrence: null });
+  if (full || input.phone || prefill) input.ui.setEditor({ draft: { ...newDraft(slot, input.zone, target), ...prefill }, occurrence: null });
   else input.ui.setQuick({ slot, anchor: at });
 }
 
@@ -496,7 +517,7 @@ function screenVerbs(input: VerbInput) {
       ui.setCard(null);
       ui.setEditor({ draft: { ...draft, guests: draft.guests.map((guest) => ({ ...guest, status: 'needs-action' })) }, occurrence: null });
     },
-    create: (slot: Slot, at: Anchor | null, full = false) => startCreate(input, slot, at, full),
+    create: (slot: Slot, at: Anchor | null, full = false, prefill?: Prefill) => startCreate(input, slot, at, full, prefill),
     newEvent: () => startCreate(input, nextSlot(input), null, true),
     outOfOffice: (slot: Slot) => {
       if (!input.defaultCalendar) {
@@ -505,6 +526,16 @@ function screenVerbs(input: VerbInput) {
       }
       const draft = newDraft(slot, zone, input.defaultCalendar);
       ui.setEditor({ draft: { ...draft, title: t('calendar.outOfOffice'), outOfOffice: true, free: false }, occurrence: null });
+    },
+    /** "Block time" for a to-do: a new event for it (its title, a link back to the task), in the full editor. */
+    blockTime: (todo: Todo) => {
+      const minutes = defaultDuration();
+      const soonest = Math.ceil(input.now / (30 * MINUTE_MS)) * 30 * MINUTE_MS;
+      // Before its due time; a task without a time gets the morning of its day.
+      const wanted = todo.time === null ? toInstant(todo.day, timeFromMinutes(9 * 60), zone) : todo.time - minutes * MINUTE_MS;
+      const start = wanted < input.now ? soonest : wanted;
+      ui.setQuick(null);
+      startCreate(input, { start, end: start + minutes * MINUTE_MS, allDay: false }, null, true, { title: todo.title, description: taskLink(todo.key) });
     },
     newCalendar: (account: string | null) => {
       if (account) ui.setDialog({ kind: 'calendar', info: null, account });
@@ -568,6 +599,33 @@ export function eventMenu(occurrence: Occurrence, info: CalendarInfo | undefined
   return entries;
 }
 
+/** A to-do's menu: open the task, block time for it, tick it, move it. */
+export function todoMenu(todo: Todo, todos: TodoCtx, today: PlainDate, verbs: Pick<Verbs, 'blockTime'>): MenuEntry[] {
+  const entries: MenuEntry[] = [
+    { id: 'open', label: t('calendar.todo.open'), icon: 'external-link', run: () => openTask(todo, navigate) },
+    { id: 'block', label: t('calendar.todo.block'), icon: 'calendar-plus', run: () => verbs.blockTime(todo) },
+  ];
+  if (!mayChange(todo)) return entries;
+  // The to-do shows its own toast when a change fails; the menu needn't say so again.
+  const quiet = (work: Promise<void>) => void work.catch(() => undefined);
+  const days = quickDays(today);
+  const move = (id: string, label: string, day: PlainDate): MenuEntry => ({
+    id,
+    label,
+    icon: 'calendar-days',
+    disabled: sameDate(todo.dueDay, day),
+    run: () => quiet(todos.moveTo(todo, day)),
+  });
+  entries.push(
+    { id: 'tick', label: todo.done ? t('calendar.todo.reopen') : t('calendar.todo.tick'), icon: todo.done ? 'undo' : 'check', run: () => quiet(todos.tick(todo)) },
+    { kind: 'separator' },
+    move('today', t('calendar.todo.dueToday'), days.today),
+    move('tomorrow', t('calendar.todo.dueTomorrow'), days.tomorrow),
+    move('nextWeek', t('calendar.todo.dueNextWeek'), days.nextWeek),
+  );
+  return entries;
+}
+
 /** An empty slot's menu. */
 export function slotMenu(slot: Slot, zone: string, verbs: Pick<Verbs, 'create' | 'outOfOffice' | 'goto'>): MenuEntry[] {
   const day = zonedParts(slot.start, zone).date;
@@ -623,7 +681,9 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
   const extras = useExtras(contactsAccount);
   const eventLists = useStable(accountEvents.map((item) => item.events));
   const pendingLists = useStable(accountEvents.map((item) => item.pending));
-  const sets = useMemo(() => eventSets(accountEvents, extras.birthdays), [eventLists, pendingLists, extras.birthdays]);
+  const planner = me?.flags['planner'] === true;
+  const [todosSetting, setTodosSetting] = useSetting<boolean>(TODOS_SETTING);
+  const sets = useMemo(() => eventSets(accountEvents, extras.birthdays, planner), [eventLists, pendingLists, extras.birthdays, planner]);
   const expansion: Expansion = { zone, hidden: hiddenAll, tone, mine, showDeclined: Boolean(showDeclined) };
   const from = dayStart(addDays(days[0] ?? anchor, -1), zone);
   const to = dayStart(addDays(days[days.length - 1] ?? anchor, 2), zone);
@@ -632,6 +692,21 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
   const eventDays = useEventDays(sets, expansion);
   const primaryEvents = accountEvents.find((item) => item.account === primary);
   const invitations = useMemo(() => pendingInvitations(primaryEvents, now, expansion), [eventLists, primary, mine, Math.floor(now / HOUR_MS), zone, hiddenAll, tone]);
+  // To-dos for the days on screen (not the year: it shows none). Titles of sealed tasks come from their hidden copies.
+  const titles = useMemo(() => (planner ? copyTitles(eventLists.flat()) : new Map<string, string>()), [eventLists, planner]);
+  const firstDay = days[0] ?? anchor;
+  const lastDay = days[days.length - 1] ?? anchor;
+  const todos = useTodos({
+    on: planner && todosSetting !== false && view !== 'year',
+    username: me?.user.username ?? '',
+    // Overdue open tasks come whatever the range (they show on today).
+    from: firstDay,
+    to: lastDay,
+    zone,
+    today,
+    now,
+    titles,
+  });
 
   // What's open, and what the screen can do.
   const ui = useScreenUi();
@@ -671,6 +746,8 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
     move: (occurrence, minutes, grow) => move(occurrence, minutes, grow, mine),
     menuFor: (occurrence) => eventMenu(occurrence, infoMap.get(`${occurrence.account}/${occurrence.calendarId}`), mine, verbs),
     slotMenu: (slot) => slotMenu(slot, zone, verbs),
+    todos,
+    todoMenu: (todo) => (todos ? todoMenu(todo, todos, today, verbs) : []),
   };
 
   const events = loadState(accountEvents);
@@ -701,6 +778,7 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
       birthdays={extras.birthdaysOn}
       onBirthdays={extras.setBirthdays}
       allEvents={allEvents}
+      {...(planner ? { todos: todosSetting !== false, onTodos: setTodosSetting } : {})}
     />
   );
 
@@ -719,7 +797,10 @@ export default function CalendarScreen({ query }: Readonly<RouteProps>) {
             asideOpen={desktop ? asideOpen : drawer}
             onPrint={verbs.print}
             onSettings={() => ui.setDialog({ kind: 'settings' })}
-            onRefresh={verbs.refresh}
+            onRefresh={() => {
+              verbs.refresh();
+              todos?.refresh();
+            }}
             loading={loading}
           />
           <ViewArea

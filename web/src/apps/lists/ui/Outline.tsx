@@ -16,7 +16,9 @@ import { t } from '@shell';
 import type { Removed } from '../data/activity';
 import type { ItemRecord, ListRecord, Row } from '../data/model';
 import { filteredRows, MAX_DEPTH, visibleRows } from '../data/model';
-import { slotsOf } from '../data/who';
+import { plannerOn } from '../data/tasks';
+import { personOf, slotsOf } from '../data/who';
+import { capturePeople, lineCapture } from './outline/capture';
 import type { Caret, EditorContext } from './outline/edits';
 import { addAfter, dropRow, isDraft, keepLine, leaveLine, mayEditItem } from './outline/edits';
 import { KeyBar, LineRow } from './outline/LineRow';
@@ -167,9 +169,14 @@ export function Outline({ list, items, me, hideDone, find, label, target, onDeta
     placeCaret(field, wanted.at);
   });
 
+  // Planner: task lines read their words as they are typed, and show who has them.
+  const planner = plannerOn();
+  const lineReader = useMemo(() => (planner ? lineCapture(list, me, capturePeople(list, who.people)) : null), [planner, list, me, who.people]);
   const ctx: EditorContext = {
     list,
     me,
+    capture: lineReader,
+    nameOf: (username) => personOf(who.people, username).name || username,
     items,
     shown,
     rows,

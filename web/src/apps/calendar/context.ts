@@ -9,6 +9,8 @@ import type { MenuEntry } from '@kit/menu';
 import type { PlainDate } from '@lib/time';
 import type { Occurrence } from './model/occurrences';
 import { hasGuests, iOrganize } from './model/people';
+import type { Todo } from './model/todos';
+import type { TodoCtx } from './todos';
 import type { Calendar } from './model/types';
 import type { View } from './range';
 
@@ -63,6 +65,10 @@ export interface CalendarCtx {
   move(occurrence: Occurrence, minutes: number, grow: number): Promise<void>;
   menuFor(occurrence: Occurrence): MenuEntry[];
   slotMenu(slot: Slot): MenuEntry[];
+  /** The Planner's to-dos for the days on screen; null with the Planner or "Show to-dos" off. */
+  readonly todos?: TodoCtx | null;
+  /** A to-do's menu: open it, block time for it, move it. */
+  todoMenu?(todo: Todo): MenuEntry[];
 }
 
 export const CalendarContext = createContext<CalendarCtx | null>(null);

@@ -22,22 +22,22 @@ import { getEngine, isEngineError, useQuery, useRecord } from '@engine';
 import type { ChangeHandle, DataRecord, QueryState, Where } from '@engine';
 import { toast } from '@kit/toast';
 import { t } from '@shell';
-import { e2eeFlag, itemField, listSpace, looksSealed, openNow } from '../e2ee/sealed';
+import { e2eeFlag, itemField, listSpace, LOCKED, looksSealed, openNow } from '../e2ee/sealed';
 import { openLine, openList, unindex } from '../e2ee/view';
 import { deferred, inOrder, NoKeys, sealedCreate, sealLine, sealListFields, startsSealed } from '../e2ee/write';
-import type { GroupRecord, ItemPatch, ItemRecord, ItemSend, ListRecord, Updates } from './model';
-import { ME, newItemId, SOURCE, sortItems, toItem } from './model';
+import type { GroupRecord, ItemPatch, ItemRecord, ItemSend, ItemShown, ListRecord, Updates } from './model';
+import { ME, newItemId, SOURCE, sortItems, statusFor, toItem } from './model';
 
 export const listsWhere: Where = { source: SOURCE, account: ME, type: 'List' };
 export const groupsWhere: Where = { source: SOURCE, account: ME, type: 'ListGroup' };
 export const itemsWhere = (listId: string): Where => ({ source: SOURCE, account: listId, type: 'ListItem' });
 
 /** Item fields where the newest edit wins on the server; edits to them carry the time they were made. */
-const TIMED: readonly (keyof ItemPatch)[] = ['text', 'done', 'notes', 'dueAt', 'remindAt', 'kind', 'labels'];
+const TIMED: readonly (keyof ItemPatch)[] = ['text', 'done', 'notes', 'dueAt', 'remindAt', 'kind', 'labels', 'status', 'priority', 'startAt', 'dueDate', 'repeat', 'allMustFinish', 'blockedBy'];
 const SETTLE_MS = 1500;
 
 interface Echo {
-  readonly fields: ItemPatch;
+  readonly fields: ItemShown;
   readonly seq: number;
 }
 
@@ -92,11 +92,15 @@ function made(listId: string, created: readonly string[], handle: ChangeHandle):
 
 const echoKey = (listId: string, id: string) => `${listId}\n${id}`;
 
-/** Fields sent that aren't shown as sent: group ids (the record carries the groups), and create-only switches. */
-const UNSHOWN: readonly string[] = ['groups', 'except', 'quiet'];
+/**
+ * Fields sent that aren't shown as sent: group ids (the record carries the
+ * groups), create-only switches, the planner's take/drop/finish and the
+ * assignees as usernames (ItemChange.shown says how they look meanwhile).
+ */
+const UNSHOWN: readonly string[] = ['groups', 'except', 'quiet', 'take', 'drop', 'finish', 'assignees', 'calendarTitle'];
 
-function remember(listId: string, id: string, patch: ItemSend): number {
-  const fields = Object.fromEntries(Object.entries(patch).filter(([name]) => !UNSHOWN.includes(name))) as ItemPatch;
+function remember(listId: string, id: string, patch: ItemSend, extra: ItemShown = {}): number {
+  const fields = { ...(Object.fromEntries(Object.entries(patch).filter(([name]) => !UNSHOWN.includes(name))) as ItemPatch), ...extra };
   seq += 1;
   const next = new Map(echo.value);
   next.set(echoKey(listId, id), { fields: { ...next.get(echoKey(listId, id))?.fields, ...fields }, seq });
@@ -140,6 +144,12 @@ const sealedHere = new Set<string>();
 export function isSealedList(listId: string): boolean {
   if (sealedHere.has(listId)) return true;
   return getEngine().record<DataRecord>(listsWhere, listId).peek()?.['e2e'] === true;
+}
+
+/** Whether an end-to-end list's calendar entries say "Aird task" (its owner chose so). */
+function hidesCalendarTitles(listId: string): boolean {
+  const raw = getEngine().record<DataRecord>(listsWhere, listId).peek();
+  return raw?.['hideCalendarTitles'] === true;
 }
 
 /** An end-to-end list's title as shown (for the words its sealed alerts carry). */
@@ -209,7 +219,15 @@ const deletedElsewhere = (entry: Made, query: QueryState) =>
 function itemOf(raw: DataRecord, listId: string, edits: ReadonlyMap<string, Echo>): ItemRecord {
   const item = toItem(openLine(raw, listId), listId);
   const local = edits.get(echoKey(listId, item.id));
-  return local ? { ...item, ...local.fields } : item;
+  return local ? withEdits(item, local.fields) : item;
+}
+
+/** A line with edits not yet on the server: done and status stay one thing (docs/planner-api.md §2). */
+export function withEdits(item: ItemRecord, fields: ItemShown): ItemRecord {
+  const next = { ...item, ...fields };
+  if (fields.status !== undefined && fields.done === undefined) return { ...next, done: next.kind === 'checkbox' && fields.status === 'done' };
+  if (fields.done !== undefined && fields.status === undefined) return { ...next, status: statusFor(fields.done, item.status) };
+  return next;
 }
 
 /** A record's item id: the engine marks creates still waiting to be sent with a leading #. */
@@ -259,8 +277,21 @@ export function useOutline(listId: string): OutlineState {
 // --------------------------------------------------------------------------- changes
 
 /** What to tell the person when the server refused a change. */
+/** The Planner's reasons a change was refused (docs/planner-api.md §12), in the SetError description or the error body. */
+const REFUSALS = ['bad_status', 'bad_priority', 'bad_repeat', 'bad_date', 'bad_dependency', 'repeat_needs_due', 'not_allowed', 'plain_rejected'] as const;
+
+/** Why the server refused, when it said in the Planner's words. */
+export function plannerRefusal(error: unknown): string | null {
+  if (!isEngineError(error)) return null;
+  const said = [error.reason, ...Object.values(error.items ?? {}).map((item) => item.description)];
+  const code = REFUSALS.find((known) => said.some((text) => text === known || text?.startsWith(`${known}:`)));
+  return code ? t(`lists.error.${code}`) : null;
+}
+
 export function refusal(error: unknown): string {
   if (error instanceof NoKeys) return t('lists.e2ee.noKeys');
+  const planner = plannerRefusal(error);
+  if (planner) return planner;
   if (isEngineError(error)) {
     if (error.code === 'offline') return t('lists.error.offline');
     if (error.code === 'forbidden' || error.jmapType === 'forbidden') return t('lists.error.forbidden');
@@ -290,6 +321,8 @@ export interface ItemChange {
   readonly update?: Updates | Readonly<Record<string, ItemSend>>;
   readonly destroy?: readonly string[];
   readonly label?: string;
+  /** How updated lines look until the server answers, beyond the fields sent (assignees after take, drop or finish). */
+  readonly shown?: Readonly<Record<string, ItemShown>>;
 }
 
 /** Send a change: sealed first for an end-to-end list (in order), else straight to the engine. */
@@ -316,14 +349,15 @@ function sendItems(listId: string, payload: ItemPayload): ChangeHandle {
     const raw = getEngine().record<DataRecord>(itemsWhere(listId), id).peek();
     if (!raw) return undefined;
     const open = toItem(openLine(raw, listId), listId);
-    return { text: open.text, notes: open.notes, remindAt: open.remindAt };
+    return { text: open.text, notes: open.notes, remindAt: open.remindAt, dueAt: open.dueAt, kind: open.kind };
   };
+  const hideTitles = hidesCalendarTitles(listId);
   return deferred(
     inOrder(listId, async () => {
       const create: Changes = {};
       const update: Changes = {};
-      for (const [id, props] of Object.entries(payload.create)) create[id] = await sealLine(id, props, { listId, listTitle });
-      for (const [id, props] of Object.entries(payload.update)) update[id] = await sealLine(id, props, { listId, listTitle, current: current(id) });
+      for (const [id, props] of Object.entries(payload.create)) create[id] = await sealLine(id, props, { listId, listTitle, hideTitles });
+      for (const [id, props] of Object.entries(payload.update)) update[id] = await sealLine(id, props, { listId, listTitle, current: current(id), hideTitles });
       return getEngine().change(shape(create, update));
     }),
   );
@@ -345,7 +379,7 @@ export function changeItems(listId: string, change: ItemChange): ChangeHandle {
   for (const [id, patch] of Object.entries(change.update ?? {})) {
     const timed = TIMED.some((name) => name in patch);
     update[id] = timed ? { ...patch, editedAt: now } : { ...patch };
-    marks.push([id, remember(listId, id, patch)]);
+    marks.push([id, remember(listId, id, patch, change.shown?.[id])]);
   }
   const handle = sendItems(listId, { create, update, destroy: change.destroy, label: change.label });
   made(listId, Object.keys(create), handle);
@@ -354,9 +388,33 @@ export function changeItems(listId: string, change: ItemChange): ChangeHandle {
   });
 }
 
+/**
+ * The task fields of a line to send again, only those that aren't the
+ * defaults: all of them to make it again (Undo), or for a copy (Duplicate, a
+ * template) the ones that don't belong to its dates or people.
+ */
+export function taskFieldsOf(item: ItemRecord, use: 'again' | 'copy'): ItemSend {
+  if (item.kind !== 'checkbox') return {};
+  const shape = {
+    ...(item.priority !== 'none' ? { priority: item.priority } : {}),
+    ...(item.allMustFinish ? { allMustFinish: true } : {}),
+  };
+  if (use === 'copy') return shape;
+  return {
+    ...shape,
+    ...(item.status !== 'todo' && item.status !== 'done' ? { status: item.status } : {}),
+    ...(item.startAt ? { startAt: item.startAt } : {}),
+    ...(item.dueDate ? { dueDate: item.dueDate } : {}),
+    ...(item.repeat && item.dueAt ? { repeat: item.repeat } : {}),
+    ...(item.assignees.length ? { assignees: item.assignees.map((person) => person.user) } : {}),
+    ...(item.blockedBy.length ? { blockedBy: item.blockedBy } : {}),
+  };
+}
+
 /** The fields to send to make `item` again (Undo after a delete): its references come back, nobody is notified again. */
 export function recreate(item: ItemRecord): ItemSend {
   return {
+    ...taskFieldsOf(item, 'again'),
     quiet: true,
     kind: item.kind,
     text: item.text,
@@ -386,10 +444,11 @@ export function copyOf(item: ItemRecord, order: string): ItemSend {
     collapsed: item.collapsed,
     labels: item.labels,
     notes: item.notes,
+    ...taskFieldsOf(item, 'copy'),
   };
 }
 
-export type ListPatch = Partial<Pick<ListRecord, 'title' | 'notes' | 'kind' | 'visibility' | 'readOnly' | 'allowForward' | 'groupId'>> & {
+export type ListPatch = Partial<Pick<ListRecord, 'title' | 'notes' | 'kind' | 'visibility' | 'readOnly' | 'allowForward' | 'groupId' | 'roles' | 'view' | 'hideCalendarTitles' | 'isTemplate'>> & {
   readonly participants?: readonly string[];
   readonly tagIds?: readonly number[];
   /** Group ids on the list's people, and names excepted from them. */
@@ -443,9 +502,28 @@ async function copyLines(sourceId: string, targetId: string): Promise<void> {
   const lines = await Promise.all((reply.list ?? []).map((raw) => openNowLine(raw, sourceId)));
   const create: Record<string, ItemSend> = {};
   for (const item of sortItems(lines)) {
-    create[newItemId()] = { quiet: true, kind: item.kind, text: item.text, done: item.done, depth: item.depth, order: item.order, collapsed: item.collapsed, labels: item.labels, notes: item.notes };
+    create[newItemId()] = { quiet: true, kind: item.kind, text: item.text, done: item.done, depth: item.depth, order: item.order, collapsed: item.collapsed, labels: item.labels, notes: item.notes, ...taskFieldsOf(item, 'copy') };
   }
   if (Object.keys(create).length) changeItems(targetId, { create, label: t('lists.change.duplicate') });
+}
+
+/**
+ * An end-to-end list's tasks with a due date send their words for the
+ * calendars again (its owner turned "Hide task titles in calendars" off):
+ * the server can't read them, so this device does it.
+ */
+export async function resendCalendarTitles(listId: string): Promise<void> {
+  if (!isSealedList(listId)) return;
+  const reply = await getEngine().http.post<{ list?: readonly Readonly<Record<string, unknown>>[] }>('/api/next/lists/get', { type: 'ListItem', account: listId, ids: null });
+  const lines = await Promise.all((reply.list ?? []).map((raw) => openNowLine(raw, listId)));
+  const update: Record<string, ItemSend> = {};
+  for (const item of lines) {
+    // A line this device couldn't open stays as it is.
+    const opened = !looksSealed(item.text) && item.text !== LOCKED;
+    const words = (item.text.trim().split('\n', 1)[0] ?? '').trim();
+    if (item.kind === 'checkbox' && item.dueAt && !item.done && words && opened) update[item.id] = { calendarTitle: words.slice(0, 200) };
+  }
+  if (Object.keys(update).length) changeItems(listId, { update, label: t('lists.change.calendarTitles') });
 }
 
 /** A line opened now (copying waits for each value). */

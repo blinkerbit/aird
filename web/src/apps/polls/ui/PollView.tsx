@@ -4,7 +4,12 @@
 // the poll is open. Votes are anonymous; everyone who can open the poll sees
 // the counts. References in the question show as chips; a mention of you in
 // it is read when the poll is opened.
+//
+// With the Planner (flag 'planner'): ranked polls (Ranked.tsx), time polls
+// whose slots show who is free (Slots.tsx), a quorum, named voters, and the
+// decision with what to do with it, plus "Remind" (Outcome.tsx).
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import { Button } from '@kit/button';
 import { Chip } from '@kit/chip';
 import { confirmDialog } from '@kit/dialog';
@@ -14,15 +19,25 @@ import { EmptyState, Skeleton } from '@kit/states';
 import { RefText } from '@kit/ref';
 import { toast } from '@kit/toast';
 import { copyReference } from '@lib/refs';
-import { navigate, t } from '@shell';
+import { formatLocale } from '@lib/time';
+import { navigate, t, useMe } from '@shell';
+import type { BusyMap } from '../data/busy';
 import { fullWhen, whenLabel } from '../data/format';
 import type { PollRecord, Tally } from '../data/model';
-import { isClosed, ms, pick, soloPeople, tally } from '../data/model';
+import { isClosed, ms, optionText, pick, picksMany, quorumLeft, soloPeople, tally } from '../data/model';
 import { readPollMention, usePollMentions } from '../data/mentions';
 import { deletePoll, isSealedPoll, updatePoll, usePollRecord, vote } from '../data/store';
 import { PollBadge, PollLocked } from '../e2ee/ui';
 import { ChatChips } from './chats';
 import { ChatShare } from './ChatShare';
+import { Outcome, RemindButton } from './Outcome';
+import { RankedBallot } from './Ranked';
+import { busyPeople, SlotPeople, useSlotBusy, VotersLine } from './Slots';
+
+/** The Planner is on for the reader. */
+export function usePlanner(): boolean {
+  return useMe()?.flags['planner'] === true;
+}
 
 /** Multiple choice: picks go out this long after the last click. */
 const SEND_MS = 800;
@@ -49,7 +64,18 @@ function copy(text: string, message: string): void {
   );
 }
 
-function OptionRow({ row, closed, multi, onPick }: Readonly<{ row: Tally; closed: boolean; multi: boolean; onPick: () => void }>) {
+interface OptionRowProps {
+  readonly row: Tally;
+  readonly closed: boolean;
+  readonly multi: boolean;
+  readonly onPick: () => void;
+  /** What the option says (a time poll's slot), when not its label. */
+  readonly label?: string;
+  /** Under the button: who is free then, who picked it. */
+  readonly extra?: ComponentChildren;
+}
+
+function OptionRow({ row, closed, multi, onPick, label = row.option.label, extra }: Readonly<OptionRowProps>) {
   const percent = Math.round(row.share * 100);
   return (
     <li>
@@ -57,7 +83,7 @@ function OptionRow({ row, closed, multi, onPick }: Readonly<{ row: Tally; closed
         type="button"
         class="polls-option"
         aria-pressed={row.mine}
-        aria-label={t('polls.option.aria', { label: row.option.label, count: row.votes, percent })}
+        aria-label={t('polls.option.aria', { label, count: row.votes, percent })}
         disabled={closed}
         data-mine={row.mine ? '' : undefined}
         data-leading={row.leading ? '' : undefined}
@@ -68,17 +94,51 @@ function OptionRow({ row, closed, multi, onPick }: Readonly<{ row: Tally; closed
         <span class="polls-option-bar" aria-hidden="true" />
         <span class="polls-option-mark" aria-hidden="true" />
         {/* The spaces keep the visible words apart, so they read as the start of the button's name. */}
-        <span class="polls-option-label">{row.option.label}</span>{' '}
+        <span class="polls-option-label">{label}</span>{' '}
         <span class="polls-option-count" aria-hidden="true">
           {t('polls.option.count', { count: row.votes })}{' '}
           <span class="polls-option-percent">{percent}%</span>
         </span>
       </button>
+      {extra ? <div class="polls-option-extra">{extra}</div> : null}
     </li>
   );
 }
 
+/** Under the votes: how many voted, whether votes are named, and how many more close it. */
+function VotedLine({ poll, voters, planner }: Readonly<{ poll: PollRecord; voters: number; planner: boolean }>) {
+  const left = planner ? quorumLeft(poll, voters) : null;
+  return (
+    <span>
+      {t('polls.voted', { count: voters })} · {planner && poll.showVoters ? t('polls.named') : t('polls.anonymous')}
+      {left !== null && !poll.decided ? <> · {t('polls.quorum.left', { count: left })}</> : null}
+    </span>
+  );
+}
+
+function hintOf(poll: PollRecord, planner: boolean): string {
+  if (planner && poll.kind === 'time') return t('polls.hint.time');
+  return picksMany(poll) ? t('polls.hint.multi') : t('polls.hint.single');
+}
+
 export function Ballot({ poll, closed }: Readonly<{ poll: PollRecord; closed: boolean }>) {
+  const planner = usePlanner();
+  if (planner && poll.kind === 'ranked') return <RankedBallot poll={poll} closed={closed} footer={(voters) => <VotedLine poll={poll} voters={voters} planner />} />;
+  return <ChoiceBallot poll={poll} closed={closed} planner={planner} />;
+}
+
+/** A time poll's slots ask about the people's calendars. */
+function useBusyFor(poll: PollRecord, on: boolean): { readonly people: readonly string[]; readonly busy: BusyMap | null } {
+  const me = useMe()?.user.username ?? '';
+  const people = on ? busyPeople(poll, me) : [];
+  return { people, busy: useSlotBusy(poll, people, on) };
+}
+
+function ChoiceBallot({ poll, closed, planner }: Readonly<{ poll: PollRecord; closed: boolean; planner: boolean }>) {
+  const many = picksMany(poll);
+  const time = planner && poll.kind === 'time';
+  const slots = useBusyFor(poll, time);
+  const locale = formatLocale();
   // Picks clicked and not yet shown by the engine (multiple choice waits a moment before sending).
   const [draft, setDraft] = useState<readonly string[] | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -118,7 +178,7 @@ export function Ballot({ poll, closed }: Readonly<{ poll: PollRecord; closed: bo
     const next = pick(poll, picks, optionId);
     setDraft(next);
     if (timer.current) clearTimeout(timer.current);
-    if (!poll.multi) {
+    if (!many) {
       send(next);
       return;
     }
@@ -127,18 +187,34 @@ export function Ballot({ poll, closed }: Readonly<{ poll: PollRecord; closed: bo
   };
 
   const { rows, voters } = tally(poll, picks);
+  const extraOf = (row: Tally) => {
+    const busy = time && slots.busy ? <SlotPeople option={row.option} people={slots.people} busy={slots.busy} /> : null;
+    const named = planner && poll.showVoters ? <VotersLine names={row.option.voters ?? []} /> : null;
+    return busy || named ? (
+      <>
+        {busy}
+        {named}
+      </>
+    ) : undefined;
+  };
   return (
-    <section class="polls-ballot" aria-label={t('polls.ballot')}>
-      {closed ? null : <p class="polls-hint">{poll.multi ? t('polls.hint.multi') : t('polls.hint.single')}</p>}
+    <section class="polls-ballot" aria-label={t('polls.ballot')} data-kind={planner ? poll.kind : undefined}>
+      {closed ? null : <p class="polls-hint">{hintOf(poll, planner)}</p>}
       <ul class="polls-options">
         {rows.map((row) => (
-          <OptionRow key={row.option.id} row={row} closed={closed} multi={poll.multi} onPick={() => choose(row.option.id)} />
+          <OptionRow
+            key={row.option.id}
+            row={row}
+            closed={closed}
+            multi={many}
+            onPick={() => choose(row.option.id)}
+            label={time ? optionText(row.option, locale) : row.option.label}
+            extra={extraOf(row)}
+          />
         ))}
       </ul>
       <footer class="polls-ballot-foot">
-        <span>
-          {t('polls.voted', { count: voters })} · {t('polls.anonymous')}
-        </span>
+        <VotedLine poll={poll} voters={voters} planner={planner} />
         {!closed && picks.length ? (
           <Button size="sm" variant="ghost" icon="undo" onClick={takeBack}>
             {t('polls.takeBack')}
@@ -178,13 +254,32 @@ function pollMenu(poll: PollRecord, closed: boolean, share: () => void): MenuEnt
   ];
 }
 
+const KIND_LABEL = { single: 'polls.single', multi: 'polls.multi', ranked: 'polls.ranked', time: 'polls.time' } as const;
+
+/** The Planner's facts: the quorum, named votes, decided. */
+function PlannerFacts({ poll }: Readonly<{ poll: PollRecord }>) {
+  return (
+    <>
+      {poll.quorum === null ? null : <Chip size="sm" icon="users" label={t('polls.quorum.chip', { count: poll.quorum })} />}
+      {poll.showVoters ? <Chip size="sm" icon="eye" label={t('polls.namedChip')} /> : null}
+      {poll.decided ? <Chip size="sm" icon="flag" label={t('polls.decided')} /> : null}
+    </>
+  );
+}
+
 export function Facts({ poll, closed, now }: Readonly<{ poll: PollRecord; closed: boolean; now: number }>) {
+  const planner = usePlanner();
+  const oldKind = poll.multi ? 'multi' : 'single';
+  const kind = planner ? poll.kind : oldKind;
+  // Decided says closed already.
+  const closedChip = closed && !(planner && poll.decided);
   return (
     <div class="polls-facts">
       <Chip size="sm" icon={poll.visibility === 'public' ? 'globe' : 'lock'} label={poll.visibility === 'public' ? t('polls.public') : t('polls.private')} />
       <ChatChips chats={poll.chats} />
-      <Chip size="sm" icon="vote" label={poll.multi ? t('polls.multi') : t('polls.single')} />
-      {closed ? <Chip size="sm" icon="lock" label={t('polls.closed')} /> : null}
+      <Chip size="sm" icon={kind === 'time' ? 'calendar-clock' : 'vote'} label={t(KIND_LABEL[kind])} />
+      {planner ? <PlannerFacts poll={poll} /> : null}
+      {closedChip ? <Chip size="sm" icon="lock" label={t('polls.closed')} /> : null}
       {!closed && poll.closesAt ? <Chip size="sm" icon="clock" label={t('polls.closes', { when: whenLabel(poll.closesAt, now) })} title={fullWhen(poll.closesAt)} /> : null}
       {poll.tags.map((tag) => (
         <Chip key={tag.name} size="sm" icon="hash" label={tag.label || tag.name} />
@@ -201,6 +296,7 @@ export interface PollViewProps {
 export function PollView({ id, onEdit }: Readonly<PollViewProps>) {
   const poll = usePollRecord(id);
   const now = useNow(ms(poll?.closesAt));
+  const planner = usePlanner();
   const [sharing, setSharing] = useState(false);
   // A mention of you in the question: read now, the dot stays while the poll is open.
   const mentions = usePollMentions();
@@ -256,7 +352,13 @@ export function PollView({ id, onEdit }: Readonly<PollViewProps>) {
       <PollLocked locked={isSealedPoll(poll.id) && poll.question === t('polls.e2ee.lockedQuestion')} />
       <p class="polls-by">{poll.mine ? t('polls.byYou') : t('polls.by', { name: poll.organizer })}</p>
       <Facts poll={poll} closed={closed} now={now} />
+      {planner ? <Outcome poll={poll} /> : null}
       <Ballot key={poll.id} poll={poll} closed={closed} />
+      {planner && poll.mine && !closed ? (
+        <div class="polls-view-remind">
+          <RemindButton poll={poll} />
+        </div>
+      ) : null}
       {solo.length ? <p class="polls-people">{t('polls.sharedWith', { names: solo.join(', ') })}</p> : null}
       <ChatShare open={sharing} pollId={poll.id} question={poll.question} onClose={() => setSharing(false)} />
     </article>

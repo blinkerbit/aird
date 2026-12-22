@@ -10,3 +10,8 @@ How the bigger features were built and shipped. Nothing here is needed to contri
 | [e2ee-staging.md](e2ee-staging.md) | The staging run: what was tried, what broke, what was fixed |
 | [references-builders.md](references-builders.md) | What the references builders built |
 | [cutover-ledger.md](cutover-ledger.md) | What changed, on purpose, when the web app replaced the first UI, section by section |
+| [planner-built-B.md](planner-built-B.md) | Planner builder B: task calendar entries, feed reset, poll kinds, quorum, reminders and events (server) |
+| [planner-built-A.md](planner-built-A.md) | Planner builder A: task fields, roles, comments, My tasks, Planner notifications, digest and overdue jobs (server) |
+| [planner-built-D.md](planner-built-D.md) | Planner builder D: calendar to-dos, feed reset, poll kinds, ranked and time polls, chat card buttons, digest settings (web) |
+| [planner-built-C.md](planner-built-C.md) | Planner builder C: the Planner section, My tasks, Decisions, templates, Lists task fields, views, comments, words read as typed (web) |
+| [planner-staging.md](planner-staging.md) | The Planner on staging: each scenario on desktop and phone, the bugs found and fixed, the re-sync, what couldn't be tried |

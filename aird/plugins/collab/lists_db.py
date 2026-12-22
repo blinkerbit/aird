@@ -102,6 +102,10 @@ CREATE INDEX IF NOT EXISTS idx_list_events_list ON list_events(list_id);
 """ + OPS_SCHEMA
 
 
+#: Roles the owner may give on ``list_participants.role`` (NULL: an editor, as before roles).
+ROLE_VALUES = ("editor", "commenter", "viewer")
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -410,7 +414,8 @@ def shared_with_usernames(conn: sqlite3.Connection, list_id: str) -> list[str]:
 
 
 def _replace_participants(conn: sqlite3.Connection, list_id: str, organizer: str, participants: list[str]) -> list[str]:
-    """Store the explicit share list. The organizer row stays so private lists still open."""
+    """Store the explicit share list. The organizer row stays so private lists still open; people kept keep their roles."""
+    roles = _roles(conn, list_id)
     names: list[str] = []
     seen: set[str] = set()
     for raw in participants or []:
@@ -427,10 +432,173 @@ def _replace_participants(conn: sqlite3.Connection, list_id: str, organizer: str
     )
     for name in names:
         conn.execute(
-            "INSERT OR IGNORE INTO list_participants (list_id, username) VALUES (?,?)",
-            (list_id, name),
+            "INSERT OR IGNORE INTO list_participants (list_id, username, role) VALUES (?,?,?)",
+            (list_id, name, roles.get(name.casefold())),
         )
     return names
+
+
+def _roles(conn: sqlite3.Connection, list_id: str) -> dict[str, str]:
+    """Roles the owner gave (docs/planner-api.md §3), by casefolded name; people without one are editors."""
+    try:
+        rows = conn.execute(
+            "SELECT username, role FROM list_participants WHERE list_id = ? AND role IS NOT NULL", (list_id,)
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    return {str(row[0]).casefold(): str(row[1]) for row in rows if str(row[1] or "") in ROLE_VALUES}
+
+
+def _explicit_role(conn: sqlite3.Connection, list_id: str, username: str) -> str | None:
+    name = _named(username)
+    if not name:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT role FROM list_participants WHERE list_id = ? AND lower(username) = lower(?) AND role IS NOT NULL LIMIT 1",
+            (list_id, name),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    role = str(row[0] or "") if row is not None else ""
+    return role if role in ROLE_VALUES else None
+
+
+def list_role(conn: sqlite3.Connection, row: sqlite3.Row, username: str) -> str | None:
+    """*username*'s role on the list (owner, editor, commenter, viewer), or None when they can't open it.
+
+    Today's rules map to roles: the organizer is the owner; on a read-only list
+    everyone else is a viewer; a role the owner gave wins; people who may edit
+    the list are editors; line people (who may edit only their lines) are
+    commenters elsewhere; everyone else who may open it is a viewer.
+    """
+    if row["organizer"] == username:
+        return "owner"
+    if not _user_may_view(conn, row, username):
+        return None
+    if _is_read_only(row):
+        return "viewer"
+    explicit = _explicit_role(conn, str(row["id"]), username)
+    if explicit:
+        return explicit
+    if _user_may_edit_items(conn, row, username):
+        return "editor"
+    if _is_item_member_of_list(conn, str(row["id"]), username):
+        return "commenter"
+    return "viewer"
+
+
+def participant_roles(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, str]:
+    """``{username: role}`` of the list's participants (the owner sees this)."""
+    organizer = str(row["organizer"] or "")
+    given = _roles(conn, str(row["id"]))
+    out: dict[str, str] = {}
+    for name in sorted(_participants(conn, str(row["id"])), key=str.casefold):
+        if not name or _same_name(name, organizer):
+            continue
+        out[name] = "viewer" if _is_read_only(row) else given.get(name.casefold(), "editor")
+    return out
+
+
+def may_act(conn: sqlite3.Connection, row: sqlite3.Row, item_id: str, username: str) -> bool:
+    """Take, drop, finish and comment: owners, editors, commenters and the line's own people (not viewers)."""
+    role = list_role(conn, row, username)
+    if role in ("owner", "editor", "commenter"):
+        return True
+    return role is not None and not _is_read_only(row) and _is_item_member(conn, item_id, username)
+
+
+def set_roles(conn: sqlite3.Connection, list_id: str, username: str, roles: dict[str, str | None]) -> list[str] | None:
+    """The owner gives roles (``{name: editor|commenter|viewer|None}``); people not on the list yet are added.
+
+    Returns who was added, or None when *username* isn't the owner.
+    """
+    row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
+    if not row or row["organizer"] != username:
+        return None
+    organizer = str(row["organizer"] or "")
+    have = {name.casefold(): name for name in _participants(conn, list_id)}
+    added: list[str] = []
+    conn.execute("INSERT OR IGNORE INTO list_participants (list_id, username) VALUES (?,?)", (list_id, organizer))
+    for raw, role in roles.items():
+        name = _named(raw)
+        if not name or _same_name(name, organizer):
+            continue
+        value = role if role in ROLE_VALUES else None
+        if name.casefold() in have:
+            conn.execute(
+                "UPDATE list_participants SET role = ? WHERE list_id = ? AND lower(username) = lower(?)", (value, list_id, name)
+            )
+            continue
+        conn.execute("INSERT OR IGNORE INTO list_participants (list_id, username, role) VALUES (?,?,?)", (list_id, name, value))
+        try:
+            conn.execute("DELETE FROM list_share_exclusions WHERE list_id = ? AND lower(username) = lower(?)", (list_id, name))
+        except sqlite3.OperationalError:
+            pass
+        have[name.casefold()] = name
+        added.append(name)
+    conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
+    conn.commit()
+    if added:
+        list_activity.tell_shared(conn, list_id, username, set(added))
+        _members_changed(conn, list_id)
+    return added
+
+
+def set_planner_list(
+    conn: sqlite3.Connection,
+    list_id: str,
+    *,
+    view: str | None = None,
+    hide_calendar_titles: bool | None = None,
+    is_template: bool | None = None,
+) -> bool:
+    """The Planner's list settings (docs/planner-api.md §5, §7); the caller checked who may. Returns whether titles' hiding changed."""
+    row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
+    if row is None:
+        return False
+    keys = row.keys()
+    hide_changed = False
+    if view is not None:
+        conn.execute("UPDATE collab_lists SET view = ? WHERE id = ?", (view, list_id))
+    if is_template is not None:
+        conn.execute("UPDATE collab_lists SET is_template = ? WHERE id = ?", (1 if is_template else 0, list_id))
+    if hide_calendar_titles is not None:
+        before = bool(row["hide_calendar_titles"]) if "hide_calendar_titles" in keys else False
+        hide_changed = before != bool(hide_calendar_titles)
+        conn.execute("UPDATE collab_lists SET hide_calendar_titles = ? WHERE id = ?", (1 if hide_calendar_titles else 0, list_id))
+        if hide_calendar_titles:
+            # The plain titles the device sent for calendars go: entries say "Aird task" now.
+            conn.execute("UPDATE list_items SET calendar_title = NULL WHERE list_id = ?", (list_id,))
+    conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
+    conn.commit()
+    if hide_changed:
+        _sync_list_tasks_calendar(conn, list_id)
+    return hide_changed
+
+
+def _sync_list_tasks_calendar(conn, list_id: str, actor: str = "") -> None:
+    """The list's title or ``hideCalendarTitles`` changed: its dated tasks' calendar entries again (aird.mail.bridge)."""
+    try:
+        from aird.mail.bridge import on_list_tasks
+
+        on_list_tasks(conn, list_id, actor=actor)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).debug("list calendar re-sync failed for %s", list_id, exc_info=True)
+
+
+def _prune_assignees(conn: sqlite3.Connection, list_id: str) -> None:
+    """People who can't open the list now come off its open tasks (docs/planner-api.md §3)."""
+    try:
+        from aird.next.lists import tasks
+
+        tasks.prune_assignees(conn, list_id)
+    except Exception:  # noqa: BLE001 - the change that took their access stands either way
+        import logging
+
+        logging.getLogger(__name__).warning("lists: could not take people off the tasks of %s", list_id, exc_info=True)
 
 
 def _sync_share_exclusions(
@@ -714,6 +882,9 @@ def _user_may_edit_items(conn: sqlite3.Connection, row: sqlite3.Row, username: s
         return True
     if _is_read_only(row) or not _user_may_view(conn, row, username):
         return False
+    if _explicit_role(conn, str(row["id"]), username) in ("commenter", "viewer"):
+        # The owner made them a commenter or viewer (docs/planner-api.md §3).
+        return False
     if can_access(
         visibility=row["visibility"],
         organizer=row["organizer"],
@@ -734,7 +905,7 @@ def _user_may_edit_item(conn: sqlite3.Connection, row: sqlite3.Row, item_id: str
     """Full list editors can edit every item. An item invite can edit that item."""
     if _user_may_edit_items(conn, row, username):
         return True
-    if _is_read_only(row):
+    if _is_read_only(row) or _explicit_role(conn, str(row["id"]), username) == "viewer":
         return False
     return _is_item_member(conn, item_id, username)
 
@@ -791,8 +962,12 @@ def list_detail(conn: sqlite3.Connection, list_id: str, username: str) -> dict |
             list_events += int(count)
     full_edit = _user_may_edit_items(conn, row, username)
     data["items"] = []
+    planner = _planner_parts(conn, list_id, items)
     for item in items:
         packed = _item_row(item)
+        if planner is not None:
+            # The Planner's fields for the Android app (docs/planner-api.md §2); old apps ignore them.
+            packed.update(planner.get(str(item["id"]), {}))
         packed["members"] = member_map.get(item["id"], [])
         packed["event_count"] = event_counts.get(item["id"], 0)
         packed["can_edit"] = full_edit or (
@@ -937,6 +1112,10 @@ def update_list(
     )
     if new_title != row["title"]:
         list_activity.record_list(conn, list_id, username, "rename", before=str(row["title"] or ""), after=new_title)
+        if _planner_on():
+            # Calendar entries carry the list's title (docs/planner-api.md §5).
+            conn.commit()
+            _sync_list_tasks_calendar(conn, list_id, username)
     added: set[str] = set()
     if participants is not None:
         before = set(shared_with_usernames(conn, list_id))
@@ -954,6 +1133,7 @@ def update_list(
         list_activity.tell_shared(conn, list_id, username, added)
     if participants is not None or visibility is not None:
         _members_changed(conn, list_id)
+        _prune_assignees(conn, list_id)
     return list_detail(conn, list_id, username)
 
 
@@ -1004,6 +1184,9 @@ def add_item(
         (item_id, list_id, body, 0, order, json.dumps(labels or []), _note(notes), due, remind, now, now, row_kind, 0, order_key, 0, 1),
     )
     list_activity.record_item(conn, list_id, item_id, username, None)
+    from aird.next.lists import tasks
+
+    tasks.note_creator(conn, item_id, username)
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (now, list_id))
     conn.commit()
     _sync_list_calendar(conn, username, item_id)
@@ -1064,20 +1247,49 @@ def patch_item(
     remind_set: bool = False,
     sort_order: int | None = None,
     kind: str | None = None,
+    status: str | None = None,
+    priority: str | None = None,
+    start_at: str | None = None,
+    start_set: bool = False,
+    due_date: str | None = None,
+    due_date_set: bool = False,
+    repeat: str | None = None,
+    repeat_set: bool = False,
+    all_must_finish: bool | None = None,
+    calendar_title: str | None = None,
+    calendar_title_set: bool = False,
+    finishing: bool = False,
+    zone=None,
 ) -> dict | None:
+    """Change one line's details (the old item route and the engine's ``set`` both come here).
+
+    The Planner's fields (docs/planner-api.md §2) are only passed while the
+    ``planner`` flag is on: ``status`` (done and status are one thing),
+    ``priority``, ``start_at``, ``due_date`` (a day without a time; ``due_at``
+    is then 09:00 that day in *zone* unless given), ``repeat`` (ticking a
+    repeating task moves it to its next date instead), ``all_must_finish`` and
+    ``calendar_title`` (end-to-end lists: the plain title calendars show).
+    *finishing*: the tick comes from assignees finishing their parts, so the
+    others' parts are kept when it is unticked.
+    """
     row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
     if not row or not _user_may_view(conn, row, username):
         return None
     item = conn.execute(
         "SELECT * FROM list_items WHERE id = ? AND list_id = ?", (item_id, list_id)
     ).fetchone()
-    if not item or not _user_may_edit_item(conn, row, item_id, username):
+    if not item:
+        return None
+    only_tick = text is None and labels is None and notes is None and not due_set and not remind_set and sort_order is None and kind is None
+    only_tick = only_tick and not (priority is not None or start_set or due_date_set or repeat_set or all_must_finish is not None or calendar_title_set)
+    if not _user_may_edit_item(conn, row, item_id, username) and not (only_tick and _may_tick(conn, row, item_id, username)):
         return None
     if _plain_refused(conn, list_id, {"text": text, "notes": notes, "labels": labels}):
         return None
     before = list_activity.snapshot(conn, item_id)
     now = _now()
-    current_kind = item_kind(item["kind"]) if "kind" in item.keys() else "checkbox"
+    keys = item.keys()
+    current_kind = item_kind(item["kind"]) if "kind" in keys else "checkbox"
     if kind is not None:
         current_kind = item_kind(kind)
         conn.execute(
@@ -1089,11 +1301,30 @@ def patch_item(
                 "UPDATE list_items SET done = 0, due_at = NULL, remind_at = NULL WHERE id = ?",
                 (item_id,),
             )
+            if "status" in keys:
+                conn.execute(
+                    "UPDATE list_items SET status = NULL, due_date = NULL, start_at = NULL, repeat_rule = NULL, "
+                    "calendar_title = NULL WHERE id = ?",
+                    (item_id,),
+                )
+    # Done and status are one thing (docs/planner-api.md §2).
+    new_status = None
+    if current_kind == "checkbox":
+        if done is True:
+            new_status = "done"
+        elif done is False:
+            new_status = status if status in ("todo", "doing", "blocked") else "todo"
+        elif status is not None:
+            new_status = status
+            done = status == "done"
+    was_done = bool(item["done"])
     if done is not None and current_kind == "checkbox":
         conn.execute(
             "UPDATE list_items SET done = ?, updated_at = ? WHERE id = ?",
             (1 if done else 0, now, item_id),
         )
+    if new_status is not None and "status" in keys:
+        conn.execute("UPDATE list_items SET status = ?, updated_at = ? WHERE id = ?", (new_status, now, item_id))
     if text is not None and (_sealed(text) or str(text).strip()):
         conn.execute(
             "UPDATE list_items SET text = ?, updated_at = ? WHERE id = ?",
@@ -1118,9 +1349,24 @@ def patch_item(
     if current_kind != "checkbox":
         due_set = False
         remind_set = False
+        due_date_set = False
+        start_set = False
+        repeat_set = False
+        calendar_title_set = False
+    planner_cols = "due_date" in keys
+    if due_date_set and due_date and not due_set:
+        # A day without a time: 09:00 that day in the setter's zone, as the web does.
+        from aird.next.lists import tasks
+
+        due_at = tasks.day_start(due_date, zone or tasks.zone_of(conn, username))
+        due_set = True
     due = parse_stamp(due_at) if due_set else item["due_at"]
     remind = parse_stamp(remind_at) if remind_set else item["remind_at"]
     if due_set and not remind_set and not remind:
+        remind = due
+    elif due_set and not remind_set and due and remind == item["due_at"] and _planner_on():
+        # A reminder at the due time (the default) goes with it when the task is moved
+        # (My tasks, the calendar), instead of ringing on the old day.
         remind = due
     time_changed = (due_set and due != item["due_at"]) or (remind_set and remind != item["remind_at"])
     if due_set or remind_set:
@@ -1128,10 +1374,42 @@ def patch_item(
             "UPDATE list_items SET due_at = ?, remind_at = ?, updated_at = ? WHERE id = ?",
             (due, remind, now, item_id),
         )
+    if planner_cols:
+        if due_date_set or (due_set and not due_date_set):
+            # A due time without a day-only date (or none at all) clears the date; clearing dueAt clears dueDate.
+            conn.execute("UPDATE list_items SET due_date = ? WHERE id = ?", (due_date if due_date_set and due else None, item_id))
+        if start_set:
+            conn.execute("UPDATE list_items SET start_at = ?, updated_at = ? WHERE id = ?", (parse_stamp(start_at), now, item_id))
+        if priority is not None and current_kind == "checkbox":
+            conn.execute("UPDATE list_items SET priority = ?, updated_at = ? WHERE id = ?", (priority, now, item_id))
+        if repeat_set:
+            conn.execute("UPDATE list_items SET repeat_rule = ?, updated_at = ? WHERE id = ?", (repeat or None, now, item_id))
+        if all_must_finish is not None and current_kind == "checkbox":
+            conn.execute("UPDATE list_items SET all_must_finish = ?, updated_at = ? WHERE id = ?", (1 if all_must_finish else 0, now, item_id))
+        if not due:
+            # A task without a due date repeats on nothing and has no calendar entry.
+            conn.execute("UPDATE list_items SET repeat_rule = NULL, due_date = NULL, calendar_title = NULL WHERE id = ?", (item_id,))
+        elif calendar_title_set:
+            hidden = bool(row["hide_calendar_titles"]) if "hide_calendar_titles" in row.keys() else False
+            title = None if hidden or not calendar_title or not _e2e(conn, list_id) else str(calendar_title)[:300]
+            conn.execute("UPDATE list_items SET calendar_title = ? WHERE id = ?", (title, item_id))
+    rolled = None
+    if done and not was_done and current_kind == "checkbox" and planner_cols:
+        rolled = _roll_forward(conn, list_id, item_id, username, zone)
+    if rolled:
+        done = False
     if done:
         conn.execute("UPDATE list_items SET reminded_at = ? WHERE id = ?", (now, item_id))
     elif time_changed or done is False:
         conn.execute("UPDATE list_items SET reminded_at = NULL WHERE id = ?", (item_id,))
+    if planner_cols and current_kind == "checkbox" and done is not None and not rolled:
+        from aird.next.lists import tasks
+
+        if done and not was_done:
+            # Ticked by someone who may: it is finished for everyone.
+            tasks.finish_everyone(conn, item_id)
+        elif not done and was_done and not finishing:
+            tasks.clear_finishes(conn, item_id)
     list_activity.record_item(conn, list_id, item_id, username, before)
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (now, list_id))
     conn.commit()
@@ -1139,18 +1417,58 @@ def patch_item(
     return list_detail(conn, list_id, username)
 
 
+def _may_tick(conn: sqlite3.Connection, row: sqlite3.Row, item_id: str, username: str) -> bool:
+    """A commenter may tick or change the status of a task assigned to them (docs/planner-api.md §3)."""
+    if list_role(conn, row, username) not in ("commenter", "editor", "owner"):
+        return False
+    try:
+        found = conn.execute(
+            "SELECT 1 FROM list_item_assignees WHERE item_id = ? AND lower(username) = lower(?) LIMIT 1", (item_id, username)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return found is not None
+
+
+def _roll_forward(conn: sqlite3.Connection, list_id: str, item_id: str, username: str, zone) -> bool:
+    """A repeating task was ticked: it moves to its next date, unticked, everyone's part cleared (not committed)."""
+    from aird.next.lists import tasks
+
+    item = conn.execute("SELECT * FROM list_items WHERE id = ?", (item_id,)).fetchone()
+    if item is None or not str(item["repeat_rule"] or "").strip():
+        return False
+    moved = tasks.roll_forward(item, zone or tasks.zone_of(conn, username))
+    if moved is None:
+        return False
+    conn.execute(
+        "UPDATE list_items SET due_at = ?, due_date = ?, start_at = ?, remind_at = ?, repeat_rule = ?, done = 0, "
+        "status = 'todo', reminded_at = NULL WHERE id = ?",
+        (moved["due_at"], moved["due_date"], moved["start_at"], moved["remind_at"], moved["repeat_rule"], item_id),
+    )
+    tasks.clear_finishes(conn, item_id)
+    list_activity.record_list(
+        conn, list_id, username, "repeat-done", item_id=item_id, before=moved["done_day"], after=str(moved["due_date"] or moved["due_at"] or ""),
+        text=str(item["text"] or ""),
+    )
+    return True
+
+
+def _planner_on() -> bool:
+    try:
+        from aird.next import planner
+
+        return planner.on()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _sync_list_calendar(conn, actor: str, item_id: str) -> None:
     try:
         row = conn.execute("SELECT list_id FROM list_items WHERE id = ?", (item_id,)).fetchone()
-        if row is not None and _e2e(conn, str(row[0])):
-            # Calendar apps get only the time and "Aird list item" (the text is sealed).
-            from aird.next.lists import e2ee
+        from aird.mail.bridge import on_task
 
-            e2ee.sync_calendar(conn, actor, item_id)
-            return
-        from aird.mail.bridge import on_list_item
-
-        on_list_item(conn, actor, item_id)
+        # End-to-end lists: the text is sealed, so on_task uses what the device sent (docs/planner-api.md §5).
+        on_task(conn, item_id, actor=actor, e2e=bool(row is not None and _e2e(conn, str(row[0]))))
     except Exception:
         return
 
@@ -1162,6 +1480,34 @@ def _drop_list_calendar(conn, item_id: str) -> None:
         on_list_item_removed(conn, item_id)
     except Exception:
         return
+
+
+def _planner_parts(conn: sqlite3.Connection, list_id: str, items) -> dict[str, dict] | None:
+    """Each line's Planner fields in the old routes' snake_case, or None while the ``planner`` flag is off."""
+    if not _planner_on():
+        return None
+    from aird.next.lists import tasks
+
+    found = tasks.parts(conn, [list_id])
+    nested = tasks.subtasks(items)
+    out: dict[str, dict] = {}
+    for item in items:
+        item_id = str(item["id"])
+        kind = item_kind(item["kind"]) if "kind" in item.keys() else "checkbox"
+        fields = tasks.fields(item, kind, found.get(item_id), nested.get(item_id))
+        out[item_id] = {
+            "status": fields["status"],
+            "priority": fields["priority"],
+            "start_at": fields["startAt"],
+            "due_date": fields["dueDate"],
+            "repeat": fields["repeat"],
+            "assignees": [{"user": person["user"], "done_at": person["doneAt"]} for person in fields["assignees"]],
+            "all_must_finish": fields["allMustFinish"],
+            "blocked_by": fields["blockedBy"],
+            "comment_count": fields["commentCount"],
+            "subtasks": fields["subtasks"],
+        }
+    return out
 
 
 def _list_row(row: sqlite3.Row) -> dict:
@@ -1366,6 +1712,7 @@ def leave_shared_list(conn: sqlite3.Connection, list_id: str, username: str) -> 
         pass
     conn.commit()
     _members_changed(conn, list_id)
+    _prune_assignees(conn, list_id)
     return True
 
 
@@ -1550,13 +1897,14 @@ def reorder_items(conn: sqlite3.Connection, list_id: str, username: str, ids: li
     return list_detail(conn, list_id, username)
 
 
-def claim_due_reminders(conn: sqlite3.Connection) -> list[dict]:
+def claim_due_reminders(conn: sqlite3.Connection, allow=None) -> list[dict]:
+    """Reminders whose time has come, claimed once. *allow* (organizer -> bool): only lists it says yes to (the rest wait)."""
     now = _now()
     conn.execute("BEGIN IMMEDIATE")
     try:
         rows = conn.execute(
             """
-            SELECT i.id, i.list_id, i.text, l.title
+            SELECT i.id, i.list_id, i.text, l.title, l.organizer
             FROM list_items i
             JOIN collab_lists l ON l.id = i.list_id
             WHERE i.done = 0
@@ -1572,7 +1920,14 @@ def claim_due_reminders(conn: sqlite3.Connection) -> list[dict]:
             (now, now),
         ).fetchall()
         claimed = []
+        allowed: dict[str, bool] = {}
         for row in rows:
+            organizer = str(row["organizer"] or "")
+            if allow is not None:
+                if organizer not in allowed:
+                    allowed[organizer] = bool(allow(organizer))
+                if not allowed[organizer]:
+                    continue
             cur = conn.execute(
                 """UPDATE list_items SET reminded_at = ?
                    WHERE id = ? AND (reminded_at IS NULL OR reminded_at = '')""",
@@ -1585,6 +1940,7 @@ def claim_due_reminders(conn: sqlite3.Connection) -> list[dict]:
                         "item_id": row["id"],
                         "text": row["text"],
                         "title": row["title"],
+                        "organizer": organizer,
                     }
                 )
         conn.commit()
@@ -1611,6 +1967,10 @@ def _collab_refs(conn: sqlite3.Connection, *, list_id: str = "", item_id: str = 
 
 def _drop_collab_rows(conn: sqlite3.Connection, *, list_id: str = "", item_id: str = "") -> list[tuple[str, str]]:
     refs = _collab_refs(conn, list_id=list_id, item_id=item_id)
+    from aird.next.lists import tasks
+
+    # Assignees, dependencies and comments (docs/planner-api.md §2, §4).
+    tasks.drop_rows(conn, item_ids=[item_id] if item_id else [], list_id=list_id if not item_id else "")
     try:
         if item_id:
             conn.execute("DELETE FROM list_item_members WHERE item_id = ?", (item_id,))
@@ -1681,6 +2041,10 @@ def set_item_members(
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
     conn.commit()
     _members_changed(conn, list_id)
+    _prune_assignees(conn, list_id)
+    if _planner_on():
+        # The line's people are its calendar's people when it has no assignees (docs/planner-api.md §5).
+        _sync_list_calendar(conn, username, item_id)
     return list_detail(conn, list_id, username)
 
 

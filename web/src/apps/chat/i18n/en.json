@@ -569,5 +569,17 @@
   "e2ee.card.list": "A list",
   "e2ee.card.poll": "A poll",
   "e2ee.card.meet": "Meeting",
-  "e2ee.ringLocked": "🔒 End-to-end encrypted"
+  "e2ee.ringLocked": "🔒 End-to-end encrypted",
+  "msg.vote": "Vote",
+  "msg.voteOn": "Vote on {title}",
+  "msg.addTask": "Add as task",
+  "msg.addTaskMissing": "Tasks aren't available here.",
+  "msg.taskTick": "Mark done",
+  "msg.taskIsDone": "Done",
+  "msg.taskMarkDone": "Mark {title} done",
+  "msg.taskMarkOpen": "Mark {title} not done",
+  "msg.taskDone": "Task done.",
+  "msg.taskOpen": "Task open again.",
+  "msg.taskFailed": "Couldn't change the task. Try again.",
+  "msg.openTask": "Open task"
 }

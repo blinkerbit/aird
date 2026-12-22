@@ -1,5 +1,5 @@
-// Day, 3-day, work-week and week views: an all-day lane, then 24 hours of
-// columns. Events that overlap sit side by side; a line marks now; chips say
+// Day, 3-day, work-week and week views: an all-day lane (and, with the
+// Planner on, a row of to-dos under it), then 24 hours of columns. Events that overlap sit side by side; a line marks now; chips say
 // how many events are above or below what's in view. Press and drag on empty
 // time to create (15-minute steps); drag an event to move it, or its bottom
 // edge to change its length.
@@ -19,6 +19,7 @@ import type { Occurrence } from './model/occurrences';
 import { isLong } from './model/occurrences';
 import { isoWeek, MINUTE_MS, offsetLabel } from './model/time';
 import { defaultDuration } from './prefs';
+import { TodoLane } from './Todo';
 
 const ALL_DAY_LANES = 3;
 const DRAG_THRESHOLD_PX = 4;
@@ -329,6 +330,8 @@ export function TimeGrid({ days, occurrences }: Readonly<{ days: readonly PlainD
                 </button>
               ))}
           </div>
+          {/* The Planner's to-dos: a row of their own, never a block of time. */}
+          {cal.todos ? <TodoLane days={days} /> : null}
         </div>
         <div
           ref={body}

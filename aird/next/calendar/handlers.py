@@ -17,6 +17,10 @@ DELETE ``?keepEvents=0|1``, 204)
 References to events (flag ``calendar``; see :mod:`aird.next.calendar.refs`):
 ``POST /api/next/calendar/refs/changed`` and ``POST /api/next/calendar/refs/people``.
 
+The private feed link (flag ``planner``, for people the Planner applies to; docs/planner-api.md §5):
+``POST /api/next/calendar/feed/reset`` → ``{url, webcalUrl}``: a new token for
+``/calendar/feed/<token>.ics``; the old link answers 404 from then on.
+
 See :mod:`aird.next.calendar.feeds`. Errors are ``ApiError`` bodies.
 """
 
@@ -93,6 +97,27 @@ class ImportUrlHandler(_FeedsHandler):
         self.send_json(await feeds.import_url(self.username, self.json_body()))
 
 
+class FeedResetHandler(NextJsonHandler):
+    """A new private link for the person's ICS feed (task titles flow through it now)."""
+
+    flag = flags.PLANNER
+
+    def post(self) -> None:
+        from aird.mail import store
+        from aird.next import planner
+        from aird.services.email_service import public_base_url
+        from aird.utils.util import is_feature_enabled
+
+        if not is_feature_enabled("aird_mail", True):
+            raise ApiError(404, "not_found", "mail_off")
+        if not planner.allows(self.db_conn, self.username):
+            raise ApiError(404, "disabled", planner.FLAG)
+        token = store.rotate_feed_token(self.db_conn, self.username)
+        url = f"{public_base_url()}/calendar/feed/{token}.ics"
+        webcal = url.replace("https://", "webcal://", 1).replace("http://", "webcal://", 1)
+        self.send_json({"url": url, "webcalUrl": webcal})
+
+
 def routes() -> list[tuple[str, type]]:
     return [
         (r"/api/calendar/freebusy", FreeBusyHandler),
@@ -101,6 +126,7 @@ def routes() -> list[tuple[str, type]]:
         (rf"/api/calendar/subscriptions/{ID}", SubscriptionHandler),
         (rf"/api/calendar/subscriptions/{ID}/refresh", SubscriptionRefreshHandler),
         (r"/api/calendar/import-url", ImportUrlHandler),
+        (r"/api/next/calendar/feed/reset", FeedResetHandler),
         *refs.routes(),
     ]
 

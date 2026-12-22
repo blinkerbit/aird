@@ -9,13 +9,15 @@ import { confirmDialog, Dialog } from '@kit/dialog';
 import { Check, RadioGroup, Select, TextArea, TextField } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { toast } from '@kit/toast';
+import type { ListRole, ListView } from '@lib/planner/types';
 import { navigate, t } from '@shell';
 import { UserTagField, useUserTags } from '@shell/parts/tags';
 import { removeChat, setChatFollow } from '../data/chats';
 import type { GroupRecord, ListChat, ListRecord } from '../data/model';
-import { chatsOf, soloPeople } from '../data/model';
+import { chatsOf, soloPeople, VIEWS } from '../data/model';
 import type { ListPatch } from '../data/store';
-import { createList, refusal, updateList } from '../data/store';
+import { createList, isSealedList, refusal, resendCalendarTitles, updateList } from '../data/store';
+import { plannerOn } from '../data/tasks';
 import { chatName } from '../e2ee/chat';
 import { Meetings } from './Meetings';
 import type { PeopleValue } from './PeopleField';
@@ -56,6 +58,11 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
   const [error, setError] = useState<string | null>(null);
   const tags = useUserTags(list?.tagIds ?? []);
   const mine = groups.filter((entry) => entry.mine);
+  // Planner: roles of the people on it, the view everyone starts in, and what calendars say of its tasks.
+  const planner = plannerOn();
+  const [roles, setRoles] = useState<Readonly<Record<string, ListRole>>>(() => list?.roles ?? {});
+  const [view, setView] = useState<ListView>(list?.view ?? 'outline');
+  const [hideTitles, setHideTitles] = useState(list?.hideCalendarTitles ?? false);
 
   const save = async () => {
     if (owner && !title.trim()) {
@@ -75,6 +82,7 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
       patch.readOnly = readOnly;
       patch.allowForward = forward;
       if (tags.send) patch.tagIds = await tags.ids();
+      if (planner) Object.assign(patch, plannerPatch(list, { roles, view, hideTitles }));
     }
     if (group !== (list?.groupId ?? '')) patch.groupId = group || null;
     try {
@@ -87,6 +95,7 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
         return;
       }
       if (Object.keys(patch).length) await updateList(list.id, patch).queued;
+      titlesBack(list.id, patch);
       onClose();
     } catch (failure) {
       setError(refusal(failure));
@@ -128,6 +137,7 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
           <Check label={t('lists.settings.readOnly')} description={t('lists.settings.readOnlyHint')} checked={readOnly} onChange={setReadOnly} variant="switch" />
           <Check label={t('lists.settings.forward')} description={t('lists.settings.forwardHint')} checked={forward} onChange={setForward} variant="switch" />
           <UserTagField tags={tags} hint={t('lists.settings.tagsHint')} />
+          {planner ? <PlannerSettings list={list} people={visibility === 'private' ? peopleParts(people).usernames : []} roles={roles} onRoles={setRoles} view={view} onView={setView} hideTitles={hideTitles} onHideTitles={setHideTitles} /> : null}
         </>
       ) : (
         <p class="text-sm text-fg-muted">{t('lists.settings.notOwner', { owner: list?.organizer ?? '' })}</p>
@@ -156,6 +166,73 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
         </Button>
       </div>
     </form>
+  );
+}
+
+const ROLE_CHOICES: readonly Exclude<ListRole, 'owner'>[] = ['editor', 'commenter', 'viewer'];
+
+/** Titles shown in calendars again: this device sends each task's words for them (the server can't read them). */
+function titlesBack(listId: string, patch: ListPatch): void {
+  if (patch.hideCalendarTitles === false) void resendCalendarTitles(listId);
+}
+
+/** What changed of the Planner settings (a new list: only its view). */
+function plannerPatch(list: ListRecord | null, next: { readonly roles: Readonly<Record<string, ListRole>>; readonly view: ListView; readonly hideTitles: boolean }): ListPatch {
+  const patch: { -readonly [K in keyof ListPatch]: ListPatch[K] } = {};
+  if (next.view !== (list?.view ?? 'outline')) patch.view = next.view;
+  if (!list) return patch;
+  if (rolesChanged(list.roles ?? {}, next.roles)) patch.roles = next.roles;
+  if (next.hideTitles !== (list.hideCalendarTitles ?? false)) patch.hideCalendarTitles = next.hideTitles;
+  return patch;
+}
+
+function rolesChanged(before: Readonly<Record<string, ListRole>>, after: Readonly<Record<string, ListRole>>): boolean {
+  const names = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...names].some((name) => (before[name] ?? 'editor') !== (after[name] ?? 'editor'));
+}
+
+interface PlannerSettingsProps {
+  readonly list: ListRecord | null;
+  /** The people added one by one (the chats' people keep their access as it is). */
+  readonly people: readonly string[];
+  readonly roles: Readonly<Record<string, ListRole>>;
+  readonly onRoles: (roles: Readonly<Record<string, ListRole>>) => void;
+  readonly view: ListView;
+  readonly onView: (view: ListView) => void;
+  readonly hideTitles: boolean;
+  readonly onHideTitles: (on: boolean) => void;
+}
+
+/** The owner's Planner settings: what each person may do, the view it opens in, and calendar titles. */
+function PlannerSettings({ list, people, roles, onRoles, view, onView, hideTitles, onHideTitles }: Readonly<PlannerSettingsProps>) {
+  const named = [...new Set([...people, ...(list?.participants ?? [])])].filter((name) => name && name !== list?.organizer);
+  const sealed = list !== null && isSealedList(list.id);
+  return (
+    <fieldset class="lists-planner-settings">
+      <legend class="lists-section-title">{t('lists.roles.title')}</legend>
+      {list && named.length ? (
+        <ul class="lists-roles" aria-label={t('lists.roles.title')}>
+          {named.map((name) => (
+            <li key={name} class="lists-role-row">
+              <span class="lists-role-name">{name}</span>
+              <Select
+                label={t('lists.roles.of', { name })}
+                hideLabel
+                size="sm"
+                value={roles[name] ?? 'editor'}
+                options={ROLE_CHOICES.map((role) => ({ value: role, label: t(`lists.roles.${role}`), description: t(`lists.roles.${role}Hint`) }))}
+                onChange={(role) => onRoles({ ...roles, [name]: role })}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="text-sm text-fg-muted">{t(list ? 'lists.roles.nobody' : 'lists.roles.later')}</p>
+      )}
+      <p class="text-xs text-fg-muted">{t('lists.roles.hint')}</p>
+      <Select label={t('lists.view.default')} hint={t('lists.view.defaultHint')} size="sm" value={view} options={VIEWS.map((entry) => ({ value: entry, label: t(`lists.view.${entry}`) }))} onChange={onView} />
+      {sealed ? <Check label={t('lists.settings.hideTitles')} description={t('lists.settings.hideTitlesHint')} checked={hideTitles} onChange={onHideTitles} variant="switch" /> : null}
+    </fieldset>
   );
 }
 

@@ -12,6 +12,7 @@ import { navigate, t, useMe, useTile } from '@shell';
 import { adoptOldLists } from './data/migrate';
 import type { GroupRecord } from './data/model';
 import { useIndex } from './data/store';
+import { plannerOn } from './data/tasks';
 import { GroupDialog } from './ui/GroupDialog';
 import { ListDialog } from './ui/ListDialog';
 import { ListView } from './ui/ListView';
@@ -28,6 +29,15 @@ export default function ListsScreen({ query }: Readonly<RouteProps>) {
   const [creating, setCreating] = useState<{ readonly groupId: string | null } | null>(null);
   // undefined: closed; null: a new group.
   const [group, setGroup] = useState<GroupRecord | null | undefined>(undefined);
+
+  // With the Planner, Lists opens inside it (a tile kept from before, an old link): the shell moves the address.
+  const planner = plannerOn();
+  useEffect(() => {
+    if (!planner) return;
+    const here = new URLSearchParams();
+    for (const key of ['id', 'note', 'new']) if (query[key]) here.set(key, query[key] ?? '');
+    navigate(here.size ? `/lists?${here.toString()}` : '/lists', { replace: true, tile });
+  }, [planner]);
 
   // Edits and pins the old Lists page left in this browser.
   useEffect(() => {

@@ -1,6 +1,12 @@
 // What a poll looks like to its reader (see aird/next/polls/records.py) and
 // the arithmetic the screen does with it. Counts leave the reader's own votes
 // out (`others`); the page adds its picks, so a vote shows at once.
+//
+// With the Planner (docs/planner-api.md §9) a poll has a kind: single or
+// multiple choice, ranked (counted by instant runoff; `others` are first
+// choices) or a time poll (options are slots, ticked like multiple choice). It
+// may close by itself at a quorum, name its voters, and once closed it is
+// decided, with a result.
 export const SOURCE = 'polls';
 export const ME = 'me';
 export const MIN_OPTIONS = 2;
@@ -15,11 +21,27 @@ export interface TagView {
   readonly color: string;
 }
 
+export type PollKind = 'single' | 'multi' | 'ranked' | 'time';
+export const POLL_KINDS: readonly PollKind[] = ['single', 'multi', 'ranked', 'time'];
+export const QUORUM_MAX = 10000;
+
 export interface PollOption {
   readonly id: string;
   readonly label: string;
-  /** Votes for it by other people. */
+  /** Votes for it by other people (on a ranked poll: their first choices). */
   readonly others: number;
+  /** A time poll's slot (ISO instants); null on other kinds. */
+  readonly startsAt?: string | null;
+  readonly endsAt?: string | null;
+  /** Who picked it (first choices on a ranked poll), only on polls that show who voted. */
+  readonly voters?: readonly string[];
+}
+
+/** A closed poll's outcome: the winner, and each counting round (one for every kind but ranked). */
+export interface PollResult {
+  readonly winner: string | null;
+  readonly rounds: readonly { readonly counts: Readonly<Record<string, number>>; readonly out: string | null }[];
+  readonly decidedAt: string;
 }
 
 /**
@@ -92,6 +114,16 @@ export interface PollRecord {
   readonly sealed?: boolean;
   /** End-to-end, but its question or a label is still readable on the server (its organizer's device seals it). */
   readonly plainLeft?: boolean;
+  /** The Planner's (single or multi from `multi` when the server doesn't say). */
+  readonly kind: PollKind;
+  /** It closes when this many people have voted. */
+  readonly quorum: number | null;
+  readonly showVoters: boolean;
+  /** The reader's ranking, best first (ranked polls). */
+  readonly myRanking: readonly string[];
+  readonly result: PollResult | null;
+  /** Closed and counted. */
+  readonly decided: boolean;
 }
 
 type Raw = Readonly<Record<string, unknown>>;
@@ -99,6 +131,37 @@ const isRaw = (value: unknown): value is Raw => typeof value === 'object' && val
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []);
 const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+
+const iso = (value: unknown): string | null => (typeof value === 'string' && value && Number.isFinite(Date.parse(value)) ? value : null);
+
+function kindOf(raw: Raw): PollKind {
+  const kind = raw['kind'];
+  if (POLL_KINDS.includes(kind as PollKind)) return kind as PollKind;
+  return raw['multi'] === true ? 'multi' : 'single';
+}
+
+function optionOf(raw: Raw): PollOption {
+  const startsAt = iso(raw['startsAt']);
+  const endsAt = iso(raw['endsAt']);
+  return {
+    id: str(raw['id']),
+    label: str(raw['label']),
+    others: count(raw['others']),
+    ...(startsAt && endsAt ? { startsAt, endsAt } : {}),
+    ...(Array.isArray(raw['voters']) ? { voters: strings(raw['voters']) } : {}),
+  };
+}
+
+/** The server's result, or null when it isn't one. */
+export function resultOf(raw: unknown): PollResult | null {
+  if (!isRaw(raw)) return null;
+  const rounds = (Array.isArray(raw['rounds']) ? raw['rounds'] : []).filter(isRaw).map((round) => {
+    const counts: Record<string, number> = {};
+    if (isRaw(round['counts'])) for (const [id, value] of Object.entries(round['counts'])) counts[id] = count(value);
+    return { counts, out: str(round['out']) || null };
+  });
+  return { winner: str(raw['winner']) || null, rounds, decidedAt: str(raw['decidedAt']) };
+}
 
 function tagOf(raw: Raw): TagView {
   return { id: typeof raw['id'] === 'number' ? raw['id'] : null, name: str(raw['name']), label: str(raw['label']), color: str(raw['color']) };
@@ -167,7 +230,7 @@ export function toPoll(raw: Raw): PollRecord {
     mine: raw['mine'] !== false,
     visibility: raw['visibility'] === 'private' ? 'private' : 'public',
     multi: raw['multi'] === true,
-    options: options.map((option) => ({ id: str(option['id']), label: str(option['label']), others: count(option['others']) })),
+    options: options.map(optionOf),
     othersVoted: count(raw['othersVoted']),
     myVotes: strings(raw['myVotes']),
     people: strings(raw['people']),
@@ -184,6 +247,12 @@ export function toPoll(raw: Raw): PollRecord {
     e2e: raw['e2e'] === true,
     sealed: raw['sealed'] === true,
     plainLeft: raw['plainLeft'] === true,
+    kind: kindOf(raw),
+    quorum: count(raw['quorum']) || null,
+    showVoters: raw['showVoters'] === true,
+    myRanking: strings(raw['myRanking']),
+    result: resultOf(raw['result']),
+    decided: raw['decided'] === true,
   };
 }
 
@@ -235,14 +304,83 @@ export function needsVote(poll: PollRecord, now = Date.now()): boolean {
   return !isClosed(poll, now) && poll.myVotes.length === 0;
 }
 
+/** More than one pick in a vote: multiple choice, and a time poll's slots. */
+export function picksMany(poll: Pick<PollRecord, 'multi' | 'kind'>): boolean {
+  return poll.multi || poll.kind === 'multi' || poll.kind === 'time';
+}
+
 /** The reader's picks after choosing `optionId`: single choice moves the vote, multiple choice toggles it. */
 export function pick(poll: PollRecord, current: readonly string[], optionId: string): string[] {
-  if (!poll.multi) return current.length === 1 && current[0] === optionId ? [] : [optionId];
+  if (!picksMany(poll)) return current.length === 1 && current[0] === optionId ? [] : [optionId];
   const next = new Set(current);
   if (next.has(optionId)) next.delete(optionId);
   else next.add(optionId);
   // In the poll's order.
   return poll.options.map((option) => option.id).filter((id) => next.has(id));
+}
+
+// ---- ranked polls ------------------------------------------------------------------
+
+/** The reader's ranking as stored (an old app's single pick counts as a one-option ranking). */
+export function storedRanking(poll: PollRecord): readonly string[] {
+  const known = new Set(poll.options.map((option) => option.id));
+  const ranking = poll.myRanking.length ? poll.myRanking : poll.myVotes;
+  return ranking.filter((id) => known.has(id));
+}
+
+/** Every option in the reader's order: the ranked ones first, then the rest as the poll lists them. */
+export function fullOrder(poll: PollRecord, ranking: readonly string[]): string[] {
+  const ranked = new Set(ranking);
+  return [...ranking, ...poll.options.map((option) => option.id).filter((id) => !ranked.has(id))];
+}
+
+/** `order` with the entry at `from` moved to `to`. */
+export function moved<T>(order: readonly T[], from: number, to: number): T[] {
+  const next = [...order];
+  const [item] = next.splice(from, 1);
+  if (item === undefined) return next;
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, item);
+  return next;
+}
+
+export const sameOrder = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, index) => b[index] === id);
+
+// ---- quorum, result, slots ---------------------------------------------------------
+
+/** People still to vote before the poll closes at its quorum (null: no quorum). */
+export function quorumLeft(poll: PollRecord, voters: number): number | null {
+  return poll.quorum === null ? null : Math.max(0, poll.quorum - voters);
+}
+
+/** The winning option, once decided. */
+export function winnerOf(poll: PollRecord): PollOption | null {
+  const winner = poll.result?.winner;
+  return winner ? (poll.options.find((option) => option.id === winner) ?? null) : null;
+}
+
+/** A slot's start and end in milliseconds, or null when the option isn't a slot. */
+export function slotOf(option: PollOption): { readonly start: number; readonly end: number } | null {
+  const start = ms(option.startsAt);
+  const end = ms(option.endsAt);
+  return start !== null && end !== null && end > start ? { start, end } : null;
+}
+
+/** "Thu 17 Dec, 10:00–11:00" (with the date again when it ends another day). */
+export function slotText(option: PollOption, locale?: string, timeZone?: string): string {
+  const slot = slotOf(option);
+  if (!slot) return option.label;
+  const day = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone });
+  const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone });
+  const sameDay = day.format(slot.start) === day.format(slot.end - 1);
+  const end = sameDay ? time.format(slot.end) : `${day.format(slot.end)}, ${time.format(slot.end)}`;
+  return `${day.format(slot.start)}, ${time.format(slot.start)}–${end}`;
+}
+
+/** What an option says: a slot's time (and its label, if any), or the label. */
+export function optionText(option: PollOption, locale?: string, timeZone?: string): string {
+  if (!slotOf(option)) return option.label;
+  const when = slotText(option, locale, timeZone);
+  return option.label ? `${when} · ${option.label}` : when;
 }
 
 export function pollMatches(poll: PollRecord, text: string): boolean {

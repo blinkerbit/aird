@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from aird.mail import caldav
 from aird.mail.address import mailbox_address
@@ -26,6 +26,15 @@ def _parse(value: str) -> datetime:
 
 def _ics_time(value: datetime) -> str:
     return value.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _day(value: str) -> date | None:
+    """The calendar day of a stored time: its own date as written (``2026-12-26`` or ``2026-12-26T00:00:00+00:00``)."""
+    text = (value or "").strip()[:10]
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def _escape(value: str) -> str:
@@ -131,7 +140,12 @@ def render_event(event: dict) -> str:
 def _list_link(event: dict) -> str:
     def _match(part: str) -> str:
         text = part.strip().rstrip(".,)")
-        if text.startswith(("https://", "http://")) and "/lists/" in text and "/preview" in text:
+        if not text.startswith(("https://", "http://")):
+            return ""
+        if "/lists/" in text and "/preview" in text:
+            return text
+        # A Planner task entry: <public base>/lists?note=<itemId> (docs/planner-api.md §5).
+        if "/lists?note=" in text:
             return text
         return ""
 
@@ -146,18 +160,27 @@ def _list_link(event: dict) -> str:
     return ""
 
 
-def _vevent(event: dict, uid: str = "") -> list[str]:
+def _when_lines(event: dict) -> list[str]:
+    """DTSTART/DTEND: whole days (``VALUE=DATE``, the end the day after the last) or UTC times."""
+    if event.get("all_day"):
+        first = _day(str(event.get("starts_at") or "")) or _parse(event.get("starts_at") or "").date()
+        last = _day(str(event.get("ends_at") or ""))
+        end = last if last is not None and last > first else first + timedelta(days=1)
+        return [f"DTSTART;VALUE=DATE:{first.strftime('%Y%m%d')}", f"DTEND;VALUE=DATE:{end.strftime('%Y%m%d')}"]
     start = _parse(event.get("starts_at") or "")
-    end = _parse(event.get("ends_at") or "")
-    if end <= start:
-        end = start + timedelta(minutes=15)
+    end_at = _parse(event.get("ends_at") or "")
+    if end_at <= start:
+        end_at = start + timedelta(minutes=15)
+    return [f"DTSTART:{_ics_time(start)}", f"DTEND:{_ics_time(end_at)}"]
+
+
+def _vevent(event: dict, uid: str = "") -> list[str]:
     uid = uid or event_uid(event)
     body = [
         "BEGIN:VEVENT",
         _fold(f"UID:{uid}"),
         f"DTSTAMP:{_ics_time(datetime.now(timezone.utc))}",
-        f"DTSTART:{_ics_time(start)}",
-        f"DTEND:{_ics_time(end)}",
+        *_when_lines(event),
         _fold(f"SUMMARY:{_escape(event.get('title') or 'Aird')}"),
     ]
     if event.get("description"):
@@ -169,24 +192,44 @@ def _vevent(event: dict, uid: str = "") -> list[str]:
         body.append(_fold(f"LOCATION:{_escape(event['location'])}"))
     if event.get("rrule"):
         body.append(_fold(f"RRULE:{event['rrule']}"))
-    body.extend(
-        [
-            "BEGIN:VALARM",
-            "ACTION:DISPLAY",
-            _fold(f"DESCRIPTION:{_escape(event.get('title') or 'Aird')}"),
-            "TRIGGER:PT0S",
-            "END:VALARM",
-            "END:VEVENT",
-        ]
-    )
+    if event.get("free"):
+        # Never busy: free/busy, booking and other calendars' availability skip it (JMAP freeBusyStatus "free").
+        body.extend(["TRANSP:TRANSPARENT", "X-MICROSOFT-CDO-BUSYSTATUS:FREE"])
+    if not event.get("all_day"):
+        # A whole-day entry gets no alarm (it would ring at midnight); Aird's own reminders cover tasks.
+        body.extend(
+            [
+                "BEGIN:VALARM",
+                "ACTION:DISPLAY",
+                _fold(f"DESCRIPTION:{_escape(event.get('title') or 'Aird')}"),
+                "TRIGGER:PT0S",
+                "END:VALARM",
+            ]
+        )
+    body.append("END:VEVENT")
     return body
 
 
-def save_event(conn, **kwargs) -> dict:
-    event = store.upsert_event(conn, **kwargs)
+def save_event(conn, *, all_day: bool = False, free: bool = False, **kwargs) -> dict:
+    """Store a calendar copy and put it on the person's Stalwart and connected calendars.
+
+    *all_day*: a whole-day entry on the dates of ``starts_at``/``ends_at`` (``DTSTART;VALUE=DATE``);
+    *free*: it never counts as busy (``TRANSP:TRANSPARENT``). Both are kept on ``calendar_events``,
+    so the ICS feed writes them too.
+    """
+    event = store.upsert_event(conn, all_day=all_day, free=free, **kwargs)
     if event:
         publish(conn, event)
     return event
+
+
+def remove_event(conn, username: str, source: str, source_id: str) -> bool:
+    """Take one person's copy off Aird and their calendars. Returns whether there was one."""
+    event = store.delete_event(conn, username, source, source_id)
+    if event is None:
+        return False
+    _delete_remote(conn, event)
+    return True
 
 
 def remove_source(conn, source: str, source_id: str) -> None:

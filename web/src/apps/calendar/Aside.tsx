@@ -42,6 +42,9 @@ export interface AsideProps {
   readonly birthdays: boolean;
   readonly onBirthdays: (on: boolean) => void;
   readonly allEvents: (info: CalendarInfo) => readonly CalendarEvent[];
+  /** With the Planner on: whether to-dos show, and the switch. */
+  readonly todos?: boolean;
+  readonly onTodos?: (on: boolean) => void;
 }
 
 export function Aside(props: Readonly<AsideProps>) {
@@ -132,6 +135,7 @@ export function Aside(props: Readonly<AsideProps>) {
             onToggle={props.onBirthdays}
             onVisible={(visible) => toggleHidden(extraKey(BIRTHDAYS), !visible)}
           />
+          {props.onTodos ? <TodosRow on={props.todos === true} onToggle={props.onTodos} /> : null}
         </ul>
       </section>
       <div class="mt-auto flex flex-col gap-1 pt-2">
@@ -266,6 +270,19 @@ function ExtraRow({
         <span class="min-w-0 flex-1 truncate">{label}</span>
       </label>
       {on ? <IconButton icon="x" size="xs" variant="ghost" label={t('calendar.extras.remove', { name: label })} onClick={() => onToggle(false)} class="cal-cal-menu" /> : null}
+    </li>
+  );
+}
+
+/** "Show to-dos": the Planner's tasks on their days (a switch for this calendar screen). */
+function TodosRow({ on, onToggle }: Readonly<{ on: boolean; onToggle: (on: boolean) => void }>) {
+  return (
+    <li class={`cal-cal-row ${toneClass('neutral')}`} data-hidden={on ? undefined : ''}>
+      <label class="cal-cal-check">
+        <input type="checkbox" class="cal-swatch-check" checked={on} onChange={(event) => onToggle(event.currentTarget.checked)} />
+        <Icon name="list-checks" size={14} />
+        <span class="min-w-0 flex-1 truncate">{t('calendar.todo.show')}</span>
+      </label>
     </li>
   );
 }

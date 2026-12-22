@@ -487,3 +487,39 @@ items:
         its tags (plugins/collab/live.py:11-15, 25-105, 281-326).
       - The old chat then reloads cards, the open dialog and the shelf, waiting while you type
         (pages/chat.js:3422-3430; collab-ui.js:609-644).
+  - id: polls.planner.kinds
+    title: Poll kinds, quorum and named voters
+    from: Planner release (docs/planner-api.md §9)
+    sources:
+      - New
+    status: done
+    test: 'web/src/apps/polls/planner.test.tsx › the form › makes a time poll with a quorum and named votes'
+    note: 'Flag planner only: pick one, pick any, rank them or find a time; close at a quorum; show who voted. Fixed once someone has voted.'
+    detail: 'The form swaps "Let people pick more than one" for the kind. Time polls offer slots (date, from, until, optional note) in the browser zone. (New)'
+  - id: polls.planner.ranked
+    title: Ranked voting and its rounds
+    from: Planner release (docs/planner-api.md §9)
+    sources:
+      - New
+    status: done
+    test: 'web/src/apps/polls/planner.test.tsx › ranked polls › orders the options with the buttons and the arrow keys, then votes the order'
+    note: 'Drag by the handle, the up and down buttons, or the arrow keys on the handle; Vote sends {ranking}. Decided polls show the winner and each counting round.'
+    detail: 'Rows count first choices. (New)'
+  - id: polls.planner.time
+    title: Time polls with who is free
+    from: Planner release (docs/planner-api.md §9)
+    sources:
+      - New
+    status: done
+    test: 'web/src/apps/polls/planner.test.tsx › time polls › shows who is free at each slot and ticks every slot that suits'
+    note: 'Each slot shows the poll people as free, busy or not known (GET /api/calendar/freebusy, busy blocks only); the organizer creates an event at the winning slot once decided.'
+    detail: 'Slot times stay plain on encrypted polls; labels stay sealed. (New)'
+  - id: polls.planner.outcome
+    title: Decided polls, Remind and Make a task
+    from: Planner release (docs/planner-api.md §8-9)
+    sources:
+      - New
+    status: done
+    test: 'web/src/apps/polls/planner.test.tsx › quorum, named votes and reminders › reminds once, then waits the hour, even after a reload'
+    note: 'Remind (organizer, open polls) is off for an hour after, kept on the device and taken from a 429. Make a task hands the result to planner.add-task. A chat card votes through the hidden polls.vote action.'
+    detail: 'Decided polls show "Decided: <answer>" and when. (New)'

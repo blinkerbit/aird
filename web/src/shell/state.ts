@@ -112,9 +112,16 @@ export function sectionAt(path: string): SectionManifest | null {
   return sections.value.find((section) => segments(section).includes(first)) ?? null;
 }
 
+/** Whether /api/me has said the section's flag is on (a section without a flag: yes). */
+export function flagOn(section: SectionManifest, who: Me | null = me.value): boolean {
+  return !section.flag || who?.flags[section.flag] === true;
+}
+
 /** The route an old URL (a bookmark, a link in an email) now lives at, if it moved. */
 export function movedTo(url: string): string | null {
   for (const section of sections.value) {
+    // A flagged section's old URLs (the Planner's /lists and /polls) move only once its flag is known to be on.
+    if (!flagOn(section)) continue;
     for (const legacy of section.legacyUrls ?? []) {
       legacy.match.lastIndex = 0;
       const match = legacy.match.exec(url);
@@ -231,13 +238,29 @@ export function currentTile(): string | null {
 }
 
 /**
+ * The page a same-origin URL opens: an old URL that moved goes straight where
+ * it lives now (/lists?id=… to the Planner while its flag is on), so a tile
+ * opens the right section. A few steps, for a move that leads to another.
+ */
+function settledUrl(target: URL): string {
+  let local = target.pathname + target.search + target.hash;
+  if (target.origin !== globalThis.location.origin) return local;
+  for (let step = 0; step < 3; step++) {
+    const next = movedTo(local);
+    if (!next || next === local) break;
+    local = next;
+  }
+  return local;
+}
+
+/**
  * Go somewhere: inside the app when it shows that page, otherwise a full page load.
  * On a wide screen the page opens in `tile` (default: the current tile). The
  * address follows only when that tile is the focused one.
  */
 export function navigate(url: string, options: { readonly replace?: boolean; readonly tile?: string | null } = {}): void {
   const target = new URL(url, globalThis.location.href);
-  const local = target.pathname + target.search + target.hash;
+  const local = settledUrl(target);
   const inApp = target.origin === globalThis.location.origin && routerScope.value.test(local);
   if (inApp && routeTo) {
     if (tiles.follow(local, options.tile ?? null) === 'tile') return;
@@ -255,7 +278,7 @@ export function navigate(url: string, options: { readonly replace?: boolean; rea
  */
 export function openLink(url: string): void {
   const target = new URL(url, globalThis.location.href);
-  const local = target.pathname + target.search + target.hash;
+  const local = settledUrl(target);
   const inApp = target.origin === globalThis.location.origin && routerScope.value.test(local);
   if (inApp && routeTo && tiles.incoming(local)) return;
   navigate(url);

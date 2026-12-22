@@ -14,6 +14,9 @@ Hooks for ``aird.next.register``:
     scope ``polls:<username>`` (see :mod:`aird.next.lists.states`).
 ``live_areas()``
     The topic ``polls``.
+``timer_handlers()``
+    ``{"poll.closing": …}``: a day and an hour before a poll closes, and at its
+    deadline (the Planner's polls; see :mod:`aird.next.polls.planner`).
 
 Polls keep their tables (``polls``, ``poll_options``, ``poll_votes``,
 ``poll_participants``) from :mod:`aird.plugins.collab.polls_db`, which the old
@@ -38,15 +41,23 @@ def routes() -> list[Any]:
 
 def ensure_schema(conn: Any) -> None:
     from aird.next.lists import states
-    from aird.next.polls import e2ee, live
+    from aird.next.polls import e2ee, live, planner
 
     # The space kind ``poll`` (end-to-end polls, behind the ``e2ee`` flag).
     e2ee.register()
     states.ensure_schema(conn)
     live.ensure_schema(conn)
+    # The Planner's reminder and event bookkeeping (read only with the planner flag).
+    planner.ensure_schema(conn)
 
 
 def live_areas() -> list[Any]:
     from aird.next.polls.live import area
 
     return [area()]
+
+
+def timer_handlers() -> dict[str, Any]:
+    from aird.next.polls.planner import CLOSING_KIND, closing_timer
+
+    return {CLOSING_KIND: closing_timer}

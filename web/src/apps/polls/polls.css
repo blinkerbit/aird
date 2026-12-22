@@ -400,5 +400,260 @@
     flex-wrap: wrap;
     gap: 0.5rem;
   }
+
+  /* ── The Planner: ranked ballots, time slots, the decision ───────────── */
+  .polls-option-extra {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding: 0.25rem 0.75rem 0;
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+  }
+  .polls-voters {
+    overflow-wrap: anywhere;
+  }
+  .polls-slot-people {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .polls-slot-faces {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .polls-slot-face {
+    position: relative;
+    display: inline-flex;
+    border-radius: 999px;
+    box-shadow: 0 0 0 2px var(--color-base-100);
+  }
+  .polls-slot-face::after {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 0.5rem;
+    height: 0.5rem;
+    border: 1.5px solid var(--color-base-100);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-base-content) 30%, transparent);
+    content: '';
+  }
+  .polls-slot-face[data-mark='free']::after {
+    background: var(--color-success);
+  }
+  .polls-slot-face[data-mark='busy']::after {
+    background: var(--color-error);
+  }
+  .polls-slot-face[data-mark='busy'] {
+    opacity: 0.7;
+  }
+  .polls-slot-more {
+    font-size: 0.75rem;
+  }
+  .polls-slot-sum {
+    font-variant-numeric: tabular-nums;
+  }
+  .polls-rank-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+  .polls-rank-row {
+    position: relative;
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    transition: border-color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+  }
+  .polls-rank-row:hover {
+    border-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
+  }
+  .polls-rank-row:first-child {
+    border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+  }
+  .polls-rank-row[data-dragging] {
+    opacity: 0.55;
+  }
+  .polls-rank-row[data-drop='before'] {
+    box-shadow: 0 -3px 0 var(--color-primary);
+  }
+  .polls-rank-row[data-drop='after'] {
+    box-shadow: 0 3px 0 var(--color-primary);
+  }
+  .polls-rank-place {
+    display: grid;
+    width: 1.5rem;
+    height: 1.5rem;
+    flex: none;
+    place-items: center;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+    color: var(--color-primary);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .polls-rank-handle {
+    display: grid;
+    width: 2rem;
+    height: 2.25rem;
+    flex: none;
+    place-items: center;
+    border-radius: var(--radius-selector);
+    color: var(--fg-muted);
+    cursor: grab;
+    touch-action: none;
+    transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  .polls-rank-handle:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    color: var(--color-base-content);
+  }
+  .polls-rank-handle:active:not(:disabled) {
+    background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+    cursor: grabbing;
+  }
+  .polls-rank-handle:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+  .polls-rank-handle:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .polls-rank-label {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+  }
+  .polls-rank-label .polls-voters {
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+  }
+  .polls-rank-count {
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .polls-rank-moves,
+  .polls-rank-actions {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .polls-outcome {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+    border-radius: var(--radius-box);
+    background: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+    animation: polls-pop-in var(--motion-fast) var(--ease-standard);
+  }
+  .polls-outcome[data-winner] {
+    border-color: color-mix(in oklab, var(--color-success) 45%, transparent);
+    background: color-mix(in oklab, var(--color-success) 8%, var(--color-base-100));
+  }
+  .polls-outcome-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    overflow-wrap: anywhere;
+  }
+  .polls-outcome-when {
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+  }
+  .polls-outcome-actions,
+  .polls-view-remind {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .polls-rounds > summary {
+    width: fit-content;
+    border-radius: var(--radius-selector);
+    color: var(--color-primary);
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+  .polls-rounds > summary:hover {
+    text-decoration: underline;
+  }
+  .polls-rounds > summary:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  .polls-round-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+  }
+  .polls-round {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.625rem;
+  }
+  .polls-round-name {
+    font-weight: 600;
+  }
+  .polls-round-counts {
+    font-variant-numeric: tabular-nums;
+  }
+  .polls-round-out {
+    color: var(--fg-error);
+  }
+  .polls-form-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.5rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-field);
+  }
+  .polls-form-slot-when {
+    display: grid;
+    grid-template-columns: minmax(9rem, 1.4fr) repeat(2, minmax(6.5rem, 1fr));
+    gap: 0.5rem;
+  }
+  .polls-form-slot-label {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  @media (width < 32rem) {
+    .polls-form-slot-when {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .polls-form-slot-when > :first-child {
+      grid-column: 1 / -1;
+    }
+    .polls-rank-count {
+      display: none;
+    }
+  }
+  .polls-vote-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .polls-vote-question {
+    font-size: 1.125rem;
+  }
 }
 }

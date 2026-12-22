@@ -114,6 +114,20 @@ describe('end-to-end polls', () => {
     expect(made['push']).toMatchObject({ v: 1, space: 'poll:claimedPOLL1' });
   });
 
+  it("seals a time poll's labels but keeps its slots plain (the Planner)", async () => {
+    await show({});
+    const { createPoll } = await import('./data/store');
+    const slot = { startsAt: '2027-01-05T10:00:00.000Z', endsAt: '2027-01-05T11:00:00.000Z' };
+    await createPoll({ question: 'Call?', kind: 'time', options: [{ id: 'opt-3333', label: '', ...slot }, { id: 'opt-4444', label: 'Room 2', startsAt: '2027-01-06T10:00:00.000Z', endsAt: '2027-01-06T11:00:00.000Z' }], visibility: 'private' }).queued;
+    await waitFor(() => expect(polls.sets.some((call) => call.create?.['poll'])).toBe(true));
+    const made = polls.sets.find((call) => call.create?.['poll'])?.create?.['poll'] ?? {};
+    const options = made['options'] as { id: string; label: string; startsAt: string; endsAt: string }[];
+    expect(options[0]).toMatchObject({ id: 'opt-3333', ...slot });
+    expect(fakeOpen('poll:claimedPOLL1', 'option:opt-4444', options[1]?.label ?? '')).toBe('Room 2');
+    expect(options[1]?.startsAt).toBe('2027-01-06T10:00:00.000Z');
+    expect(made['kind']).toBe('time');
+  });
+
   it('keeps public polls plain', async () => {
     await show({});
     const { createPoll } = await import('./data/store');

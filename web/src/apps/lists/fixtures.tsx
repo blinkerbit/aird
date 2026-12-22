@@ -306,6 +306,9 @@ export const nav = { to: null as ((url: string) => void) | null, urls: [] as str
 
 const settings = new Map<string, unknown>();
 
+/** The flags /api/me reports in tests (set `planner: true` for the Planner's parts; tests reset it). */
+export const testFlags: Record<string, boolean> = {};
+
 /** '@shell' with navigation recorded, settings kept in memory and ana signed in. */
 export function mockShell(real: typeof ShellApi): typeof ShellApi {
   return {
@@ -327,7 +330,7 @@ export function mockShell(real: typeof ShellApi): typeof ShellApi {
     useMe: (): Me => ({
       user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: false },
       plugins: { lists: true },
-      flags: {},
+      flags: { ...testFlags },
       mail: { primary: 'ana@example.com', shared: [] },
       build: 'test',
     }),

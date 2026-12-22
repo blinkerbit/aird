@@ -8,6 +8,8 @@ import type { ItemKind, ItemPatch, ItemRecord, ItemSend, ListRecord, Row, Update
 import { branchEnd, indent, MAX_DEPTH, moveTo, newItemId, nextKind, orphans, outdent, parsePaste, slotAfter, slotBefore } from '../../data/model';
 import { keysBetween } from '../../data/order';
 import { changeItems, copyOf, dropText, recreate, waitingText } from '../../data/store';
+import { mayTick, tickTask } from '../../data/tasks';
+import type { LineCapture } from './capture';
 
 /** Where to put the caret in a line: a position, or its start or end. */
 export type Caret = number | 'start' | 'end';
@@ -30,6 +32,10 @@ export interface EditorContext {
   readonly onDetails: (id: string) => void;
   /** Fold or unfold on this device only (people who can't change the list). */
   readonly foldHere: (id: string) => void;
+  /** Planner: due days, people, priority and tags read from a task's words as it is typed (null: off). */
+  readonly capture: LineCapture | null;
+  /** A person's name, for avatars (Planner). */
+  readonly nameOf?: (username: string) => string;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -39,9 +45,20 @@ export function mayEditItem(list: ListRecord, item: ItemRecord, me: string): boo
   return list.canEdit || (!list.readOnly && item.members.some((name) => same(name, me)));
 }
 
-/** Notes, a due time, people, meetings or tags: what joining two lines would lose. */
+/** Notes, a due time, people, meetings, tags or task fields: what joining two lines would lose. */
 export function hasDetails(item: ItemRecord): boolean {
-  return item.members.length > 0 || item.eventCount > 0 || item.notes.trim() !== '' || item.labels.length > 0 || item.dueAt !== null;
+  return (
+    item.members.length > 0 ||
+    item.eventCount > 0 ||
+    item.notes.trim() !== '' ||
+    item.labels.length > 0 ||
+    item.dueAt !== null ||
+    item.assignees.length > 0 ||
+    item.commentCount > 0 ||
+    item.priority !== 'none' ||
+    item.blockedBy.length > 0 ||
+    item.startAt !== null
+  );
 }
 
 export function rowIndex(ctx: EditorContext, id: string): number {
@@ -55,7 +72,11 @@ function send(ctx: EditorContext, update: Updates | null, label: MessageKey): bo
 }
 
 export function toggleDone(ctx: EditorContext, item: ItemRecord): void {
-  if (item.kind !== 'checkbox' || !mayEditItem(ctx.list, item, ctx.me)) return;
+  if (item.kind !== 'checkbox') return;
+  const planner = ctx.capture !== null;
+  if (!(planner ? mayTick(ctx.list, item, ctx.me) : mayEditItem(ctx.list, item, ctx.me))) return;
+  // A task everyone must finish: the tick is the reader's own part.
+  if (tickTask(ctx.list, item, ctx.me, planner)) return;
   changeItems(ctx.list.id, { update: { [item.id]: { done: !item.done } }, label: t(item.done ? 'lists.change.undone' : 'lists.change.done') });
 }
 

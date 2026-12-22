@@ -199,6 +199,8 @@ function SectionRows({ closed, lists, selected, actions }: Readonly<{ closed: bo
 }
 
 export function Rail({ index, selected, onNewList, onEditGroup }: Readonly<RailProps>) {
+  // Templates (Planner) are offered under New from template, not listed here.
+  const lists = index.lists.filter((list) => !list.isTemplate);
   const [text, setText] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [tag, setTag] = useState<string | null>(null);
@@ -211,7 +213,7 @@ export function Rail({ index, selected, onNewList, onEditGroup }: Readonly<RailP
     void refreshUnread();
   }, []);
 
-  if (index.status !== 'ready' && !index.lists.length) {
+  if (index.status !== 'ready' && !lists.length) {
     return (
       <nav class="lists-rail" aria-label={t('lists.rail.label')} aria-busy={index.status === 'loading' ? 'true' : undefined}>
         {index.status === 'error' ? <ErrorState title={t('lists.error.load')} onRetry={index.refresh} /> : <Skeleton lines={8} />}
@@ -226,10 +228,10 @@ export function Rail({ index, selected, onNewList, onEditGroup }: Readonly<RailP
     togglePin: (list) => {
       const next = pins.has(list.id) ? [...pins].filter((id) => id !== list.id) : [...pins, list.id];
       // Pins of lists that are gone are dropped as the next pin is saved.
-      setPinned(next.filter((id) => index.lists.some((entry) => entry.id === id)));
+      setPinned(next.filter((id) => lists.some((entry) => entry.id === id)));
     },
     fileInto: (id, groupId) => {
-      const list = index.lists.find((entry) => entry.id === id);
+      const list = lists.find((entry) => entry.id === id);
       if (list && (list.groupId ?? null) !== groupId) updateList(id, { groupId }, t('lists.change.file'));
     },
     openMenu: (event, entries, label) => {
@@ -240,7 +242,7 @@ export function Rail({ index, selected, onNewList, onEditGroup }: Readonly<RailP
     onEditGroup,
   };
   const searching = text.trim() !== '' || filter !== 'all' || tag !== null;
-  const shown = index.lists.filter((list) => filterOf(filter, list) && listMatches(list, text) && (!tag || list.tags.some((entry) => entry.name === tag)));
+  const shown = lists.filter((list) => filterOf(filter, list) && listMatches(list, text) && (!tag || list.tags.some((entry) => entry.name === tag)));
   const sections = groupLists(
     shown.filter((list) => !pins.has(list.id)),
     index.groups,
@@ -255,7 +257,7 @@ export function Rail({ index, selected, onNewList, onEditGroup }: Readonly<RailP
           {FILTERS.map((value) => (
             <Chip key={value} label={t(`lists.rail.filter.${value}`)} size="sm" selected={filter === value} onClick={() => setFilter(value)} />
           ))}
-          {allTags(index.lists).map((entry) => (
+          {allTags(lists).map((entry) => (
             <Chip key={entry.name} label={`#${entry.label || entry.name}`} size="sm" selected={tag === entry.name} onClick={() => setTag(tag === entry.name ? null : entry.name)} />
           ))}
         </div>
@@ -291,7 +293,7 @@ export function Rail({ index, selected, onNewList, onEditGroup }: Readonly<RailP
 function RailFoot({ index, shown, onNewList, onEditGroup }: Readonly<{ index: IndexState; shown: number; onNewList: (groupId: string | null) => void; onEditGroup: (group: GroupRecord | null) => void }>) {
   return (
     <>
-      {!index.lists.length && !index.pendingTitles.length ? (
+      {!index.lists.some((list) => !list.isTemplate) && !index.pendingTitles.length ? (
         <EmptyState
           icon="list-checks"
           title={t('lists.empty.title')}
@@ -303,7 +305,7 @@ function RailFoot({ index, shown, onNewList, onEditGroup }: Readonly<{ index: In
           }
         />
       ) : null}
-      {index.lists.length && !shown ? <p class="lists-quiet">{t('lists.rail.noMatch')}</p> : null}
+      {index.lists.some((list) => !list.isTemplate) && !shown ? <p class="lists-quiet">{t('lists.rail.noMatch')}</p> : null}
       <div class="lists-rail-foot">
         <Button size="sm" variant="ghost" icon="folder" onClick={() => onEditGroup(null)}>
           {t('lists.group.new')}

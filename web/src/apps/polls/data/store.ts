@@ -7,14 +7,14 @@
 // reach the engine (../e2ee/write.ts). A new private poll is end-to-end when
 // this device has keys.
 import { useEffect } from 'preact/hooks';
-import { getEngine, isEngineError, useQuery } from '@engine';
+import { getEngine, isEngineError, useQuery, useRecord } from '@engine';
 import type { ChangeHandle, DataRecord, Where } from '@engine';
 import { toast } from '@kit/toast';
 import { t } from '@shell';
 import { e2eeFlag } from '../e2ee/sealed';
 import { openPoll, unindexPoll } from '../e2ee/view';
 import { deferred, inOrder, NoKeys, sealedCreate, sealPoll, startsSealed } from '../e2ee/write';
-import type { PollRecord } from './model';
+import type { PollKind, PollRecord } from './model';
 import { ME, SOURCE, toPoll } from './model';
 
 export const pollsWhere: Where = { source: SOURCE, account: ME, type: 'Poll' };
@@ -57,6 +57,12 @@ export function usePollRecord(id: string | null): PollRecord | null | undefined 
   return raw ? toPoll(openPoll(raw)) : raw;
 }
 
+/** One poll, fetched if no list has it yet (a chat card's vote dialog): undefined while unknown, null once gone. */
+export function useWatchedPoll(id: string): PollRecord | null | undefined {
+  const { record } = useRecord<DataRecord>(pollsWhere, id);
+  return record ? toPoll(openPoll(record)) : record;
+}
+
 /** Polls made end-to-end on this device (their record may not have arrived yet). */
 const sealedHere = new Set<string>();
 
@@ -87,6 +93,9 @@ function watch(handle: ChangeHandle): ChangeHandle {
 export interface PollOptionInput {
   readonly id: string;
   readonly label: string;
+  /** A time poll's slot (ISO instants, plain even on an end-to-end poll). */
+  readonly startsAt?: string;
+  readonly endsAt?: string;
 }
 
 export interface PollPatch {
@@ -101,6 +110,10 @@ export interface PollPatch {
   /** Group ids on the poll's people, and names excepted from them. */
   readonly groups?: readonly string[];
   readonly except?: readonly string[];
+  /** The Planner's (planner flag): set when creating, and by the organizer until the first vote. */
+  readonly kind?: PollKind;
+  readonly quorum?: number | null;
+  readonly showVoters?: boolean;
 }
 
 export function createPoll(props: PollPatch & { readonly question: string; readonly options: readonly PollOptionInput[] }): ChangeHandle {
@@ -132,6 +145,12 @@ export function updatePoll(id: string, patch: PollPatch, label = t('polls.change
 /** Vote: the reader's whole set of picks (empty takes the vote back). */
 export function vote(id: string, picks: readonly string[]): ChangeHandle {
   return watch(getEngine().change({ ...pollsWhere, update: { [id]: { myVotes: [...picks] } }, label: picks.length ? t('polls.change.vote') : t('polls.change.unvote') }));
+}
+
+/** Vote on a ranked poll: the reader's order, best first (empty takes the vote back). */
+export function voteRanking(id: string, ranking: readonly string[]): ChangeHandle {
+  const update = ranking.length ? { ranking: [...ranking] } : { myVotes: [] };
+  return watch(getEngine().change({ ...pollsWhere, update: { [id]: update }, label: ranking.length ? t('polls.change.vote') : t('polls.change.unvote') }));
 }
 
 export function deletePoll(id: string): ChangeHandle {

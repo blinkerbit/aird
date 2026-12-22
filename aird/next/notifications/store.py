@@ -61,6 +61,16 @@ GROUP_OF = {
     "list.shared": "lists",
     "access.request": "shares",
     "tags.group": "shares",
+    # The Planner (docs/planner-api.md §8).
+    "list.assigned": "lists",
+    "list.taken": "lists",
+    "list.status": "lists",
+    "list.comment": "lists",
+    "list.overdue": "lists",
+    "planner.digest": "lists",
+    "poll.closing": "polls",
+    "poll.remind": "polls",
+    "poll.decided": "polls",
 }
 #: Settings groups that are always in Aird and pushed, and can't be muted (``security``: keys.device, keys.reset).
 ALWAYS_ON = frozenset({"security"})
@@ -68,7 +78,7 @@ ALWAYS_ON = frozenset({"security"})
 FILTERS = {
     "all": (),
     "mentions": ("mention",),
-    "lists": ("list.",),
+    "lists": ("list.", "planner."),
     "meetings": ("meet.", "call."),
     "calendar": ("booking", "calendar."),
 }

@@ -1,0 +1,85 @@
+# Features owned by "lists".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: planner
+items:
+  - id: planner.space
+    title: One Planner space for lists and polls
+    from: Planner release (docs/planner-api.md §1)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/planner/planner.test.tsx › Decisions, templates, addresses and actions › shows
+      My tasks beside the rail, and a list or a poll when one is asked for; web/src/apps/planner/planner.test.tsx
+      › Decisions, templates, addresses and actions › opens old /lists and /polls links in the Planner"
+    note: "Planner flag only: one nav entry, Planner, stands in for Lists and Polls (nav.replaces). The
+      rail has My tasks and Decisions, then Lists or Polls (their own rails). /lists and /polls links,
+      ?id=, ?note= and ?new=1 included, open here; with the flag off Lists and Polls stay as they are."
+  - id: planner.my-tasks
+    title: My tasks by day
+    from: Planner release (docs/planner-api.md §6)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/planner/data/group.test.ts; web/src/apps/planner/planner.test.tsx › My tasks ›
+      groups your tasks by day, overdue first, with an end-to-end list’s words opened"
+    note: "Overdue, today and the coming week (always there to drop on), later days, no date. Assigned
+      to me, created by me, or all I can see (remembered); filters by list, tag and priority, saved by
+      name. Words of end-to-end lists open as Lists opens them."
+  - id: planner.my-tasks.change
+    title: Tick, move, take and drop from My tasks
+    from: Planner release (docs/planner-api.md §5)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/planner/planner.test.tsx › My tasks › ticks a task at once and sends it;
+      web/src/apps/planner/planner.test.tsx › My tasks › moves a task to another day by dragging it
+      there, keeping it day-only; web/src/apps/planner/planner.test.tsx › My tasks › moves a task from
+      its menu, and takes one nobody has"
+    note: "POST /api/next/planner/tasks/<id>. Shown at once, put back with a reason when refused. A
+      task's menu does what dragging does (keyboard and touch). Moving keeps a time; a day-only task
+      stays day-only (dueAt and dueDate go together). Undo puts the day back."
+  - id: planner.my-tasks.live
+    title: My tasks live
+    from: Planner release (docs/planner-api.md §6)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/planner/planner.test.tsx › My tasks › reads again when planner:<me> says tasks
+      changed"
+    note: "The engine follows planner:<username> (Lists source account '~planner:<username>'); a
+      live_state frame on it, or the socket coming back, reads My tasks again."
+  - id: planner.add-task
+    title: Add a task from anywhere
+    from: Planner release (docs/planner-api.md §11)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/planner/planner.test.tsx › Decisions, templates, addresses and actions › adds a
+      task from words given (a chat message, a poll outcome) and opens a task by its id"
+    note: "planner.add-task takes the words of the first item given (a chat message, a poll outcome)
+      and a lists.list item as the list, and opens the add form with the words read as typed (list
+      picker, chips). planner.open-task opens a line by its id. My tasks has the same form at its foot."
+  - id: planner.decisions
+    title: Decisions
+    from: Planner release (docs/planner-api.md §1)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/planner/planner.test.tsx › Decisions, templates, addresses and actions › shows
+      closed polls with what was decided"
+    note: "Polls that have closed, newest first, with the winner (or No winner), when and how many
+      voted. A press opens the poll."
+  - id: planner.templates
+    title: New from template
+    from: Planner release (docs/planner-api.md §7)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/planner/planner.test.tsx › Decisions, templates, addresses and actions › makes a
+      list from a built-in template, and from one of yours; web/src/apps/planner/planner.test.tsx ›
+      Decisions, templates, addresses and actions › has five built-in templates, each with its words in
+      the catalogue"
+    note: "Five built-ins (apps/planner/templates.ts: team meeting, project launch, moving house,
+      welcome a new person, trip), made line by line on this device; your own templates are copied by
+      the server (copyOf)."

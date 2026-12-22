@@ -807,6 +807,19 @@ def _computed(conn: sqlite3.Connection, username: str, key: str, now: datetime |
             "poll": _shared_collab(conn, username, "poll", mine=False),
         }
     if key == "assigned-to-me":
+        # Tasks with assignees count their assignees (docs/planner-api.md §3); lines without any count
+        # their line people, as before assignees existed.
+        try:
+            assigned = {
+                str(row[0])
+                for row in conn.execute(
+                    "SELECT a.item_id FROM list_item_assignees a JOIN list_items i ON i.id = a.item_id "
+                    "WHERE a.username = ? COLLATE NOCASE AND i.done = 0",
+                    (username,),
+                ).fetchall()
+            }
+        except sqlite3.OperationalError:
+            assigned = set()
         try:
             rows = conn.execute(
                 "SELECT m.item_id FROM list_item_members m JOIN list_items i ON i.id = m.item_id WHERE m.username = ? AND i.done = 0", (username,)
@@ -816,6 +829,18 @@ def _computed(conn: sqlite3.Connection, username: str, key: str, now: datetime |
         from aird.next.tags.groups import people_item_ids
 
         lines = {str(row[0]) for row in rows} | people_item_ids(conn, "line", username)
+        if lines:
+            ids = sorted(lines)
+            for start in range(0, len(ids), 400):
+                chunk = ids[start : start + 400]
+                try:
+                    lines -= {
+                        str(r[0])
+                        for r in conn.execute(f"SELECT DISTINCT item_id FROM list_item_assignees WHERE item_id IN ({','.join('?' * len(chunk))})", chunk).fetchall()  # noqa: S608
+                    }
+                except sqlite3.OperationalError:
+                    break
+        lines |= assigned
         if lines:
             done = set()
             ids = sorted(lines)

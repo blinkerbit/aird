@@ -21,6 +21,9 @@ vi.setConfig({ testTimeout: 15_000 });
 /** Where the screen navigated, and the hook that moves the rendered screen there. */
 export const nav = { to: null as ((url: string) => void) | null, urls: [] as string[] };
 
+/** The flags ana has (tests switch the Planner on here; put them back afterwards). */
+export const meFlags: Record<string, boolean> = {};
+
 /** '@shell' with navigation recorded and ana signed in. */
 export function mockShell(real: typeof ShellApi): typeof ShellApi {
   return {
@@ -32,7 +35,7 @@ export function mockShell(real: typeof ShellApi): typeof ShellApi {
     useMe: (): Me => ({
       user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: false },
       plugins: {},
-      flags: {},
+      flags: { ...meFlags },
       mail: { primary: 'ana@example.com', shared: [] },
       build: 'test',
     }),

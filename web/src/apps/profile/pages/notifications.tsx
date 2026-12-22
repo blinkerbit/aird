@@ -1,7 +1,9 @@
 // Notifications: pushes on this device, what reaches Notifications and your
 // devices per kind (notify.kinds), quiet hours for all of Aird (the
 // notify.quiet_hours setting the server reads before every push), and where
-// each section's own notification settings live.
+// each section's own notification settings live. With the Planner on (flag
+// 'planner'): a daily digest of tasks due and overdue, at a time you pick, in
+// Aird and by email if you like (GET/PUT /api/next/planner/settings).
 import { useEffect, useId, useState } from 'preact/hooks';
 import type { IconName } from '@contracts/ui';
 import type { QuietHours } from '@contracts/wire.generated';
@@ -10,6 +12,8 @@ import { TimeField } from '@kit/datetime';
 import { Check, Select, type ChoiceOption } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { toast } from '@kit/toast';
+import { getSettings, putSettings } from '@shell/parts/planner';
+import type { PlannerSettings } from '@lib/planner/types';
 import type { PlainTime } from '@lib/time';
 import { navigate, t, useMe, useSetting } from '@shell';
 import { markSaved, saveSetting, SettingsGroup } from '@shell/parts/settings';
@@ -18,6 +22,7 @@ import { problem } from './common';
 
 export const QUIET_KEY = 'notify.quiet_hours';
 const DEFAULT_QUIET = { start: '22:00', end: '07:00' } as const;
+const DEFAULT_DIGEST = '08:00';
 
 /** Per group: 'push' (in Aird and pushed), 'app' (in Aird only) or 'off'; a missing group means 'push' (docs/blinks-notifications-api.md). */
 export const KINDS_KEY = 'notify.kinds';
@@ -82,6 +87,7 @@ export function NotificationsPage() {
     <>
       <DeviceGroup />
       <KindsGroup />
+      {who?.flags['planner'] === true ? <DigestGroup /> : null}
       <QuietGroup />
       <SettingsGroup title={t('profile.notify.sections')} hint={t('profile.notify.sectionsHint')}>
         {mail ? (
@@ -214,6 +220,96 @@ function KindsGroup() {
       <Button size="sm" variant="ghost" iconRight="chevron-right" class="self-start" onClick={() => navigate('/notifications')}>
         {t('profile.kinds.open')}
       </Button>
+    </SettingsGroup>
+  );
+}
+
+/** The Planner's daily digest: whether, when (in this browser's zone), and also by email. */
+function DigestGroup() {
+  const [settings, setSettings] = useState<PlannerSettings | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const here = zone();
+  const load = () => {
+    setFailed(false);
+    getSettings().then(setSettings, () => setFailed(true));
+  };
+  useEffect(load, []);
+
+  const save = async (change: Partial<PlannerSettings>) => {
+    if (!settings) return;
+    const before = settings;
+    // Shown at once; put back if the server says no. The zone is always this browser's.
+    const next: PlannerSettings = { ...settings, ...change, zone: here };
+    setSettings(next);
+    setBusy(true);
+    setError(null);
+    try {
+      setSettings(await putSettings(next));
+      markSaved();
+    } catch (failure) {
+      setSettings(before);
+      setError(problem(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (failed) {
+    return (
+      <SettingsGroup title={t('profile.digest.title')} hint={t('profile.digest.hint')}>
+        <p class="settings-error profile-outcome" role="alert">
+          <Icon name="circle-alert" size={16} />
+          {t('profile.digest.loadFailed')}
+        </p>
+        <Button size="sm" variant="ghost" icon="refresh" class="self-start" onClick={load}>
+          {t('profile.digest.retry')}
+        </Button>
+      </SettingsGroup>
+    );
+  }
+  const on = settings?.digestTime != null;
+  return (
+    <SettingsGroup title={t('profile.digest.title')} hint={t('profile.digest.hint')}>
+      <div class="settings-row" aria-busy={busy || settings === null}>
+        <Check
+          variant="switch"
+          label={t('profile.digest.switch')}
+          checked={on}
+          disabled={settings === null}
+          onChange={(next) => void save({ digestTime: next ? (settings?.digestTime ?? DEFAULT_DIGEST) : null })}
+        />
+      </div>
+      {on && settings?.digestTime ? (
+        <div class="settings-row profile-quiet-times">
+          <TimeField
+            label={t('profile.digest.time')}
+            value={timeOf(settings.digestTime)}
+            onValue={(time) => time && void save({ digestTime: textOf(time) })}
+            step={30}
+            size="sm"
+          />
+          <Check label={t('profile.digest.email')} checked={settings.digestEmail} onChange={(next) => void save({ digestEmail: next })} />
+          <p class="settings-hint">
+            {t('profile.quiet.zone', { zone: settings.zone || here })}
+            {settings.zone && settings.zone !== here ? (
+              <>
+                {' '}
+                <button type="button" class="link" onClick={() => void save({})}>
+                  {t('profile.quiet.useHere', { zone: here })}
+                </button>
+              </>
+            ) : null}
+          </p>
+        </div>
+      ) : null}
+      {error ? (
+        <p class="settings-error profile-outcome" role="alert">
+          <Icon name="circle-alert" size={16} />
+          {error}
+        </p>
+      ) : null}
     </SettingsGroup>
   );
 }

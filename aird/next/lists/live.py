@@ -149,6 +149,7 @@ def announce(ctx: Ctx) -> None:
     for name, types in index.values():
         next_live.publish_state(name, TOPIC, {kind: f"~{nonce}" for kind in sorted(types)}, account_id=records.ME)
     _refs_changed(ctx, followers)
+    _tasks_changed(ctx)
     for list_id in ctx.touched:
         # Old pages and chat cards; the new topics went out above.
         try:
@@ -157,6 +158,19 @@ def announce(ctx: Ctx) -> None:
             notify_changed(conn, "list", list_id, new_topics=False)
         except Exception:
             logger.debug("lists: collab fan-out failed", exc_info=True)
+
+
+def _tasks_changed(ctx: Ctx) -> None:
+    """My tasks (topic ``planner:<username>``) of everyone who can see the changed lines (docs/planner-api.md §6)."""
+    if not ctx.tasks_touched:
+        return
+    try:
+        from aird.next.planner import live as planner_live
+
+        for list_id, item_ids in sorted(ctx.tasks_touched.items()):
+            planner_live.tasks_changed(ctx.conn, list_id, item_ids, also=ctx.also_tell)
+    except Exception:  # noqa: BLE001
+        logger.debug("lists: planner live update failed", exc_info=True)
 
 
 def _refs_changed(ctx: Ctx, followers: set[str]) -> None:
@@ -201,6 +215,10 @@ def changed_elsewhere(conn: sqlite3.Connection, list_id: str) -> None:
         for name in once.values():
             next_live.publish_state(name, TOPIC, {records.TYPE_ITEM: state}, account_id=list_id)
             next_live.publish_state(name, TOPIC, {records.TYPE_LIST: index}, account_id=records.ME)
+        from aird.next.planner import live as planner_live
+
+        # Which lines changed isn't known here: My tasks fetch again.
+        planner_live.tasks_changed(conn, list_id)
     except Exception:
         logger.debug("lists: live topics for %s failed", list_id, exc_info=True)
 

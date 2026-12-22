@@ -1620,3 +1620,89 @@ items:
     note: "Under prefers-reduced-motion and Simple mode the wash is a plain tint that appears and goes, the
       name and the line fold come and go without movement (tests run with reduced motion). Every new
       control has hover, active and focus-visible styles. Real motion is checked by reading the CSS only."
+  - id: lists.planner.capture
+    title: Task lines read as they are typed
+    from: Planner release (docs/planner-api.md §10)
+    sources:
+      - New
+    status: done
+    test: "web/src/lib/planner/capture.test.ts; web/src/apps/lists/planner.test.tsx › lists with the
+      Planner › shows what a task line says as it is typed; Enter sets it, Undo puts the words back;
+      web/src/apps/lists/planner.test.tsx › lists with the Planner › keeps words as words after ✕ on
+      their chip"
+    note: "Planner flag only. lib/planner/capture.ts reads a due day and time, a start ('from mon'),
+      a repeat (RRULE), @person, !high/!urgent/!low and #tag. Chips show under the line while it is
+      typed; Enter moves the parts into the task's fields and leaves the rest as its text (a day
+      without a time sends dueAt and dueDate together); a toast offers Undo; ✕ on a chip keeps those
+      words. Nothing leaves the text without being shown."
+  - id: lists.planner.task-fields
+    title: Status, priority, start, repeat, people and waiting on
+    from: Planner release (docs/planner-api.md §2, §3)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/planner.test.tsx › lists with the Planner › shows sub-tasks done, people
+      finished, and Take it on a task nobody has"
+    note: "Beside a task: doing/blocked, a priority flag, a start still to come, repeat, what it waits
+      on (pointing lights those lines up), '2 of 5' sub-tasks done, '2 of 3' people finished when
+      everyone must finish, comments, who has it or an empty circle with Take it. Details: Status,
+      Priority, Start, Repeat (a repeat needs a due day: today's is set), people (Take it, Drop it,
+      Finish my part), Everyone must finish, Waits on."
+  - id: lists.planner.views
+    title: Outline, Board, Timeline and Workload views
+    from: Planner release (docs/planner-api.md §8)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/planner.test.tsx › lists with the Planner › moves a card to another column
+      on the Board, by dragging or with the arrow keys"
+    note: "Each person picks their own view (setting lists.view); the list's view is the default. Board:
+      status columns, drag a card or move it with the arrow keys. Timeline: bars from start to due with
+      lines to what each waits on. Workload: open tasks per person per week. A ?note= link shows the
+      outline until another view is picked."
+  - id: lists.planner.roles
+    title: What each person may do on a list
+    from: Planner release (docs/planner-api.md §3)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/planner.test.tsx › lists with the Planner › sets what each person may do
+      in the list settings"
+    note: "In the owner's list settings: Can edit, Can comment, Can view for each person added one by
+      one, the view the list opens in, and on an end-to-end list Hide task titles in calendars.
+      Commenters may comment, take tasks and tick the ones they have."
+  - id: lists.planner.comments
+    title: Comments on a task
+    from: Planner release (docs/planner-api.md §4)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/planner.test.tsx › lists with the Planner › shows a line's comments in its
+      details and adds one; web/src/apps/lists/planner-e2ee.test.tsx › end-to-end lists with the
+      Planner › shows sealed comments opened and seals a new one under a claimed id"
+    note: "In a line's details. Reloaded when the lists topic says {comments: <itemId>}. On an
+      end-to-end list each body is sealed under comment:<id>, the id claimed first (POST
+      /api/next/lists/e2ee/claim {kind: 'comment'})."
+  - id: lists.planner.calendar-titles
+    title: Task titles for calendars on end-to-end lists
+    from: Planner release (docs/planner-api.md §9)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/planner-e2ee.test.tsx › end-to-end lists with the Planner › sends a task's
+      words for the calendars beside its sealed text, and sets its fields from them;
+      web/src/apps/lists/planner-e2ee.test.tsx › end-to-end lists with the Planner › sends no calendar
+      title when the list hides task titles from calendars"
+    note: "A task with a due day on an end-to-end list sends calendarTitle (its first line, at most 200
+      characters) beside its sealed text, unless the list hides task titles in calendars; the list's
+      header says which. Turning titles back on sends them again from this device."
+  - id: lists.planner.templates
+    title: Save a list as a template
+    from: Planner release (docs/planner-api.md §7)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/planner.test.tsx › lists with the Planner › saves a list as a template,
+      copied on the server"
+    note: "The list menu's Save as template makes a private copy with isTemplate (copyOf). Templates
+      stay out of the rail; New from template (the Planner) lists them."

@@ -133,6 +133,20 @@ describe('end-to-end lists', () => {
     await waitFor(() => expect(searchPut.mock.calls.map(([doc]) => (doc as { kind: string }).kind)).toContain('line'));
   });
 
+  it("tells someone who hasn't turned encryption on to turn it on, in place of the lines", async () => {
+    // Staging: cleo, added to an end-to-end list with encryption off, was asked to approve this device.
+    fakeLib.e2ee.state.value = 'off';
+    try {
+      await show({ id: 'L9' });
+      expect(await screen.findByText('Turn on end-to-end encryption to open it.')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Turn on' })).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Approve this device' })).toBeNull();
+      expect(screen.queryByText(/e2e1\./)).toBeNull();
+    } finally {
+      fakeLib.e2ee.state.value = 'on';
+    }
+  });
+
   it('puts the caret in a new line at once, while its sealed create is still on its way', async () => {
     await show({ id: 'L9' });
     const lines = () => [...document.querySelectorAll<HTMLTextAreaElement>('.lists-item textarea')].map((field) => field.value);

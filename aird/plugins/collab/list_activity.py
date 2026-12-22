@@ -66,8 +66,12 @@ LONGEST_MS = 10 * 60 * 1000
 ENTRY_LIMIT = 300
 ACTOR_PREFIX = "next:"
 #: Fields compared for the net change, and the action each change is recorded as.
-FIELDS = ("done", "text", "notes", "due")
+#: The Planner's (docs/planner-api.md §2): status, priority, start, repeat and assignees.
+FIELDS = ("done", "text", "notes", "due", "status", "priority", "start", "repeat", "assignees")
+#: Planner fields: the action each is recorded as, and the mark it makes.
+PLANNER_ACTIONS = {"status": "status", "priority": "priority", "start": "start", "repeat": "repeat", "assignees": "assign"}
 _ITEM_COLUMNS = "id, list_id, text, done, notes, due_at, kind, depth, order_key, labels_json, collapsed"
+_PLANNER_COLUMNS = ", status, priority, start_at, repeat_rule"
 
 
 def now_ms() -> int:
@@ -83,8 +87,15 @@ def actor_name(actor: str) -> str:
 
 def snapshot(conn: sqlite3.Connection, item_id: str) -> dict[str, Any] | None:
     """An item as it is now, for :func:`record_item`; None if it isn't there."""
+    planner = True
     try:
-        row = conn.execute(f"SELECT {_ITEM_COLUMNS} FROM list_items WHERE id = ?", (item_id,)).fetchone()
+        row = conn.execute(f"SELECT {_ITEM_COLUMNS}{_PLANNER_COLUMNS} FROM list_items WHERE id = ?", (item_id,)).fetchone()
+    except sqlite3.OperationalError:
+        planner = False
+        try:
+            row = conn.execute(f"SELECT {_ITEM_COLUMNS} FROM list_items WHERE id = ?", (item_id,)).fetchone()
+        except sqlite3.Error:
+            return None
     except sqlite3.Error:
         return None
     if row is None:
@@ -93,7 +104,18 @@ def snapshot(conn: sqlite3.Connection, item_id: str) -> dict[str, Any] | None:
         labels = json.loads(row["labels_json"] or "[]")
     except (TypeError, ValueError):
         labels = []
+    extra: dict[str, Any] = {"status": "", "priority": "", "start": "", "repeat": "", "assignees": ""}
+    if planner:
+        stored = str(row["status"] or "")
+        extra = {
+            "status": "done" if row["done"] else (stored if stored in ("todo", "doing", "blocked") else "todo"),
+            "priority": str(row["priority"] or "none"),
+            "start": str(row["start_at"] or ""),
+            "repeat": str(row["repeat_rule"] or ""),
+            "assignees": _assignee_text(conn, item_id),
+        }
     return {
+        **extra,
         "id": str(row["id"]),
         "list_id": str(row["list_id"]),
         "text": str(row["text"] or ""),
@@ -106,6 +128,14 @@ def snapshot(conn: sqlite3.Connection, item_id: str) -> dict[str, Any] | None:
         "labels": labels if isinstance(labels, list) else [],
         "collapsed": bool(row["collapsed"]),
     }
+
+
+def _assignee_text(conn: sqlite3.Connection, item_id: str) -> str:
+    try:
+        rows = conn.execute("SELECT username FROM list_item_assignees WHERE item_id = ?", (item_id,)).fetchall()
+    except sqlite3.Error:
+        return ""
+    return ",".join(sorted((str(row[0]) for row in rows), key=str.casefold))
 
 
 def _value(field: str, item: dict[str, Any]) -> str:
@@ -240,6 +270,15 @@ def _record_item(
                 conn, list_id, item_id, actor, "labels", field="labels",
                 before=json.dumps(before["labels"]), after=json.dumps(after["labels"]), text=text, at=at,
             )
+            wrote = True
+        for name, action in PLANNER_ACTIONS.items():
+            old_value, new_value = str(before.get(name) or ""), str(after.get(name) or "")
+            if old_value == new_value:
+                continue
+            if name == "status" and before["done"] != after["done"] and {old_value, new_value} & {"done"}:
+                # A tick says it already ("check" / "uncheck").
+                continue
+            _insert(conn, list_id, item_id, actor, action, field=name, before=old_value, after=new_value, text=text, at=at)
             wrote = True
         if (before["order"], before["depth"]) != (after["order"], after["depth"]):
             _insert(conn, list_id, item_id, actor, "move", field="order", text=text, at=at)
@@ -433,7 +472,16 @@ def net_changes(conn: sqlite3.Connection, list_id: str, viewer: str, since: int 
             mark["change"] = "changed"
         else:
             field = next(iter(fields))
-            mark["change"] = {"done": "checked" if now["done"] else "unchecked", "notes": "notes", "due": "due"}[field]
+            mark["change"] = {
+                "done": "checked" if now["done"] else "unchecked",
+                "notes": "notes",
+                "due": "due",
+                "status": "status",
+                "priority": "priority",
+                "start": "start",
+                "repeat": "repeat",
+                "assignees": "assigned",
+            }[field]
         marks.append(mark)
     marks.sort(key=lambda mark: -mark["at"])
     removed.sort(key=lambda entry: -entry["at"])
@@ -456,9 +504,10 @@ def entries(conn: sqlite3.Connection, list_id: str, limit: int = ENTRY_LIMIT) ->
             "itemId": str(row["item_id"]) if row["item_id"] else None,
             "text": str(row["text"] or ""),
         }
-        if row["action"] in ("edit", "rename", "note", "due") and row["before"] is not None:
+        shown = ("edit", "rename", "note", "due", "repeat-done", *PLANNER_ACTIONS.values())
+        if row["action"] in shown and row["before"] is not None:
             entry["before"] = str(row["before"])
-        if row["action"] in ("edit", "rename", "note", "due") and row["after"] is not None:
+        if row["action"] in shown and row["after"] is not None:
             entry["after"] = str(row["after"])
         out.append(entry)
     return out
@@ -521,6 +570,11 @@ _VERBS = {
     "notes": "updated",
     "due": "updated",
     "changed": "updated",
+    "status": "updated",
+    "priority": "updated",
+    "start": "updated",
+    "repeat": "updated",
+    "assigned": "updated",
 }
 _VERB_ORDER = ("checked", "added", "edited", "removed", "unchecked", "updated")
 

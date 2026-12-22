@@ -9,7 +9,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { E2EEBadge, LockedNotice } from '@kit/e2ee';
 import { loadE2EE } from '@kit/e2ee/lib';
 import { toast } from '@kit/toast';
-import type { SpaceStatus } from '@lib/e2ee/types';
+import type { E2EEState, SpaceStatus } from '@lib/e2ee/types';
 import { t } from '@shell';
 import { e2eeFlag, keysOn, listSpace } from './sealed';
 
@@ -89,10 +89,33 @@ export function ListBadge({ list, onMakePrivate }: Readonly<{ list: SealedList; 
   return <E2EEBadge status={moving ? MOVING : status} compact />;
 }
 
-/** In place of the lines, when this device can't open the list. */
+/** This device's keys (off, locked, on…), once lib/e2ee has loaded; null until then. */
+function useKeysState(wanted: boolean): E2EEState | null {
+  const [state, setState] = useState<ReadonlySignal<E2EEState> | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    void loadE2EE()
+      .then((lib) => {
+        if (live) setState(lib.e2ee.state);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return state?.value ?? null;
+}
+
+/**
+ * In place of the lines, when this device can't open the list: "Turn on" for
+ * someone who hasn't turned encryption on (added to an end-to-end list), else
+ * "Approve this device".
+ */
 export function ListLocked({ list }: Readonly<{ list: SealedList }>) {
+  const keys = useKeysState(list.locked === true);
   if (!list.locked) return null;
-  return <LockedNotice />;
+  return <LockedNotice reason={keys === 'off' ? 'off' : 'locked'} />;
 }
 
 /** Lists tried in this tab (a list not ready yet is tried again on the next visit). */

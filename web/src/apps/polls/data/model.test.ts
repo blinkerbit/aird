@@ -2,7 +2,7 @@
 // picking in single and multiple choice, closing, and pasted option lists.
 import { describe, expect, it } from 'vitest';
 import type { PollRecord } from './model';
-import { isClosed, linesOf, needsVote, pick, pollMatches, slugFrom, tally, toPoll } from './model';
+import { fullOrder, isClosed, linesOf, moved, needsVote, optionText, pick, picksMany, pollMatches, quorumLeft, slotOf, slugFrom, storedRanking, tally, toPoll, winnerOf } from './model';
 
 const poll = (extra: Record<string, unknown> = {}): PollRecord =>
   toPoll({
@@ -70,5 +70,39 @@ describe('polls model', () => {
     expect(slugFrom('Where to eat on Friday?')).toBe('where-to-eat-on-friday');
     expect(slugFrom('A very long question that keeps going on')).toBe('a-very-long-question-that-ke');
     expect(slugFrom('???')).toBe('');
+  });
+});
+
+describe('the Planner', () => {
+  it('reads the kind, quorum, named voters, slots and the result, tolerant of odd fields', () => {
+    expect(poll().kind).toBe('single');
+    expect(poll({ multi: true }).kind).toBe('multi');
+    expect(poll({ kind: 'bogus', multi: true }).kind).toBe('multi');
+    const ranked = poll({ kind: 'ranked', quorum: 4, showVoters: true, myRanking: ['b', 'a', 7], decided: true, result: { winner: 'b', rounds: [{ counts: { a: 2, b: '3' }, out: 'a' }, 'odd'], decidedAt: '2026-12-01T00:00:00Z' } });
+    expect(ranked).toMatchObject({ kind: 'ranked', quorum: 4, showVoters: true, myRanking: ['b', 'a'], decided: true });
+    expect(ranked.result).toEqual({ winner: 'b', rounds: [{ counts: { a: 2, b: 0 }, out: 'a' }], decidedAt: '2026-12-01T00:00:00Z' });
+    expect(winnerOf(ranked)?.label).toBe('Pizza');
+    expect(poll({ quorum: 0 }).quorum).toBeNull();
+    const time = poll({ kind: 'time', options: [{ id: 'a', label: '', others: 0, startsAt: '2027-01-05T10:00:00Z', endsAt: '2027-01-05T11:00:00Z', voters: ['ben'] }, { id: 'b', label: 'x', others: 0, startsAt: 'soon' }] });
+    expect(time.options[0]).toMatchObject({ startsAt: '2027-01-05T10:00:00Z', voters: ['ben'] });
+    expect(slotOf(time.options[0]!)).toEqual({ start: Date.parse('2027-01-05T10:00:00Z'), end: Date.parse('2027-01-05T11:00:00Z') });
+    expect(slotOf(time.options[1]!)).toBeNull();
+    expect(picksMany(time)).toBe(true);
+    expect(optionText(time.options[0]!, 'en-GB', 'UTC')).toBe('Tue 5 Jan, 10:00–11:00');
+    expect(optionText({ ...time.options[0]!, label: 'Room 2' }, 'en-GB', 'UTC')).toBe('Tue 5 Jan, 10:00–11:00 · Room 2');
+    expect(optionText(time.options[1]!, 'en-GB', 'UTC')).toBe('x');
+  });
+
+  it('orders a ranking, moves an option and counts what a quorum still needs', () => {
+    const ranked = poll({ kind: 'ranked', myRanking: ['c', 'gone'] });
+    expect(storedRanking(ranked)).toEqual(['c']);
+    expect(fullOrder(ranked, ['c'])).toEqual(['c', 'a', 'b']);
+    // An old app's single pick is a one-option ranking.
+    expect(storedRanking(poll({ kind: 'ranked', myVotes: ['b'] }))).toEqual(['b']);
+    expect(moved(['a', 'b', 'c'], 2, 0)).toEqual(['c', 'a', 'b']);
+    expect(moved(['a', 'b', 'c'], 0, 9)).toEqual(['b', 'c', 'a']);
+    expect(quorumLeft(poll({ quorum: 5 }), 3)).toBe(2);
+    expect(quorumLeft(poll({ quorum: 2 }), 3)).toBe(0);
+    expect(quorumLeft(poll(), 3)).toBeNull();
   });
 });

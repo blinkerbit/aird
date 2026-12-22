@@ -1,6 +1,7 @@
 // The month: six weeks of days. Events of a day or more are bars across the
 // days; the rest are listed in their day with "+N more" when they don't fit.
 // Press and drag across days to create; drag an event to another day to move it.
+// With the Planner on, each day lists its to-dos first (drag one to re-date it).
 import { useMemo, useRef, useState } from 'preact/hooks';
 import type { TargetedPointerEvent } from 'preact';
 import { useContextMenu } from '@kit/menu';
@@ -15,6 +16,8 @@ import { placeBars } from './model/layout';
 import type { Occurrence } from './model/occurrences';
 import { byDay, isLong, isoKey } from './model/occurrences';
 import { isoWeek } from './model/time';
+import type { Todo } from './model/todos';
+import { TodoChip, useTodoDrag, useTodoMenu } from './Todo';
 
 const ROWS_DESKTOP = 4;
 const ROWS_PHONE = 3;
@@ -45,6 +48,15 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
   const firstDayLabel = formatter(cal.locale, { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const firstOfMonth = (day: PlainDate) => day.day === 1 && day.month === month;
   const weekdayShort = formatter(cal.locale, { weekday: cal.size === 'phone' ? 'narrow' : 'short', timeZone: 'UTC' });
+  const todoMenu = useTodoMenu();
+  const todoDrag = useTodoDrag(
+    (x, y) => cellAt(x, y),
+    (todo, cell) => {
+      const day = days[cell];
+      if (day && cal.todos && !sameDate(day, todo.day)) void cal.todos.moveTo(todo, day).catch(() => undefined);
+    },
+  );
+  const todosOn = (day: PlainDate): readonly Todo[] => cal.todos?.byDay.get(isoKey(day)) ?? [];
 
   function update(next: Press | null) {
     pressRef.current = next;
@@ -157,12 +169,16 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
                   const cell = weekIndex * 7 + dayIndex;
                   const list = perDay.get(isoKey(day)) ?? [];
                   const timed = list.filter((item) => !isLong(item));
+                  const todos = todosOn(day);
                   const hiddenBars = bars.filter((bar) => bar.lane >= shownLanes && dayIndex >= bar.from && dayIndex <= bar.to).length;
                   const laneRowsUsed = shownLanes;
                   const room = Math.max(0, rows - laneRowsUsed);
-                  const fits = timed.length + hiddenBars <= room;
-                  const shownTimed = fits ? timed : timed.slice(0, Math.max(0, room - 1));
-                  const hidden = timed.length - shownTimed.length + hiddenBars;
+                  const fits = todos.length + timed.length + hiddenBars <= room;
+                  // When they don't all fit, the last line says "+N more".
+                  const lines = fits ? room : Math.max(0, room - 1);
+                  const shownTodos = todos.slice(0, lines);
+                  const shownTimed = timed.slice(0, Math.max(0, lines - shownTodos.length));
+                  const hidden = todos.length - shownTodos.length + timed.length - shownTimed.length + hiddenBars;
                   const isToday = sameDate(day, cal.today);
                   const outside = day.month !== month;
                   const inSelection = selected && cell >= selected.lo && cell <= selected.hi;
@@ -175,7 +191,7 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
                       data-outside={outside ? '' : undefined}
                       data-weekend={cal.workDays.includes(dayOfWeek(day)) ? undefined : ''}
                       data-selected={inSelection ? '' : undefined}
-                      data-drop={dropAt === cell ? '' : undefined}
+                      data-drop={dropAt === cell || (todoDrag.drag?.moved && todoDrag.drag.target === cell) ? '' : undefined}
                       onPointerDown={(event) => {
                         if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return;
                         preview.hide();
@@ -201,6 +217,17 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
                         {firstOfMonth(day) ? monthDay.format(Date.UTC(day.year, day.month - 1, 1, 12)) : day.day}
                       </button>
                       <div class="cal-month-items" style={{ paddingTop: `calc(${shownLanes} * var(--cal-bar-step))` }}>
+                        {shownTodos.map((todo) => (
+                          <TodoChip
+                            key={todo.key}
+                            todo={todo}
+                            variant="item"
+                            dragging={todoDrag.drag?.moved === true && todoDrag.drag.key === todo.key}
+                            onPointerDown={(event) => todoDrag.down(event, todo, cell)}
+                            onMenu={todoMenu.open}
+                            suppressClick={todoDrag.suppressed}
+                          />
+                        ))}
                         {shownTimed.map((occurrence) => {
                           const when = shortTime(occurrence.start, cal.zone, cal.locale);
                           const title = blockTitle(occurrence);
@@ -265,6 +292,8 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
           day={more.day}
           anchor={more.el}
           list={perDay.get(isoKey(more.day)) ?? []}
+          todos={todosOn(more.day)}
+          onTodoMenu={todoMenu.open}
           onClose={() => setMore(null)}
           onOpen={(occurrence, el) => {
             setMore(null);
@@ -274,18 +303,29 @@ export function MonthView({ days, occurrences }: Readonly<{ days: readonly Plain
       ) : null}
       {preview.element}
       {menu.element}
+      {todoMenu.element}
     </div>
   );
 }
 
-/** Every event of a day, from "+N more". */
+/** Every event (and to-do) of a day, from "+N more". */
 export function DayPopover({
   day,
   anchor,
   list,
+  todos = [],
+  onTodoMenu,
   onClose,
   onOpen,
-}: Readonly<{ day: PlainDate; anchor: HTMLElement; list: readonly Occurrence[]; onClose: () => void; onOpen: (occurrence: Occurrence, el: HTMLElement) => void }>) {
+}: Readonly<{
+  day: PlainDate;
+  anchor: HTMLElement;
+  list: readonly Occurrence[];
+  todos?: readonly Todo[];
+  onTodoMenu?: (todo: Todo, at: HTMLElement | { x: number; y: number }) => void;
+  onClose: () => void;
+  onOpen: (occurrence: Occurrence, el: HTMLElement) => void;
+}>) {
   const cal = useCal();
   const title = formatter(cal.locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(day.year, day.month - 1, day.day, 12));
   return (
@@ -294,7 +334,8 @@ export function DayPopover({
         <button type="button" class="cal-day-popover-title" onClick={() => cal.goto(day, 'day')}>
           {title}
         </button>
-        {list.length === 0 ? <p class="text-fg-muted p-2 text-sm">{t('calendar.noEventsDay')}</p> : null}
+        {list.length === 0 && todos.length === 0 ? <p class="text-fg-muted p-2 text-sm">{t('calendar.noEventsDay')}</p> : null}
+        {onTodoMenu ? todos.map((todo) => <TodoChip key={todo.key} todo={todo} variant="item" onMenu={onTodoMenu} />) : null}
         {list.map((occurrence) => {
           const when = isLong(occurrence) ? t('calendar.allDay') : shortTime(occurrence.start, cal.zone, cal.locale);
           const title = blockTitle(occurrence);

@@ -179,7 +179,7 @@ def poll_detail(conn: sqlite3.Connection, poll_id: str, username: str) -> dict |
     if not row or not _user_may_view(conn, row, username):
         return None
     options = conn.execute(
-        "SELECT id, label, sort_order FROM poll_options WHERE poll_id = ? ORDER BY sort_order",
+        "SELECT * FROM poll_options WHERE poll_id = ? ORDER BY sort_order",
         (poll_id,),
     ).fetchall()
     counts: dict[str, int] = {}
@@ -197,7 +197,7 @@ def poll_detail(conn: sqlite3.Connection, poll_id: str, username: str) -> dict |
     poll["options"] = [
         {
             "id": o["id"],
-            "label": o["label"],
+            "label": o["label"] or _slot_label(o),
             "votes": counts.get(o["id"], 0),
             "mine": o["id"] in my_votes,
         }
@@ -212,6 +212,24 @@ def poll_detail(conn: sqlite3.Connection, poll_id: str, username: str) -> dict |
 
         poll["e2e"] = e2ee.shared.REQUIRED_APP_UPDATE
     return poll
+
+
+def _slot_label(option: sqlite3.Row) -> str:
+    """A Planner time poll's slot without a label, as the old app shows it ("Tue 23 Dec 15:00–16:00 UTC")."""
+    keys = option.keys()
+    if "starts_at" not in keys or not option["starts_at"]:
+        return ""
+    try:
+        start = datetime.fromisoformat(str(option["starts_at"]).replace("Z", "+00:00")).astimezone(timezone.utc)
+        end = datetime.fromisoformat(str(option["ends_at"] or "").replace("Z", "+00:00")).astimezone(timezone.utc)
+    except ValueError:
+        return ""
+    return f"{start:%a %d %b %H:%M}\u2013{end:%H:%M} UTC"
+
+
+def _planner_kind(row: sqlite3.Row) -> str:
+    """The Planner's poll kind ('' for polls made before kinds)."""
+    return str(row["kind"] or "") if "kind" in row.keys() else ""
 
 
 def _e2e(conn: sqlite3.Connection, poll_id: str) -> bool:
@@ -248,6 +266,14 @@ def update_poll(
     if _e2e(conn, poll_id):
         # An end-to-end poll is changed from the new app only (it seals the question and options).
         return None
+    if _planner_kind(row) in ("ranked", "time") and (options is not None or allow_multi is not None):
+        # A ranked or time poll's options (slots) and kind are changed from the new app only.
+        new_labels = [str(raw or "").strip() for raw in options or []]
+        old_labels = [r[0] for r in conn.execute("SELECT label FROM poll_options WHERE poll_id = ? ORDER BY sort_order", (poll_id,)).fetchall()]
+        if (options is not None and new_labels != old_labels) or (allow_multi is not None and bool(allow_multi) != bool(row["allow_multi"])):
+            return None
+        options = None
+        allow_multi = None
     now = _now()
     new_question = row["question"] if question is None else question.strip()
     if not new_question:
@@ -356,7 +382,20 @@ def cast_vote(
         )
     conn.execute("UPDATE polls SET updated_at = ? WHERE id = ?", (now, poll_id))
     conn.commit()
+    _after_vote(conn, poll_id, username)
     return poll_detail(conn, poll_id, username)
+
+
+def _after_vote(conn: sqlite3.Connection, poll_id: str, username: str) -> None:
+    """With the planner flag, a vote here counts towards the poll's quorum too (aird.next.polls.planner)."""
+    try:
+        from aird.next.polls import planner
+
+        planner.after_vote(conn, poll_id, actor=username)
+    except Exception:  # noqa: BLE001 - the vote stands either way
+        import logging
+
+        logging.getLogger(__name__).warning("polls: quorum check for %s failed", poll_id, exc_info=True)
 
 
 def delete_poll(conn: sqlite3.Connection, poll_id: str, username: str) -> bool:

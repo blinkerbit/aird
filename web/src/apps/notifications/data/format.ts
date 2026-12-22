@@ -88,7 +88,35 @@ const KIND_ICONS: Readonly<Record<string, IconName>> = {
   'poll.votes': 'vote',
   'keys.device': 'shield',
   'keys.reset': 'shield-alert',
+  // The Planner's (docs/planner-api.md §8).
+  'list.assigned': 'user-plus',
+  'list.taken': 'user',
+  'list.status': 'circle-check',
+  'list.comment': 'message',
+  'list.overdue': 'circle-alert',
+  'planner.digest': 'sun',
+  'poll.closing': 'clock',
+  'poll.remind': 'bell',
+  'poll.decided': 'flag',
 };
+
+/** Kinds with a name of their own (shown on the kind's small icon); the server's title says the rest. */
+const KIND_LABELS: ReadonlySet<string> = new Set([
+  'list.assigned',
+  'list.taken',
+  'list.status',
+  'list.comment',
+  'list.overdue',
+  'planner.digest',
+  'poll.closing',
+  'poll.remind',
+  'poll.decided',
+]);
+
+/** "Task assigned", "Your day", "Poll decided"…, or '' for kinds without one. */
+export function kindLabel(kind: string): string {
+  return KIND_LABELS.has(kind) ? t(`notifications.kind.${kind}`) : '';
+}
 
 /** End-to-end encryption alerts (group `security`, docs/build-notes/e2ee-built-A.md §1.8): a new device, a reset. */
 export function isSecurityKind(kind: string): boolean {

@@ -310,3 +310,21 @@ items:
     test: 'web/src/apps/calendar/editing.test.tsx › Aird Meet › adds an Aird Meet link to a new event, and ties the meeting to the event once it is saved'
     note: 'The meeting follows the event: after a save, move or delete the editor calls POST /api/meet/sync, and the server checks every 10 minutes for changes made elsewhere.'
     detail: '"Add Aird Meet" beside the meeting link makes a scheduled room (for_calendar) and puts its link in the event. Deleting the event deletes the meeting. (New)'
+  - id: calendar.planner.todos
+    title: Tasks as to-dos on their days
+    from: Planner release (docs/planner-release.md, docs/planner-api.md §5-6)
+    sources:
+      - New
+    status: done
+    test: 'web/src/apps/calendar/todos.test.tsx › to-dos in the week › shows to-dos under the all-day lane, overdue ones on today, and hides the list copies'
+    note: 'Flag planner only. A row under the all-day lane (day, week), lines in the month cells and the tasks view, from GET /api/next/planner/tasks?scope=calendar; Stalwart copies of list items are hidden then. Tick in place, drag to another day, Block time, Open task, the To-dos switch, live on planner:<username>.'
+    detail: 'A to-do is a tick box (hollow open, filled done), its time, its title and who has it, with a red edge when overdue; never a block of time. Open overdue tasks show on today. Encrypted tasks read by their calendar copy title, else "Task". (New)'
+  - id: calendar.planner.feed-reset
+    title: Reset the calendar feed link
+    from: Planner release (docs/planner-api.md §5)
+    sources:
+      - New
+    status: done
+    test: 'web/src/apps/profile/planner.test.tsx › calendar feed link › resets the link after a confirm and shows the new one'
+    note: 'Profile > Mail and calendar, flag planner only: "Reset link" after a confirm that says task titles now appear in the feed (POST /api/next/calendar/feed/reset).'
+    detail: 'The old link stops working; the page shows the new web and webcal addresses. (New)'
