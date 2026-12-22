@@ -43,7 +43,6 @@ RESERVED_USERNAMES = frozenset(
         "invites",
         "mail",
         "mailer-daemon",
-        "aird",
         "no-reply",
         "nobody",
         "noreply",
@@ -59,6 +58,14 @@ RESERVED_USERNAMES = frozenset(
 )
 
 
+def _reserved(name: str) -> bool:
+    """A role or system name, or the site's own name (the mail domain's first label)."""
+    from aird.mail.settings import site_label
+
+    low = name.lower()
+    return low in RESERVED_USERNAMES or low == site_label()
+
+
 def username_available(conn, username: str) -> bool:
     """May a new person take this username in Authentik?
 
@@ -67,7 +74,7 @@ def username_available(conn, username: str) -> bool:
     Raises when the mail server cannot be asked, so callers can fail closed.
     """
     name = (username or "").strip()
-    if not valid_username(name) or name.lower() in RESERVED_USERNAMES:
+    if not valid_username(name) or _reserved(name):
         return False
     if username_taken(conn, name) or _linked_elsewhere(conn, name):
         return False
@@ -114,7 +121,7 @@ def provision_enrolled(conn, client, username: str) -> str | None:
         return "Username cannot be used for an AirD account"
     if get_user_by_authentik_username(conn, name) is not None:
         return ALREADY_LINKED
-    if name.lower() in RESERVED_USERNAMES:
+    if _reserved(name):
         return "That username is reserved"
     try:
         remote = client.get_user(name)

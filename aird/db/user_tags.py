@@ -606,7 +606,7 @@ def sealed_name_fields(conn: sqlite3.Connection, tag_id: int, owner: str, name: 
     ``{name: "🔒 Tag", nameLocked}``, plus a readable ``display_name``; ``{}`` for a plain name.
 
     Sealed names never match by name (``get_user_tag_by_name``); clients open them on the device
-    (docs/e2ee-built-G.md "Tags").
+    (docs/build-notes/e2ee-built-G.md "Tags").
     """
     from aird.next.tags import e2ee as tags_e2ee
 

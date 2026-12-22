@@ -1,4 +1,4 @@
-// End-to-end calls in the kept call engine (docs/e2ee-built-H.md): a 409
+// End-to-end calls in the kept call engine (docs/build-notes/e2ee-built-H.md): a 409
 // e2ee_required is asked again only when this device can encrypt the call,
 // refusals say why on the call screen, and nobody's unencrypted media plays.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

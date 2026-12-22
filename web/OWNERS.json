@@ -150,8 +150,8 @@
         "e2e/gitlab/**",
         "web/features/gitlab.yml",
         "web/features/p2p.yml",
-        "docs/cutover-ledger/files.md",
-        "docs/cutover-ledger/share.md"
+        "docs/build-notes/cutover-ledger/files.md",
+        "docs/build-notes/cutover-ledger/share.md"
       ]
     },
     "lists": {
@@ -180,7 +180,7 @@
         "tests/next/polls/**",
         "tests/next/tags/**",
         "tests/next/search/**",
-        "docs/cutover-ledger/lists.md"
+        "docs/build-notes/cutover-ledger/lists.md"
       ]
     },
     "account": {
@@ -205,7 +205,7 @@
         "web/features/admin.yml",
         "web/features/help.yml",
         "e2e/help/**",
-        "docs/cutover-ledger/account.md"
+        "docs/build-notes/cutover-ledger/account.md"
       ]
     }
   }

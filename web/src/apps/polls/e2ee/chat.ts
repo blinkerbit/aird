@@ -1,7 +1,7 @@
 // Polls and end-to-end chats. A group's name is sealed in its chat's space
 // (`chat:<id>`, field `title`): it is shown opened, or "A group", never as
 // stored. A poll added to an end-to-end chat goes in as a sealed card: a
-// version 2 message (docs/e2ee-built-D.md) whose payload is
+// version 2 message (docs/build-notes/e2ee-built-D.md) whose payload is
 // {text:'', mentions:[], card:{kind:'poll', id, title}}, signed by this device
 // and posted through chat's cards route, with a sealed push for its
 // notification. (The same steps as apps/lists/e2ee/chat.ts: sections don't

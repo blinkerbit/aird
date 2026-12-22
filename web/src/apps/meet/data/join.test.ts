@@ -105,7 +105,7 @@ describe('joinMeet', () => {
   });
 });
 
-describe('joining an end-to-end meeting (docs/e2ee-built-H.md)', () => {
+describe('joining an end-to-end meeting (docs/build-notes/e2ee-built-H.md)', () => {
   const required = () => new EngineError({ code: 'conflict', status: 409, reason: 'e2ee_required', message: "This call is end-to-end encrypted, and this device doesn't have its key yet." });
 
   /** The server's answer: 409 without "e2ee": true, the session with `e2ee` with it. */

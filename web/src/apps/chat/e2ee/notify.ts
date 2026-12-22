@@ -1,4 +1,4 @@
-// Chat's in-page toasts for end-to-end chats (docs/e2ee-built-D.md
+// Chat's in-page toasts for end-to-end chats (docs/build-notes/e2ee-built-D.md
 // "Toasts"). The socket's chat_notify frame carries general words ("New
 // message from Asha") and, beside them, the sealed push the sender's device
 // made (format §8). This opens it here with the space's push key
@@ -44,7 +44,7 @@ export async function openToast(sealed: SealedPush, waitMs = OPEN_WAIT_MS): Prom
   return inTime(open(), waitMs);
 }
 
-/** Where a collab item's sealed title opens (docs/e2ee-built-G.md "Where titles open"). */
+/** Where a collab item's sealed title opens (docs/build-notes/e2ee-built-G.md "Where titles open"). */
 function titleField(kind: string): string {
   return kind === 'poll' ? 'question' : 'title';
 }

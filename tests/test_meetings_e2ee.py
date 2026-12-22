@@ -1,4 +1,4 @@
-"""Meetings end to end (docs/e2ee-built-G.md "Meetings"): space meet:<id>, sealed titles, random names,
+"""Meetings end to end (docs/build-notes/e2ee-built-G.md "Meetings"): space meet:<id>, sealed titles, random names,
 "Aird meeting" in calendars, sealed notifications, the old app's marker, the migration, and flag off unchanged."""
 
 from __future__ import annotations
@@ -341,7 +341,7 @@ def test_a_call_starting_in_an_e2e_meeting_notifies_with_the_sealed_push(on):
         patch.object(meet_handlers, "livekit_client_url", return_value="wss://lk"),
         patch.object(meet_handlers, "notify_event") as plain_notice,
     ):
-        # The device encrypts the call (docs/e2ee-built-H.md): without "e2ee": true it is refused 409 first.
+        # The device encrypts the call (docs/build-notes/e2ee-built-H.md): without "e2ee": true it is refused 409 first.
         call(meet_handlers.MeetTokenHandler, "bo", "post", meet_id, body={"push": push_for(meet_id), "e2ee": True})
     plain_notice.assert_not_called()
     assert [(n["username"], n["kind"], n["title"], n["body"]) for n in on.started] == [

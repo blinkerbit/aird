@@ -1,4 +1,4 @@
-"""End-to-end polls meeting the other sections (docs/e2ee-built-E.md, "Wave 3").
+"""End-to-end polls meeting the other sections (docs/build-notes/e2ee-built-E.md, "Wave 3").
 
 References and mentions go to refs under the plain poll's place kind, with
 the sealed question whole and the device's push; a plain-poll question is no

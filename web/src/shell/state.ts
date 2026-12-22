@@ -5,13 +5,14 @@ import { createContext, type ComponentChildren } from 'preact';
 import { useContext } from 'preact/hooks';
 import type { SectionManifest } from '@contracts/section';
 import type { Me } from '@contracts/wire.generated';
+import { readSite } from '@lib/site';
 import type { Http } from '@engine';
 import { sections as allSections } from './sections.generated';
 
 /**
  * What the server put on the shell page:
  *   <div id="app" data-user="ana" data-worker="/static/app/worker-HASH.js" data-build="…"
- *        data-workers='{"mail-io":"/static/app/worker-mail-io-HASH.js"}'>
+ *        data-workers='{"mail-io":"/static/app/worker-mail-io-HASH.js"}' data-site="https://example.com">
  *   <html data-staging>  (staging servers only)
  */
 export interface Boot {
@@ -22,6 +23,8 @@ export interface Boot {
   readonly workers: ReadonlyMap<string, string>;
   readonly build: string;
   readonly staging: boolean;
+  /** The server's public address (AIRD_PUBLIC_BASE_URL's origin), '' when it has none; see siteOrigin() in '@lib/site'. */
+  readonly site: string;
 }
 
 /** data-workers: a JSON object of name → URL. Anything else counts as none. */
@@ -44,10 +47,11 @@ export function readBoot(root: HTMLElement | null = document.getElementById('app
     workers: readWorkers(data.workers),
     build: data.build ?? '',
     staging: document.documentElement.hasAttribute('data-staging'),
+    site: readSite(data.site),
   };
 }
 
-export const boot = signal<Boot>({ user: null, workerUrl: null, workers: new Map(), build: '', staging: false });
+export const boot = signal<Boot>({ user: null, workerUrl: null, workers: new Map(), build: '', staging: false, site: '' });
 
 /** Who is signed in (GET /api/me); null until it has loaded. */
 export const me = signal<Me | null>(null);

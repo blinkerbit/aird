@@ -102,7 +102,7 @@ def get_user_tag_by_name(conn: sqlite3.Connection, owner_username: str, name: st
     from aird.next.tags import e2ee as tags_e2ee
 
     if not owner_username or not name or tags_e2ee.is_sealed(name.strip()):
-        # End to end: a sealed name is never looked up by name (the device opens it; docs/e2ee-built-G.md "Tags").
+        # End to end: a sealed name is never looked up by name (the device opens it; docs/build-notes/e2ee-built-G.md "Tags").
         return None
     try:
         row = conn.execute(

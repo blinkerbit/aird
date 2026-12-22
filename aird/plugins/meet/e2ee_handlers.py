@@ -1,4 +1,4 @@
-"""Moving an organiser's meeting titles to end-to-end (docs/e2ee-format.md §11, docs/e2ee-built-G.md).
+"""Moving an organiser's meeting titles to end-to-end (docs/e2ee-format.md §11, docs/build-notes/e2ee-built-G.md).
 
 ``GET /api/meet/e2ee/plain?after=<id>``
     The caller's own meetings whose title is still plain and could become

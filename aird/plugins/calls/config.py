@@ -11,15 +11,20 @@ def livekit_url() -> str:
 
 
 def livekit_client_url(request_host: str = "") -> str:
-    """Signaling URL on the same site the browser opened.
+    """The signaling URL for a browser on *request_host*: LIVEKIT_URL, on the page's own site.
 
-    example.net proxies /livekit. A page there cannot open the platform
-    hostname under the page's cross-origin policy.
+    A page's cross-origin policy can refuse a socket to another host, so when
+    LIVEKIT_URL and the page differ only by a leading ``www.`` (example.com and
+    www.example.com), the page's host is used. A LiveKit on a host of its own
+    (livekit.example.com) is left as it is.
     """
     configured = livekit_url()
     host = (request_host or "").split(":")[0].strip().lower()
-    if host in {"example.net", "www.example.net"}:
-        return "wss://example.net/livekit"
+    parsed = urlparse(configured)
+    target = (parsed.hostname or "").lower()
+    if host and target and host != target and host.removeprefix("www.") == target.removeprefix("www."):
+        netloc = host if parsed.port is None else f"{host}:{parsed.port}"
+        return parsed._replace(netloc=netloc).geturl()
     return configured
 
 

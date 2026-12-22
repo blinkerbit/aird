@@ -181,7 +181,7 @@ calendar copies are redone with "Aird list item". Polls: question and labels sea
 
 ## Wave 3: with the other sections (2026-12-20)
 
-What changed, item by item from `docs/e2ee-integration.md`:
+What changed, item by item from `docs/build-notes/e2ee-integration.md`:
 
 1. **Search merges chat hits.** `kind: 'chat'` (and `'message'`) device documents show like list
    lines: the message text is the hit, and "Chat · <conversation> · end-to-end" goes under it. They use

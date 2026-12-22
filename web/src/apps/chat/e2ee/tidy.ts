@@ -1,4 +1,4 @@
-// What's left of a chat's plain days once it is end to end (docs/e2ee-built-D.md):
+// What's left of a chat's plain days once it is end to end (docs/build-notes/e2ee-built-D.md):
 // its group name and photo sealed again by a member, and the old key copies
 // the server held (e2e-conv.json, key wraps) deleted through the signed
 // cleanup route. Safe to run again: sealed parts are skipped, and the

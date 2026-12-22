@@ -50,7 +50,7 @@ const PROBLEM = {
   other: ['meet.join.failed', 'meet.join.failedBody'],
 } as const satisfies Record<JoinProblem, readonly [`meet.${string}`, `meet.${string}`]>;
 
-/** End to end without a working key here: the organiser is pointed to "Copy link with call key" (docs/e2ee-built-H.md). */
+/** End to end without a working key here: the organiser is pointed to "Copy link with call key" (docs/build-notes/e2ee-built-H.md). */
 const KEY_PROBLEMS: ReadonlySet<JoinProblem> = new Set(['e2ee-no-key', 'e2ee-old-link']);
 
 /** Why joining didn't work, and what to do; Try again when that might help. `organiser`: the viewer organised it. */

@@ -3,7 +3,7 @@
 //   number = SHA-256(min(id(A), id(B)) || max(id(A), id(B)))
 // Its first 30 bytes become 60 digits: six 5-byte chunks, each a big-endian
 // integer mod 10^10, written as two groups of 5 (12 groups in all).
-// See docs/e2ee-built-B.md "Format questions" for why mod 10^10.
+// See docs/build-notes/e2ee-built-B.md "Format questions" for why mod 10^10.
 // QR: aird-safety:1:<b64u(min || max)>.
 import { b64u, compareBytes, concat, fromB64u, utf8 } from '../crypto/bytes';
 import { sha256 } from '../crypto/hash';

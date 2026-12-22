@@ -1,4 +1,4 @@
-"""Aird mailboxes on Stalwart (username@example.net)."""
+"""Aird mailboxes on Stalwart (username@<mail domain>)."""
 
 from aird.mail.address import mailbox_address
 

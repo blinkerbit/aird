@@ -5,11 +5,11 @@ The server and the web app now support end-to-end encryption (E2EE) for chats, l
 **What wins where.** This brief is shorter than the contract. Where they differ, the contract wins:
 - `docs/e2ee-format.md`: every byte. This brief repeats the parts the app needs, but the format file is the source.
 - `docs/e2ee-api.md`: routes, and what each section does.
-- `docs/e2ee-built-A.md`: the server as built: routes, device-signed requests, error codes. Where it differs from `e2ee-api.md`, it is right.
-- `docs/e2ee-built-B.md`: the web library: behaviour the format doesn't spell out.
-- `docs/e2ee-built-C.md`: the web screens, whose words the app matches.
+- `docs/build-notes/e2ee-built-A.md`: the server as built: routes, device-signed requests, error codes. Where it differs from `e2ee-api.md`, it is right.
+- `docs/build-notes/e2ee-built-B.md`: the web library: behaviour the format doesn't spell out.
+- `docs/build-notes/e2ee-built-C.md`: the web screens, whose words the app matches.
 - `docs/e2ee-built-<D…I>.md`: each section as built: D chat, E lists, polls and search, F Encrypted storage, G notifications, references, tags, blinks and meetings, H calls, I mail. §5 carries their field names, shapes and routes as of 2026-12-20, including each file's "Wave 3" section. Read the file when a detail here isn't enough.
-- `docs/e2ee-integration.md`: the lead's list of what is done and what is still open across sections.
+- `docs/build-notes/e2ee-integration.md`: the lead's list of what is done and what is still open across sections.
 - `docs/e2ee-plan.md`: the product rules.
 
 **Where the code is.** The live 3.x app source isn't on the server. The places named below come from the older v2.0.1 source (`~/airchat-android-signin`, package `com.aird`). They may have moved or changed in 3.x.
@@ -222,7 +222,7 @@ Send `X-Aird-Device: <id>` on every `/api/keys/*` request once the phone has a d
    - AES-GCM open with AAD `L("keyring|" + user)`;
    - parse `{v:1, user, gens:[{gen, enc, ed, pq, created}]}`, newest last.
 3. The newest `gen` must equal `/me`'s `gen`. If the kept AMK fails (another device rotated), use the served wrap.
-4. **Check the keyring against what is published**, as the web now does (`web/src/lib/e2ee/account/check.ts`, `checkOwnKeyring`; `docs/e2ee-built-B.md` "Changes after the lead's review" §1). Refuse with `key_change` unless:
+4. **Check the keyring against what is published**, as the web now does (`web/src/lib/e2ee/account/check.ts`, `checkOwnKeyring`; `docs/build-notes/e2ee-built-B.md` "Changes after the lead's review" §1). Refuse with `key_change` unless:
    - the keyring's generations are exactly the bundles in `/me`, and each generation's public keys derived from the opened seeds (X-Wing `enc`, Ed25519 `ed`, ML-DSA-65 `pq`) equal that bundle's;
    - your own `GET /api/keys/people` answer verifies (§6.1), starts at generation 1 with no reset inside it, and its bundles equal the keyring too;
    - every unlock in `/me` has a `sig` from one of these generations and is the one the key log last set (the `unlock-set` body is the unlock without its `wrap`);
@@ -302,7 +302,7 @@ In the app's Security screen: **Approve a device** → **Scan the code** or **Ty
   - at least 10 characters, typed twice, with the strength meter's words.
 - **Passkey** (`passkey/<b64u credential id>`): the secret is the WebAuthn **PRF** output `results.first` for `eval.first = params.salt` (32 bytes). Params are `{salt, name}`.
   - The web makes a **separate** credential for this:
-    - rp id = the site's host (`example.net`);
+    - rp id = the site's host (for example `aird.example.com`);
     - user id = `SHA-256(L("passkey-user|") || utf8(user))[0..16]`;
     - display name `"<user> (Aird encryption)"`;
     - user verification required.
@@ -310,7 +310,7 @@ In the app's Security screen: **Approve a device** → **Scan the code** or **Ty
   - **On Android:** use Credential Manager's `GetPublicKeyCredentialOption` and `CreatePublicKeyCredentialRequest` with WebAuthn JSON:
     - request: `"extensions":{"prf":{"evalByCredential":{"<b64u id>":{"first":"<b64u salt>"}}}}` (or `"eval"` when creating);
     - answer: read `clientExtensionResults.prf.results.first`.
-    - This needs the app tied to `example.net` in `https://example.net/.well-known/assetlinks.json` (`delegate_permission/common.get_login_creds`), with the **release** signing certificate's SHA-256. That certificate isn't on the server; whoever holds the signing key must provide it.
+    - This needs the app tied to the site in `https://<site>/.well-known/assetlinks.json` (`delegate_permission/common.get_login_creds`), with the **release** signing certificate's SHA-256. That certificate isn't on the server; whoever holds the signing key must provide it.
     - If the provider gives no PRF output, hide the passkey choice. It is the same as the web's `passkey_unsupported`: "This device can't use a passkey for this. Try another way."
 - **Every unlock carries `sig`** = `hsign(current gen, "unlock", {v:1, user, kind, id, params, pub})`, and the app must make it. The web refuses to rotate for an unlock without a valid `sig` (`unlock_unsigned`).
 - **Removing a method:** `DELETE /api/keys/unlocks/<kind>/<id>`. `409 recovery_required` for the kit; `409 last_unlock` keeps at least one method besides the kit.
@@ -557,7 +557,7 @@ A **space** is anything with its own members and key:
 On writes with sealed text, send the lists the server used to work out from the text: mentions (usernames), references (tokens) and tags. The server records them from these lists and never parses sealed text; sealed text without a list changes nothing and tells nobody. Mention detection, `#tag` parsing, reference tokens (`tests/fixtures/ref_tokens.json`, see `docs/references-android.md`) and link previews now run on the phone. Each section's exact field names are in its part below (chat `mentions`; lists and polls `mentions` and `refs:[{kind, name}]`; `POST /api/refs/uses {tokens}`).
 
 ### 5.6 Chat
-From `docs/e2ee-built-D.md` (format §6.2–6.4). Everything below applies only with the flag on and in a chat whose space is end-to-end.
+From `docs/build-notes/e2ee-built-D.md` (format §6.2–6.4). Everything below applies only with the flag on and in a chat whose space is end-to-end.
 
 **Which chats are end-to-end.** Space `chat:<conversationId>`. The server's conversation list marks them `"e2ee":"e2e"`, and so do the answers to `POST /api/chat/conversations` (start or open a direct chat) and `PATCH /api/chat/conversations/<cid>`. The space answer (§5.1) says so too. Members include pending invitees, because a message request shows the chat to them.
 - Badge: "End-to-end"; "Not end-to-end yet: waiting for X"; the locked notices (off, locked, no key, not a member) as on the web.
@@ -674,7 +674,7 @@ From `docs/e2ee-built-D.md` (format §6.2–6.4). Everything below applies only 
 - **Vector:** `file` (three segments, the last short; any range).
 
 ### 5.8 Lists and polls
-From `docs/e2ee-built-E.md`. Only for lists and polls whose space (`list:<id>`, `poll:<id>`) is end-to-end, with the flag on.
+From `docs/build-notes/e2ee-built-E.md`. Only for lists and polls whose space (`list:<id>`, `poll:<id>`) is end-to-end, with the flag on.
 
 **Sealed fields:**
 
@@ -725,11 +725,11 @@ Votes, counts, people, due and remind times, order, depth, done and closing time
   - `ChatRepository.onEvent()` builds local notifications from frames (`chat_message`, `chat_notify` with `kind: chat` or `collab`) through `ChatNotifier.show()`.
   - The web uses Web Push and its service worker. The app doesn't, and nothing here changes that.
 - **The sealed push** (format §8): `{v:1, space, e, iv, ct}`, where `ct = AES-GCM(sub(K_e,"push"), iv, canon({title, body, url?}), AAD L("push|" + space + "|" + e))`. Payloads stay under 3 KB. Vector: `epoch.push` (its `sealed`).
-- **What the server sends** (`docs/e2ee-built-G.md`, D and E). Sections store it with the notification (`notifications.sealed_json`), and it travels **beside** general fallback words in `title`/`body`:
+- **What the server sends** (`docs/build-notes/e2ee-built-G.md`, D and E). Sections store it with the notification (`notifications.sealed_json`), and it travels **beside** general fallback words in `title`/`body`:
   - the feed item (`GET /api/next/notifications`) and the Web Push payload carry it as `e2e`;
   - the socket's `chat_notify` frame carries it as **`push` for a chat message** (there `e2e` is the v2 message meta itself), and as **`e2e`** for everything else (a note from Notifications, a list or poll alert, a meeting);
   - fallback words: chat "New message from <name>" (title "Aird"); lists "A list reminder is due", "Asha changed a list"; "A list" / "A poll" for "Shared with you"; meetings "Aird meeting"; mentions get the sealed push and empty words.
-- **Opening it** follows the web's `openPush` (`docs/e2ee-built-B.md`, Wave 3), which makes the same checks as the service worker:
+- **Opening it** follows the web's `openPush` (`docs/build-notes/e2ee-built-B.md`, Wave 3), which makes the same checks as the service worker:
   1. **Shape:** `v` is 1; `space` is the space you expect for this item (for chat, `chat:<the conversation>`); `e` is an integer from 1 to 999 999 999; `iv` is 12 bytes of b64u; `ct` is b64u of at least 16 bytes and at most 4096 characters. Anything else: show the fallback.
   2. **Key:** the epoch's push key, kept for every epoch the phone has opened (epoch 0, the legacy chat key, has none). If it isn't kept yet, get the space key (§5.2), then try once.
   3. **Text:** `title` and `body` must be strings. Cut them to 256 and 2048 characters, ending in "…". Keep `url` only if it is a path on this site (`/…`, but not `//…` or `/\…`); tap goes there, as the Notifications brief describes.
@@ -750,7 +750,7 @@ Votes, counts, people, due and remind times, order, depth, done and closing time
 - **Mail pushes** for people with "Encrypt my stored mail" on say "🔒 Encrypted" instead of the preview (§5.13).
 
 ### 5.10 References, tags, blinks, meetings
-From `docs/e2ee-built-G.md`, including its "Wave 3" round on references, tags and titles (read at 18:12 UTC on 2026-12-20).
+From `docs/build-notes/e2ee-built-G.md`, including its "Wave 3" round on references, tags and titles (read at 18:12 UTC on 2026-12-20).
 
 **References** (`docs/references-android.md` for the rest):
 - **Sealed titles** are stored as given (up to 4096 characters, never cut). Where an answer's title is sealed, `ok` answers from resolve add `space` and `field`; open the title with them:
@@ -819,7 +819,7 @@ From `docs/e2ee-built-G.md`, including its "Wave 3" round on references, tags an
 - If the app closes between the draft and the PATCH, the meeting stays an untitled draft and its Aird invites aren't sent (the web has the same gap). Keep the pending draft and finish it on the next start.
 
 ### 5.11 Calls
-Settled by builder H (`docs/e2ee-built-H.md`, format §10). The web and the app must do exactly this, or calls between them won't decrypt. Only when the call's space (`chat:<cid>` or `meet:<meetId>`) is end-to-end; plain calls are as before.
+Settled by builder H (`docs/build-notes/e2ee-built-H.md`, format §10). The web and the app must do exactly this, or calls between them won't decrypt. Only when the call's space (`chat:<cid>` or `meet:<meetId>`) is end-to-end; plain calls are as before.
 
 **The key rule:**
 - `callKey_e = HKDF(sub(K_e,"call"), "", L("call|" + roomName))`, 32 bytes.
@@ -863,7 +863,7 @@ Settled by builder H (`docs/e2ee-built-H.md`, format §10). The web and the app 
 - **Recording and server-side processing:** there is none. Aird runs no LiveKit egress, ingress or agents, and call tokens grant no recording, admin or agent rights. The server still sees who is in a call, when and for how long.
 
 ### 5.12 Encrypted storage
-From `docs/e2ee-built-F.md` (format §7.3–7.4); the routes are builder A's (`docs/e2ee-built-A.md` §1.4).
+From `docs/build-notes/e2ee-built-F.md` (format §7.3–7.4); the routes are builder A's (`docs/build-notes/e2ee-built-A.md` §1.4).
 
 **On the server:** `<home>/.aird-vault/<folderId>/<objectId>.e2e`, beside `data/`. In browse paths it is `.aird-vault/…`. `folderId` is `root` or 22 b64u characters; an object name is 22 b64u characters plus `.e2e`. People never see these ids: names, sizes and types are inside the sealed manifest.
 
@@ -929,7 +929,7 @@ note = {v:1, owner, folder, name}                    whole folder: key = the fol
 **Unchanged:** camera backup (`transfer/CameraBackup.kt`) and "Save to Aird" go to ordinary Files. Encrypted storage as a target can come later.
 
 ### 5.13 The mail switch
-From `docs/e2ee-built-I.md`. "Encrypt my stored mail" is a per-person switch in the web's Profile → Mail, only with the flag on. When it is on, Stalwart stores the person's **new** mail encrypted to a key only their devices hold (OpenPGP, PGP/MIME, RFC 3156). Subjects, people and dates stay readable; bodies and attachments don't. Shared mailboxes aren't encrypted. v2.0.1 has no mail screens, so what the app needs depends on 3.x.
+From `docs/build-notes/e2ee-built-I.md`. "Encrypt my stored mail" is a per-person switch in the web's Profile → Mail, only with the flag on. When it is on, Stalwart stores the person's **new** mail encrypted to a key only their devices hold (OpenPGP, PGP/MIME, RFC 3156). Subjects, people and dates stay readable; bodies and attachments don't. Shared mailboxes aren't encrypted. v2.0.1 has no mail screens, so what the app needs depends on 3.x.
 
 **The key is Curve25519, not post-quantum.** openpgp.js can't make ML-KEM keys yet, so the browser makes an **RFC 9580 v6 Curve25519 key** (Ed25519 primary, X25519 subkey), or the **v4 legacy form** (EdDSA + cv25519) if Stalwart refuses the v6 one. The web says "It isn't post-quantum yet…". The server already takes `algo: 'mlkem768-x25519'` for later.
 
@@ -990,19 +990,19 @@ Wipe all of it on sign-out and on `device_removed`. Never write decrypted conten
   - It sends an `ETag`; send `If-None-Match` and accept `304`.
   - Keep answers for 60 s, and drop them on any `keys` frame.
   - **`devices`:** the active ones as `{record, cert}`, then **removed ones that had been approved** as `{record, cert, state:'removed', removedAt}`, so readers can still check what they signed before the removal and flag what came after. Pending devices, and ones removed while pending, aren't listed.
-- **The log comes in pages** (`docs/e2ee-built-B.md`, "The key log in pages"):
+- **The log comes in pages** (`docs/build-notes/e2ee-built-B.md`, "The key log in pages"):
   - `log` holds at most 2000 entries, **oldest first**: from the start, or after `after_<user>=<seq>`. `logNext` is the `seq` to go on from, or `null` when that was the newest.
   - While `logNext` isn't null, ask `GET /api/keys/log/<user>?after=<logNext>` → `{user, log, logNext}` and append. More than 200 pages, or a `logNext` that doesn't move forward, is an error, not a loop.
   - **With a pin** (§6.2), ask only for what's new: `after_<user>=<pinned logSeq>`. The entries that come back must chain on from the pinned head. A server that sends the whole log anyway is checked whole, and the pinned head must be in it.
 - **A log entry** is `{seq, user, kind, subject, body, prev, at, why?}` plus its `hash`:
-  - `hash = b64u(SHA-256(canon({seq, user, kind, subject, body, prev, at, why?})))`. `why` is in the hashed object only when present; today it is only `"left"`, on a `device-remove` from a sign-out (§3.9). Check: the `log` vector's `second` entry with `kind:"device-remove"` and `why:"left"` hashes to `Ro0WSMMXKlRpRmJ5qqAlNFr7o5JEYjFvRTXpTBnmOEk` (`docs/e2ee-built-A.md` §2; not in `vectors.json` yet, the server's `tests/next/keys/test_wire.py` checks it);
+  - `hash = b64u(SHA-256(canon({seq, user, kind, subject, body, prev, at, why?})))`. `why` is in the hashed object only when present; today it is only `"left"`, on a `device-remove` from a sign-out (§3.9). Check: the `log` vector's `second` entry with `kind:"device-remove"` and `why:"left"` hashes to `Ro0WSMMXKlRpRmJ5qqAlNFr7o5JEYjFvRTXpTBnmOEk` (`docs/build-notes/e2ee-built-A.md` §2; not in `vectors.json` yet, the server's `tests/next/keys/test_wire.py` checks it);
   - `kind` is one of `account`, `rotate`, `reset`, `device-add`, `device-remove`, `unlock-set` or `unlock-remove`;
   - `seq` is **one sequence for everybody**, so a person's entries skip numbers. Follow `prev`, not `seq`.
   - `body` = `b64u(SHA-256(canon(x)))` where x is:
     - the inner bundle, for account, rotate and reset;
     - the device record, for device-add and device-remove;
     - the unlock **without** its `wrap`, for unlock-set and unlock-remove.
-- **Verify every answer**; the web does the same (`docs/e2ee-built-B.md`, "People"):
+- **Verify every answer**; the web does the same (`docs/build-notes/e2ee-built-B.md`, "People"):
   1. the chain: each `prev` is the hash of the entry before, and every hash recomputes;
   2. each bundle's `self` signature, and `prev` for every generation after 1. A generation without a valid `prev` is a **reset**;
   3. the **newest** bundle entry in the log (by `seq`, among `account`, `rotate` and `reset`) is about the newest bundle served. Any older match isn't enough: a server could otherwise serve older keys as current;
@@ -1059,7 +1059,7 @@ Until the person taps **"I checked"** (or accepts after comparing safety numbers
 | `meet` | `GET /api/meet/e2ee/plain?after=<id>` (up to 50 of your own private, non-booked meetings with plain titles), then `POST /api/meet/e2ee/seal {items:[{id, title, base}]}` → `{sealed, stale, skipped}`. | `{after: <last id>, done: <count>}` |
 | `mail` | Existing mail (only if the person asked) and Sent copies, re-encrypted through JMAP. **Web only.** | `{full, pass, position, done, sentSince}` |
 
-Blinks have no migration (new ones are sealed, old ones expire within a day). The routes above are device-signed, rate-limited per person (`429`), take at most 50 records, and answer `404 disabled` with the flag off. Read `docs/e2ee-built-D.md`, `-E.md`, `-G.md` and `-I.md` and each `migrate.ts` before porting one.
+Blinks have no migration (new ones are sealed, old ones expire within a day). The routes above are device-signed, rate-limited per person (`429`), take at most 50 records, and answer `404 disabled` with the flag off. Read `docs/build-notes/e2ee-built-D.md`, `-E.md`, `-G.md` and `-I.md` and each `migrate.ts` before porting one.
 
 **What the app does:**
 1. **Run the `chat`, `lists`, `polls`, `tags` and `meet` migrations** for the sections it shows natively, because many people who turn encryption on in the app may never open a browser. Never run `mail`: it stays for the web, which is where the mail switch lives.
@@ -1165,7 +1165,7 @@ Build on the VPS as before; the signing key isn't there. Publish through the in-
 ---
 
 ## 10. Test plan (staging)
-- **Use staging with the `e2ee` flag on.** Never use example.net for this, and never real people's accounts. Staging runs on the server from a worktree (see the deployment notes); the lead gives the address and how the phone signs in there (§12).
+- **Use staging with the `e2ee` flag on.** Never use a production server for this, and never real people's accounts. Staging runs on the server from a worktree (see the deployment notes); the lead gives the address and how the phone signs in there (§12).
 - **You need:**
   - two test accounts, A and B, plus C for "added later";
   - one test phone with the new build;
@@ -1292,11 +1292,11 @@ Build on the VPS as before; the signing key isn't there. Publish through the in-
 Settled since the first version of this brief: the wave-2 details (now in §5 and §7.1); LiveKit across web and Android (H: string key, PBKDF2, ring 16, §5.11); checking an unlocked keyring (B now does it, §3.3); chat signatures from removed devices (A lists them in `/people`, B checks them, §6.1); sign-out and the device record (`?leaving=1`, §3.9); migrations from the app (§7.1: the app runs the same per-section migrations with the web's notes, except `mail`); G's last round (tags by name, the blinks note for a mixed audience, old titles blanked at epoch 1, security notices always on, §5.9–5.10).
 
 Still open:
-1. **Passkeys on Android:** using the web's PRF credential from the app needs `assetlinks.json` on `example.net` with the release signing certificate's SHA-256, which isn't on the server. Whether the phone's passkey provider returns PRF to native apps needs checking on a real phone.
+1. **Passkeys on Android:** using the web's PRF credential from the app needs `assetlinks.json` on the site with the release signing certificate's SHA-256, which isn't on the server. Whether the phone's passkey provider returns PRF to native apps needs checking on a real phone.
 2. **What 3.x does with the marker and sealed strings** can only be seen on a phone with 3.x installed (§7.3, §10 step 18). If it shows raw `e2e1.…` text, the lead may want the server to send a readable placeholder to old apps as well. Chat's socket frames carry no marker at all (D).
 3. **Data packets in livekit-android:** the web encrypts data packets as well as media. Whether the livekit-android version the app uses does so in an E2EE room needs checking before calls ship (§5.11).
 4. **Mail in 3.x:** whether 3.x has mail screens, and if it should decrypt, which OpenPGP library reads RFC 9580 v6 Curve25519 keys on Android (§5.13).
-5. **Still open on the web side** (`docs/e2ee-integration.md`), which the app should match once done: read-only copies made from the kit (`kit/ref/access.ts`) aren't sealed yet, though chat's are and every reader opens both; chip titles in mail drafts saved to the server.
-6. **Later changes:** G's "Wave 3" was folded in as of 18:12 UTC on 2026-12-20. Recheck the `docs/e2ee-built-*.md` files and `docs/e2ee-integration.md` for anything newer before the app's build starts.
+5. **Still open on the web side** (`docs/build-notes/e2ee-integration.md`), which the app should match once done: read-only copies made from the kit (`kit/ref/access.ts`) aren't sealed yet, though chat's are and every reader opens both; chip titles in mail drafts saved to the server.
+6. **Later changes:** G's "Wave 3" was folded in as of 18:12 UTC on 2026-12-20. Recheck the `docs/e2ee-built-*.md` files and `docs/build-notes/e2ee-integration.md` for anything newer before the app's build starts.
 7. **Notifications without the socket:** today the app notifies only while its foreground service runs. A socket-free push (UnifiedPush or FCM) isn't part of this build; the sealed payload is ready for it.
 8. **Staging from a phone:** staging runs on the server without Authentik. The lead needs to give the phone a reachable address and a way to sign in there.

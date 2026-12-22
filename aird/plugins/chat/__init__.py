@@ -101,5 +101,5 @@ def register_chat(routes: list) -> None:
             (r"/ws/chat", ChatWebSocketHandler),
         ]
     )
-    # End-to-end chat (docs/e2ee-built-D.md): 404 while the e2ee flag is off.
+    # End-to-end chat (docs/build-notes/e2ee-built-D.md): 404 while the e2ee flag is off.
     routes.extend(e2ee_routes())

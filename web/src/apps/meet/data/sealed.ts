@@ -1,4 +1,4 @@
-// Meetings end to end, on the device (docs/e2ee-built-G.md "Meetings"). A
+// Meetings end to end, on the device (docs/build-notes/e2ee-built-G.md "Meetings"). A
 // meeting is the space meet:<id>; its title is sealed there as field 'title'
 // and the server keeps it as given. Everything else (times, people, the link)
 // stays readable, and calendars and email guests get only "Aird meeting".

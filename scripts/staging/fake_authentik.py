@@ -118,9 +118,9 @@ def _user_headers(username: str) -> dict[str, str]:
         "X-authentik-name": user.get("name", username),
         "X-authentik-uid": uid,
         "X-authentik-jwt": "",
-        "X-authentik-meta-jwks": f"{CFG.origin}/application/o/aird-aird/jwks/",
+        "X-authentik-meta-jwks": f"{CFG.origin}/application/o/aird/jwks/",
         "X-authentik-meta-outpost": "staging-fake-outpost",
-        "X-authentik-meta-provider": "aird-aird",
+        "X-authentik-meta-provider": "aird",
         "X-authentik-meta-app": "aird",
         "X-authentik-meta-version": VERSION,
     }

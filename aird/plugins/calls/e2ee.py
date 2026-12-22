@@ -1,4 +1,4 @@
-"""End-to-end calls, the server half (docs/e2ee-built-H.md, docs/e2ee-format.md §10).
+"""End-to-end calls, the server half (docs/build-notes/e2ee-built-H.md, docs/e2ee-format.md §10).
 
 A chat call is in the space ``chat:<conversationId>`` and a meeting's call in
 ``meet:<meetId>``. While the ``e2ee`` flag is on and that space is end-to-end,

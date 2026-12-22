@@ -5,7 +5,7 @@ Everything here only happens while the `e2ee` flag is on. With it off,
 engine behave exactly as before (the tests check this both ways).
 
 Plan: `docs/e2ee-plan.md` §6. Format: `docs/e2ee-format.md` §7. Routes of
-builder A: `docs/e2ee-api.md` §1.3, as built in `docs/e2ee-built-A.md`.
+builder A: `docs/e2ee-api.md` §1.3, as built in `docs/build-notes/e2ee-built-A.md`.
 
 ## 1. Server guard
 

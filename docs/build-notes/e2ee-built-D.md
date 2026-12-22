@@ -1,6 +1,6 @@
 # Builder D: end-to-end chat (built 2026-12-20)
 
-Chat conversations become end-to-end spaces `chat:<conversationId>`. Read with `docs/e2ee-plan.md` §4, `docs/e2ee-format.md` §5–§8 and §11, `docs/e2ee-api.md`, and `docs/e2ee-built-A.md`, `-B.md`, `-C.md` and `-G.md`.
+Chat conversations become end-to-end spaces `chat:<conversationId>`. Read with `docs/e2ee-plan.md` §4, `docs/e2ee-format.md` §5–§8 and §11, `docs/e2ee-api.md`, and `docs/build-notes/e2ee-built-A.md`, `-B.md`, `-C.md` and `-G.md`.
 
 Everything is behind the `e2ee` flag.
 
@@ -236,7 +236,7 @@ Only for a conversation whose space is e2e, and only with the flag on.
 - **Not tested in a real browser.** No real browser run was done: no deploy and no `web:build` (as briefed). The vitest suites run in jsdom.
 
 ## Wave 3: the integration round (2026-12-20)
-D's items in `docs/e2ee-integration.md`. This section replaces deviations 8–10 above, and the B and F requests, which are now done.
+D's items in `docs/build-notes/e2ee-integration.md`. This section replaces deviations 8–10 above, and the B and F requests, which are now done.
 
 **1. lib/e2ee's index instead of deep imports**
 - `e2ee/files.ts` now uses the index:
@@ -427,7 +427,7 @@ The gaps the staging run found, plus Builder L's quick list and poll item and Bu
   - All of `src/apps/chat`, `src/lib/legacy/chat` and the profile e2ee tests: 58 files, 436 passed. All of `src/apps/profile`: passed.
 - `tsc -p web --noEmit`: clean. eslint on every changed file: clean. `check-ownership`: one owner each.
 
-**Staging.** Round 2 (`docs/e2ee-staging.md`) proved items 1–6 and the sealing half of 7. Not proven yet: the sealed quick-list and quick-poll cards and their live counts (item 8). To check: make a quick list in an e2e chat; the card should show its title for both members, and ticking a line in Lists should change the card's "n/m done" without a reload.
+**Staging.** Round 2 (`docs/build-notes/e2ee-staging.md`) proved items 1–6 and the sealing half of 7. Not proven yet: the sealed quick-list and quick-poll cards and their live counts (item 8). To check: make a quick list in an e2e chat; the card should show its title for both members, and ticking a line in Lists should change the card's "n/m done" without a reload.
 
 **Risks and gaps**
 - Only a message's sender seals it, unless the sender is no longer in the chat. A former member's messages may be sealed by any current member (the popup names the sealer, and the signature is checked). The sender's device writes the sealed form of everyone's reactions on their message, and those carry no signature.

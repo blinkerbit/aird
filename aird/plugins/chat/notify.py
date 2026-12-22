@@ -112,7 +112,7 @@ def dispatch_message(msg: dict, *, sender_id: int, sender_username: str, push: d
         if v2:
             push_payload["title"] = chat_e2ee.FALLBACK_TITLE
             if push is not None:
-                # The service worker opens it on the device (docs/e2ee-built-G.md).
+                # The service worker opens it on the device (docs/build-notes/e2ee-built-G.md).
                 push_payload["e2e"] = push
         deliver(
             username=m["username"],

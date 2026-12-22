@@ -38,10 +38,8 @@ function meeting(over: Partial<Meeting> = {}): Meeting {
 }
 
 describe('links', () => {
-  it('shares the public address from the hosting domains, the page origin elsewhere', () => {
-    expect(siteOrigin({ hostname: 'ana.provider.test', origin: 'https://ana.provider.test' })).toBe('https://example.net');
-    expect(siteOrigin({ hostname: 'AIRD.provider.test', origin: 'https://x' })).toBe('https://example.net');
-    expect(siteOrigin({ hostname: 'aird.example.com', origin: 'https://aird.example.com' })).toBe('https://aird.example.com');
+  it('shares the page origin when the server gives no public address (siteOrigin() in @lib/site)', () => {
+    expect(siteOrigin({ origin: 'https://aird.example.com' })).toBe('https://aird.example.com');
   });
 
   it('builds the absolute join link from join_path, or from the short name', () => {

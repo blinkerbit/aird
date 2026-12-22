@@ -1,4 +1,4 @@
-// Timings for docs/e2ee-built-B.md, only when E2EE_PERF=1 (skipped otherwise).
+// Timings for docs/build-notes/e2ee-built-B.md, only when E2EE_PERF=1 (skipped otherwise).
 import { describe, expect, it } from 'vitest';
 import { importAesKey } from './crypto/aead';
 import { argon2idHere, ARGON2_PARAMS } from './crypto/argon2';

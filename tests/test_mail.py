@@ -32,8 +32,9 @@ def _db():
     return conn
 
 
-def test_mailbox_address():
-    assert mailbox_address("Test") == "test@example.net"
+def test_mailbox_address(monkeypatch):
+    monkeypatch.setenv("AIRD_MAIL_DOMAIN", "example.com")
+    assert mailbox_address("Test") == "test@example.com"
     assert mailbox_address("bad name") is None
     assert MAIL_QUOTA_BYTES == 2 * 1024 * 1024 * 1024
     assert OUTBOUND_PER_DAY == 10
@@ -302,3 +303,20 @@ def test_library_is_shares_received_list_and_keeps_its_tag_posts(monkeypatch):
     off = handler()
     off.get()
     off.set_status.assert_called_once_with(404)
+
+
+def test_mail_domain_and_hosts_follow_the_settings(monkeypatch):
+    from aird.mail import settings
+
+    monkeypatch.setattr(settings, "_MAIL_ENV_LOADED", True)  # this machine's mail.env stays out of it
+    for name in ("AIRD_MAIL_DOMAIN", "AIRD_MAIL_PUBLIC_HOST", "AIRD_MAIL_SERVER_HOST", "AIRD_PUBLIC_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    assert settings.mail_domain() == "localhost"
+    monkeypatch.setenv("AIRD_PUBLIC_BASE_URL", "https://www.Example.org/aird")
+    assert settings.mail_domain() == "example.org"
+    assert settings.public_host() == "mail.example.org"
+    assert settings.server_host() == "mail.example.org"
+    monkeypatch.setenv("AIRD_MAIL_DOMAIN", "corp.test")
+    monkeypatch.setenv("AIRD_MAIL_PUBLIC_HOST", "imap.corp.test")
+    monkeypatch.setenv("AIRD_MAIL_SERVER_HOST", "mx1.corp.test")
+    assert (settings.mail_domain(), settings.public_host(), settings.server_host()) == ("corp.test", "imap.corp.test", "mx1.corp.test")

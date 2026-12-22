@@ -1,4 +1,4 @@
-"""canon, b64u, L(), kid and the key-log hash vector (shared with the web library, docs/e2ee-built-A.md)."""
+"""canon, b64u, L(), kid and the key-log hash vector (shared with the web library, docs/build-notes/e2ee-built-A.md)."""
 
 from __future__ import annotations
 

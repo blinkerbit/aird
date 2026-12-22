@@ -1,5 +1,5 @@
 // Profile end to end on the staging kit, which signs people in through the Aird
-// account (Authentik) like example.net: the password change is handed to the
+// account (Authentik) like production: the password change is handed to the
 // Aird account and Aird refuses one of its own; ana makes a mail app password,
 // proves it on the kit's IMAP, and revokes it; she signs her other devices out.
 import { connect } from 'node:tls';
@@ -118,7 +118,7 @@ test('ana signs out her other devices', async ({ page, browser }) => {
     await expect(list.locator('.settings-item.is-current')).toHaveCount(1);
     await expect(list.locator('.settings-item.is-current')).toContainText('This device');
     expect(await list.locator('.settings-item').count()).toBeGreaterThan(1);
-    // On this kit, as on example.net, the Aird account can let a device back in.
+    // On this kit, as in production, the Aird account can let a device back in.
     await expect(page.getByText(/You sign in with your Aird account\. A device signed out here/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Sign out everywhere else' }).click();

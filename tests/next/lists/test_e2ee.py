@@ -1,4 +1,4 @@
-"""End-to-end lists on the server (docs/e2ee-built-E.md): sealed values stored as given, plain refused.
+"""End-to-end lists on the server (docs/build-notes/e2ee-built-E.md): sealed values stored as given, plain refused.
 
 The space ``list:<id>`` is made end-to-end here by writing its ``e2e_spaces``
 row (a device would make epoch 1 through the keys routes, tested in

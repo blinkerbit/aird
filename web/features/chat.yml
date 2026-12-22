@@ -2939,7 +2939,7 @@ items:
         be opened, so the screen can be shared. The status says so.
       - Calling out declines a call that is ringing in (chat-calls.js:3084). Errors: 403, 409 "Call
         ended", 503 not configured.
-      - On example.net the LiveKit URL is rewritten to the page's host (chat-calls.js:2669).
+      - When LIVEKIT_URL and the page's host differ only by a leading www., the page's host is used (chat-calls.js sameSiteSignal).
   - id: chat.calls.no-answer
     title: No answer after 30 s
     from: calls engine

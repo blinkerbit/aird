@@ -424,7 +424,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                     client_id=client_id,
                 )
         except chat_e2ee.PlainRejected as exc:
-            # Something readable for an end-to-end chat (docs/e2ee-built-D.md).
+            # Something readable for an end-to-end chat (docs/build-notes/e2ee-built-D.md).
             self.write_message(json.dumps({"type": "error", "message": str(exc), "conversation_id": conversation_id, **exc.answer()}))
             return
         except ValueError as exc:

@@ -1,4 +1,4 @@
-"""End-to-end blinks (the ``e2ee`` flag; docs/e2ee-built-G.md "Blinks").
+"""End-to-end blinks (the ``e2ee`` flag; docs/build-notes/e2ee-built-G.md "Blinks").
 
 Each blink is its own space ``blink:<id>``: the poster and the audience, fixed
 when the blink is posted. Posting one end to end is two steps, because the

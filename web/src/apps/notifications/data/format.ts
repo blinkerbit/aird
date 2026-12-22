@@ -90,7 +90,7 @@ const KIND_ICONS: Readonly<Record<string, IconName>> = {
   'keys.reset': 'shield-alert',
 };
 
-/** End-to-end encryption alerts (group `security`, docs/e2ee-built-A.md §1.8): a new device, a reset. */
+/** End-to-end encryption alerts (group `security`, docs/build-notes/e2ee-built-A.md §1.8): a new device, a reset. */
 export function isSecurityKind(kind: string): boolean {
   return kind.startsWith('keys.');
 }

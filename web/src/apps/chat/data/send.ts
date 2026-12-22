@@ -5,7 +5,7 @@
 // HTTP otherwise. A send the echo never settles is checked against the server
 // and then offered for retry.
 //
-// End-to-end chats (docs/e2ee-built-D.md) send version 2 instead: the
+// End-to-end chats (docs/build-notes/e2ee-built-D.md) send version 2 instead: the
 // message, its mentions and its files sealed by ../e2ee, plus a sealed push.
 // Only with the 'e2ee' flag on; otherwise nothing here changes.
 import { chatSocket } from '@lib/legacy/chat/socket';

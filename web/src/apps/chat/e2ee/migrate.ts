@@ -1,4 +1,4 @@
-// Chat's move to end to end (docs/e2ee-format.md §11, docs/e2ee-built-D.md),
+// Chat's move to end to end (docs/e2ee-format.md §11, docs/build-notes/e2ee-built-D.md),
 // run by lib/e2ee's migration runner once the person has turned encryption on.
 //
 // First the person is anchored in all their conversations (SYNC_PATH), so

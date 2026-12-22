@@ -1,4 +1,4 @@
-// Saving a meeting, end to end where it can be (docs/e2ee-built-G.md "Meetings").
+// Saving a meeting, end to end where it can be (docs/build-notes/e2ee-built-G.md "Meetings").
 //
 // A new invite-only meeting, when the e2ee flag is on, this device holds keys
 // and everyone invited has turned encryption on, is made without its title

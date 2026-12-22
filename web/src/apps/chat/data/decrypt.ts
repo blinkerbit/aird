@@ -5,7 +5,7 @@
 // retried every 2.5 s for a while and whenever a member shares the key
 // (chat_e2e_key_ready).
 //
-// End-to-end chats (docs/e2ee-built-D.md): version 2 messages open with the
+// End-to-end chats (docs/build-notes/e2ee-built-D.md): version 2 messages open with the
 // chat space's keys (../e2ee/read, loaded only when there are some), and old
 // version 1 messages this browser has no key for open through epoch 0.
 import { signal } from '@preact/signals';

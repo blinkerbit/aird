@@ -1867,7 +1867,7 @@ def schedule_event(
         people.append(username)
     meet_id = ""
     # An end-to-end list's meeting is made as an end-to-end draft (no title): the
-    # device seals the title in meet:<id> and PATCHes it (docs/e2ee-built-G.md).
+    # device seals the title in meet:<id> and PATCHes it (docs/build-notes/e2ee-built-G.md).
     sealed_meet = meet and _e2e(conn, list_id)
     if meet:
         from aird.plugins.collab.meet_db import create_meet
@@ -2085,7 +2085,7 @@ def send_event_invites(
         "username": organizer,
         "source": source,
         "source_id": source_id,
-        # An end-to-end list's invite carries no title (docs/e2ee-built-E.md): "Aird list item".
+        # An end-to-end list's invite carries no title (docs/build-notes/e2ee-built-E.md): "Aird list item".
         "title": _out_title(conn, str(event["list_id"] or ""), str(event["title"] or "")),
         "starts_at": str(event["starts_at"] or ""),
         "ends_at": str(event["ends_at"] or ""),

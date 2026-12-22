@@ -1,4 +1,4 @@
-"""Tag names, end to end (docs/e2ee-built-G.md, "Tags").
+"""Tag names, end to end (docs/build-notes/e2ee-built-G.md, "Tags").
 
 The rule:
 
@@ -49,7 +49,7 @@ FALLBACK_GROUP = "the group"
 FALLBACK_GROUP_NAME = "🔒 Group"
 #: The sealed-field name of a chat's title in ``chat:<id>`` (docs/e2ee-format.md §6.3; builder D's).
 CHAT_TITLE_FIELD = "title"
-#: Sealed-field names of the titles Tags lists (the sections' own fields; docs/e2ee-built-G.md).
+#: Sealed-field names of the titles Tags lists (the sections' own fields; docs/build-notes/e2ee-built-G.md).
 TITLE_FIELDS = {"poll": "question", "list": "title", "meet": "title"}
 #: Batch size of the migration route.
 SEAL_BATCH = 50

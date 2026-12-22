@@ -1,4 +1,4 @@
-// End-to-end blinks as shown (docs/e2ee-built-G.md "Blinks"): the text,
+// End-to-end blinks as shown (docs/build-notes/e2ee-built-G.md "Blinks"): the text,
 // caption and files opened on this device; a plain blink as it came. The
 // e2ee code loads only for a blink that is end to end.
 import { useEffect, useState } from 'preact/hooks';

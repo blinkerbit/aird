@@ -1,4 +1,4 @@
-// Self-signed data for sections (format §2 hsign, docs/e2ee-built-B.md):
+// Self-signed data for sections (format §2 hsign, docs/build-notes/e2ee-built-B.md):
 // signAsMe signs a record with this account's newest key generation, and
 // checkSignedBy checks someone's signature against the generation it names,
 // from their checked key chain. Mail uses it for the attestation on a

@@ -1,4 +1,4 @@
-// The end-to-end bits the chat screen shows (docs/e2ee-built-D.md): the badge
+// The end-to-end bits the chat screen shows (docs/build-notes/e2ee-built-D.md): the badge
 // beside a conversation's name, the notice when this device has no keys for
 // it, a version 2 message's files and card words, and the warning when a
 // message's sender couldn't be confirmed. No crypto here: files open through
@@ -108,7 +108,7 @@ export function sealedCardTitle(m: Message): string {
   return opened.value.get(m.id)?.payload.card?.title ?? '';
 }
 
-/** The field an item's sealed title is under, in its own space `<kind>:<id>` (docs/e2ee-built-G.md). */
+/** The field an item's sealed title is under, in its own space `<kind>:<id>` (docs/build-notes/e2ee-built-G.md). */
 const CARD_FIELD: Readonly<Record<string, string>> = { list: 'title', poll: 'question', meet: 'title' };
 
 /**

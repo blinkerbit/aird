@@ -8,7 +8,7 @@ tags people put on received files (``library_tags``) stay on them:
 * ``mail``: attachments in your mailbox from other people (``mail:<digest>``),
   read from Stalwart as you, which takes a network call: run it off the IO loop.
 
-Changed from the old page (see docs/cutover-ledger/share.md): shares that name
+Changed from the old page (see docs/build-notes/cutover-ledger/share.md): shares that name
 nobody (public links) no longer show up in everyone's list, only shares that
 name you; received files and folders open their share page, not a file link
 (the old viewer page), and mail attachments link to their email.

@@ -7,9 +7,17 @@ from aird.plugins.calls.token import create_participant_token
 def test_livekit_client_url_follows_the_site(monkeypatch):
     from aird.plugins.calls.config import livekit_client_url
 
-    monkeypatch.setenv("LIVEKIT_URL", "wss://host-1.provider.test/livekit")
-    assert livekit_client_url("example.net") == "wss://example.net/livekit"
-    assert livekit_client_url("host-1.provider.test") == "wss://host-1.provider.test/livekit"
+    monkeypatch.setenv("LIVEKIT_URL", "wss://example.com/livekit")
+    assert livekit_client_url("example.com") == "wss://example.com/livekit"
+    # www. and the bare name are one site: the page's own name is used.
+    assert livekit_client_url("www.example.com") == "wss://www.example.com/livekit"
+    assert livekit_client_url("www.example.com:8443") == "wss://www.example.com/livekit"
+    # Any other name (a hosting provider's own, say) keeps LIVEKIT_URL.
+    assert livekit_client_url("host-1.provider.test") == "wss://example.com/livekit"
+    monkeypatch.setenv("LIVEKIT_URL", "wss://livekit.example.com:7880")
+    assert livekit_client_url("example.com") == "wss://livekit.example.com:7880"
+    monkeypatch.setenv("LIVEKIT_URL", "wss://www.example.com:7880/rtc")
+    assert livekit_client_url("example.com") == "wss://example.com:7880/rtc"
 
 
 def test_livekit_token_shape():

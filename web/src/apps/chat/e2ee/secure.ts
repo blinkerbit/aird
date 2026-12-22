@@ -1,5 +1,5 @@
 // Secure Chat's ephemeral keys signed by this device's Ed25519 key
-// (docs/e2ee-built-D.md "Secure Chat"), instead of the old P-256 identity the
+// (docs/build-notes/e2ee-built-D.md "Secure Chat"), instead of the old P-256 identity the
 // server served (it could have swapped it). chat-secret.js asks the two hooks
 // set here; without them it signs and checks the old way.
 //

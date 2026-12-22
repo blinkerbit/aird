@@ -1,4 +1,4 @@
-"""username@example.net is the mailbox. The username is the local part."""
+"""username@<mail domain> is the mailbox. The username is the local part."""
 
 from __future__ import annotations
 

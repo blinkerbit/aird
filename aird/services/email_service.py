@@ -15,7 +15,15 @@ from aird.utils.util import is_feature_enabled
 logger = logging.getLogger(__name__)
 
 
+def site_name() -> str:
+    """The name emails call the site ("You are invited to <name>"): AIRD_SITE_NAME, else "Aird"."""
+    import os
+
+    return (os.environ.get("AIRD_SITE_NAME") or "").strip() or "Aird"
+
+
 def public_base_url() -> str:
+    """The address links in emails use: AIRD_PUBLIC_BASE_URL, else this server's own (--hostname, port, TLS)."""
     override = getattr(app_config, "PUBLIC_BASE_URL", None)
     if override:
         base = str(override).rstrip("/")
@@ -27,19 +35,6 @@ def public_base_url() -> str:
             base = f"{scheme}://{host}"
         else:
             base = f"{scheme}://{host}:{port}"
-    return _site_host(base)
-
-
-def _site_host(base: str) -> str:
-    """People open example.net. The provider name is only the platform address."""
-    from urllib.parse import urlparse
-
-    host = (urlparse(base).hostname or "").lower()
-    loopback = host in {"localhost", "127.0.0.1", "::1"}
-    if host.endswith(".provider.test") or loopback:
-        from aird.mail.settings import mail_domain
-
-        return f"https://{mail_domain()}"
     return base
 
 

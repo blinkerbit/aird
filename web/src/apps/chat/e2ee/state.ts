@@ -1,5 +1,5 @@
 // End-to-end chat on this page: what has been opened, and which chats are
-// end to end (docs/e2ee-built-D.md). Nothing here loads crypto: the chat
+// end to end (docs/build-notes/e2ee-built-D.md). Nothing here loads crypto: the chat
 // screen reads these signals, and ./lib loads lib/e2ee on demand, only for
 // people whose 'e2ee' flag is on. With the flag off every check here is false,
 // so chat behaves as before.
@@ -208,7 +208,7 @@ export function isSealedPush(value: unknown): value is SealedPush {
 /**
  * The sealed push a socket toast frame carries beside its general words:
  * `push` for a chat message (`e2e` there is the message itself), `e2e` for a
- * note from Notifications (docs/e2ee-built-G.md). Null when there is none.
+ * note from Notifications (docs/build-notes/e2ee-built-G.md). Null when there is none.
  */
 export function sealedPushOf(frame: Readonly<Record<string, unknown>>): SealedPush | null {
   if (isSealedPush(frame['push'])) return frame['push'];

@@ -1,20 +1,36 @@
-__pycache__
-*.pyc
-*.pyo
-*.pyd
-.Python
-env/
-venv/
-.venv/
-.git/
-.github/
-.vscode/
-.idea/
-.cursor/
-build/
-dist/
-*.egg-info/
-tests/
-.coverage
-.pytest_cache/
-htmlcov/
+# Allowlist: nothing enters the build context unless it is listed here.
+# A checkout can hold secrets, databases and local state (smtp.details,
+# aird.sqlite3, deploy/*/secrets.env, .aird*/, node_modules/, .venv/), so add
+# only what the Containerfile copies.
+*
+
+# Stage 1, the web build
+!package.json
+!package-lock.json
+!scripts/build-web.mjs
+!scripts/gen-web.mjs
+!scripts/web-sections.mjs
+!src/themes.css
+!web/package.json
+!web/tsconfig.json
+!web/budgets.json
+!web/src
+
+# Stage 2, the server
+!requirements.txt
+!aird
+
+# Never, even inside the folders above: build output (stage 1 makes it fresh),
+# generated files, caches and local state.
+aird/static/app
+web/src/**/*.generated.ts
+web/src/**/*.generated.css
+**/__pycache__
+**/*.py[cod]
+**/node_modules
+**/.aird*
+**/*.sqlite3*
+**/*.db
+**/*.log
+**/*.env
+**/smtp.details

@@ -1,4 +1,4 @@
-"""End-to-end blinks (docs/e2ee-built-G.md "Blinks"): a prepared id with its audience fixed, sealed
+"""End-to-end blinks (docs/build-notes/e2ee-built-G.md "Blinks"): a prepared id with its audience fixed, sealed
 text and caption stored as given, encrypted files kept without Pillow, ciphertext served as such,
 old Android told to update, and nothing different while the e2ee flag is off."""
 

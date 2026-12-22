@@ -51,7 +51,7 @@ beforeEach(async () => {
 });
 
 describe('the key log', () => {
-  it("matches builder A's vector (docs/e2ee-built-A.md §2)", () => {
+  it("matches builder A's vector (docs/build-notes/e2ee-built-A.md §2)", () => {
     const first = { seq: 1, user: 'asha', kind: 'account', subject: '1', body: '47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU', prev: '', at: 1766188800000 };
     expect(logEntryHash(first)).toBe('lwQi9HTYg93HBRl9qleBg8pfuRLJty9Rdit86qFASps');
     const second = { ...first, seq: 2, kind: 'device-add', subject: 'AAAAAAAAAAAAAAAAAAAAAA', prev: logEntryHash(first) };

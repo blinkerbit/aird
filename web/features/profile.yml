@@ -20,7 +20,7 @@ items:
     note: "Password and security changes a local password: current one, new one twice, rules shown
       before typing, show/hide. It signs out every other device, is written to the audit log, and
       allows 5 wrong current passwords per 15 minutes. People who sign in with their Aird account
-      (Authentik, as everyone on example.net) get a button to its password page; LDAP people a note.
+      (Authentik) get a button to its password page; LDAP people a note.
       TOTP is not Aird's: two-step sign-in belongs to the Aird account (Authentik). Passkeys are
       Aird's own second way in."
   - id: profile.10.app-passwords
@@ -375,7 +375,7 @@ items:
     status: dropped
     test: null
     note: A Files feature (client id, tenant, device-code sign-in, copy a folder); handed to the Files
-      owner. Recorded in docs/cutover-ledger/account.md.
+      owner. Recorded in docs/build-notes/cutover-ledger/account.md.
   - id: profile.aird.tag-auto-colour
     title: Automatic tag colours
     from: old Aird profile and pages

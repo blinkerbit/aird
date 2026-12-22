@@ -1,4 +1,4 @@
-// Attachments of end-to-end chats (docs/e2ee-format.md §7, docs/e2ee-built-D.md).
+// Attachments of end-to-end chats (docs/e2ee-format.md §7, docs/build-notes/e2ee-built-D.md).
 //
 // Sending: each file becomes an encrypted object (lib/e2ee encryptFile, under
 // the chat space's container key) with a random name '<id>.e2e'; pictures get

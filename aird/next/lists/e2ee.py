@@ -1,6 +1,6 @@
 """End-to-end lists: the space kind ``list``, sealed fields, and what the server stops doing for them.
 
-docs/e2ee-plan.md §5 and docs/e2ee-built-E.md. Everything here is behind the
+docs/e2ee-plan.md §5 and docs/build-notes/e2ee-built-E.md. Everything here is behind the
 ``e2ee`` flag: with it off, :func:`on` is False, no list is end-to-end and
 nothing in this module writes.
 
@@ -48,7 +48,7 @@ KIND = "list"
 SEALED_MAX = 24_000
 #: What calendar copies (Stalwart, CalDAV, ICS) of an end-to-end line or event are called.
 CALENDAR_TITLE = "Aird list item"
-#: Invites from an end-to-end list say only this (docs/e2ee-built-E.md: no title goes out).
+#: Invites from an end-to-end list say only this (docs/build-notes/e2ee-built-E.md: no title goes out).
 INVITE_TEXT = "You're invited — open Aird"
 #: General words for pushes about end-to-end lists (the device opens the sealed text).
 FALLBACK_TITLE = "Aird"

@@ -1,6 +1,6 @@
 /**
  * Sealed push text in the service worker (docs/e2ee-format.md §8 and §9,
- * docs/e2ee-api.md §2.6, docs/e2ee-built-G.md "Service worker").
+ * docs/e2ee-api.md §2.6, docs/build-notes/e2ee-built-G.md "Service worker").
  *
  * sw.js loads this with importScripts and, for every push, calls
  *   data = await globalThis.airdE2EEPush.open(data)

@@ -2,7 +2,7 @@
 
 The product plan is docs/e2ee-plan.md, the bytes are docs/e2ee-format.md and the
 contract is docs/e2ee-api.md (§1 is this package); what was built, and how it
-differs, is docs/e2ee-built-A.md. The server only ever stores sealed or public
+differs, is docs/build-notes/e2ee-built-A.md. The server only ever stores sealed or public
 material. Hooks for ``aird.next.register`` and ``aird.next.jobs``:
 
 ``routes()``

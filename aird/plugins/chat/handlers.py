@@ -86,7 +86,7 @@ _ERR_FORBIDDEN = "Forbidden"
 
 
 def _refuse_plain(handler: BaseHandler, exc: chat_e2ee.PlainRejected) -> None:
-    """422: something readable for an end-to-end chat (docs/e2ee-built-D.md)."""
+    """422: something readable for an end-to-end chat (docs/build-notes/e2ee-built-D.md)."""
     handler.set_status(exc.status)
     handler.write(exc.answer())
 
@@ -1064,7 +1064,7 @@ class ChatGroupAvatarHandler(BaseHandler, XSRFTokenMixin):
             self.write({"error": str(exc)})
             return
         if chat_e2ee.strict_e2e(self.db_conn, conversation_id):
-            # End-to-end groups: the device uploads the photo sealed (docs/e2ee-built-D.md).
+            # End-to-end groups: the device uploads the photo sealed (docs/build-notes/e2ee-built-D.md).
             try:
                 epoch = int(self.get_argument("e2e_epoch", "0") or 0)
             except ValueError:
@@ -1870,7 +1870,7 @@ class ChatSaveCopyHandler(BaseHandler, XSRFTokenMixin):
             idx = 0
         att = _att_at(msg, idx)
         if att is not None and att.get("e2e"):
-            # The server would only copy ciphertext: the device saves its own copy (docs/e2ee-built-D.md).
+            # The server would only copy ciphertext: the device saves its own copy (docs/build-notes/e2ee-built-D.md).
             self.set_status(409)
             self.write({"error": "e2e_attachment"})
             return

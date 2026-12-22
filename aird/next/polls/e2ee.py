@@ -1,6 +1,6 @@
 """End-to-end polls: the space kind ``poll`` and what the server stops doing for them.
 
-docs/e2ee-plan.md §5 and docs/e2ee-built-E.md; only with the ``e2ee`` flag.
+docs/e2ee-plan.md §5 and docs/build-notes/e2ee-built-E.md; only with the ``e2ee`` flag.
 A poll's space is ``poll:<pollId>``; its members are everyone who may open it
 (organizer, people, chats, groups, tags); public polls are never end-to-end.
 In an end-to-end poll the device seals (docs/e2ee-format.md §6.1):

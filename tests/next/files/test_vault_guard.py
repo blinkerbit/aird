@@ -1,6 +1,6 @@
 """Encrypted storage (``.aird-vault``) on the server: only ciphertext, only where the browser puts it.
 
-docs/e2ee-plan.md §6 and docs/e2ee-built-F.md. With the ``e2ee`` flag on,
+docs/e2ee-plan.md §6 and docs/build-notes/e2ee-built-F.md. With the ``e2ee`` flag on,
 ``.aird-vault/<folderId>/<objectId>.e2e`` maps into the person's home beside
 ``data/``. Listing, mkdir, rename, delete, ranged upload and Range download
 work on the ciphertext; everything that needs the content refuses with a

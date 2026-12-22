@@ -762,9 +762,9 @@ def meet_snapshot(conn: sqlite3.Connection, meet_id: str, username: str) -> dict
         "slug": detail.get("slug"),
     }
     if detail.get("e2e") is True:
-        # A sealed title opens with the meeting's own space (docs/e2ee-built-G.md).
+        # A sealed title opens with the meeting's own space (docs/build-notes/e2ee-built-G.md).
         snap["space"] = meet_e2ee.space_of(meet_id)
     return snap
 
 
-meet_e2ee.register()  # the meet space kind (docs/e2ee-built-G.md); inert while the e2ee flag is off
+meet_e2ee.register()  # the meet space kind (docs/build-notes/e2ee-built-G.md); inert while the e2ee flag is off

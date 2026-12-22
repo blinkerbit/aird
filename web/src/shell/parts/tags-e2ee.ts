@@ -1,4 +1,4 @@
-// End-to-end tag names for the shell's tag field (docs/e2ee-built-G.md "Tags"),
+// End-to-end tag names for the shell's tag field (docs/build-notes/e2ee-built-G.md "Tags"),
 // loaded by parts/tags.tsx only while the e2ee flag is on. A personal tag's
 // name is sealed in its owner's own space (self:<owner>) as field
 // `tag:<id>:name` (or `tag:name`, for a tag sealed before it had an id); a

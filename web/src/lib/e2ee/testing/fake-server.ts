@@ -2,7 +2,7 @@
 // log, spaces, epochs, wraps and grants, with the server's main checks (device
 // signatures on writes, certs, stale epochs, missing wraps) so the library is
 // tested against something that refuses what the real server refuses
-// (aird/next/keys, docs/e2ee-built-A.md). Test-only: nothing imports it but tests.
+// (aird/next/keys, docs/build-notes/e2ee-built-A.md). Test-only: nothing imports it but tests.
 import { b64u, fromB64u, utf8 } from '../crypto/bytes';
 import { kid, sha256 } from '../crypto/hash';
 import { L } from '../crypto/label';

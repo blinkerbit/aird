@@ -1,6 +1,6 @@
 // The old chat engine's store in this browser (IndexedDB 'aird-chat-e2e',
 // aird/static/js/chat-e2e.js: its P-256 key and the conversation keys it
-// kept), once it is no longer needed (docs/e2ee-built-D.md "Wave 4").
+// kept), once it is no longer needed (docs/build-notes/e2ee-built-D.md "Wave 4").
 //
 // When every one of the person's chats is end to end, their old keys are in
 // the chats' keyrings (epoch 0, sealed inside epoch 1 when each chat moved)

@@ -5,8 +5,8 @@ Every break or loss this area's rebuild causes. The format is in
 
 Covers the Files section (browse, view, edit, transfers, OneDrive actions) and
 the GitLab page. The full item-by-item list is in
-[web/features/files.yml](../../web/features/files.yml) and
-[web/features/gitlab.yml](../../web/features/gitlab.yml).
+[web/features/files.yml](../../../web/features/files.yml) and
+[web/features/gitlab.yml](../../../web/features/gitlab.yml).
 
 **Clients are not affected.** The Android app (`/api/files/*`,
 `/files/*?download=1`, `/upload`, `/api/upload/range/*`, `/mkdir`, `/delete`),

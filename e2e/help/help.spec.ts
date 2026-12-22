@@ -10,7 +10,7 @@ if (baseURL.startsWith('https:')) test.use({ ignoreHTTPSErrors: true, launchOpti
 
 test("help shows this server's mail settings", async ({ page }) => {
   test.setTimeout(60_000);
-  // /help is public, like on example.net: the edge passes it without the Aird
+  // /help is public, like in production: the edge passes it without the Aird
   // account's headers, so a browser needs its Aird session before it opens Help.
   await signIn(page, 'ana', '/files/');
   await page.goto('/help');

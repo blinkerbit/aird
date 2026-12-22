@@ -1,4 +1,4 @@
-// End-to-end call media with LiveKit (docs/e2ee-built-H.md, docs/e2ee-format.md §10).
+// End-to-end call media with LiveKit (docs/build-notes/e2ee-built-H.md, docs/e2ee-format.md §10).
 //
 // The kept call engine (aird/static/js/chat-calls.js) comes here only when the
 // server's token answer says the call is end-to-end (`e2ee`), which it says only

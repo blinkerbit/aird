@@ -303,6 +303,6 @@ exact API and behaviour for the Android session to build:
     state, audience checks, the 24-hour sweep and the quota give-back;
   - web: the line, row marks, ghost rows, live wash, the bell and the Blinks
     viewer.
-- **Before release:** a two-person run on example.net with test accounts.
+- **Before release:** a two-person run on a test server with test accounts.
 - **Deploy:** as usual: back up `aird/static/app`, `web:build`, restart, watch
   the log.

@@ -1,4 +1,4 @@
-"""End-to-end polls on the server (docs/e2ee-built-E.md): sealed question and options, plain refused."""
+"""End-to-end polls on the server (docs/build-notes/e2ee-built-E.md): sealed question and options, plain refused."""
 
 from __future__ import annotations
 

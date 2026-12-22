@@ -1,4 +1,4 @@
-"""Chat's end-to-end routes (docs/e2ee-built-D.md); all answer ``404 disabled`` while the ``e2ee`` flag is off.
+"""Chat's end-to-end routes (docs/build-notes/e2ee-built-D.md); all answer ``404 disabled`` while the ``e2ee`` flag is off.
 
 ``POST /api/chat/e2ee/sync``
     Brings the spaces of the caller's conversations up to date (and remembers

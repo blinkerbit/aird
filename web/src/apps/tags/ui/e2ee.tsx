@@ -1,7 +1,7 @@
 // End to end on the Tags screen (flag e2ee only): the badge beside a tag
 // ("End-to-end", or "Not end-to-end yet: waiting for Ben" on a shared tag),
 // "This needs your keys" where a name couldn't be opened here, and the
-// background pass that puts names where they belong (docs/e2ee-built-G.md).
+// background pass that puts names where they belong (docs/build-notes/e2ee-built-G.md).
 import { useEffect, useState } from 'preact/hooks';
 import type { ReadonlySignal } from '@preact/signals';
 import type { SpaceStatus } from '@lib/e2ee/types';

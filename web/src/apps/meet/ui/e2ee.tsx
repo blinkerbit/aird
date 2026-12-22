@@ -1,4 +1,4 @@
-// End-to-end bits of Meet's screens (docs/e2ee-built-G.md "Meetings"): the
+// End-to-end bits of Meet's screens (docs/build-notes/e2ee-built-G.md "Meetings"): the
 // badge beside a meeting's title, and whether this device holds keys (for the
 // dialog's notes). Both do nothing while the e2ee flag is off.
 import type { ReadonlySignal } from '@preact/signals';

@@ -3,7 +3,7 @@
 ## Context
 End-to-end encryption went live on 2026-12-21 with no back door: if someone loses every device, their recovery kit and their passphrase, their data is gone, and the admin can't help. The user asked (2026-12-21) for a way for the admin to recover accounts whose data belongs to the company rather than the person:
 - **The deployer decides** whether admin recovery exists at all. With it off, things stay exactly as now.
-- **There is no separate organisation:** the deployment itself is the unit. That covers example.net as it runs today, or a company's own server. Each server has one recovery key, held by its admin. The admin marks which accounts on the server are **managed** (recoverable).
+- **There is no separate organisation:** the deployment itself is the unit. That covers a server shared by several groups as well as a company's own server. Each server has one recovery key, held by its admin. The admin marks which accounts on the server are **managed** (recoverable).
 - **The admin picks the managed accounts** by email domain and by account, with easy multi-select of many accounts, and with patterns (regex).
 - **The recovery key is the admin's kit, kept offline.** It is made in the admin's browser. The server keeps only the public half.
 - **Managed accounts see no "no back door / nobody can recover" wording anywhere.** For legal reasons the terms live in the company's own documents. The app adds no notice of its own either.
@@ -74,7 +74,7 @@ The kit never reaches the server. `GET /api/keys/admin/recover/<user>` returns o
 - **Deploy setting** (only the server operator can change it): the environment variable `AIRD_E2EE_ADMIN_RECOVERY=1`.
   - It goes in the systemd unit or a drop-in, like the existing operator-only `AIRD_TRANSFER_PROFILE` (`aird/constants/__init__.py:154`). Admins can't change it from the app.
   - It is read in a new `aird/next/keys/adminrecovery.py` `enabled()`.
-  - It is off unless set. On example.net it stays off until the user says to turn it on.
+  - It is off unless set.
 - **Admin → Security → Admin recovery** is shown only with the deploy setting on and the `e2ee` flag on.
   - **Recovery key:**
     - "Create recovery key" opens a guide: make the kit; download or print it (reuse `apps/keys/kit.tsx`, `pdf.ts`, titled "Admin recovery kit — <site>"); confirm one word; sign and save.
@@ -126,7 +126,7 @@ The admin lock is hidden from the person's list of unlock methods in Profile →
 The Android app needs it before its next release, so phones add the lock too.
 
 ## Limits (said plainly in `docs/e2ee-plan.md` and on the admin page)
-- **One key per server.** Whoever holds the kit can recover every managed account on that server. On example.net that means every marked account, whichever company it belongs to.
+- **One key per server.** Whoever holds the kit can recover every managed account on that server. On a server shared by several companies, that means every marked account, whichever company it belongs to.
 - **Who counts as an admin is the server's word.** A server that's been taken over could make an account "admin" and publish its own key. Devices that already pinned the real key refuse it, and the swap shows in the key log. The first time a device sees a key is the weak moment, the same trust level as the server sending the web app's code.
 - **An account whose devices never open Aird again can't get the lock.** It stays unrecoverable.
 - **Losing the kit means managed accounts lose recovery,** until the admin makes a new key and the devices swap. Data is never lost because of this.

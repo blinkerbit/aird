@@ -145,8 +145,7 @@ also names the client update it needs. Those updates are a human follow-up.
 
 ### Bulwark webmail is retired
 - **What changes:** since 2026-12-10 (21:39 UTC) `/webmail` and every
-  address under it redirect to `/mail` on example.net and
-  host-1.provider.test; Bulwark stopped at 21:42 UTC. Mail, folders, sender
+  address under it redirect to `/mail`; Bulwark stopped at 21:42 UTC. Mail, folders, sender
   identities, contacts and calendars live in Stalwart and didn't move.
   Bulwark's own volume held only its admin state, an audit log and version
   checks (its per-person settings folder was empty), so nothing was imported.
@@ -192,7 +191,7 @@ also names the client update it needs. Those updates are a human follow-up.
 - **What changes:** the Starlette services runtime (`aird/ms/`) and the
   layout that ran it are deleted: `deploy/Caddyfile`, `deploy/MICROSERVICES.md`,
   `start-ms.bat`, `stop-ms.bat`, and the Caddy start in `start.sh`. Aird runs
-  as one process (`python -m aird`), as example.net does. That layout sent
+  as one process (`python -m aird`), as production does. That layout sent
   `/admin*` to the old admin service, so it never served the new Admin.
   `start.sh` no longer starts Caddy on :8080: it refuses `--no-caddy` and
   `--with-caddy` and ignores `AIRD_WITH_CADDY`, and takes its port from

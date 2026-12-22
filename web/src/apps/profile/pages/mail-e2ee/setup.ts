@@ -1,4 +1,4 @@
-// Turning "Encrypt my stored mail" on and off (aird/next/mail/e2ee, docs/e2ee-built-I.md).
+// Turning "Encrypt my stored mail" on and off (aird/next/mail/e2ee, docs/build-notes/e2ee-built-I.md).
 //
 // On: the browser makes an OpenPGP key (Curve25519, RFC 9580 v6; the older
 // v4 form if the mail server refuses v6), seals the private key in the

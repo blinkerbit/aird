@@ -5,7 +5,7 @@
 // start it. Chat's always-on layer starts it with more (the in-call chat), and
 // the engine merges contexts, so nothing here may assume it is alone.
 //
-// End-to-end meetings (docs/e2ee-built-H.md): with the e2ee flag on, the server
+// End-to-end meetings (docs/build-notes/e2ee-built-H.md): with the e2ee flag on, the server
 // refuses a plain join of an end-to-end meeting (409 e2ee_required) before it
 // starts anything. Then, if this device has the meeting's keys, or the page's
 // address carries a call key (#ck=…&ce=…), it asks again saying so, and the

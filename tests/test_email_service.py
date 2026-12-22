@@ -71,14 +71,14 @@ def test_notify_share_created(mock_send, _mock_flag):
     mock_send.assert_called_once()
 
 
-@patch("aird.config.PUBLIC_BASE_URL", "https://host-1.provider.test")
-def test_public_base_url_uses_the_site_name():
-    assert public_base_url() == "https://example.net"
+@patch("aird.config.PUBLIC_BASE_URL", "https://aird.example.com/")
+def test_public_base_url_is_the_setting():
+    assert public_base_url() == "https://aird.example.com"
 
 
 @patch("aird.config.PUBLIC_BASE_URL", "http://localhost:8000")
-def test_public_base_url_skips_localhost():
-    assert public_base_url() == "https://example.net"
+def test_public_base_url_keeps_localhost():
+    assert public_base_url() == "http://localhost:8000"
 
 
 @patch("aird.config.SSL_CERT", "/cert.pem")

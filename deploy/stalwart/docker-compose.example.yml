@@ -1,6 +1,6 @@
-# Single-node Stalwart. Mail ports are on the VPS dedicated IPv4.
-# provider's slug URL is HTTP only and cannot carry SMTP, IMAP, or POP.
-# EHLO / rDNS / MX host: mail.example.org. mail.example.net is the same IP, for the admin page.
+# Single-node Stalwart for Aird's Mail, Calendar and Contacts.
+# Copy to docker-compose.yml (not committed) and change the alias to your mail host.
+# SMTP, IMAP and submission need a public IPv4 with a matching reverse DNS name.
 
 services:
   stalwart:
@@ -13,11 +13,10 @@ services:
       STALWART_HOSTNAME: stalwart
     ports:
       - "25:25"
-      # 465 and 993 are published on localhost. The Outlook proxy on the host
-      # presents them publicly and hides OAuth, which Outlook cannot complete.
-      - "127.0.0.1:1465:465"
-      - "127.0.0.1:1993:993"
+      - "465:465"
+      - "993:993"
       - "443:443"
+      # The admin page and JMAP for Aird, on loopback only.
       - "127.0.0.1:8090:8080"
     volumes:
       - stalwart-etc:/etc/stalwart
@@ -25,7 +24,7 @@ services:
     networks:
       default:
         aliases:
-          - mail.example.net
+          - mail.example.com
 
 volumes:
   stalwart-etc:

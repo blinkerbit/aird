@@ -60,7 +60,7 @@ extras_require = {
 
 setup(
     name="aird",
-    version="0.5.8",
+    version="0.6.0",
     packages=find_packages(),
     cmdclass={"build_py": BuildPyWithFrontend, "sdist": SdistWithFrontend},
     include_package_data=True,
@@ -89,12 +89,12 @@ setup(
     extras_require=extras_require,
     author="Viswantha Srinivas P",
     author_email="psviswanatha@gmail.com",
-    description="Self-hosted file browser, editor, and LAN file transfer",
+    description="Self-hosted workspace: files, chat, calls, mail, calendar, lists and polls, with end-to-end encryption",
     url="https://github.com/blinkerbit/aird",
     project_urls={
         "Documentation": "https://github.com/blinkerbit/aird/tree/main/docs",
         "Issues": "https://github.com/blinkerbit/aird/issues",
-        "PyPI": "https://pypi.org/project/aird/",
+        "Android app": "https://github.com/blinkerbit/airchat-android",
     },
     long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
@@ -106,7 +106,8 @@ setup(
         "Intended Audience :: Developers",
         "Intended Audience :: System Administrators",
         "License :: Other/Proprietary License",
-        "Operating System :: OS Independent",
+        "Operating System :: POSIX :: Linux",
+        "Operating System :: MacOS",
         "Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",

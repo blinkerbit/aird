@@ -1,5 +1,5 @@
 // End-to-end encryption for the web app: the public surface of lib/e2ee
-// (docs/e2ee-api.md §2, with the additions in docs/e2ee-built-B.md "API
+// (docs/e2ee-api.md §2, with the additions in docs/build-notes/e2ee-built-B.md "API
 // changes"). Always loaded on demand (`import('@lib/e2ee')`), never from the
 // shell's first chunk. The bytes are in docs/e2ee-format.md.
 import type { ReadonlySignal } from '@preact/signals';

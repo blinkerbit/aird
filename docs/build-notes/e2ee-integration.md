@@ -82,11 +82,11 @@ Collected by the lead from the "Requests" sections of `docs/e2ee-built-*.md` (20
   - `scripts/build-web.mjs` now writes every file's SHA-256 plus one `fingerprint` into `manifest.json`, which is served publicly at `/static/app/manifest.json`.
   - `scripts/verify-build.mjs <https://server> [expected]` downloads what that server actually serves and checks every file and the fingerprint. `--local` and `--dir` check files on disk. Tested on a copy of the build: it passes when everything matches, and fails on a changed file or a wrong fingerprint.
   - Profile → Security shows the fingerprint under "What the server can still see".
-  - Each release's fingerprint is published in `docs/e2ee-releases.md` at deploy.
+  - Each release's fingerprint is recorded at deploy, so `node scripts/verify-build.mjs <site> <fingerprint>` can check it.
   - The Android app's signed code remains the one check a taken-over server can't get around.
 
 ## Wave 4: after the first staging run (2026-12-20)
-The first staging run (`docs/e2ee-staging.md`) fixed 15 bugs. The gaps it left went to four builders, each with notes in a built doc:
+The first staging run (`docs/build-notes/e2ee-staging.md`) fixed 15 bugs. The gaps it left went to four builders, each with notes in a built doc:
 - **K (chat, `e2ee-built-D.md`):**
   - seals old readable history (`e2ee_seal.py`, `seal-history.ts`);
   - reference names in the chat list;

@@ -4,7 +4,7 @@ declare module '@legacy/chat-calls.js' {
   import type { CallE2EEHooks } from '@lib/calls/types';
 
   export interface LegacyCallsContext {
-    /** End-to-end call media (docs/e2ee-built-H.md); used only when a token answer carries `e2ee`. */
+    /** End-to-end call media (docs/build-notes/e2ee-built-H.md); used only when a token answer carries `e2ee`. */
     callE2EE?: CallE2EEHooks;
   }
 }

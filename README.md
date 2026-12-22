@@ -80,6 +80,7 @@ pip install -e ".[chat]"
 python -m aird --root ~/aird-data --port 8000 -mu
 ```
 
+- **Container:** `docker build -f Containerfile -t aird .`, then `docker run -d --name aird -p 8000:8000 -v aird-data:/data aird`. Everything is kept in `/data`; the [Containerfile](Containerfile) header has the details.
 - The first start saves an admin token to `<root>/.aird/secrets/admin_token`. Sign in with it at `/admin/login`, then add people under Users.
 - `-mu` gives each person a private home folder. Without it, everyone shares `--root`.
 - Other options: `--config <json>`, `--workers N`, `--ssl-cert`/`--ssl-key`, `--ldap …`, `--hostname`. Run `python -m aird --help` for the list.
@@ -95,7 +96,8 @@ python -m aird --root ~/aird-data --port 8000 -mu
 | Variable | What it sets |
 |---|---|
 | `AIRD_COOKIE_SECRET` | Cookie signing key. It's also the encryption key for stored secrets, unless `AIRD_SECRETS_KEY` is set. |
-| `AIRD_PUBLIC_BASE_URL` | The public address used in links and emails. |
+| `AIRD_PUBLIC_BASE_URL` | The public address used in links, emails and shared meeting links. Its domain is also the default mail domain. |
+| `AIRD_SITE_NAME` | The name emails call the site ("You are invited to …"). Default `Aird`. |
 | `AIRD_BIND_ADDRESS`, `AIRD_WORKERS` | Where the server listens, and how many worker processes it runs. |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Calls. See [docs/calls.md](docs/calls.md). |
 | `AIRD_STALWART_URL`, `AIRD_STALWART_TOKEN`, `AIRD_MAIL_DOMAIN`, `AIRD_MAIL_*` | Mail. Read from `<root>/mail.env` too. See [deploy/stalwart/README.md](deploy/stalwart/README.md). |

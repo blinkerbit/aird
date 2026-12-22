@@ -99,8 +99,8 @@ All of this goes through the kit's one motion module (`web/src/kit/motion`). Its
 
 Most mail apps can't show chips or peeks, so every reference in a mail Aird sends is also an ordinary link.
 
-- **In the HTML part,** each chip becomes a link that looks like a small pill, using inline styles that Gmail, Outlook and phone mail apps respect. Its text is the sign and the title, for example **$$ Groceries**, pointing at `https://example.net/r/list/groceries-nov7-ab12`. Mail apps that drop the styling still show a normal underlined link with the same text.
-- **In the plain-text part,** a reference reads `Groceries (list) <https://example.net/r/list/groceries-nov7-ab12>`.
+- **In the HTML part,** each chip becomes a link that looks like a small pill, using inline styles that Gmail, Outlook and phone mail apps respect. Its text is the sign and the title, for example **$$ Groceries**, pointing at `https://aird.example.com/r/list/groceries-nov7-ab12`. Mail apps that drop the styling still show a normal underlined link with the same text.
+- **In the plain-text part,** a reference reads `Groceries (list) <https://aird.example.com/r/list/groceries-nov7-ab12>`.
 - **A mention** is a link to the person's Aird page, written as **@Lakshmi**. It works the way Outlook mentions do, so Outlook users who are mentioned also see it as a mention.
 - **The `/r/…` link page:**
   - if you're signed in and can open the item, it opens the item's full view;

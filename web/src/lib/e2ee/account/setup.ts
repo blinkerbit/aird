@@ -122,7 +122,7 @@ export function kitTextFor(words: readonly string[]): string {
   return kitText(words, { host: e2eeHost(), user: requireUser(), created: Date.now() });
 }
 
-/** The kit locked with `code`, for email (docs/e2ee-built-B.md "Locked kit"). */
+/** The kit locked with `code`, for email (docs/build-notes/e2ee-built-B.md "Locked kit"). */
 export function kitBlob(words: string[], code: string): Promise<string> {
   return lockKit(kitTextFor(words), code);
 }

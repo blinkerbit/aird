@@ -50,7 +50,7 @@ def connect_src() -> str:
     except Exception:
         pass
     # End-to-end: the page reads files it decrypted itself back from blob: URLs
-    # (saving a chat file into Encrypted storage, docs/e2ee-built-F.md).
+    # (saving a chat file into Encrypted storage, docs/build-notes/e2ee-built-F.md).
     local = " blob:" if _e2ee_on() else ""
     if wide:
         return f"'self'{local} https: http://127.0.0.1:* http://localhost:*{livekit}"

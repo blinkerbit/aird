@@ -1,4 +1,4 @@
-// End-to-end blinks on the device (docs/e2ee-built-G.md "Blinks"). Each blink
+// End-to-end blinks on the device (docs/build-notes/e2ee-built-G.md "Blinks"). Each blink
 // is its own space `blink:<id>`: the poster and the audience fixed when it is
 // posted. Posting:
 //   1. POST /prepare gives the id and whether everyone in the audience has
@@ -177,7 +177,7 @@ export async function openTagNames(info: AudienceInfo): Promise<AudienceInfo> {
     info.tags.map(async (tag) => {
       if (!tag.nameSpace || !lib.isSealed(tag.name)) return tag;
       const space = lib.space(tag.nameSpace);
-      // A tag sealed before its id was known used 'tag:name' (docs/e2ee-built-G.md "Tags").
+      // A tag sealed before its id was known used 'tag:name' (docs/build-notes/e2ee-built-G.md "Tags").
       for (const field of [tag.nameField ?? `tag:${tag.id}:name`, 'tag:name']) {
         try {
           return { ...tag, name: await space.open(field, tag.name) };

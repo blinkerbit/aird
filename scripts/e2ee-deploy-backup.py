@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Backups before the end-to-end encryption deploy (docs/e2ee-deploy.md, step 1).
+"""Backups before a deploy that changes the database (first written for the end-to-end encryption deploy).
 
 Writes to ~/backups/<date>-e2ee/:
   db/      a consistent copy (sqlite3 backup API) of every live SQLite database:

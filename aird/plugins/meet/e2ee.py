@@ -1,4 +1,4 @@
-"""Meetings end to end (docs/e2ee-built-G.md, "Meetings").
+"""Meetings end to end (docs/build-notes/e2ee-built-G.md, "Meetings").
 
 A meeting is the space ``meet:<meetId>``. Its title is sealed on the device
 as field ``title`` (``e2e1.<e>.<iv>.<ct>``) and stored as given; everything

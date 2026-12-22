@@ -1,6 +1,6 @@
 """References with end-to-end encryption: sealed titles kept as given, random names, explicit lists, sealed shares.
 
-Builder G (docs/e2ee-built-G.md "References"). The ``e2ee`` flag is turned on
+Builder G (docs/build-notes/e2ee-built-G.md "References"). The ``e2ee`` flag is turned on
 per test; with it off everything is as before (the last tests show that).
 """
 

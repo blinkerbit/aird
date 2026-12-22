@@ -1,4 +1,4 @@
-// End-to-end polls on this device (docs/e2ee-built-E.md). A poll is the space
+// End-to-end polls on this device (docs/build-notes/e2ee-built-E.md). A poll is the space
 // poll:<id>; the server keeps its sealed fields as given:
 //
 //   question             the question

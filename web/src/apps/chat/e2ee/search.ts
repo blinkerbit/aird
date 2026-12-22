@@ -1,4 +1,4 @@
-// End-to-end chats in this device's search (docs/e2ee-builders.md "Search"):
+// End-to-end chats in this device's search (docs/build-notes/e2ee-builders.md "Search"):
 // the server can't search sealed messages, so every message opened here goes
 // into lib/e2ee's on-device index (kind 'chat', url /chat?c=…&m=…), and a
 // gentle background walk opens older history of end-to-end chats a page at a

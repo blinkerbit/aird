@@ -1,8 +1,8 @@
 """LiveKit's room API (Twirp over HTTP): list rooms and people, remove someone, close a room.
 
 Blocking (urllib); callers run it off the IO loop. It talks to ``LIVEKIT_API_URL``
-when set, otherwise to ``LIVEKIT_URL`` with ws/wss turned into http/https. On
-example.net that is the edge's /livekit route, which strips the prefix.
+when set, otherwise to ``LIVEKIT_URL`` with ws/wss turned into http/https (for a
+LiveKit behind a path such as /livekit, the proxy must strip that prefix).
 """
 
 from __future__ import annotations

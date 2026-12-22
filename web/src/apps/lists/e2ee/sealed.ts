@@ -1,4 +1,4 @@
-// End-to-end lists on this device (docs/e2ee-built-E.md). A list is the space
+// End-to-end lists on this device (docs/build-notes/e2ee-built-E.md). A list is the space
 // list:<id>; the server keeps its sealed fields as given:
 //
 //   title                 the list's title

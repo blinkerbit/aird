@@ -589,7 +589,7 @@ class MeetTokenHandler(BaseHandler, XSRFTokenMixin):
                 self.set_status(403 if reason in ("Forbidden", "Not found", "Write access required to join") else 410)
                 self.write({"error": reason})
                 return
-            # End-to-end meeting (flag on): only a client that encrypts the call goes on (docs/e2ee-built-H.md).
+            # End-to-end meeting (flag on): only a client that encrypts the call goes on (docs/build-notes/e2ee-built-H.md).
             from aird.plugins.calls import e2ee as calls_e2ee
 
             try:

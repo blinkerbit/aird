@@ -48,7 +48,7 @@ let callRoomName = '';
 let callLimits = null;
 let endedRoom = null;
 let stillThereTick = 0;
-// End-to-end call media (docs/e2ee-built-H.md): the live call's encryption, and
+// End-to-end call media (docs/build-notes/e2ee-built-H.md): the live call's encryption, and
 // whose media this device can't open or won't play (identity -> {kind, at}).
 let callE2ee = null;
 const e2eeTrouble = new Map();
@@ -3521,11 +3521,13 @@ function clearVideos() {
   }
 }
 
+/** The signaling URL on this page's own site when it differs only by a leading www. (aird/plugins/calls/config.py). */
 function sameSiteSignal(url) {
   try {
     const target = new URL(url);
     const here = location.hostname.toLowerCase();
-    if ((here === 'example.net' || here === 'www.example.net') && target.hostname !== here) {
+    const bare = (name) => name.replace(/^www\./, '');
+    if (target.hostname !== here && bare(target.hostname.toLowerCase()) === bare(here)) {
       target.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       target.hostname = here;
       target.port = '';
@@ -3688,7 +3690,7 @@ function bindCallRoom(live, RoomEvent) {
   live.on(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
 }
 
-// ---- End-to-end call media (docs/e2ee-built-H.md) ------------------------------
+// ---- End-to-end call media (docs/build-notes/e2ee-built-H.md) ------------------------------
 // The server's token answer carries `e2ee` only while the e2ee flag is on and the
 // chat or meeting is end-to-end. Then the call key comes from this device's keys
 // (or a meeting link's #ck=) through ctx.callE2EE (web/src/lib/calls), media is
@@ -4872,7 +4874,7 @@ export function callSnapshot() {
     minimized: Boolean(callMinimized),
     status: String(rawCallStatus || ''),
     ending: Boolean(endHoldTimer),
-    // The live call's media is end-to-end encrypted (docs/e2ee-built-H.md).
+    // The live call's media is end-to-end encrypted (docs/build-notes/e2ee-built-H.md).
     e2ee: Boolean(callE2ee),
   };
 }

@@ -317,7 +317,7 @@ The service worker route `/__e2ee/…` does this for `<video>`, `<audio>` and `<
 The service worker reads `spaceKeys.push` to open push text. Signing out, or the device being removed, clears the whole database.
 
 ## 10. Calls
-Settled by builder H (docs/e2ee-built-H.md); web and Android do exactly this.
+Settled by builder H (docs/build-notes/e2ee-built-H.md); web and Android do exactly this.
 - `callKey_e = hkdf(sub(K_e,"call"), "", L("call|" + roomName))`, 32 bytes. `roomName` is the LiveKit room:
   `aird-call-<callId>` for a chat call (the token answer's `room`), `aird-meet-<meetId>` for a meeting.
   The space is `chat:<conversationId>` or `meet:<meetId>`, worked out by the device, not taken from the server.

@@ -1,5 +1,5 @@
 // What the kept call engine (aird/static/js/chat-calls.js) and lib/calls say to
-// each other about end-to-end call media (docs/e2ee-built-H.md). Plain data and
+// each other about end-to-end call media (docs/build-notes/e2ee-built-H.md). Plain data and
 // functions only: the engine is JavaScript and gets these through its context
 // (initCalls({ callE2EE })).
 

@@ -1,4 +1,4 @@
-"""Mail settings for the single-node example.net deployment."""
+"""Mail settings: the mail domain, Stalwart, SMTP, read from the environment and ``<root>/mail.env``."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ logger = logging.getLogger(__name__)
 
 _MAIL_ENV_LOADED = False
 
-#: The production server's mail settings, with live secrets (the Stalwart admin token).
+#: Where the maintainers' server keeps its mail.env, with live secrets (the Stalwart admin token).
+#: Read last, and never from staging or a development copy (:func:`may_read_production_env`).
 PRODUCTION_MAIL_ENV = "/opt/aird-home/mail.env"
 
-MAIL_DOMAIN_DEFAULT = "example.net"
-PUBLIC_HOST_DEFAULT = "mail.example.net"
-SERVER_HOST_DEFAULT = "mail.example.org"
+#: Without AIRD_MAIL_DOMAIN and AIRD_PUBLIC_BASE_URL (see :func:`mail_domain`).
+MAIL_DOMAIN_DEFAULT = "localhost"
 MAIL_QUOTA_BYTES = 2 * 1024 * 1024 * 1024
 OUTBOUND_PER_DAY = 10
 SUPPORT_LOCAL = "admin"
@@ -93,17 +93,35 @@ def load_mail_env() -> None:
         return
 
 
+def _site_domain() -> str:
+    """The host of AIRD_PUBLIC_BASE_URL without a leading ``www.``, or '' when it isn't set."""
+    from urllib.parse import urlparse
+
+    host = (urlparse((os.environ.get("AIRD_PUBLIC_BASE_URL") or "").strip()).hostname or "").lower()
+    return host.removeprefix("www.")
+
+
+def site_label() -> str:
+    """The mail domain's first label ("example" for example.com): reserved as a username and mailbox."""
+    return mail_domain().split(".", 1)[0]
+
+
 def mail_domain() -> str:
+    """AIRD_MAIL_DOMAIN, else the public address's domain, else ``localhost``."""
     load_mail_env()
-    return (os.environ.get("AIRD_MAIL_DOMAIN") or MAIL_DOMAIN_DEFAULT).strip().lower()
+    return (os.environ.get("AIRD_MAIL_DOMAIN") or _site_domain() or MAIL_DOMAIN_DEFAULT).strip().lower()
 
 
 def public_host() -> str:
-    return (os.environ.get("AIRD_MAIL_PUBLIC_HOST") or PUBLIC_HOST_DEFAULT).strip().lower()
+    """Where mail apps connect (IMAP, SMTP): AIRD_MAIL_PUBLIC_HOST, else ``mail.<mail domain>``."""
+    load_mail_env()
+    return (os.environ.get("AIRD_MAIL_PUBLIC_HOST") or f"mail.{mail_domain()}").strip().lower()
 
 
 def server_host() -> str:
-    return (os.environ.get("AIRD_MAIL_SERVER_HOST") or SERVER_HOST_DEFAULT).strip().lower()
+    """The mail server's own name (reverse DNS): AIRD_MAIL_SERVER_HOST, else :func:`public_host`."""
+    load_mail_env()
+    return (os.environ.get("AIRD_MAIL_SERVER_HOST") or public_host()).strip().lower()
 
 
 def support_address() -> str:

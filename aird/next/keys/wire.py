@@ -20,7 +20,7 @@
 ``kid(pk)``
     ``b64u(SHA-256(pk)[0..16])``, the 22-character key id.
 
-Test vector (also in tests/next/keys/test_wire.py and docs/e2ee-built-A.md)::
+Test vector (also in tests/next/keys/test_wire.py and docs/build-notes/e2ee-built-A.md)::
 
     canon({"seq":1,"user":"asha","kind":"account","subject":"1",
            "body":"47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU","prev":"","at":1766188800000})
@@ -150,7 +150,7 @@ def entry_hash(entry: dict[str, Any]) -> str:
     return digest(hashed)
 
 
-#: docs/e2ee-built-A.md's vector: this entry, its canon text and its hash.
+#: docs/build-notes/e2ee-built-A.md's vector: this entry, its canon text and its hash.
 LOG_VECTOR_ENTRY: dict[str, Any] = {
     "seq": 1,
     "user": "asha",

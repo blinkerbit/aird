@@ -2,7 +2,7 @@
 // words (256 bits plus an 8-bit SHA-256 checksum). Parsing takes any
 // whitespace and case, and finds the words inside the kit's whole text.
 //
-// The locked kit for email (kitBlob, docs/e2ee-built-B.md "Locked kit"):
+// The locked kit for email (kitBlob, docs/build-notes/e2ee-built-B.md "Locked kit"):
 //   key = Argon2id(NFKC(code without spaces or dashes, upper case), salt16, 64 MiB, t 3, p 1)
 //   blob = "aird-kit:1:" + b64u(canon({v:1, salt, m, t, p, iv, ct}))
 //   ct = aead(key, iv, utf8(kit text), aad = L('kit-blob'))

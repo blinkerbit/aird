@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 from aird.mail import store
 from aird.mail.address import mailbox_local
+from aird.mail.settings import site_label
 from aird.mail.schema import ensure_mail_schema
 from aird.mail.settings import (
     MAIL_QUOTA_BYTES,
@@ -38,7 +39,6 @@ BLOCKED_LOCALS = frozenset(
         "api",
         "authentik",
         "mailer-daemon",
-        "aird",
         "no-reply",
         "nobody",
         "root",
@@ -155,7 +155,7 @@ def shared_for_user(conn, username: str) -> list[dict]:
 
 def _check_free(conn, client, address: str) -> None:
     local = address.split("@", 1)[0]
-    if local in BLOCKED_LOCALS:
+    if local in BLOCKED_LOCALS or local == site_label():
         raise SharedMailboxError(f"{address} is kept for the system")
     if get_shared(conn, address) is not None:
         raise SharedMailboxError(f"{address} already exists")

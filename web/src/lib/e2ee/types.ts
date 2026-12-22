@@ -53,7 +53,7 @@ export interface Unlock {
   /**
    * hsign(account gen keys, 'unlock', {v, user, kind, id, params, pub}): lets a
    * rotating device refuse an unlock method the server slipped in
-   * (docs/e2ee-built-B.md "Format additions").
+   * (docs/build-notes/e2ee-built-B.md "Format additions").
    */
   readonly sig?: HybridSig;
 }
@@ -106,7 +106,7 @@ export interface DeviceInfo {
   readonly lastSeen?: number | null;
   readonly place?: string;
   readonly this?: boolean;
-  /** This device's AMK wrap (served to the device itself; docs/e2ee-built-B.md "Requests"). */
+  /** This device's AMK wrap (served to the device itself; docs/build-notes/e2ee-built-B.md "Requests"). */
   readonly wrap?: Wrap | null;
 }
 
@@ -128,7 +128,7 @@ export interface MeInfo {
   readonly thisDevice?: {
     readonly id: string;
     readonly state: 'pending' | 'active' | 'removed';
-    /** The AMK wrap for this device once approved (docs/e2ee-built-B.md "Requests"). */
+    /** The AMK wrap for this device once approved (docs/build-notes/e2ee-built-B.md "Requests"). */
     readonly wrap?: Wrap | null;
   } | null;
   readonly rotateNeeded?: boolean;

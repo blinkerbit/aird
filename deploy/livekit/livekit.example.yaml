@@ -1,0 +1,32 @@
+# LiveKit for Aird's calls. Copy to livekit.yaml (not committed) and set node_ip.
+# Signalling: TCP 8899, which Aird's LIVEKIT_URL points at (wss://<host>/livekit
+# through a proxy, or wss://<host>:8899).
+# Media: TCP 8900 (ICE/TCP) and UDP 8901 (ICE/UDP mux). Open both on the firewall.
+
+port: 8899
+
+log_level: info
+
+rtc:
+  tcp_port: 8900
+  udp_port: 8901
+  # Give the public IPv4 clients send media to. use_external_ip asks a STUN
+  # server instead; on hosts whose outgoing address differs from the incoming
+  # one, that answer is wrong and calls drop after a few seconds.
+  use_external_ip: false
+  node_ip: 203.0.113.10
+  allow_tcp_fallback: true
+
+room:
+  auto_create: true
+  empty_timeout: 300
+  # H.264 first. Clients request it; VP8 stays as the backup codec.
+  enabled_codecs:
+    - mime: audio/red
+    - mime: audio/opus
+    - mime: video/h264
+    - mime: video/vp8
+    - mime: video/vp9
+    - mime: video/av1
+
+# API keys come from LIVEKIT_KEYS in secrets.env (not committed).

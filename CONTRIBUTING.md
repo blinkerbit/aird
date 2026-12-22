@@ -36,9 +36,9 @@ The server writes `.aird/`, `.aird-chats/` and `.aird-shares/` under the root. N
 | `web/` | The web app: Preact and TypeScript. See [web/README.md](web/README.md). |
 | `src/themes.css` | The themes. |
 | `tests/` | pytest. `tests/js/` is Vitest; `e2e/` is Playwright against a staging server. |
-| `deploy/` | Compose files for LiveKit (calls) and Stalwart (mail). |
+| `deploy/` | Optional examples: LiveKit (calls), Stalwart (mail), Authentik and Caddy. See [deploy/README.md](deploy/README.md). |
 | `native/aird_transfer/` | An optional Rust extension for uploads. The server works without it. |
-| `docs/` | Notes for each page and admin setting. |
+| `docs/` | Each feature's plan, contract and Android brief, plus notes for each page and admin setting. [docs/README.md](docs/README.md) is the index; `docs/build-notes/` records how features were built. |
 
 ## Test
 

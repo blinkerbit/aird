@@ -171,7 +171,7 @@ export async function sealEventTitle(listId: string, title: string): Promise<str
   return sealed;
 }
 
-/** The meeting's field for its title (docs/e2ee-built-G.md, "Meetings"). */
+/** The meeting's field for its title (docs/build-notes/e2ee-built-G.md, "Meetings"). */
 const MEET_TITLE_FIELD = 'title';
 
 /**

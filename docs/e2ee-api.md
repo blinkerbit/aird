@@ -2,7 +2,7 @@
 
 This covers server tables and routes (`aird/next/keys`), the Python calls sections make, the web library (`web/src/lib/e2ee`), the key screens (`web/src/apps/keys`), and what each section must do. It is read together with `docs/e2ee-format.md` (the bytes) and `docs/e2ee-plan.md` (the product).
 
-What builders actually built, and any differences from this file, go in `docs/e2ee-builders.md`. Where the two differ, that file is right.
+What builders actually built, and any differences from this file, go in `docs/build-notes/e2ee-builders.md`. Where the two differ, that file is right.
 
 **Flag:** `e2ee`, **off by default** (`aird/next/flags.py`). While it is off:
 - every `/api/keys/*` route answers `404 disabled`;

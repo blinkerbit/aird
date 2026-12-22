@@ -4,8 +4,8 @@
 // fetches that manifest and every file it lists, hashes what actually arrived,
 // and prints the fingerprint of what was served.
 //
-//   node scripts/verify-build.mjs https://example.net            print the served build's fingerprint
-//   node scripts/verify-build.mjs https://example.net <expected> also compare it with a published one
+//   node scripts/verify-build.mjs https://aird.example.com            print the served build's fingerprint
+//   node scripts/verify-build.mjs https://aird.example.com <expected> also compare it with a published one
 //   node scripts/verify-build.mjs --local [<expected>]          check the files on disk instead
 //   node scripts/verify-build.mjs --dir <folder> [<expected>]   check a copy of a build somewhere else
 //

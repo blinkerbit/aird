@@ -628,8 +628,7 @@ describe('Aird Meet', () => {
     expect(airdMeetSlug('https://meet.google.com/abc-defg-hij')).toBeNull();
     expect(airdMeetSlug('not a link')).toBeNull();
     expect(airdMeetSlug('')).toBeNull();
-    expect(meetOrigin({ hostname: 'ana.provider.test', origin: 'https://ana.provider.test' })).toBe('https://example.net');
-    expect(meetOrigin({ hostname: 'aird.example.com', origin: 'https://aird.example.com' })).toBe('https://aird.example.com');
+    expect(meetOrigin({ origin: 'https://aird.example.com' })).toBe('https://aird.example.com');
   });
 });
 

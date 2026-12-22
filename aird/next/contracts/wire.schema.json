@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://example.net/contracts/wire.schema.json",
+  "$id": "https://github.com/blinkerbit/aird/blob/main/aird/next/contracts/wire.schema.json",
   "title": "AirdNextWire",
   "description": "Wire formats shared by the Python server (aird/next) and the web app (web/src). Types for TypeScript are generated into web/src/contracts/wire.generated.ts; pytest validates server replies against these definitions. Change only through the foundation session.",
   "definitions": {

@@ -29,7 +29,7 @@ def test_photo_pref_wins_over_an_older_photo():
     assert media["aird"]["uri"].endswith("?v=2")
     assert media["old"]["pref"] == 1
     assert media["note"]["kind"] == "sound"
-    assert card_has_email({"emails": {"main": {"address": "Ada@Aird.com"}}}, "ada@example.net")
+    assert card_has_email({"emails": {"main": {"address": "Ada@Example.net"}}}, "ada@example.net")
     books = [
         {"id": "locked", "isDefault": True, "myRights": {"mayWrite": False}},
         {"id": "book", "isDefault": False},

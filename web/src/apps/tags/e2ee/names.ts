@@ -1,4 +1,4 @@
-// Tag names, end to end (docs/e2ee-built-G.md, "Tags"). Only while the e2ee
+// Tag names, end to end (docs/build-notes/e2ee-built-G.md, "Tags"). Only while the e2ee
 // flag is on; with it off nothing here loads lib/e2ee and every answer passes
 // through unchanged.
 //

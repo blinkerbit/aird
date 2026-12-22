@@ -54,7 +54,7 @@
 	bind 127.0.0.1
 	encode gzip
 
-	# Authentik's own pages and the outpost live on the same host, as on example.net.
+	# Authentik's own pages and the outpost live on the same host, as in production.
 	@authentik path /outpost.goauthentik.io/* /if/* /flows/* /application/* /__staging/*
 	handle @authentik {
 		reverse_proxy 127.0.0.1:@@AUTH_PORT@@

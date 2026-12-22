@@ -1,5 +1,5 @@
 // Old readable messages of end-to-end chats, sealed in the background
-// (docs/e2ee-built-D.md "Wave 4"; the server half is
+// (docs/build-notes/e2ee-built-D.md "Wave 4"; the server half is
 // aird/plugins/chat/e2ee_seal.py).
 //
 // Messages sent before a chat became end to end are still readable on the
@@ -27,7 +27,7 @@
 //
 // Edit history isn't sealed: v2 has no place for it, and the server never
 // kept one (an edit overwrote the message); the old words left in free pages
-// go with the VACUUM after (docs/e2ee-built-D.md).
+// go with the VACUUM after (docs/build-notes/e2ee-built-D.md).
 import { readStored, writeStored } from '@lib/storage';
 import type { Attachment, Message } from '../data/types';
 import type { SealedObject, SealedUpload } from './files';

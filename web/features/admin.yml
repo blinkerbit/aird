@@ -182,8 +182,8 @@ items:
       new one once; tests/next/admin/test_users.py › UsersTest › test_reset_password;
       e2e/admin/admin.spec.ts › adam adds a person, sees their mailbox, edits them and deletes them
     note: Asks, then shows a one-time password once with a copy button; the person sets a new one at
-      their next sign-in. Not offered while Authentik or LDAP owns passwords (as on example.net and
-      staging), where the old page sent admins to Authentik too.
+      their next sign-in. Not offered while Authentik or LDAP owns passwords (as on a server behind Authentik,
+      and on staging), where the old page sent admins to Authentik too.
   - id: admin.aird.users-invite
     title: Invite by email
     from: old Aird admin pages (/admin/users)

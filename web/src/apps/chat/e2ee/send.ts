@@ -1,6 +1,6 @@
 // How chat's one send path (data/send.ts) seals for an end-to-end chat:
 // whether this conversation takes version 2 now, and the sealed message and
-// push for a text, an edit or files (docs/e2ee-built-D.md).
+// push for a text, an edit or files (docs/build-notes/e2ee-built-D.md).
 import type { Conversation, Message } from '../data/types';
 import { chatSpaceOf, loadLib } from './lib';
 import { registerLegacySource } from './legacy';

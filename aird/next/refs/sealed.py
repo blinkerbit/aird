@@ -2,7 +2,7 @@
 
 Everything here is inert while the ``e2ee`` flag is off: no value is sealed
 then (sections only seal with the flag on), and :func:`space_e2e` is False.
-What builder G built is docs/e2ee-built-G.md ("References").
+What builder G built is docs/build-notes/e2ee-built-G.md ("References").
 
 **Sealed titles.** A list, poll or meeting title, a line's text, a tag's name
 (and, in principle, a registry title) may be a sealed field ``e2e1.…``

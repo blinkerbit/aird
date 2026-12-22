@@ -52,7 +52,7 @@ Read with `docs/e2ee-plan.md` (the product), `docs/e2ee-format.md` (the bytes) a
 ## What was built
 (Each builder adds its section here.)
 
-Wave 1 is done: `docs/e2ee-built-A.md` (server), `docs/e2ee-built-B.md` (library) and `docs/e2ee-built-C.md` (screens). Read all three before wave 2. The lead added:
+Wave 1 is done: `docs/build-notes/e2ee-built-A.md` (server), `docs/build-notes/e2ee-built-B.md` (library) and `docs/build-notes/e2ee-built-C.md` (screens). Read all three before wave 2. The lead added:
 - `web/src/lib/e2ee/migrate.ts`, the migration runner;
 - lazy string catalogs (`loadStrings` in `web/src/lib/i18n`; `keys` is lazy);
 - engine 401 handling for `bad_device_sig` and `device_removed` (now `forbidden`, with `EngineError.reason` holding the server's own `error` code).
@@ -62,7 +62,7 @@ Wave 1 is done: `docs/e2ee-built-A.md` (server), `docs/e2ee-built-B.md` (library
    - Each section writes `web/src/apps/<id>/e2ee/migrate.ts`, whose default export is a `Migration` (`@lib/e2ee`).
    - It adds **one line** to `SECTIONS` in `web/src/lib/e2ee/migrate.ts`, for example `lists: () => import('../../apps/lists/e2ee/migrate'),`. Re-read the file just before that edit, because others add lines too.
    - Move only what the person owns, or shares in a space that is now end-to-end. Batches of 50; resumable; safe to run again.
-2. **Sealed notifications (G, which does this FIRST and announces it in `docs/e2ee-built-G.md`):**
+2. **Sealed notifications (G, which does this FIRST and announces it in `docs/build-notes/e2ee-built-G.md`):**
    - `aird.next.notifications.store.put(...)` and `put_new(...)` take `sealed: dict | None = None`, a sealed push (format §8, checked with `keys.sealed_push`).
    - It is stored in a new column `sealed_json`, and the Web Push payload gets `"e2e": sealed`, with `title`/`body` kept as the general fallback.
    - D and E pass `sealed=` for end-to-end items, with fallback words such as "New message from Asha" or "A list reminder is due".

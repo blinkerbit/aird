@@ -1,4 +1,4 @@
-"""Sealing a chat's old readable messages once it is end-to-end (docs/e2ee-built-D.md, "Wave 4").
+"""Sealing a chat's old readable messages once it is end-to-end (docs/build-notes/e2ee-built-D.md, "Wave 4").
 
 Messages sent before a conversation became end-to-end stay as they were
 stored: plain bodies and captions, plain files, card titles and plain

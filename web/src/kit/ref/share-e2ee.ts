@@ -1,5 +1,5 @@
 // A read-only copy ("Let people here see it?") for a place that is end to end
-// (docs/e2ee-built-G.md "Wave 3", the same format as apps/chat/e2ee/share.ts):
+// (docs/build-notes/e2ee-built-G.md "Wave 3", the same format as apps/chat/e2ee/share.ts):
 // the section's snapshot is sealed to the place's key under the field
 // share:<kind>:<name>, as `{e2e, files?, start?, movedFrom?}` with, plain
 // beside it, only what the server keeps (a mail's attachment sizes, an

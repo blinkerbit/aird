@@ -108,7 +108,7 @@ export interface RefGoneProps {
 }
 
 export interface FileKindDef extends RefKindDef, RefKindExtras {
-  /** Shown under "Moved or deleted file" (asked of the kit: see docs/references-builders.md). */
+  /** Shown under "Moved or deleted file" (asked of the kit: see docs/build-notes/references-builders.md). */
   readonly gone: () => Promise<{ default: ComponentType<RefGoneProps> }>;
 }
 

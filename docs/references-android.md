@@ -7,7 +7,7 @@ The web app and server now support references everywhere:
 - live groups in people fields;
 - automatic tags.
 
-This brief is what the app needs to match. Product rules: `docs/references-plan.md`. Server API: `docs/references-api.md` §2 and `docs/references-builders.md`.
+This brief is what the app needs to match. Product rules: `docs/references-plan.md`. Server API: `docs/references-api.md` §2 and `docs/build-notes/references-builders.md`.
 
 ## What already works with no app update
 
@@ -91,7 +91,7 @@ This brief is what the app needs to match. Product rules: `docs/references-plan.
 
 ### 7. Links
 
-- Add Android App Links for `https://example.net/r/*`, so links open in the app.
+- Add Android App Links for `https://<site>/r/*`, so links open in the app.
 - The route is `/r/<word>/<name>[/<line>]`, where `word` is person, group, tag, list, line, poll, meet, mail, event, file or contact.
 
 ### 8. Jump to mentions

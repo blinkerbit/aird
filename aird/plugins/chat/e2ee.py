@@ -1,4 +1,4 @@
-"""End-to-end chat, the server half (docs/e2ee-plan.md §4, docs/e2ee-format.md §6.2–§6.4, docs/e2ee-built-D.md).
+"""End-to-end chat, the server half (docs/e2ee-plan.md §4, docs/e2ee-format.md §6.2–§6.4, docs/build-notes/e2ee-built-D.md).
 
 A conversation is the space ``chat:<conversationId>``. Its members are the
 conversation's members (pending invitees included), read from a member's own

@@ -1,18 +1,16 @@
 // Small pure helpers: where a meeting's link points, where it is (in a call,
 // upcoming, ready, past), how long it has left, and its short name (//name in chat).
 import { formatInstant } from '@lib/time';
+import { siteOrigin as publicOrigin } from '@lib/site';
 import { t } from '@shell';
 import type { Meeting, MeetingStatus } from './api';
 
 const HOUR_MS = 3_600_000;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'] as const;
 
-/**
- * The address people share. The hosting's own domains (*.provider.test)
- * hand out the public one instead, as the old Meet page did.
- */
-export function siteOrigin(place: Pick<Location, 'hostname' | 'origin'> = globalThis.location): string {
-  return place.hostname.toLowerCase().endsWith('.provider.test') ? 'https://example.net' : place.origin;
+/** The address people share: the server's public address, else this page's (siteOrigin() in '@lib/site'). */
+export function siteOrigin(place: Pick<Location, 'origin'> = globalThis.location): string {
+  return publicOrigin(place);
 }
 
 /** The meeting's join link, absolute. */

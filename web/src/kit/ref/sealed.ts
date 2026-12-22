@@ -1,4 +1,4 @@
-// Sealed titles in references (end-to-end encryption; docs/e2ee-built-G.md
+// Sealed titles in references (end-to-end encryption; docs/build-notes/e2ee-built-G.md
 // "References"). The server passes a sealed title on as it is stored, with
 // where it opens beside it:
 //

@@ -5,7 +5,7 @@ from __future__ import annotations
 from html import escape
 
 from aird.mail.settings import MAIL_QUOTA_BYTES, mail_domain
-from aird.services.email_service import public_base_url
+from aird.services.email_service import public_base_url, site_name
 
 ESTATE_STORAGE_GB = 10
 ESTATE_QUOTA_BYTES = ESTATE_STORAGE_GB * 1024 * 1024 * 1024
@@ -59,7 +59,7 @@ body{{margin:0;background:#f0f4f8;font-family:system-ui,-apple-system,Segoe UI,R
 </style></head><body><div class="wrap"><div class="card">
 <div class="head"><h1>{escape(title)}</h1></div>
 <div class="body">{body_html}</div>
-<div class="foot">Aird · {escape(AIR_DOMAIN)}</div>
+<div class="foot">{escape(site_name())} · {escape(AIR_DOMAIN)}</div>
 </div></div></body></html>"""
 
 
@@ -68,13 +68,13 @@ def invite_letter(
     link: str,
     estate: bool,
 ) -> tuple[str, str, str]:
-    subject = "You are invited to Aird"
+    subject = f"You are invited to {site_name()}"
     perks = _allowances_html() if estate else ""
     perks_t = _allowances_text() if estate else ""
     body_html = _wrap_html(
-        "Welcome to Aird",
+        f"Welcome to {site_name()}",
         (
-            "<p>We would be glad to have you on Aird.</p>"
+            f"<p>We would be glad to have you on {escape(site_name())}.</p>"
             + (f"<p>Your estate includes:</p>{perks}" if estate else "")
             + f'<p><a class="btn" href="{escape(link)}">Create your account</a></p>'
             f'<p class="muted">{escape(link)}</p>'
@@ -86,7 +86,7 @@ def invite_letter(
         ),
     )
     text = (
-        "You are invited to Aird.\n\n"
+        f"You are invited to {site_name()}.\n\n"
         + (f"Your estate includes:\n{perks_t}\n" if estate else "")
         + f"Open this link to create your account (once, 72 hours):\n{link}\n\n"
         "You choose a username and a password, and confirm this email address "
@@ -106,7 +106,7 @@ def welcome_letter(
     greet = escape(first_name.strip() or username)
     base = public_base_url().rstrip("/")
     mail = f"{base}/mail" if estate else ""
-    subject = "Your Aird account is ready"
+    subject = f"Your {site_name()} account is ready"
     perks = _allowances_html() if estate else ""
     perks_t = _allowances_text() if estate else ""
     extra = (
@@ -137,7 +137,7 @@ def welcome_letter(
 
 
 def otp_letter(code: str) -> tuple[str, str, str]:
-    subject = "Your Aird sign-up code"
+    subject = f"Your {site_name()} sign-up code"
     body_html = _wrap_html(
         "Sign-up code",
         (
@@ -147,5 +147,5 @@ def otp_letter(code: str) -> tuple[str, str, str]:
             "<p>It expires in 10 minutes.</p>"
         ),
     )
-    text = f"Your Aird sign-up code is {code}. It expires in 10 minutes.\n"
+    text = f"Your {site_name()} sign-up code is {code}. It expires in 10 minutes.\n"
     return subject, text, body_html

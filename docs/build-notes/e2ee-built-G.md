@@ -450,7 +450,7 @@ Everything below works only while the `e2ee` flag is on. With it off, every answ
 
 ## Wave 3: integration (2026-12-20)
 
-What builder G did from `docs/e2ee-integration.md`. F's vault folder (`web/src/apps/files/vault/**`) wasn't touched.
+What builder G did from `docs/build-notes/e2ee-integration.md`. F's vault folder (`web/src/apps/files/vault/**`) wasn't touched.
 Item 0 (vault files in refs shares) was already done by F.
 
 ### 1. Refs contract and opened titles

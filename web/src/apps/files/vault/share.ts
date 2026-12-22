@@ -1,5 +1,5 @@
 // Sharing Encrypted storage: with Aird people (folder members) and with guest
-// links (/v/<id>#…), as docs/e2ee-format.md §7.4 and docs/e2ee-built-F.md say.
+// links (/v/<id>#…), as docs/e2ee-format.md §7.4 and docs/build-notes/e2ee-built-F.md say.
 //
 // People: the folder becomes the space vault:<owner>/<folder>; its folder key
 // is sealed in that space as the box's `fk`, so the people in it open the

@@ -5,7 +5,7 @@
 // person's own space (self:<user>), kept beside the root list. A subfolder's
 // key is in its parent's entry. The people a folder is shared with open it
 // with `fk` on the folder's box: the folder key sealed in the space
-// vault:<owner>/<folder> (docs/e2ee-built-F.md, "Shared folders").
+// vault:<owner>/<folder> (docs/build-notes/e2ee-built-F.md, "Shared folders").
 //
 // Writes: only the owner writes a folder list. A write sends the rev it was
 // made from; when someone (another tab, another device) wrote first, the

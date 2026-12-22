@@ -7,7 +7,7 @@ page. Each endpoint here calls the same functions in ``aird/core``,
 Errors are ``ApiError`` bodies whose ``detail`` is a stable code from
 :mod:`aird.next.account.errors`.
 
-What changed on purpose (see docs/cutover-ledger/account.md):
+What changed on purpose (see docs/build-notes/cutover-ledger/account.md):
 
 * Changing the password signs out every other session, as the forced change
   already did, and writes an audit entry. A wrong current password counts

@@ -1,4 +1,4 @@
-// "Copy link with call key" for an end-to-end meeting (docs/e2ee-built-H.md):
+// "Copy link with call key" for an end-to-end meeting (docs/build-notes/e2ee-built-H.md):
 // the meeting's link with its call key in the fragment (#ck=…&ce=…), for an
 // invited person whose device doesn't have the meeting's keys yet. Browsers never
 // send the fragment to the server. Shown only with the e2ee flag on, on a device

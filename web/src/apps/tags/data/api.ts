@@ -4,7 +4,7 @@
 // Colours are theme tokens (TagColor), never hex. With end-to-end encryption
 // (flag e2ee) names arrive sealed and are opened here, on the device
 // (../e2ee/open.ts), and new names are sealed before they are sent
-// (../e2ee/save.ts); see docs/e2ee-built-G.md, "Tags". Both load only when
+// (../e2ee/save.ts); see docs/build-notes/e2ee-built-G.md, "Tags". Both load only when
 // needed, so answers without sealed names never load them.
 import { useEffect, useState } from 'preact/hooks';
 import type { TagColor } from '@contracts/wire.generated';
@@ -36,7 +36,7 @@ export interface GroupInfo {
   readonly nameField?: string;
 }
 
-/** What an end-to-end name brings (docs/e2ee-built-G.md, "Tags"). */
+/** What an end-to-end name brings (docs/build-notes/e2ee-built-G.md, "Tags"). */
 export interface SealedName {
   /** Where the server's sealed name opens (self:<owner> or tag:<id>). */
   readonly nameSpace?: string;

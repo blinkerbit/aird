@@ -13,7 +13,7 @@ DEPLOY_HOST = os.environ.get("AIRD_DEPLOY_HOST", "ubuntu@u")
 DEPLOY_DIR = os.environ.get("AIRD_DEPLOY_DIR", "/opt/aird")
 DEPLOY_VENV = os.environ.get("AIRD_DEPLOY_VENV", "/opt/aird/.venv")
 DEPLOY_SERVICE = os.environ.get("AIRD_DEPLOY_SERVICE", "aird")
-DEPLOY_URL = os.environ.get("AIRD_DEPLOY_URL", "https://aird.example.org")
+DEPLOY_URL = os.environ.get("AIRD_DEPLOY_URL", "http://localhost:8000")
 
 # Safe CLI tokens for deploy/ssh targets (blocks argument injection).
 _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9._@%-]+$")

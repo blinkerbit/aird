@@ -264,7 +264,7 @@ import { apiFetch } from './core/http.js';
     const wraps = state.wraps || {};
     const keys = state.keys || {};
     const local = asBytes(await loadConvRaw(convId));
-    // End to end (docs/e2ee-built-D.md): its keys live in lib/e2ee; this key only opens old messages.
+    // End to end (docs/build-notes/e2ee-built-D.md): its keys live in lib/e2ee; this key only opens old messages.
     if (state.e2ee === 'e2e') return local ? importAesCached(convId, local) : null;
     let raw = null;
     if (state.conv_key) {

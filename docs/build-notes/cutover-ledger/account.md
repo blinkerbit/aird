@@ -47,7 +47,7 @@ Every break or loss this area's rebuild causes. The format is in
   `password_change` to the audit log. After 5 wrong current passwords in 15
   minutes it asks you to wait. It no longer counts as a sign-in (the old form
   touched `last_login`). It only applies to local passwords. People who sign in
-  with their Aird account (Authentik), as on example.net, change it there as before.
+  with their Aird account (Authentik), change it there as before.
 - **Who is affected:** people with a local Aird password, and their other signed-in
   devices. The Android app on another device has to sign in again; it gets a 401
   like an expired session, so it needs no update.

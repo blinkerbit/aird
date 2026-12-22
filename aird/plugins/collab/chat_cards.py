@@ -5,7 +5,7 @@ only the item (kind and id) and its live counts; the title and snapshot words
 travel inside the sealed message (``card`` in docs/e2ee-format.md §6.2), sent
 by the device as ``e2e``. A card the server makes on its own there keeps a
 title only when it is already sealed in the item's own space (an end-to-end
-meeting's, with ``snapshot.space`` = ``<kind>:<id>``, docs/e2ee-built-G.md);
+meeting's, with ``snapshot.space`` = ``<kind>:<id>``, docs/build-notes/e2ee-built-G.md);
 otherwise it has none, and members' devices show "A list", "A poll" or
 "Meeting".
 """

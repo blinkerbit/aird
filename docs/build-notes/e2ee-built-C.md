@@ -1,6 +1,6 @@
 # Builder C: key screens (built 2026-12-20)
 
-Turning end-to-end encryption on, approving devices, the recovery kit, the Devices list, safety numbers, the badges and banners other sections use, and Admin → Security. Read with `docs/e2ee-plan.md` §2–3, `docs/e2ee-api.md` §2, §3, §7, and `docs/e2ee-built-A.md` / `docs/e2ee-built-B.md`.
+Turning end-to-end encryption on, approving devices, the recovery kit, the Devices list, safety numbers, the badges and banners other sections use, and Admin → Security. Read with `docs/e2ee-plan.md` §2–3, `docs/e2ee-api.md` §2, §3, §7, and `docs/build-notes/e2ee-built-A.md` / `docs/build-notes/e2ee-built-B.md`.
 
 Everything is behind the `e2ee` flag. With it off, nothing anyone sees changes, and no code under `apps/keys`, `kit/e2ee` or `lib/e2ee` loads. The one exception is the keys section's string catalog; see "Bundle impact" below.
 
@@ -175,7 +175,7 @@ Errors:
 - **Signing in again:** "Sign in again" relies on sessionStorage surviving the Authentik sign-out and sign-in in the same tab.
 
 ## Round 3: wired to builder B's library (2026-12-20)
-What changed after B finished (`docs/e2ee-built-B.md`).
+What changed after B finished (`docs/build-notes/e2ee-built-B.md`).
 
 **Worker (Argon2 off the page).**
 - New `web/src/apps/keys/workers/keys.worker.ts`: `import { startE2EEWorker } from '@lib/e2ee/worker'; startE2EEWorker();`.

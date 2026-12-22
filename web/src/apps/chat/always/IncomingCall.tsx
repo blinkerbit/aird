@@ -75,7 +75,7 @@ export function IncomingCall() {
         <Avatar person={{ username: invite.from, name, avatarUrl: invite.from ? `/api/avatar/${encodeURIComponent(invite.from)}` : '' }} size={72} label="" />
         <p class="chat-ring-name">{name}</p>
         <p class="chat-ring-what">{video ? t('chat.call.isVideoCalling') : t('chat.call.isCalling')}</p>
-        {/* An end-to-end chat's calls are end-to-end too (docs/e2ee-built-H.md). */}
+        {/* An end-to-end chat's calls are end-to-end too (docs/build-notes/e2ee-built-H.md). */}
         {e2eeFlag() && isE2EChat(conversation(invite.conversation_id) ?? { id: invite.conversation_id }) ? <p class="chat-ring-e2ee">{t('chat.e2ee.ringLocked')}</p> : null}
       </div>
     </Dialog>

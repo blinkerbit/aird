@@ -1,4 +1,4 @@
-"""End-to-end lists meeting the other sections (docs/e2ee-built-E.md, "Wave 3").
+"""End-to-end lists meeting the other sections (docs/build-notes/e2ee-built-E.md, "Wave 3").
 
 Chat names never go out sealed, key spaces follow chat shares, references
 and mentions go to refs as the device's lists (``tokens=``, ``mentions=``,

@@ -18,6 +18,7 @@
 //   '@shell/parts/tags'      useUserTags and UserTagField: a person's own tags
 export { currentLanguage, t } from '@lib/i18n';
 export { isBusy, registerBusy } from '@lib/busy';
+export { siteOrigin } from '@lib/site';
 export type { BusyCheck } from '@lib/busy';
 export { closeCommandBar, openCommandBar } from './command-state';
 export { registerNoticeRenderer } from './notices';

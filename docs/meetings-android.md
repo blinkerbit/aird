@@ -3,9 +3,9 @@
 The server and web app now follow new meeting rules (`docs/meetings-plan.md`).
 The exact API is in `docs/meetings-api.md`, which wins where this brief is
 shorter. This brief says what the Android app has to change, in the order to
-build it, and how to check each part against example.net.
+build it, and how to check each part against a test server.
 
-Everything is live on example.net from 2026-12-19. Older app builds keep
+Everything is live from 2026-12-19. Older app builds keep
 working, apart from the three changes in "What changed under you".
 
 ## What changed under you
@@ -147,7 +147,7 @@ If the app's own calendar editor can add a meeting link to an event, follow the
 web's "Add Aird Meet":
 1. Call `POST /api/meet` with
    `{"title": …, "starts_at": …, "ends_at": …, "for_calendar": true}`.
-2. Put `https://example.net` + `join_path` into the event's meeting link.
+2. Put the site's address (for example `https://aird.example.com`) + `join_path` into the event's meeting link.
 3. Save the event.
 4. Call `POST /api/meet/sync` with `{"slug": …, "uid": "<the event's uid>"}`.
 
@@ -223,7 +223,7 @@ and the disconnect can arrive in either order, so:
 
 The person can join again at once; that starts a new call with a new 24 hours.
 
-## How to test (against example.net)
+## How to test (against a test server)
 
 Use the `test` account and a second test account. Don't call or invite real
 people.

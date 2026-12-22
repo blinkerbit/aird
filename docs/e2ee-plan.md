@@ -10,7 +10,7 @@ This replaces the earlier on-hold plan, which covered only end-to-end chat and o
   - **Now:** people turn it on themselves.
   - **Later:** it becomes automatic once the updated Android app ships. The app, and the web once an admin switch is on, turns it on and tells the person it happened.
 - **No back door.** If someone forgets their passphrase, loses their recovery kit and has no signed-in device left, their encrypted data is gone. The admin can't recover it either.
-  - **Exception, decided 2026-12-21: admin recovery for managed accounts.** A server's operator may turn on `AIRD_E2EE_ADMIN_RECOVERY=1`. Its admin then holds one offline recovery kit for the server and marks managed accounts (company-owned data) by domain, account or pattern. Those accounts' devices add an admin lock, and the admin can approve a new device for them. Unmarked accounts keep no back door. Off on example.net unless the user turns it on.
+  - **Exception, decided 2026-12-21: admin recovery for managed accounts.** A server's operator may turn on `AIRD_E2EE_ADMIN_RECOVERY=1`. Its admin then holds one offline recovery kit for the server and marks managed accounts (company-owned data) by domain, account or pattern. Those accounts' devices add an admin lock, and the admin can approve a new device for them. Unmarked accounts keep no back door. Off unless the operator sets it.
     - Design: `docs/e2ee-admin-recovery-plan.md`. Contract: `docs/e2ee-admin-recovery.md`.
     - **Limits:**
       - One key per server: whoever holds the kit can recover every managed account on it.
@@ -327,7 +327,7 @@ The user's idea (2026-12-20), for people running a consultancy and similar. This
 - **Docs first:**
   - `docs/e2ee-plan.md`: this plan, in full.
   - `docs/e2ee-format.md`: every wire format and test vectors.
-  - `docs/e2ee-builders.md`: who owns which files.
+  - `docs/build-notes/e2ee-builders.md`: who owns which files.
 - **Wave 1:**
   - **A** server `aird/next/keys/`.
   - **B** web crypto `web/src/lib/e2ee/`: primitives, keyring, device storage, grants worker, segment cipher, test vectors.

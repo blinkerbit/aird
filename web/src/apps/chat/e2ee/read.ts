@@ -2,7 +2,7 @@
 // version 2 messages with the chat space's keys, and old version 1 messages
 // through epoch 0 when this browser never had the old key. Opened messages
 // also go to this device's search index (./search) and their sealed
-// reactions are opened (docs/e2ee-built-D.md).
+// reactions are opened (docs/build-notes/e2ee-built-D.md).
 import type { Message } from '../data/types';
 import { chatSpaceOf } from './lib';
 import { openLegacy } from './legacy';

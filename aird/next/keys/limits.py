@@ -10,7 +10,7 @@ written to the database to count.
 ``write``      120 a minute per person: every POST/PUT/PATCH/DELETE on ``/api/keys/*``.
 ``migration``  60 a minute per person, and ``migration_all`` 600 a minute for
                everyone together: ``PUT /api/keys/migrations/<section>``. Sections'
-               own migration PUTs call :func:`check_migration` too (docs/e2ee-built-A.md).
+               own migration PUTs call :func:`check_migration` too (docs/build-notes/e2ee-built-A.md).
 ``device``     10 new pending devices an hour per person.
 ``kit``        5 recovery-kit emails an hour per person.
 ``public``     300 a minute per address: the signed-out guest-link routes.

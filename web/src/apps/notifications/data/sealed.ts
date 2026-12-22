@@ -81,7 +81,7 @@ async function openWithLib(lib: E2EELib, e2e: SealedText): Promise<OpenedText> {
   const handle = lib.space(e2e.space);
   const direct = (handle as unknown as PushOpener).openPush;
   if (typeof direct === 'function') return direct.call(handle, e2e);
-  // lib/e2ee keeps the push key per epoch (format §9) but has no openPush yet (see docs/e2ee-built-G.md, Requests).
+  // lib/e2ee keeps the push key per epoch (format §9) but has no openPush yet (see docs/build-notes/e2ee-built-G.md, Requests).
   const [{ getSpaceKey }, { openPushText }] = await Promise.all([import('@lib/e2ee/store'), import('@lib/e2ee/spaces/sealed')]);
   let entry = await getSpaceKey(e2e.space, e2e.e);
   if (!entry?.push) {

@@ -1,5 +1,5 @@
 // A read-only copy of your own email or event for an end-to-end chat
-// (docs/e2ee-built-G.md "Read-only copies", docs/e2ee-built-D.md "Refs"). The
+// (docs/build-notes/e2ee-built-G.md "Read-only copies", docs/build-notes/e2ee-built-D.md "Refs"). The
 // section's snapshot is sealed to the chat's key under the field
 // share:<kind>:<name>, with, plain beside it, only what the server needs: a
 // mail's attachment sizes (`files: [{size}]`) and an event's start and

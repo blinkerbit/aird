@@ -1,4 +1,4 @@
-"""End-to-end chat on the server (aird/plugins/chat/e2ee.py, docs/e2ee-built-D.md).
+"""End-to-end chat on the server (aird/plugins/chat/e2ee.py, docs/build-notes/e2ee-built-D.md).
 
 A real Aird database and mailboxes in a temp folder (tests/next/keys/support.World);
 nothing leaves the process. A conversation is made end-to-end by marking its
@@ -243,7 +243,7 @@ def test_cards_in_an_end_to_end_chat_keep_only_the_item_and_counts(conn):
 
 
 def test_a_meeting_card_keeps_its_own_sealed_title_and_space(conn):
-    """An end-to-end meeting's card (docs/e2ee-built-G.md): its title sealed in meet:<id> may stay, with that space."""
+    """An end-to-end meeting's card (docs/build-notes/e2ee-built-G.md): its title sealed in meet:<id> may stay, with that space."""
     from aird.plugins.collab.chat_cards import share_card_to_conversation
 
     cid = dm(conn, "ana", "ben")

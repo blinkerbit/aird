@@ -30,7 +30,7 @@ export interface Conversation {
   /** The last message's encrypted body, for a preview decrypted here. */
   readonly last_e2e: unknown;
   readonly avatar_url: string;
-  /** 'e2e' when the conversation is end to end (its space chat:<id>, docs/e2ee-built-D.md). */
+  /** 'e2e' when the conversation is end to end (its space chat:<id>, docs/build-notes/e2ee-built-D.md). */
   readonly e2ee?: 'e2e';
   /** The signed-in person (Android reads it). */
   readonly _me?: string;

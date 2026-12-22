@@ -14,28 +14,29 @@ Run these **beside** `aird.service`, not inside it:
 ### Environment (systemd / `.env`)
 
 ```bash
-LIVEKIT_URL=wss://host-1.provider.test/livekit
+LIVEKIT_URL=wss://aird.example.com/livekit
 LIVEKIT_API_KEY=aird-lk
 LIVEKIT_API_SECRET=<same secret as deploy/livekit/secrets.env>
 ```
 
 Also enable in Admin → **Voice & video calls**, assign the plugin under **Plugins**, and keep **Direct messages** on.
 
-### Firewall (host-1-PORT.provider.test)
+### Firewall
 
-| Port | Proto | Public hostname | Role |
-|------|-------|-----------------|------|
-| **8899** | TCP | `host-1-8899.provider.test` | Signaling (WebSocket) — **you opened this** |
-| **8900** | TCP | `host-1-8900.provider.test` | WebRTC ICE/TCP fallback — **please open** |
-| **8901** | **UDP** | forward to this host `:8901` | WebRTC media (single UDP mux) — **please open** |
+| Port | Proto | Role |
+|------|-------|------|
+| **8899** | TCP | Signalling (WebSocket). Usually reached through the site's proxy at `/livekit`. |
+| **8900** | TCP | WebRTC ICE/TCP fallback |
+| **8901** | **UDP** | WebRTC media (single UDP mux) |
 
 8899 alone is enough to connect to the room API; **audio/video needs 8900 + 8901**. UDP is not HTTP — expose raw UDP 8901 to the machine (no TLS hostname on UDP).
 
-## Quick start (this server)
+## Quick start
 
 ```bash
-cd /home/vis/aird/deploy/livekit
-cp secrets.env.example secrets.env   # if missing; edit LIVEKIT_KEYS
+cd deploy/livekit
+cp secrets.env.example secrets.env       # then set LIVEKIT_KEYS
+cp livekit.example.yaml livekit.yaml     # then set node_ip to the public IPv4
 docker compose up -d
 ```
 

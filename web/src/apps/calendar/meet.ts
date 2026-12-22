@@ -6,16 +6,14 @@
 import { signal } from '@preact/signals';
 import type { ChangeHandle } from '@engine';
 import { getEngine, isEngineError } from '@engine';
+import { siteOrigin } from '@lib/site';
 
 /** Meet answered 403 or 404: it isn't there for this person, so Calendar stops offering it. */
 export const meetMissing = signal(false);
 
-/**
- * The address meeting links use: the hosting's own domains (*.provider.test)
- * hand out the public one, as Meet does.
- */
-export function meetOrigin(place: Pick<Location, 'hostname' | 'origin'> = globalThis.location): string {
-  return place.hostname.toLowerCase().endsWith('.provider.test') ? 'https://example.net' : place.origin;
+/** The address meeting links use: the server's public address, else this page's (siteOrigin() in '@lib/site'), as Meet does. */
+export function meetOrigin(place: Pick<Location, 'origin'> = globalThis.location): string {
+  return siteOrigin(place);
 }
 
 const MEET_PATH = /^\/meet\/([^/]+)\/?$/;

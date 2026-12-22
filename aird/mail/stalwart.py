@@ -187,7 +187,7 @@ def certificate_names(domain: str, server: str) -> dict:
 
 
 def user_outbound_throttle() -> dict:
-    """10 deliveries per sender per day to non-aird recipients. System mail is exempt."""
+    """10 deliveries per sender per day to recipients outside the mail domain. System mail is exempt."""
     domain = mail_domain()
     return {
         "description": "10 messages per mailbox per day to external recipients",

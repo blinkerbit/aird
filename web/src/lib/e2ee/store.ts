@@ -1,7 +1,7 @@
 // What this browser keeps: IndexedDB 'aird-e2ee' (format §9). Signing out or
 // this device being removed deletes the whole database (wipeStore).
 //
-// Stores and record shapes (also in docs/e2ee-built-B.md, for the service
+// Stores and record shapes (also in docs/build-notes/e2ee-built-B.md, for the service
 // worker, which opens this database itself):
 //   device     'device' → DeviceEntry: this device's id and record, and its
 //                         secrets sealed under a non-extractable AES-GCM key

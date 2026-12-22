@@ -360,6 +360,22 @@ def scope_for(build: Build, username: str, conn: sqlite3.Connection | None) -> l
     return scope
 
 
+def public_origin() -> str:
+    """The origin of AIRD_PUBLIC_BASE_URL (``https://example.com``), or '' when it isn't set.
+
+    The page carries it (``data-site``) so links people share point at the public
+    address even when the page was opened under another name.
+    """
+    from urllib.parse import urlparse
+
+    import aird.config as app_config
+
+    parsed = urlparse(str(getattr(app_config, "PUBLIC_BASE_URL", "") or "").strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return ""
+    return f"{parsed.scheme}://{parsed.netloc}".lower()
+
+
 def render_page(handler: Any, section: Section | None = None) -> None:
     """Answer with the app's page; 403 when *section*'s plugin is off for the person, 503 without a build."""
     from aird.plugins.access import PLUGIN_CALLS, PLUGIN_CHAT
@@ -389,6 +405,7 @@ def render_page(handler: Any, section: Section | None = None) -> None:
         chat_user=username if chat else "",
         calls_enabled=chat and plugin_on(PLUGIN_CALLS, username, conn),
         staging=staging.is_staging(),
+        site=public_origin(),
         # The screen this page opens on: its code loads alongside the app's.
         screen_preload=section.preload_for(handler.request.path) if section else (),
     )

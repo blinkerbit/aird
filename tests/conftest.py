@@ -7,6 +7,7 @@ import asyncio
 import pytest
 import tempfile
 import shutil
+import os
 import sqlite3
 from unittest.mock import MagicMock
 
@@ -16,6 +17,9 @@ import aird.mail.settings as _mail_settings
 # that file holds the live Stalwart token and SMTP login, so a test could reach
 # the real mail server or send real email.
 _mail_settings._MAIL_ENV_LOADED = True
+# The domain the tests' addresses are written with (without it, mail_domain() falls back to
+# AIRD_PUBLIC_BASE_URL's domain, else localhost).
+os.environ.setdefault("AIRD_MAIL_DOMAIN", "example.net")
 
 
 @pytest.fixture

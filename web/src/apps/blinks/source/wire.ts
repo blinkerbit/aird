@@ -103,7 +103,7 @@ export interface AudienceInfo {
   readonly audience: Audience;
   /** People you have accepted direct chats with. */
   readonly chats: readonly { readonly username: string; readonly name: string; readonly avatarUrl: string }[];
-  /** Your user tags. A sealed name says where it opens (end to end, docs/e2ee-built-G.md "Tags"). */
+  /** Your user tags. A sealed name says where it opens (end to end, docs/build-notes/e2ee-built-G.md "Tags"). */
   readonly tags: readonly { readonly id: number; readonly name: string; readonly count: number; readonly nameSpace?: string; readonly nameField?: string }[];
 }
 

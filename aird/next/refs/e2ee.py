@@ -2,7 +2,7 @@
 
 Everything here is inert while the ``e2ee`` flag is off: :func:`on` is False,
 :func:`space_e2e` is False, and nothing is marked for old apps. The contract is
-docs/e2ee-api.md §1.6; what G built is docs/e2ee-built-G.md.
+docs/e2ee-api.md §1.6; what G built is docs/build-notes/e2ee-built-G.md.
 """
 
 from __future__ import annotations

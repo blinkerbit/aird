@@ -1,4 +1,4 @@
-# Gitea on loopback; public URL is https://host-1.provider.test/gitea/ via Caddy → nginx → here.
+# Gitea on loopback; public URL is https://git.example.com/gitea/ via Caddy → nginx → here.
 services:
   gitea:
     image: docker.io/gitea/gitea:1.22.6
@@ -6,9 +6,9 @@ services:
     environment:
       USER_UID: "${GITEA_UID}"
       USER_GID: "${GITEA_GID}"
-      GITEA__server__DOMAIN: host-1.provider.test
-      GITEA__server__SSH_DOMAIN: host-1.provider.test
-      GITEA__server__ROOT_URL: https://host-1.provider.test/gitea/
+      GITEA__server__DOMAIN: git.example.com
+      GITEA__server__SSH_DOMAIN: git.example.com
+      GITEA__server__ROOT_URL: https://git.example.com/gitea/
       GITEA__server__HTTP_PORT: "3000"
       GITEA__server__LFS_START_SERVER: "true"
     volumes:

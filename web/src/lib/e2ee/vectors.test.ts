@@ -237,7 +237,7 @@ async function makeVectors(): Promise<Record<string, unknown>> {
     const ba = makeBundle('asha', a);
     const bb = makeBundle('ben', b);
     out['safety'] = {
-      note: 'id = SHA-256(L("safety") || utf8(user) || gen1.ed || SHA-256(gen1.pq)); number = SHA-256(low id || high id); its first 30 bytes as six 5-byte big-endian chunks, each mod 10^10 written as two groups of five digits (format §4 says 5 bytes per group, which needs 60 bytes; see docs/e2ee-built-B.md Requests). qr = "aird-safety:1:" + b64u(low id || high id)',
+      note: 'id = SHA-256(L("safety") || utf8(user) || gen1.ed || SHA-256(gen1.pq)); number = SHA-256(low id || high id); its first 30 bytes as six 5-byte big-endian chunks, each mod 10^10 written as two groups of five digits (format §4 says 5 bytes per group, which needs 60 bytes; see docs/build-notes/e2ee-built-B.md Requests). qr = "aird-safety:1:" + b64u(low id || high id)',
       asha: { ed: ba.ed, pq: ba.pq },
       ben: { ed: bb.ed, pq: bb.pq },
       ...safetyNumberOf(safetyId('asha', ba), safetyId('ben', bb)),
@@ -246,7 +246,7 @@ async function makeVectors(): Promise<Record<string, unknown>> {
   {
     const first = { seq: 1, user: 'asha', kind: 'account', subject: '1', body: b64u(sha256(new Uint8Array(0))), prev: '', at: 1766188800000 };
     const second = { ...first, seq: 2, kind: 'device-add', subject: 'AAAAAAAAAAAAAAAAAAAAAA', prev: logEntryHash(first) };
-    out['log'] = { note: "builder A's vector (docs/e2ee-built-A.md §2)", first: { ...first, hash: logEntryHash(first) }, second: { ...second, hash: logEntryHash(second) } };
+    out['log'] = { note: "builder A's vector (docs/build-notes/e2ee-built-A.md §2)", first: { ...first, hash: logEntryHash(first) }, second: { ...second, hash: logEntryHash(second) } };
   }
   {
     const seed = new Uint8Array(32).fill(1);
@@ -323,7 +323,7 @@ describe('vectors.json', () => {
     const log = made['log'] as { first: { hash: string }; second: { hash: string } };
     expect(log.first.hash).toBe('lwQi9HTYg93HBRl9qleBg8pfuRLJty9Rdit86qFASps');
     expect(log.second.hash).toBe('jQ7e7-Qmle2wAm5pc2A2NJKIPLP0wu4GDXFMD87WU2g');
-    // The optional `why` is hashed when present (docs/e2ee-built-A.md §2, the server's test_wire.py).
+    // The optional `why` is hashed when present (docs/build-notes/e2ee-built-A.md §2, the server's test_wire.py).
     const first = { seq: 1, user: 'asha', kind: 'account', subject: '1', body: '47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU', prev: '', at: 1766188800000 };
     const left = { ...first, seq: 2, kind: 'device-remove', subject: 'AAAAAAAAAAAAAAAAAAAAAA', prev: log.first.hash, why: 'left' };
     expect(logEntryHash(left)).toBe('Ro0WSMMXKlRpRmJ5qqAlNFr7o5JEYjFvRTXpTBnmOEk');

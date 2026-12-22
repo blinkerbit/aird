@@ -1,6 +1,6 @@
 # Android brief: Blinks, Notifications, and who changed a list
 
-These three features went live on example.net on 2026-12-19. The web app has
+These three features went live on 2026-12-19. The web app has
 them; this brief is what the Android app needs to match.
 
 - The exact API (fields, errors, limits) is in

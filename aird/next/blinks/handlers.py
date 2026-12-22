@@ -22,7 +22,7 @@
 Everything needs the ``blinks`` flag (404 ``disabled``) and plugin (403). Media
 and blinks someone may not see answer 404 ``not_found``, as if they weren't there.
 
-End to end (docs/e2ee-built-G.md "Blinks"): ``text`` and ``media`` also take the
+End to end (docs/build-notes/e2ee-built-G.md "Blinks"): ``text`` and ``media`` also take the
 prepared ``id``; then ``text``/``caption`` may be sealed and ``media`` takes
 ``e2e=1`` with encrypted ``file``/``poster`` plus ``mediaType``, ``width``,
 ``height`` and ``epoch``. Such files are served as ``application/octet-stream``.

@@ -379,7 +379,7 @@ What it can't catch: on a device with no pin (a fresh browser), a server that fo
 ### Risk found on the way (fixed, see "The key log in pages")
 A's `/people` sent only the newest 2000 log entries, so a longer log would have read as broken. A now pages the log; the library follows it (next section).
 
-### The key log in pages (lead, 2026-12-20; A's routes as in `docs/e2ee-built-A.md` §1)
+### The key log in pages (lead, 2026-12-20; A's routes as in `docs/build-notes/e2ee-built-A.md` §1)
 - **Reading:** `/people` gives each person's `log` (at most 2000 entries, oldest first) and `logNext`. While `logNext` isn't null the library asks `GET /api/keys/log/<user>?after=<logNext>` (`getLog` in `api.ts`) and appends, then checks the chain. More than 200 pages, or a `logNext` that doesn't move forward, is an error (`LogPagingError`), not a loop.
 - **Kept:** the pin (IndexedDB `pins`) now also holds `facts`: the verified log boiled down to the newest entry of each `kind|subject` (`{seq, body, at}`), next to the head (`logSeq`, `logHash`) it already had. Everything later checks need from the log is in the facts: the newest bundle entry, each device's `device-add` and `device-remove`, each unlock's last `unlock-set` or `unlock-remove`. A person with a few devices has a few dozen facts, however long the log.
 - **Next time:** with a pin that has facts and no unaccepted change, `/people` is called with `after_<user>=<logSeq>`. The entries that come back must chain on from the pinned head (`checkChain(user, log, head)`); their facts are merged onto the pin's. A server that sends the log from the start anyway is checked whole (the pin's head must be in it).
@@ -390,7 +390,7 @@ A's `/people` sent only the newest 2000 log entries, so a longer log would have 
 - **Tests** (`people/paging.test.ts`, 10): pages followed to the end; the next check asks only after the head and still trusts; a server that ignores `after_`; a fork after the head; a rollback to older bundles; this device's own account with paged logs, opening and reopening from its head; a `logNext` going backwards; chain continuation from a head, facts merging.
 
 ## Wave 3: the integration round (lead, 2026-12-20)
-The "Library and kit" items in `docs/e2ee-integration.md`, from the Requests in D's, G's and I's built docs.
+The "Library and kit" items in `docs/build-notes/e2ee-integration.md`, from the Requests in D's, G's and I's built docs.
 
 **What changed**
 - **`openPush(sealed)`** (`spaces/push.ts`, `Space.openPush`).

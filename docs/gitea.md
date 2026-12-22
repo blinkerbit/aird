@@ -1,6 +1,6 @@
 # Gitea (nginx + Authentik)
 
-Git is served at **https://host-1.provider.test/gitea/** behind Authentik (group **`gitea`**) → **nginx** (`127.0.0.1:13280`) → **Gitea** (`127.0.0.1:13200`).
+Git is served at **https://git.example.com/gitea/** behind Authentik (group **`gitea`**) → **nginx** (`127.0.0.1:13280`) → **Gitea** (`127.0.0.1:13200`).
 
 ## Host layout
 
@@ -52,7 +52,7 @@ Container maps **`127.0.0.1:13222`** → Gitea SSH. To expose publicly, forward 
 After creating an empty repo in Gitea:
 
 ```bash
-cd /home/vis/aird
-git remote add gitea https://host-1.provider.test/gitea/<owner>/aird.git
+cd aird
+git remote add gitea https://git.example.com/gitea/<owner>/aird.git
 git push gitea main
 ```

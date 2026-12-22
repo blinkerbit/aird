@@ -93,7 +93,7 @@ export interface JoinSession {
   readonly token: string;
   readonly room: string;
   readonly conversationId: string;
-  /** The call is end-to-end (docs/e2ee-built-H.md): the space's newest epoch. Only with the e2ee flag on. */
+  /** The call is end-to-end (docs/build-notes/e2ee-built-H.md): the space's newest epoch. Only with the e2ee flag on. */
   readonly e2ee?: { readonly epoch: number };
 }
 

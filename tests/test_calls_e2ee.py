@@ -1,4 +1,4 @@
-"""End-to-end calls on the server (aird/plugins/calls/e2ee.py, docs/e2ee-built-H.md).
+"""End-to-end calls on the server (aird/plugins/calls/e2ee.py, docs/build-notes/e2ee-built-H.md).
 
 Before ringing anyone or minting a LiveKit token, a call in an end-to-end chat or
 meeting goes on only for a client that says it encrypts the call ("e2ee": true).

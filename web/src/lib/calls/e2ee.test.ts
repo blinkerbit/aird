@@ -156,7 +156,7 @@ describe('the key rule (e2ee-format §10)', () => {
   });
 
   it('matches the known answer Android checks against', async () => {
-    // K_e = 00 01 … 1f, space meet:m1, epoch 3, room aird-meet-m1 (docs/e2ee-built-H.md).
+    // K_e = 00 01 … 1f, space meet:m1, epoch 3, room aird-meet-m1 (docs/build-notes/e2ee-built-H.md).
     const epochKey = Uint8Array.from({ length: 32 }, (_, i) => i);
     const text = keyText(await callKeyOf(epochKey, 'meet:m1', 3, 'aird-meet-m1'));
     expect(text).toBe('BmYjxMMox224v54GSHurv9ifrZcVwxQIB83crGvGU0M');
