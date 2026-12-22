@@ -1046,6 +1046,16 @@ class TestBuildAppContext:
         assert app is not None
         assert "app_context" in app.settings
 
+    def test_websocket_ping_timeout_does_not_exceed_interval(self):
+        """Tornado caps the ping timeout at the interval (and warns) if it is longer."""
+        from aird.main import _build_application
+
+        app = _build_application()
+        interval = app.settings["websocket_ping_interval"]
+        timeout = app.settings["websocket_ping_timeout"]
+        assert interval > 0
+        assert timeout <= interval
+
     def test_run_cleanup_logs_deleted(self):
         with patch("aird.main.constants.DB_CONN", MagicMock()), patch(
             "aird.main.cleanup_expired_shares", return_value=2
