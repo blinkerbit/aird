@@ -77,6 +77,7 @@ def _call_env(monkeypatch, tmp_path):
     monkeypatch.setattr(call_notify, "clear_call_rings", lambda *a, **k: None)
     monkeypatch.setattr(call_notify, "_stop_remote_rings", lambda *a, **k: None)
     monkeypatch.setattr(call_notify, "drop_pending_calls", lambda *a, **k: None)
+    monkeypatch.setattr(call_notify, "push_now", lambda *a, **k: None)
     monkeypatch.setattr(call_notify.chat_db, "members_of", lambda username, conv: [])
     return hub
 
@@ -118,6 +119,23 @@ def test_accept_tells_callers_other_devices_to_stop(monkeypatch, tmp_path):
     assert accept["type"] == "call_accept" and excluded == 2
     assert answered["type"] == "call_answered" and ids_b == [2]
     assert answered["call_id"] == "k3"
+
+
+def test_accept_pushes_the_answerers_own_browsers_to_stop(monkeypatch, tmp_path):
+    """A tab that rang from a push (signed out, socket down) never hears the socket's call_answered."""
+    _call_env(monkeypatch, tmp_path)
+    pushed = []
+    monkeypatch.setattr(call_notify, "push_now", lambda user, payload, ttl=None: pushed.append((user, payload)))
+    call_notify._record_call("k7", "c1", "LSVK")
+    call_notify.dispatch_call_signal(
+        username="test", conversation_id="c1", actor_id=2, signal_type="call_accept", extra={"call_id": "k7"}
+    )
+    assert [user for user, _ in pushed] == ["test"]
+    payload = pushed[0][1]
+    assert payload["kind"] == "call_answered" and payload["call_id"] == "k7" and payload["conversation_id"] == "c1"
+    # Not call_end (the answering page would hang up), and no "aird-call" tag (an older worker would ring).
+    assert payload["type"] != "call_end"
+    assert not payload["tag"].startswith("aird-call")
 
 
 def test_decline_stops_the_decliners_other_devices_too(monkeypatch, tmp_path):

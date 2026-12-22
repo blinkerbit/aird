@@ -9,6 +9,7 @@ export class EngineError extends Error {
   readonly retryAfter: number | undefined;
   readonly gateway: string | undefined;
   readonly jmapType: string | undefined;
+  readonly reason: string | undefined;
   readonly items: EngineErrorInfo['items'];
 
   constructor(info: Omit<EngineErrorInfo, 'message'> & { readonly message?: string }) {
@@ -19,6 +20,7 @@ export class EngineError extends Error {
     this.retryAfter = info.retryAfter;
     this.gateway = info.gateway;
     this.jmapType = info.jmapType;
+    this.reason = info.reason;
     this.items = info.items;
   }
 
@@ -28,6 +30,7 @@ export class EngineError extends Error {
     if (this.retryAfter !== undefined) info.retryAfter = this.retryAfter;
     if (this.gateway !== undefined) info.gateway = this.gateway;
     if (this.jmapType !== undefined) info.jmapType = this.jmapType;
+    if (this.reason !== undefined) info.reason = this.reason;
     if (this.items !== undefined) info.items = this.items;
     return info;
   }

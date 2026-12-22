@@ -207,9 +207,26 @@ function CommandBarHost() {
   return Bar ? <Bar /> : null;
 }
 
+/**
+ * With end-to-end encryption: hand the sections' migrations (manifest `e2eeMigrate`)
+ * to lib/e2ee, which runs them once the person's keys are open. Nothing loads without the flag.
+ */
+function useE2EEMigrations(): void {
+  const on = me.value?.flags['e2ee'] === true;
+  const wanted = on ? sections.value.filter((section) => section.e2eeMigrate && mayUse(section)) : [];
+  const key = wanted.map((section) => section.id).join(',');
+  useEffect(() => {
+    if (!key) return;
+    const loaders = Object.fromEntries(wanted.flatMap((section) => (section.e2eeMigrate ? [[section.id, section.e2eeMigrate] as const] : [])));
+    void import('@lib/e2ee').then((e2ee) => e2ee.registerMigrations(loaders)).catch(() => undefined);
+    // `key` names the sections.
+  }, [key]);
+}
+
 /** Parts of sections that run on every page (Chat's badge and call ring), once we know who may use what. */
 function AlwaysOn() {
   const [parts, setParts] = useState<readonly ComponentType[]>([]);
+  useE2EEMigrations();
   const known = me.value !== null || !boot.value.user;
   const wanted = known ? sections.value.filter((section) => section.alwaysOn && mayUse(section)) : [];
   const key = wanted.map((section) => section.id).join(',');
@@ -247,6 +264,16 @@ function MainScreens({ wide }: Readonly<{ wide: boolean }>) {
   );
 }
 
+/** The references' peek and viewer slot (./refs-host), loaded once the shell is up. */
+function LaterRefHost() {
+  const [Slot, setSlot] = useState<ComponentType | null>(null);
+  // The app is never unmounted, so no guard for a late answer.
+  useEffect(() => {
+    import('./refs').then((refs) => setSlot(() => refs.RefHostSlot), () => undefined);
+  }, []);
+  return Slot ? <Slot /> : null;
+}
+
 export function App() {
   useShortcuts();
   useLinks();
@@ -264,6 +291,7 @@ export function App() {
       <AlwaysOn />
       <Toaster />
       <DialogHost />
+      <LaterRefHost />
     </LocationProvider>
   );
 }
@@ -286,6 +314,8 @@ export async function start(root: HTMLElement): Promise<void> {
   if (info.user) {
     const engine = startEngine({ user: info.user, workerUrl: info.workerUrl, transport: chatSocketTransport() });
     loadMe(engine.http).catch(bootFailed);
+    // References load just after the shell, outside the first load.
+    void import('./refs').then((refs) => refs.startRefs(engine.http, info.user), () => undefined);
     loadSettings(engine.http).catch(() => undefined);
     startNotices(engine);
   }

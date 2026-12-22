@@ -6,7 +6,7 @@ import { stopEngine } from '@engine';
 import { startTestEngine } from '@engine/testing';
 import { DialogHost } from '@kit/dialog';
 import { toasts, Toaster } from '@kit/toast';
-import { getSetting } from '@shell';
+import { getSetting, setSetting } from '@shell';
 import type { AccountOverview, AccountSession, AppPasswordList, RecoveryEmailState, TwoStepState } from './api';
 import manifest from './manifest';
 import { deviceName } from './pages/sessions';
@@ -425,6 +425,39 @@ describe('notifications page', () => {
     fireEvent.click(quiet);
     await waitFor(() => expect(getSetting<{ start: string; end: string; timeZone: string } | null>('notify.quiet_hours')).toMatchObject({ start: '22:00', end: '07:00' }));
     expect(await screen.findByLabelText('From')).toBeTruthy();
+  });
+
+  it('says quiet hours now hold back every push but calls and chat', async () => {
+    show('notifications');
+    expect(await screen.findByText(/holds back pushes to your devices for mail, calendar, lists, meetings, polls, shares and bookings/)).toBeTruthy();
+    expect(screen.getByText(/Calls and chat messages aren't held back/)).toBeTruthy();
+  });
+
+  it('saves per kind what shows in Notifications and what also pushes', async () => {
+    await setSetting('notify.kinds', { polls: 'off', bogus: 'loud' });
+    show('notifications');
+    const block = (await screen.findByRole('heading', { level: 2, name: 'Notifications' })).closest('section') as HTMLElement;
+    const rows = within(block).getAllByRole('listitem');
+    expect(rows.map((row) => row.querySelector('.settings-item-main > span')?.textContent)).toEqual(['Lists', 'Mentions', 'Calls', 'Meetings', 'Calendar and bookings', 'Shares', 'Polls']);
+
+    const lists = within(block).getByRole<HTMLSelectElement>('combobox', { name: 'Lists' });
+    expect([...lists.options].map((option) => option.textContent)).toEqual(['In Aird and push', 'In Aird only', 'Off']);
+    expect(lists.value).toBe('push');
+    expect(within(block).getByRole<HTMLSelectElement>('combobox', { name: 'Polls' }).value).toBe('off');
+    fireEvent.change(lists, { target: { value: 'app' } });
+    await waitFor(() => expect(getSetting('notify.kinds')).toEqual({ polls: 'off', lists: 'app' }));
+
+    // Mentions and calls only show or don't: Chat's own settings decide their pushes.
+    expect(within(block).queryByRole('combobox', { name: 'Mentions' })).toBeNull();
+    const mentions = within(block).getByRole<HTMLInputElement>('switch', { name: 'Mentions' });
+    expect(mentions.checked).toBe(true);
+    expect(mentions.getAttribute('aria-describedby')).toBeTruthy();
+    expect(within(block).getAllByText("Shown in Notifications or not. Chat's own settings decide their pushes.")).toHaveLength(2);
+    fireEvent.click(mentions);
+    await waitFor(() => expect(getSetting('notify.kinds')).toEqual({ polls: 'off', lists: 'app', mentions: 'off' }));
+    fireEvent.click(within(block).getByRole('switch', { name: 'Calls' }));
+    fireEvent.click(within(block).getByRole('switch', { name: 'Mentions' }));
+    await waitFor(() => expect(getSetting('notify.kinds')).toEqual({ polls: 'off', lists: 'app', mentions: 'push', calls: 'off' }));
   });
 });
 

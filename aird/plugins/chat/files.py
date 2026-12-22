@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import uuid
@@ -17,6 +18,8 @@ from aird.core.user_storage import (
     user_home_from_data_root,
 )
 from aird.core.zip_download import MAX_ZIP_UNCOMPRESSED_BYTES
+
+logger = logging.getLogger(__name__)
 
 _ERR_INVALID_FILENAME = "Invalid filename"
 _VOICE_EXTS = {".m4a", ".mp4", ".aac", ".mp3", ".ogg", ".opus", ".webm", ".wav", ".flac", ".caf"}
@@ -153,6 +156,50 @@ def store_upload(*, sender_username: str, conversation_id: str, source_abs: str,
     os.makedirs(os.path.dirname(dest_abs), exist_ok=True)
     shutil.copy2(source_abs, dest_abs)
     return rel.replace("\\", "/"), os.path.getsize(dest_abs)
+
+
+def conversation_store_dir(username: str, conversation_id: str) -> str:
+    """Absolute path of *username*'s chat-attachment folder for one conversation (may not exist)."""
+    conv = (conversation_id or "").strip()
+    home = user_home_for_username(username)
+    parent = os.path.abspath(os.path.join(home, CHAT_STORE_FOLDER, "c"))
+    path = os.path.abspath(os.path.join(parent, conv))
+    # conv must be one plain folder directly under c/, never "", ".", ".." or a nested path.
+    if not conv or os.path.dirname(path) != parent or not is_within_root(path, home):
+        raise ValueError("Invalid conversation id")
+    return path
+
+
+def _tree_bytes(path: str) -> int:
+    total = 0
+    for base, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(base, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def delete_conversation_store(username: str, conversation_id: str) -> int:
+    """Delete *username*'s chat attachments for a conversation and return the bytes freed.
+
+    Used when a conversation is deleted for everyone: each member stored their own sent files
+    under their own space, so each member's folder is removed and its size credited back to them.
+    """
+    try:
+        path = conversation_store_dir(username, conversation_id)
+    except ValueError:
+        return 0
+    if not os.path.isdir(path):
+        return 0
+    freed = _tree_bytes(path)
+    try:
+        shutil.rmtree(path)
+    except OSError:
+        logger.debug("chat store dir delete failed for %s/%s", username, conversation_id, exc_info=True)
+        return 0
+    return freed
 
 
 def delete_upload_if_owned(*, owner_username: str, owner_rel: str, conversation_id: str) -> None:

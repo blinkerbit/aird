@@ -12,6 +12,7 @@ import { toast } from '@kit/toast';
 import { navigate, t, useMe } from '@shell';
 import type { MyTag, Overview } from './data/api';
 import { deleteTag, getOverview, resolveName, total, useLoad } from './data/api';
+import { useNamesKeptRight } from './ui/e2ee';
 import { AbacView } from './ui/AbacView';
 import { Rail } from './ui/Rail';
 import { TagDialog } from './ui/TagDialog';
@@ -102,6 +103,8 @@ export default function TagsScreen({ params, query }: Readonly<RouteProps>) {
     overview.reload();
     setVersion((value) => value + 1);
   };
+  // End to end: names not yet where they belong are put right in the background.
+  useNamesKeptRight(overview.data, changed);
   const actions = {
     onEdit: (tag: MyTag) => setEditing({ tag }),
     onDelete: (tag: MyTag) => void removeTag(tag, overview.reload),

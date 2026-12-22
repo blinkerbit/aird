@@ -59,6 +59,20 @@ describe('people search', () => {
     expect(hits[1]).toMatchObject({ title: 'clem', subtitle: '@clem', person: { username: 'clem', avatarUrl: '/api/avatar/clem' } });
   });
 
+  it('tells two Aird users with the same name apart by @username and address', async () => {
+    startTestEngine({
+      server: server([
+        { username: 'sam.k', display_name: 'Sam', email: 'sam.k@example.net' },
+        { username: 'sam.r', display_name: 'Sam', email: 'sam.r@example.net' },
+      ]),
+    });
+    const hits = await search('sam');
+    expect(hits.map((hit) => [hit.title, hit.subtitle])).toEqual([
+      ['Sam', '@sam.k · sam.k@example.net'],
+      ['Sam', '@sam.r · sam.r@example.net'],
+    ]);
+  });
+
   it('keeps the half that answered, fails when neither does, and respects the limit', async () => {
     const fake = server([{ username: 'bob', display_name: 'Bob' }]);
     startTestEngine({ server: fake });

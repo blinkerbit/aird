@@ -1,0 +1,70 @@
+/* Who can open a list or poll linked to a chat: the access icon on a shelf
+   chip, its popover, and the line under a card's title (ui/access.tsx). */
+.chat-shelf-access {
+  display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--fg-muted);
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+.chat-shelf-access:hover {
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  color: var(--color-base-content);
+}
+.chat-shelf-access-btn {
+  color: var(--fg-muted);
+}
+.chat-shelf-access-btn:hover,
+.chat-shelf-access-btn[aria-expanded='true'] {
+  color: var(--color-base-content);
+}
+.chat-shelf-access-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.chat-access-pop {
+  display: flex;
+  width: min(20rem, calc(100vw - 1rem));
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+.chat-access-now {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.chat-access-switch .kit-check-text {
+  min-width: 0;
+}
+.chat-access-switch .toggle:hover:not(:disabled) {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 18%, transparent);
+}
+.chat-access-switch .toggle:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.chat-access-switch .toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.chat-card-access {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+.chat-card-access > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

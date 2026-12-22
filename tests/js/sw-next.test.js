@@ -264,6 +264,26 @@ describe('PushPayloadV2 notifications', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('stops the ring on every page when the call was answered on another device', async () => {
+    const ringing = { tag: 'aird-call.c1.k1.video', data: { kind: 'call', call_id: 'k1', conversation_id: 'c1' }, close: vi.fn() };
+    const other = { tag: 'aird-chat-c2', data: { kind: 'chat', conversation_id: 'c2' }, close: vi.fn() };
+    globalThis.registration.getNotifications.mockResolvedValue([ringing, other]);
+    // Client.postMessage returns nothing: every page must still hear it.
+    const pages = [{ id: 'a', postMessage: vi.fn(() => undefined) }, { id: 'b', postMessage: vi.fn(() => undefined) }];
+    globalThis.clients.matchAll.mockResolvedValue(pages);
+    const answered = { title: 'Answered on another device', kind: 'call_answered', type: 'call_answered', conversation_id: 'c1', call_id: 'k1', tag: 'aird-answered-k1' };
+    await waitFor({ data: { json: () => answered } }, 'push');
+    expect(ringing.close).toHaveBeenCalled();
+    expect(other.close).not.toHaveBeenCalled();
+    expect(globalThis.registration.showNotification).not.toHaveBeenCalled();
+    for (const client of pages) {
+      expect(client.postMessage).toHaveBeenCalledWith({ type: 'aird-call-answered', payload: { type: 'call_answered', conversation_id: 'c1', call_id: 'k1' } });
+    }
+    // A late push of the same call no longer rings.
+    await waitFor({ data: { json: () => ({ kind: 'call', title: 'Video call', sender: 'LSVK', conversation_id: 'c1', call_id: 'k1', mode: 'video' }) } }, 'push');
+    expect(globalThis.registration.showNotification).not.toHaveBeenCalled();
+  });
+
   it('leaves old chat pushes to the old code', async () => {
     await waitFor({ data: { json: () => ({ title: 'Bo', body: 'hi', conversation_id: 'c1', message_id: 'm1' }) } }, 'push');
     const [[title, note]] = globalThis.registration.showNotification.mock.calls;

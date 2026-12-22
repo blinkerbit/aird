@@ -4,9 +4,11 @@
 import 'fake-indexeddb/auto';
 import { cleanup, configure } from '@testing-library/preact';
 import { afterEach, vi } from 'vitest';
-import { setLanguage } from '@lib/i18n';
+import { lazySpaces, loadStrings, setLanguage } from '@lib/i18n';
 
 await setLanguage('en');
+// Lazy catalogs (lib/i18n LAZY, guest pages' public-*) too, so every test sees every string.
+await loadStrings(...lazySpaces());
 
 // Tests run niced on a server shared with production, so under load a screen
 // can take seconds to appear. findBy*, waitFor and vi.waitFor give up after 1 s

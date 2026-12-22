@@ -237,6 +237,21 @@ def _leave_missed_notes(call: dict) -> None:
         except Exception:
             logger.debug("missed call note failed", exc_info=True)
             continue
+        try:
+            from aird.next.notifications import store as feed
+
+            feed.put_new(
+                name,
+                kind="call.missed",
+                group=f"call:{conversation_id}",
+                title="Missed video call" if mode == "video" else "Missed voice call",
+                body=f"From {caller}",
+                url=f"/chat?c={conversation_id}",
+                actors=[caller],
+                many="{n} missed calls from " + caller,
+            )
+        except Exception:
+            logger.debug("missed call notification failed", exc_info=True)
         if not msg:
             continue
         try:
@@ -667,6 +682,7 @@ def dispatch_call_signal(
             drop_pending_calls(conversation_id, accepted_id, username)
         except Exception:
             logger.warning("answered call push cancel failed", exc_info=True)
+        _stop_own_rings(username, conversation_id, accepted_id)
         return
     get_chat_hub().broadcast_user_ids(ids, payload)
     ended_id = str((extra or {}).get("call_id") or "")
@@ -676,6 +692,29 @@ def dispatch_call_signal(
     _stop_remote_rings(username, conversation_id, ended_id)
     if ringing and ringing.get("caller") == username:
         _leave_missed_notes(ringing)
+
+
+def _stop_own_rings(username: str, conversation_id: str, call_id: str) -> None:
+    """Answered on one device: stop the person's browsers that rang from a push.
+
+    The socket's call_answered reaches only pages with a live chat socket. A tab
+    that is signed out or offline rang from the push and needs a push to stop.
+    This is not call_end: the page that answered is in the call and ignores it.
+    The tag must not start with "aird-call", or an older service worker rings.
+    """
+    push_now(
+        username,
+        {
+            "title": "Answered on another device",
+            "body": "Answered on another device",
+            "kind": "call_answered",
+            "type": "call_answered",
+            "conversation_id": conversation_id,
+            "call_id": call_id,
+            "tag": f"aird-answered-{call_id or conversation_id}",
+        },
+        ttl=30,
+    )
 
 
 def _stop_remote_rings(username: str, conversation_id: str, call_id: str, *, include_self: bool = False) -> None:

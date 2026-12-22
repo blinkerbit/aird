@@ -44,6 +44,15 @@ let callChatId = '';
 let callChatTimer = 0;
 let callChatOpen = false;
 let callDockGen = 0;
+let callRoomName = '';
+let callLimits = null;
+let endedRoom = null;
+let stillThereTick = 0;
+// End-to-end call media (docs/e2ee-built-H.md): the live call's encryption, and
+// whose media this device can't open or won't play (identity -> {kind, at}).
+let callE2ee = null;
+const e2eeTrouble = new Map();
+let e2eeTroubleTimer = 0;
 
 function meName() {
   return ctx?.me || globalThis.__AIRD_CHAT_USER__ || '';
@@ -51,11 +60,11 @@ function meName() {
 
 function ensureCallStyles() {
   const existing = document.getElementById('chatCallStyles');
-  if (existing?.dataset.version === '33') return;
+  if (existing?.dataset.version === '34') return;
   existing?.remove();
   const style = document.createElement('style');
   style.id = 'chatCallStyles';
-  style.dataset.version = '33';
+  style.dataset.version = '34';
   style.textContent = `
     .chat-call-btn.btn{min-height:2rem;height:2rem;width:2rem;padding:0}
     .chat-call-btn svg{width:16px;height:16px}
@@ -234,7 +243,28 @@ function ensureCallStyles() {
     .chat-call-rec{display:none;align-items:center;gap:.3rem;flex-shrink:0;font-size:.68rem;font-weight:800;letter-spacing:.04em}
     .chat-call-rec.is-on{display:inline-flex}
     .chat-call-rec i{width:.45rem;height:.45rem;border-radius:50%;background:#f87171}
+    .chat-call-e2ee{display:none;align-items:center;gap:.3rem;flex-shrink:0;padding:.15rem .5rem;border-radius:999px;background:rgba(74,222,128,.16);color:#bbf7d0;font-size:.7rem;font-weight:750;cursor:help;transition:background .12s,box-shadow .12s}
+    .chat-call-e2ee.is-on{display:inline-flex}
+    .chat-call-e2ee:hover{background:rgba(74,222,128,.28);box-shadow:0 0 0 2px rgba(187,247,208,.25)}
+    .chat-call-e2ee:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+    .chat-call-e2ee-note{margin:0;padding:.4rem .7rem;background:#7c2d12;color:#fff;font-size:.8rem;font-weight:700;text-align:center}
+    .chat-call-e2ee-note.hidden{display:none !important}
+    .chat-call-e2ee-bad{display:none;position:absolute;z-index:3;left:50%;bottom:2.4rem;transform:translateX(-50%);padding:.2rem .5rem;border-radius:999px;background:#7c2d12;color:#fff;font-size:.72rem;font-weight:700;white-space:nowrap}
+    .chat-call-tile.is-e2ee-bad .chat-call-e2ee-bad{display:inline-flex}
     .chat-call-reconnect{margin:0;padding:.4rem .7rem;background:#7f1d1d;color:#fff;font-size:.8rem;font-weight:700;text-align:center}
+    .chat-call-limit{margin:0;padding:.4rem .7rem;background:#78350f;color:#fff;font-size:.8rem;font-weight:700;text-align:center}
+    .chat-call-limit.hidden,.chat-call-still.hidden{display:none !important}
+    .chat-call-still{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;width:min(22rem,calc(100% - 2rem));padding:1.1rem 1.2rem;border-radius:1rem;background:#111827;color:#fff;box-shadow:0 18px 48px rgba(0,0,0,.55);text-align:center}
+    .chat-call-still h2{margin:0 0 .35rem;font-size:1.1rem}
+    .chat-call-still p{margin:0 0 .9rem;font-size:.85rem;color:#d1d5db}
+    .chat-call-still-actions{display:flex;gap:.6rem;justify-content:center}
+    .chat-call-still-actions button{min-width:6.5rem;padding:.55rem 1rem;border-radius:999px;border:1px solid transparent;font-weight:700;font-size:.9rem;cursor:pointer;transition:filter .12s,transform .08s,box-shadow .12s}
+    .chat-call-still-actions button:hover{filter:brightness(1.12);box-shadow:0 0 0 3px rgba(255,255,255,.14)}
+    .chat-call-still-actions button:active{transform:scale(.96)}
+    .chat-call-still-actions button:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+    .chat-call-still-actions button:disabled{opacity:.6;cursor:progress}
+    .chat-call-still-stay{background:#2563eb;color:#fff}
+    .chat-call-still-leave{background:transparent;color:#fff;border-color:rgba(255,255,255,.4) !important}
     .chat-call-remote-grid{position:absolute;inset:0;display:grid;gap:.4rem;padding:.4rem;min-width:0;min-height:0}
     .chat-call-remote-grid .chat-call-tile--remote{position:absolute;inset:.4rem;border-radius:.85rem}
     .chat-call-remote-grid.is-multi:not(.is-screenshare):not(.is-pinned):not(.is-speaker){display:flex;flex-wrap:wrap;align-content:center;justify-content:center;align-items:center;gap:.45rem;overflow:auto}
@@ -373,6 +403,7 @@ function tileMarkup(which, name) {
     </div>
     <span class="chat-call-paused">Video paused</span>
     <span class="chat-call-hand">Hand raised</span>
+    <span class="chat-call-e2ee-bad"></span>
     ${pip}`;
 }
 
@@ -629,7 +660,7 @@ function liveOverlay() {
 
 function ensureOverlay() {
   const existing = liveOverlay();
-  if (existing && existing.dataset.version === '18') {
+  if (existing && existing.dataset.version === '19') {
     syncDeviceCallOrientation();
     return existing;
   }
@@ -646,6 +677,7 @@ function ensureOverlay() {
       </span>
       <p id="chatCallStatus" class="chat-call-status">Connecting…</p>
       <span id="chatCallRec" class="chat-call-rec"><i></i>REC</span>
+      <span id="chatCallE2ee" class="chat-call-e2ee" tabindex="0" title="Only the people in this call can see and hear it. The server can't.">🔒 End-to-end encrypted</span>
       <div class="chat-call-top-actions">
         <button type="button" id="chatCallDevicesBtn" class="chat-call-iconbtn" aria-label="Microphone, speaker, and camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
@@ -689,6 +721,16 @@ function ensureOverlay() {
       <span id="chatCallFxHint" class="chat-call-picture-hint"></span>
     </div>
     <p id="chatCallReconnect" class="chat-call-reconnect hidden" role="status"></p>
+    <p id="chatCallLimitNote" class="chat-call-limit hidden" role="status"></p>
+    <p id="chatCallE2eeNote" class="chat-call-e2ee-note hidden" role="alert"></p>
+    <div id="chatCallStillThere" class="chat-call-still hidden" role="alertdialog" aria-labelledby="chatCallStillTitle" aria-describedby="chatCallStillText">
+      <h2 id="chatCallStillTitle">Are you still there?</h2>
+      <p id="chatCallStillText">You're the only one in this call.</p>
+      <div class="chat-call-still-actions">
+        <button type="button" id="chatCallStayBtn" class="chat-call-still-stay">Stay</button>
+        <button type="button" id="chatCallLeaveBtn" class="chat-call-still-leave">Leave</button>
+      </div>
+    </div>
     <div class="chat-call-stage">
       <div class="chat-call-remote-grid" id="chatCallRemoteGrid">
         <div class="chat-call-tile chat-call-tile--remote" id="chatCallRemoteTile">${tileMarkup('remote', 'Other')}</div>
@@ -721,9 +763,18 @@ function ensureOverlay() {
       <header><span id="chatCallChatTitle">Chat</span><button type="button" id="chatCallChatClose" class="chat-call-iconbtn" aria-label="Close chat">×</button></header>
       <div id="chatCallThread" class="chat-call-thread"></div>
     </aside>`;
-  el.dataset.version = '18';
+  el.dataset.version = '19';
   document.body.appendChild(el);
   el.querySelector('#chatCallHangupBtn')?.addEventListener('click', () => { void hangUp(); });
+  el.querySelector('#chatCallStayBtn')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    void stayInCall(event.currentTarget);
+  });
+  el.querySelector('#chatCallLeaveBtn')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    aloneWatch.stop();
+    void hangUp();
+  });
   wireSelfPreview(el);
   wireMinimizedOverlayDrag(el);
   bindMiniResizeWatch();
@@ -1311,6 +1362,10 @@ function playRing() {
 // Web Audio instead.
 let ringKeeper = 0;
 let beepAt = 0;
+// The server gives up on a ring after 47 s (45 s plus grace) and calls it missed. A page that never hears how the
+// call ended (signed out, socket down, the push lost) stops by itself a little later instead of ringing for ever.
+export const INCOMING_RING_LIMIT_MS = 50000;
+let incomingLimitTimer = 0;
 
 function keepRinging() {
   clearInterval(ringKeeper);
@@ -1418,19 +1473,50 @@ function clearBusyTimer() {
   waitingForAnswer = false;
 }
 
+// When the last other person goes: someone who left (hung up, removed) ends the
+// call after REMOTE_LEFT_MS; a dropped connection (a phone moving between Wi-Fi
+// and mobile data) gets REMOTE_DROP_MS to come back, as LiveKit's full rejoin
+// takes a few seconds. A hang-up's call_end still ends the call at once.
+export const REMOTE_LEFT_MS = 3000;
+export const REMOTE_DROP_MS = 20000;
+// LiveKit DisconnectReason values that mean they won't come back:
+// CLIENT_INITIATED, PARTICIPANT_REMOVED, ROOM_DELETED, ROOM_CLOSED, USER_UNAVAILABLE, USER_REJECTED.
+const LEFT_FOR_GOOD = new Set([1, 4, 5, 10, 11, 12]);
+let remoteDropName = '';
+
+/** How long to wait for the last other person after they went, from LiveKit's reason (exported for tests). */
+export function remoteDropWait(reason) {
+  return LEFT_FOR_GOOD.has(Number(reason)) ? REMOTE_LEFT_MS : REMOTE_DROP_MS;
+}
+
+/** The call screen's words while waiting for someone whose connection dropped (exported for tests). */
+export function remoteDropText(name) {
+  return `${String(name || '').trim() || 'The other person'}'s connection dropped. Waiting for them to come back…`;
+}
+
 function clearRemoteDropTimer() {
   clearTimeout(remoteDropTimer);
   remoteDropTimer = null;
+  if (remoteDropName) {
+    remoteDropName = '';
+    paintReconnect();
+  }
 }
 
-function scheduleRemoteDropCheck() {
+function scheduleRemoteDropCheck(waitMs = REMOTE_LEFT_MS, name = '') {
   clearRemoteDropTimer();
+  if (waitMs > REMOTE_LEFT_MS) {
+    remoteDropName = String(name || '') || 'The other person';
+    paintReconnect();
+  }
   remoteDropTimer = setTimeout(() => {
     remoteDropTimer = null;
+    remoteDropName = '';
+    paintReconnect();
     const live = room;
     if (waitingForAnswer || !live?.remoteParticipants) return;
     if (live.remoteParticipants.size === 0) void endLocal('Call ended', false);
-  }, 3000);
+  }, waitMs);
 }
 
 function notifyAndroidCall(active, mode) {
@@ -1450,6 +1536,163 @@ function notifyAndroidCall(active, mode) {
   } catch { /* unsupported */ }
 }
 
+/** What the server enforces on every call (docs/meetings-api.md); a session's ``limits`` override it. */
+export const CALL_LIMITS = Object.freeze({ max_call_s: 86400, warn_before_s: 600, alone_check_s: 3600, alone_answer_s: 120 });
+
+const CLOSED_TEXT = {
+  max_length: 'The call reached its 24-hour limit. Start it again to keep talking.',
+  alone: 'The call ended: nobody else was in it for over an hour.',
+  ended: 'The call was ended for everyone.',
+  deleted: 'The meeting was deleted.',
+};
+
+/** What to show when the server closed the call (``call_closed``'s reason). */
+export function callClosedText(reason) {
+  return CLOSED_TEXT[reason] || 'Call ended';
+}
+
+/** The limits a session (call or meeting token reply) gives, with the defaults for what it leaves out. */
+export function limitsFrom(session) {
+  const given = session?.limits && typeof session.limits === 'object' ? session.limits : {};
+  const out = { ...CALL_LIMITS };
+  for (const key of Object.keys(CALL_LIMITS)) {
+    const value = Number(given[key]);
+    if (Number.isFinite(value) && value > 0) out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * "Are you still there?" after ``alone_check_s`` alone in a call, then
+ * ``alone_answer_s`` to answer before ``onLeave``. Company, or Stay, starts
+ * the hour again. ``sync`` is called whenever the people in the call change.
+ */
+export function createAloneWatch({ isAlone, limits, onAsk, onClear, onLeave }) {
+  let askTimer = 0;
+  let leaveTimer = 0;
+  const ms = (key) => (Number(limits()?.[key]) || CALL_LIMITS[key]) * 1000;
+  function stop() {
+    const asking = Boolean(leaveTimer);
+    clearTimeout(askTimer);
+    clearTimeout(leaveTimer);
+    askTimer = 0;
+    leaveTimer = 0;
+    if (asking) onClear();
+  }
+  function ask() {
+    askTimer = 0;
+    if (!isAlone()) return;
+    const answer = ms('alone_answer_s');
+    leaveTimer = setTimeout(() => {
+      leaveTimer = 0;
+      onLeave();
+    }, answer);
+    onAsk(answer);
+  }
+  function arm() {
+    askTimer = setTimeout(ask, ms('alone_check_s'));
+  }
+  return {
+    sync() {
+      if (!isAlone()) stop();
+      else if (!askTimer && !leaveTimer) arm();
+    },
+    stay() {
+      stop();
+      if (isAlone()) arm();
+    },
+    stop,
+    asking: () => Boolean(leaveTimer),
+  };
+}
+
+function clockText(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function hideStillThere() {
+  clearInterval(stillThereTick);
+  stillThereTick = 0;
+  document.getElementById('chatCallStillThere')?.classList.add('hidden');
+}
+
+function showStillThere(answerMs) {
+  const card = document.getElementById('chatCallStillThere');
+  if (!card) return;
+  if (callMinimized) setCallMinimized(false);
+  const deadline = Date.now() + answerMs;
+  const text = document.getElementById('chatCallStillText');
+  const paint = () => {
+    if (text) text.textContent = `You're the only one in this call. You'll leave in ${clockText(deadline - Date.now())} unless you stay.`;
+  };
+  paint();
+  clearInterval(stillThereTick);
+  stillThereTick = setInterval(paint, 1000);
+  card.classList.remove('hidden');
+  const stay = document.getElementById('chatCallStayBtn');
+  if (stay) stay.disabled = false;
+  try { stay?.focus(); } catch { /* not focusable yet */ }
+  try {
+    if (document.visibilityState !== 'visible' && globalThis.Notification?.permission === 'granted') {
+      const note = new Notification('Are you still there?', {
+        body: `You're the only one in the call. You'll leave in ${clockText(answerMs)} unless you stay.`,
+        tag: 'aird-call-alone',
+      });
+      note.onclick = () => { try { globalThis.focus(); } catch { /* ignore */ } note.close(); };
+    }
+  } catch { /* notifications unavailable */ }
+}
+
+const aloneWatch = createAloneWatch({
+  isAlone: () => phase !== 'idle' && phase !== 'incoming' && Boolean(room) && !waitingForAnswer && room.remoteParticipants?.size === 0,
+  limits: () => callLimits || CALL_LIMITS,
+  onAsk: showStillThere,
+  onClear: hideStillThere,
+  onLeave: () => {
+    hideStillThere();
+    void endLocal("You left the call: you'd been the only one in it for an hour.", true, 2);
+  },
+});
+
+async function stayInCall(button) {
+  if (button) button.disabled = true;
+  aloneWatch.stay();
+  const name = callRoomName;
+  if (!name || !ctx?.api) return;
+  try {
+    await callApi('/api/calls/still-here', { method: 'POST', body: JSON.stringify({ room: name }) });
+  } catch { /* the server's own check gives a few more minutes either way */ }
+}
+
+function showLimitNote(endsAt) {
+  const el = document.getElementById('chatCallLimitNote');
+  if (!el) return;
+  const when = new Date(String(endsAt || ''));
+  const at = Number.isNaN(when.getTime()) ? 'in 10 minutes' : `at ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  el.textContent = `This call ends ${at}: calls last 24 hours at most. Start it again to keep talking.`;
+  el.classList.remove('hidden');
+}
+
+function hideLimitNote() {
+  const el = document.getElementById('chatCallLimitNote');
+  if (!el) return;
+  el.textContent = '';
+  el.classList.add('hidden');
+}
+
+function onServerFrame(data) {
+  const name = String(data?.room || '');
+  if (!name) return;
+  if (data.type === 'call_limit') {
+    if (phase !== 'idle' && name === callRoomName) showLimitNote(data.ends_at);
+    return;
+  }
+  const text = callClosedText(data.reason);
+  if (phase !== 'idle' && name === callRoomName) void endLocal(text, false, 3);
+  else if (endedRoom?.name === name && Date.now() < endedRoom.until) presentCallEnd(text, 3);
+}
+
 function markAnswered() {
   if (phase !== 'outgoing' && !waitingForAnswer) return;
   phase = 'live';
@@ -1458,6 +1701,7 @@ function markAnswered() {
   void releaseHeldMic();
   setStatus(activeMode === 'video' ? 'Video call' : 'Voice call');
   paintSpeaking();
+  aloneWatch.sync();
 }
 
 function signalCall(type, convId, id, extra) {
@@ -2372,6 +2616,10 @@ async function applySpeakerToAttachedAudio(deviceId) {
 
 function attachRemoteAudio(track, participant) {
   if (!track || track.kind !== 'audio') return;
+  if (sendsPlain(participant)) {
+    refusePlain(participant);
+    return;
+  }
   preferLoudspeaker();
   const sid = String(track.sid || track.mediaStreamTrack?.id || 'audio').replace(/[^a-zA-Z0-9_-]/g, '_');
   const who = String(participant?.sid || participant?.identity || 'remote').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -2888,7 +3136,7 @@ function declineText(data) {
   return 'Call declined';
 }
 
-function presentCallEnd(message, rank = 1) {
+function presentCallEnd(message, rank = 1, holdMs = 0) {
   if (!message) return;
   if (endHoldTimer && rank < endNoteRank) return;
   endNoteRank = rank;
@@ -2906,7 +3154,7 @@ function presentCallEnd(message, rank = 1) {
     const el = document.getElementById('chatCallOverlay');
     el?.classList.remove('is-ending');
     if (phase === 'idle') showOverlay(false);
-  }, 2600);
+  }, holdMs > 0 ? holdMs : 2600);
 }
 
 function showOverlay(show) {
@@ -3194,6 +3442,10 @@ function watchVideoFrames(node, track, participant) {
 }
 
 function attachVideoTrack(track, participant) {
+  if (sendsPlain(participant)) {
+    refusePlain(participant);
+    return;
+  }
   const source = track?.source || 'camera';
   const localCamera = Boolean(participant?.isLocal) && source !== 'screen_share';
   const tile = localCamera
@@ -3304,12 +3556,21 @@ function onCallReconnected() {
 }
 
 function onTrackSubscribed(track, _pub, participant) {
+  if (sendsPlain(participant)) {
+    refusePlain(participant);
+    return;
+  }
   if (track.kind === 'video') attachVideoTrack(track, participant);
   if (track.kind === 'audio' && !participant?.isLocal) attachRemoteAudio(track, participant);
   if (callMinimized) updateMinimizedState();
 }
 
 function onTrackPublished(pub, participant) {
+  // End-to-end: one unencrypted track and nothing of theirs plays (their encrypted ones neither).
+  if (sendsPlain(participant)) {
+    refusePlain(participant);
+    return;
+  }
   if (pub.kind !== 'video' || participant?.isLocal) return;
   if (pub.track) attachVideoTrack(pub.track, participant);
   else pub.setSubscribed(true);
@@ -3339,13 +3600,19 @@ function onParticipantConnected(participant) {
   paintSpeaking();
   paintQuality(participant, participant.connectionQuality);
   scheduleRoomTune();
+  aloneWatch.sync();
 }
 
-function onParticipantDisconnected(participant) {
+function onParticipantDisconnected(participant, reason) {
   if (participant) removeParticipantTiles(participant);
+  if (participant && e2eeTrouble.delete(String(participant.identity || ''))) paintE2eeTrouble();
   scheduleRoomTune();
+  aloneWatch.sync();
   if (waitingForAnswer || !room?.remoteParticipants) return;
-  if (room.remoteParticipants.size === 0) scheduleRemoteDropCheck();
+  if (room.remoteParticipants.size === 0) {
+    const name = String(participant?.name || identityBase(participant?.identity) || '');
+    scheduleRemoteDropCheck(remoteDropWait(reason), name);
+  }
 }
 
 function onLocalTrackPublished(pub, participant) {
@@ -3421,12 +3688,230 @@ function bindCallRoom(live, RoomEvent) {
   live.on(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
 }
 
+// ---- End-to-end call media (docs/e2ee-built-H.md) ------------------------------
+// The server's token answer carries `e2ee` only while the e2ee flag is on and the
+// chat or meeting is end-to-end. Then the call key comes from this device's keys
+// (or a meeting link's #ck=) through ctx.callE2EE (web/src/lib/calls), media is
+// encrypted in the browser before it leaves, and media from anyone who isn't
+// encrypting is never played. Without `e2ee` none of this runs.
+
+const E2EE_TEXT = {
+  no_key: "This call is end-to-end encrypted, and this device doesn't have its key yet.",
+  unsupported: "This call is end-to-end encrypted. This browser can't join it: use a current Chrome, Edge, Firefox or Safari.",
+  stale_link: 'The call key in your link is out of date. Ask for a new link.',
+  worker: "Couldn't start end-to-end encryption for this call. Try again.",
+  downgrade: "This call should be end-to-end encrypted, but the server didn't set it up. Not joining.",
+};
+const E2EE_HOLD_MS = 8000;
+const E2EE_RANK = 3;
+/** A "can't decrypt" note goes away this long after the last frame that failed. */
+const E2EE_TROUBLE_MS = 12000;
+
+function e2eeRefusal(problem) {
+  const known = Object.hasOwn(E2EE_TEXT, problem) ? problem : 'no_key';
+  const err = new Error(E2EE_TEXT[known]);
+  err.name = 'CallE2EEError';
+  err.problem = known;
+  return err;
+}
+
+/** A refusal with words for the person, or null when `err` isn't about call encryption. */
+function asE2eeRefusal(err) {
+  return err?.name === 'CallE2EEError' ? e2eeRefusal(err.problem) : null;
+}
+
+/** The server refused a plain join: the space is end-to-end (409 e2ee_required). */
+export function isE2eeRequired(err) {
+  return Number(err?.status) === 409 && String(err?.reason || '') === 'e2ee_required';
+}
+
+/**
+ * POST a call session. An end-to-end chat answers 409 e2ee_required; then, if
+ * this device can join it, ask again saying so (e2ee: true). The first answer
+ * comes before anyone rings, so a device without the key rings nobody.
+ */
+async function postCallSession(path, body, space) {
+  try {
+    return await ctx.api(path, { method: 'POST', body: JSON.stringify(body) });
+  } catch (err) {
+    if (!isE2eeRequired(err) || body.e2ee) throw err;
+    let problem = 'no_key';
+    try {
+      problem = ctx?.callE2EE ? await ctx.callE2EE.canJoin(space) : 'no_key';
+    } catch { problem = 'no_key'; }
+    if (problem) throw e2eeRefusal(problem);
+    return ctx.api(path, { method: 'POST', body: JSON.stringify({ ...body, e2ee: true }) });
+  }
+}
+
+function sessionEpoch(session) {
+  const epoch = Number(session?.e2ee?.epoch);
+  return Number.isSafeInteger(epoch) && epoch > 0 ? epoch : undefined;
+}
+
+/** The call's encryption, before the Room is made, when the session says `e2ee`; else null. */
+async function sessionE2ee(session, opts) {
+  if (!session?.e2ee) {
+    await refuseDowngrade(String(opts?.e2eeSpace || ''));
+    return null;
+  }
+  // The space is the one this page worked out (chat:<id>, meet:<id>), never only the server's word.
+  return openCallE2ee(session, String(opts?.e2eeSpace || session.e2ee.space || ''));
+}
+
+/** A plain answer for a chat this device knows is end-to-end is a downgrade: never join it plain. */
+async function refuseDowngrade(space) {
+  const expects = ctx?.callE2EE?.expects;
+  if (!space || typeof expects !== 'function') return;
+  let expected = false;
+  try {
+    expected = await expects(space);
+  } catch { expected = false; }
+  if (!expected) return;
+  console.warn('aird calls: the server answered a plain call for an end-to-end space; not joining', space);
+  throw e2eeRefusal('downgrade');
+}
+
+/** Connect, with encryption on and its worker answering first when the call is end-to-end. */
+async function connectRoom(current, e2ee, signal, token, staged) {
+  try {
+    if (e2ee) await e2ee.start(current);
+    await current.connect(signal, token);
+  } catch (err) {
+    dropJoin(current, staged);
+    if (e2ee && callE2ee === e2ee) closeCallE2ee();
+    else e2ee?.close();
+    throw asE2eeRefusal(err) || err;
+  }
+}
+
+/** Show why a call ended on this device: an end-to-end refusal stays up longer. */
+async function endAfterFailure(err, fallback, notify, notifyRefused) {
+  const refused = asE2eeRefusal(err);
+  if (refused) await endLocal(refused.message, notifyRefused, E2EE_RANK, E2EE_HOLD_MS);
+  else await endLocal(String(err?.message || fallback), notify);
+}
+
+async function openCallE2ee(session, space) {
+  const hooks = ctx?.callE2EE;
+  const roomName = String(session?.room || '');
+  if (!hooks || !space || !roomName) throw e2eeRefusal('no_key');
+  try {
+    return await hooks.open({ room: roomName, space, serverEpoch: sessionEpoch(session), livekit, onTrouble: noteE2eeTrouble });
+  } catch (err) {
+    throw asE2eeRefusal(err) || e2eeRefusal('worker');
+  }
+}
+
+/** This call's encryption is now the live one (null: a plain call, nothing changes). */
+function adoptCallE2ee(e2ee) {
+  if (!e2ee) return;
+  callE2ee = e2ee;
+  paintE2ee();
+}
+
+function closeCallE2ee() {
+  const current = callE2ee;
+  callE2ee = null;
+  try { current?.close(); } catch { /* already closed */ }
+  e2eeTrouble.clear();
+  clearTimeout(e2eeTroubleTimer);
+  e2eeTroubleTimer = 0;
+  paintE2ee();
+}
+
+/** Whether this person sends anything unencrypted in an end-to-end call (then nothing of theirs plays). */
+export function sendsPlain(participant, encrypted = Boolean(callE2ee)) {
+  if (!encrypted || !participant || participant.isLocal) return false;
+  const pubs = participant.trackPublications;
+  if (!pubs || typeof pubs.values !== 'function') return false;
+  for (const pub of pubs.values()) {
+    if (pub && pub.isEncrypted === false) return true;
+  }
+  return false;
+}
+
+/** Stop playing everything of a person who sends unencrypted media, and say so. */
+function refusePlain(participant) {
+  participant?.trackPublications?.forEach?.((pub) => {
+    pub?.track?.detach?.().forEach((el) => el.remove());
+  });
+  document.querySelectorAll('#chatCallRemoteGrid .chat-call-tile').forEach((tile) => {
+    if (tile.dataset.identity === participant?.identity) tile.classList.remove('has-video', 'is-paused');
+  });
+  e2eeTrouble.set(String(participant?.identity || ''), { kind: 'plain', at: Date.now() });
+  paintE2eeTrouble();
+}
+
+/** From lib/calls: someone's frames don't open with the call key ('decrypt'), or this device's encryption failed ('local'). */
+function noteE2eeTrouble(trouble) {
+  if (!callE2ee) return;
+  const identity = String(trouble?.identity || '');
+  const kind = trouble?.kind === 'local' ? 'local' : 'decrypt';
+  if (e2eeTrouble.get(identity)?.kind === 'plain') return;
+  e2eeTrouble.set(identity, { kind, at: Date.now() });
+  paintE2eeTrouble();
+}
+
+function e2eeName(identity) {
+  const person = room?.remoteParticipants?.get?.(identity)
+    || [...(room?.remoteParticipants?.values?.() || [])].find((p) => p.identity === identity);
+  return String(person?.name || identityBase(identity) || 'Someone');
+}
+
+/** The words for the call screen's note, from the troubles now (exported for tests). */
+export function e2eeNoteText(troubles, nameOf = identityBase) {
+  const plain = [];
+  const unread = [];
+  let local = false;
+  troubles.forEach((trouble, identity) => {
+    if (trouble.kind === 'local') local = true;
+    else (trouble.kind === 'plain' ? plain : unread).push(nameOf(identity));
+  });
+  const parts = [];
+  if (plain.length) parts.push(`Not end-to-end encrypted: ${plain.join(', ')}. You can't see or hear them.`);
+  if (unread.length) parts.push(`Can't decrypt ${unread.join(', ')}.`);
+  if (local) parts.push('Encryption had a problem on this device: the others may not see or hear you.');
+  return parts.join(' ');
+}
+
+function paintE2eeTrouble() {
+  const now = Date.now();
+  for (const [identity, trouble] of e2eeTrouble) {
+    if (trouble.kind !== 'plain' && now - trouble.at > E2EE_TROUBLE_MS) e2eeTrouble.delete(identity);
+  }
+  const note = document.getElementById('chatCallE2eeNote');
+  const text = callE2ee ? e2eeNoteText(e2eeTrouble, e2eeName) : '';
+  if (note) {
+    note.textContent = text;
+    note.classList.toggle('hidden', !text);
+  }
+  document.querySelectorAll('#chatCallOverlay .chat-call-tile').forEach((tile) => {
+    const trouble = e2eeTrouble.get(String(tile.dataset.identity || '\u0000'));
+    tile.classList.toggle('is-e2ee-bad', Boolean(trouble && trouble.kind !== 'local'));
+    const badge = tile.querySelector('.chat-call-e2ee-bad');
+    if (badge) badge.textContent = trouble?.kind === 'plain' ? 'Not encrypted' : "Can't decrypt";
+  });
+  clearTimeout(e2eeTroubleTimer);
+  e2eeTroubleTimer = 0;
+  if ([...e2eeTrouble.values()].some((trouble) => trouble.kind !== 'plain')) {
+    e2eeTroubleTimer = setTimeout(paintE2eeTrouble, 2000);
+  }
+}
+
+function paintE2ee() {
+  document.getElementById('chatCallE2ee')?.classList.toggle('is-on', Boolean(callE2ee));
+  paintE2eeTrouble();
+  emitCallState();
+}
+
 async function joinSession(session, opts = {}) {
   document.documentElement.dataset.airdCall = '1';
   const { url, token, mode } = session;
   const signal = sameSiteSignal(url);
   const keepRing = Boolean(opts.keepRing);
   const { Room, RoomEvent } = await loadLiveKit();
+  const e2ee = await sessionE2ee(session, opts);
   activeMode = mode === 'video' ? 'video' : 'audio';
   notifyAndroidCall(true, activeMode);
   if (!keepRing) {
@@ -3440,6 +3925,7 @@ async function joinSession(session, opts = {}) {
   if (previous) {
     try { await previous.disconnect(); } catch { /* ignore */ }
   }
+  closeCallE2ee();
   const staged = takePreviewTracks();
   clearVideos();
   staged.filter((track) => track.kind === 'video').forEach((track) => {
@@ -3468,21 +3954,21 @@ async function joinSession(session, opts = {}) {
       dtx: true,
       red: false,
     },
+    ...(e2ee ? e2ee.roomOptions : {}),
   });
   bindCallRoom(room, RoomEvent);
   const current = room;
+  adoptCallE2ee(e2ee);
+  callLimits = limitsFrom(session);
+  callRoomName = String(session?.room || '');
+  hideLimitNote();
   current.on(RoomEvent.Disconnected, () => {
     if (room !== current) return;
     room = null;
     if (phase === 'idle') return;
     void endLocal('Call ended', false);
   });
-  try {
-    await current.connect(signal, token);
-  } catch (err) {
-    dropJoin(current, staged);
-    throw err;
-  }
+  await connectRoom(current, e2ee, signal, token, staged);
   if (phase === 'idle' || room !== current) {
     const stillCurrent = room === current;
     stopHeldTracks(staged);
@@ -3494,6 +3980,7 @@ async function joinSession(session, opts = {}) {
     return;
   }
   if (!keepRing) setStatus(activeMode === 'video' ? 'Video call' : 'Voice call');
+  if (!callRoomName) callRoomName = String(current.name || '');
   window.removeEventListener('freeze', current.onPageLeave);
   window.removeEventListener('pagehide', current.onPageLeave);
   window.removeEventListener('beforeunload', current.onPageLeave);
@@ -3575,6 +4062,7 @@ async function finishJoinedRoom(current) {
   paintRecording();
   syncCallModeUi();
   scheduleCallEffects();
+  aloneWatch.sync();
 }
 
 function callChatConversationId() {
@@ -3732,20 +4220,18 @@ async function startCall(mode, permission, targets, explicitConvId = '') {
     holdPreviewMic();
     const body = { mode: activeMode };
     if (Array.isArray(targets) && targets.length) body.targets = targets;
-    const data = await ctx.api(`/api/chat/conversations/${convId}/call`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+    const data = await postCallSession(`/api/chat/conversations/${convId}/call`, body, `chat:${convId}`);
     if (phase !== 'outgoing') return;
     callId = data.call_id || '';
-    await joinSession(data, { keepRing: true });
+    await joinSession(data, { keepRing: true, e2eeSpace: `chat:${convId}` });
     if (phase !== 'outgoing') {
       void releaseHeldMic();
       return;
     }
     if (room?.remoteParticipants?.size > 0) markAnswered();
   } catch (err) {
-    if (phase === 'outgoing') await endLocal(String(err?.message || 'Call failed'), true);
+    // Refused before the server rang anyone (no call id yet): nothing to end for the others.
+    if (phase === 'outgoing') await endAfterFailure(err, 'Call failed', true, Boolean(callId));
   }
 }
 
@@ -3766,9 +4252,9 @@ function cutCallNow(convId, endingId, keepOnScreen) {
   } catch { /* no worker */ }
 }
 
-async function endLocal(message, notify, rank = 1) {
+async function endLocal(message, notify, rank = 1, holdMs = 0) {
   if (phase === 'idle') {
-    if (message) presentCallEnd(message, rank);
+    if (message) presentCallEnd(message, rank, holdMs);
     return;
   }
   document.documentElement.dataset.airdCall = '';
@@ -3783,6 +4269,12 @@ async function endLocal(message, notify, rank = 1) {
   activeCallConvId = '';
   clearBusyTimer();
   clearRemoteDropTimer();
+  aloneWatch.stop();
+  hideStillThere();
+  hideLimitNote();
+  if (callRoomName) endedRoom = { name: callRoomName, until: Date.now() + 5000 };
+  callRoomName = '';
+  callLimits = null;
   const keepOnScreen = Boolean(message);
   cutCallNow(convId, endingId, keepOnScreen);
   if (notify && convId && was !== 'idle') signalCall('call_end', convId, endingId);
@@ -3807,7 +4299,8 @@ async function endLocal(message, notify, rank = 1) {
   clearVideos();
   clearRemoteAudio();
   stopCallChat();
-  if (message) presentCallEnd(message, rank);
+  closeCallE2ee();
+  if (message) presentCallEnd(message, rank, holdMs);
   if (current) void current.disconnect().catch(() => {});
   emitCallState();
 }
@@ -3857,10 +4350,18 @@ async function toggleMute() {
 
 function setReconnect(on) {
   reconnecting = Boolean(on);
+  paintReconnect();
+}
+
+/** The reconnect bar: this device reconnecting, else waiting for someone whose connection dropped. */
+function paintReconnect() {
   const el = document.getElementById('chatCallReconnect');
   if (!el) return;
-  el.textContent = reconnecting ? 'Reconnecting…' : '';
-  el.classList.toggle('hidden', !reconnecting);
+  let text = '';
+  if (reconnecting) text = 'Reconnecting…';
+  else if (remoteDropName) text = remoteDropText(remoteDropName);
+  el.textContent = text;
+  el.classList.toggle('hidden', !text);
 }
 
 function paintRecording() {
@@ -4090,6 +4591,7 @@ function showIncoming(payload) {
   activeCallConvId = payload.conversation_id || activeCallConvId;
   callId = payload.call_id || '';
   globalThis.__AIRD_PENDING_CALL__ = payload;
+  armIncomingLimit(callId);
   revealIncoming(payload);
   const convId = payload.conversation_id;
   const cur = ctx?.getActiveConvId?.();
@@ -4101,6 +4603,15 @@ function showIncoming(payload) {
   ) {
     void ctx.openConversation(convId);
   }
+}
+
+function armIncomingLimit(id) {
+  clearTimeout(incomingLimitTimer);
+  incomingLimitTimer = setTimeout(() => {
+    if (phase !== 'incoming' || callId !== id) return;
+    silenceCall(id);
+    void endLocal('', false);
+  }, INCOMING_RING_LIMIT_MS);
 }
 
 function claimCallJoin(id) {
@@ -4184,13 +4695,10 @@ async function acceptIncoming(permission) {
       showOverlay(false);
       return;
     }
-    const data = await ctx.api(`/api/chat/conversations/${convId}/call`, {
-      method: 'POST',
-      body: JSON.stringify({ mode, invite: false, call_id: callId }),
-    });
+    const data = await postCallSession(`/api/chat/conversations/${convId}/call`, { mode, invite: false, call_id: callId }, `chat:${convId}`);
     if (phase !== 'joining') return;
     callId = data.call_id || callId;
-    await joinSession(data);
+    await joinSession(data, { e2eeSpace: `chat:${convId}` });
     if (phase !== 'joining') return;
     phase = 'live';
     silenceCall(callId);
@@ -4213,7 +4721,8 @@ async function acceptIncoming(permission) {
       return;
     }
     if (payload?.call_id) releaseCallJoin(payload.call_id);
-    if (phase === 'joining') await endLocal(String(err?.message || 'Could not join'), true);
+    // An end-to-end refusal sends no call_end: the person may still answer on a device that has the key.
+    if (phase === 'joining') await endAfterFailure(err, 'Could not join', true, false);
   }
 }
 
@@ -4238,6 +4747,10 @@ function endsActiveCall(data) {
 
 function onWs(data) {
   if (!data?.type) return;
+  if (data.type === 'call_limit' || data.type === 'call_closed') {
+    onServerFrame(data);
+    return;
+  }
   if (data.type === 'call_invite') showIncoming(data);
   if (data.type === 'call_accept' && sameCall(data) && phase === 'outgoing') markAnswered();
   if (data.type === 'call_decline' && endsThisCall(data)) {
@@ -4359,6 +4872,8 @@ export function callSnapshot() {
     minimized: Boolean(callMinimized),
     status: String(rawCallStatus || ''),
     ending: Boolean(endHoldTimer),
+    // The live call's media is end-to-end encrypted (docs/e2ee-built-H.md).
+    e2ee: Boolean(callE2ee),
   };
 }
 
@@ -4473,7 +4988,14 @@ export async function joinStandaloneCall(session, { title } = {}) {
   if (activeMode === 'video') {
     try { await openPreview('video'); } catch { /* join still requests the camera */ }
   }
-  await joinSession(session, {});
+  try {
+    await joinSession(session, {});
+  } catch (err) {
+    // End-to-end and it can't be joined from here: say why on the call screen, as a finished call.
+    const refused = asE2eeRefusal(err);
+    if (!refused) throw err;
+    await endLocal(refused.message, false, E2EE_RANK, E2EE_HOLD_MS);
+  }
 }
 
 export function startGroupCall(mode, invitees) {

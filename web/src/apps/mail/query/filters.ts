@@ -7,6 +7,7 @@ import { addDays, fromISODate, toISODate } from '@lib/time';
 import type { PlainDate } from '@lib/time';
 import { IMPLIED_CMP, parseQuery, parseQueryDate, printTerm, quoteValue, type TermToken, type Token } from '@query';
 import { MAIL_FIELD_NAMES } from './fields';
+import { MENTION_VALUES } from './jmap';
 
 export const DATE_PRESETS = ['any', 'today', '7d', '30d', '6m', '1y', 'custom'] as const;
 export type DatePreset = (typeof DATE_PRESETS)[number];
@@ -19,6 +20,8 @@ export interface FilterForm {
   readonly starred: boolean;
   readonly attachment: boolean;
   readonly noTags: boolean;
+  /** Mail that @mentions me (is:mentioned). */
+  readonly mentions: boolean;
   readonly from: string;
   readonly to: string;
   readonly subject: string;
@@ -42,6 +45,7 @@ export const EMPTY_FORM: FilterForm = {
   starred: false,
   attachment: false,
   noTags: false,
+  mentions: false,
   from: '',
   to: '',
   subject: '',
@@ -87,10 +91,11 @@ function flagOf(field: string | null, value: string): Flag | null {
   if (field === 'is' && (value === 'starred' || value === 'flagged')) return 'starred';
   if (field === 'has' && value.startsWith('attach')) return 'attachment';
   if (field === 'has' && NO_TAGS.has(value)) return 'noTags';
+  if (field === 'is' && MENTION_VALUES.has(value)) return 'mentions';
   return null;
 }
 
-type Flag = 'unread' | 'starred' | 'attachment' | 'noTags';
+type Flag = 'unread' | 'starred' | 'attachment' | 'noTags' | 'mentions';
 
 function readFlag(flag: Flag, form: Patch): boolean {
   if (form[flag]) return false;
@@ -218,6 +223,7 @@ export function writeFilters(form: FilterForm): string {
     form.starred ? 'is:starred' : '',
     form.attachment ? 'has:attachment' : '',
     form.noTags ? 'has:notags' : '',
+    form.mentions ? 'is:mentioned' : '',
     ...dateTerms(form),
     form.size !== 'any' && form.sizeValue.trim() ? term(form.size, form.sizeValue.trim()) : '',
     form.folder.trim() ? `in:${quoteValue(form.folder.trim(), 'in')}` : '',
@@ -226,7 +232,7 @@ export function writeFilters(form: FilterForm): string {
   return parts.filter(Boolean).join(' ');
 }
 
-/** The query with a flag chip turned on or off (unread, starred, attachments, no tags). */
+/** The query with a flag chip turned on or off (unread, starred, attachments, no tags, mentions me). */
 export function toggleFlag(text: string, flag: Flag, on: boolean, today: PlainDate): string {
   const form = readFilters(text, today);
   return writeFilters({ ...form, [flag]: on });

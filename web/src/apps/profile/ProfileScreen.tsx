@@ -17,6 +17,7 @@ import { MailPage } from './pages/mail';
 import { NotificationsPage } from './pages/notifications';
 import { SecurityPage } from './pages/security';
 import { SessionsPage } from './pages/sessions';
+import { TagsPage } from './pages/tags';
 import { overview, overviewFailed, refreshOverview } from './state';
 
 registerProfileIcons();
@@ -44,6 +45,7 @@ export const PROFILE_PAGES: readonly PageDef[] = [
   { id: 'app-passwords', icon: 'key-round', Page: AppPasswordsPage, when: withMail },
   { id: 'mail', icon: 'mail', Page: MailPage, when: withMail },
   { id: 'appearance', icon: 'palette', Page: AppearancePage },
+  { id: 'tags', icon: 'tags', Page: TagsPage },
 ];
 
 /** Old addresses of pages that now live elsewhere in Profile. */

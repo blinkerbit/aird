@@ -40,6 +40,44 @@ def _canonical_participants(conn, organizer: str, raw) -> list[str]:
     return _canonical_users(conn, raw, skip=organizer)
 
 
+def _announce_to_new_people(handler: BaseHandler, conn, list_id: str, name: str, before: set[str]) -> None:
+    """Post the list as a card in the direct chat with each person just added to it.
+
+    Only people the author already has a direct chat with, and only people who were not on the list
+    before, so adding someone never opens a conversation and editing a list never repeats a card.
+    """
+    if not is_chat_enabled():
+        return
+    try:
+        added = sorted(lists_db._participants(conn, list_id) - before - {name})
+        if not added:
+            return
+        detail = lists_db.list_detail(conn, list_id, name)
+        if not detail:
+            return
+        snap = lists_db.list_snapshot(conn, list_id, name)
+        uid = chat_db.resolve_user_id(handler.db_conn, name)
+        for person in added:
+            cid = chat_db.find_dm_conversation(name, person)
+            if not cid:
+                continue
+            share_card_to_conversation(
+                handler.db_conn,
+                username=name,
+                user_id=uid,
+                conversation_id=cid,
+                kind="list",
+                artifact_id=list_id,
+                title=detail["title"],
+                snapshot=snap,
+                collab=conn,
+            )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("Could not post list %s to its new people", list_id)
+
+
 def _person_rows(handler: BaseHandler, names: list[str]) -> list[dict]:
     labels: dict[str, str] = {}
     if handler.db_conn is not None and names:
@@ -194,6 +232,8 @@ class ListListHandler(BaseHandler, XSRFTokenMixin):
             lst = augment_detail_tag_ids(
                 main, lst, viewer=name, kind=user_tags_db.KIND_LIST
             ) or lst
+            if lst.get("id"):
+                _announce_to_new_people(self, conn, str(lst["id"]), name, set())
             _attach_shared(self, conn, lst)
             self.write(lst)
         except ValueError as err:
@@ -263,6 +303,7 @@ class ListDetailHandler(BaseHandler, XSRFTokenMixin):
             self.write({"error": "Database unavailable"})
             return
         try:
+            before = lists_db._participants(conn, list_id)
             detail = lists_db.update_list(
                 conn,
                 list_id,
@@ -295,6 +336,8 @@ class ListDetailHandler(BaseHandler, XSRFTokenMixin):
             detail = augment_detail_tag_ids(
                 main, detail, viewer=name, kind=user_tags_db.KIND_LIST
             )
+            if participants is not None:
+                _announce_to_new_people(self, conn, list_id, name, before)
             _attach_shared(self, conn, detail)
             notify_changed(conn, "list", list_id)
             notify_event(conn, kind="list", artifact_id=list_id, actor=name, preview="Updated the list")

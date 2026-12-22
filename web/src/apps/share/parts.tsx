@@ -24,6 +24,12 @@ export function formatWhen(ms: number): string {
   return formatInstant(ms, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** "Dec 19, 1:00 PM"; the year only when it isn't this one. */
+export function formatShortWhen(ms: number): string {
+  const sameYear = new Date(ms).getFullYear() === new Date().getFullYear();
+  return formatInstant(ms, sameYear ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } : { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
 export function shareIcon(share: Pick<Share, 'kind' | 'paths'>): string {
   if (share.kind === 'tag') return 'tag';
   if (share.kind === 'dynamic' || shareName({ ...share, tag: '' }).files) return 'folder';

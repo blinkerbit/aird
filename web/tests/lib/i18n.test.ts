@@ -1,6 +1,6 @@
 // Translation: messages with placeholders, English underneath, and guest pages
 // loading only the namespaces they name.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currentLanguage, formatMessage, setLanguage, t } from '@lib/i18n';
 
 afterEach(async () => {
@@ -62,5 +62,30 @@ describe('t', () => {
     await setLanguage('constructor');
     expect(currentLanguage()).toBe('en');
     expect(t('core.notify.open')).toBe('Open');
+  });
+
+  it('leaves lazy namespaces out until loadStrings asks for them, and keeps them across a language change', async () => {
+    vi.resetModules(); // a fresh copy: tests/setup.ts already loaded the lazy ones into the shared one
+    const fresh = await import('@lib/i18n');
+    await fresh.setLanguage('en');
+    expect(fresh.t('keys.title')).toBe('keys.title');
+    await fresh.loadStrings('keys');
+    expect(fresh.t('keys.title')).not.toBe('keys.title');
+    await fresh.setLanguage('en');
+    expect(fresh.t('keys.title')).not.toBe('keys.title');
+  });
+
+  it('never loads guest pages\' strings in the app, except the P2P screen the share section shows', async () => {
+    vi.resetModules();
+    const fresh = await import('@lib/i18n');
+    await fresh.setLanguage('en');
+    expect(fresh.t('public-vault.retry')).toBe('public-vault.retry');
+    expect(fresh.t('public-booking.retry')).toBe('public-booking.retry');
+    expect(fresh.t('public-share.p2p.title')).toBe('Send files directly');
+    expect(fresh.lazySpaces()).toEqual(expect.arrayContaining(['keys', 'public-vault', 'public-booking']));
+    expect(fresh.lazySpaces()).not.toContain('public-share');
+    // A guest page names its own.
+    await fresh.setLanguage('en', { spaces: ['core', 'public-vault'] });
+    expect(fresh.t('public-vault.retry')).toBe('Try again');
   });
 });

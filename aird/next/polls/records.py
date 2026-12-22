@@ -25,13 +25,22 @@ TYPES = (TYPE_POLL,)
 #: Polls listed at most (newest activity first).
 MAX_POLLS = 2000
 
+# :tags is a JSON list of the tags that include :me, directly or through a group
+# (aird.next.tags.groups.tag_ids_for, via _my_tags).
 _TAGGED = """
     SELECT 1 FROM user_tags ut
-    JOIN user_tag_members m ON m.tag_id = ut.id
     JOIN user_tag_links l ON l.tag_id = ut.id
-    WHERE ut.owner_username = p.organizer AND m.username = :me
+    WHERE ut.owner_username = p.organizer AND ut.id IN (SELECT value FROM json_each(:tags))
       AND l.kind = 'poll' AND l.resource_key = p.id
 """
+
+
+def _my_tags(conn: sqlite3.Connection, username: str) -> str:
+    import json
+
+    from aird.next.tags.groups import tag_ids_for
+
+    return json.dumps(sorted(tag_ids_for(conn, username)))
 _VISIBLE = """
     SELECT p.* FROM polls p
     WHERE p.organizer = :me
@@ -60,7 +69,7 @@ def _tagged(conn: sqlite3.Connection, row: sqlite3.Row, username: str) -> bool:
     try:
         found = conn.execute(
             "SELECT 1 FROM (SELECT :id AS id, :organizer AS organizer) p WHERE EXISTS (" + _TAGGED + ")",
-            {"id": str(row["id"]), "organizer": str(row["organizer"] or ""), "me": username},
+            {"id": str(row["id"]), "organizer": str(row["organizer"] or ""), "me": username, "tags": _my_tags(conn, username)},
         ).fetchone()
     except sqlite3.Error:
         return False
@@ -73,17 +82,36 @@ def may_view(conn: sqlite3.Connection, row: sqlite3.Row | None, username: str) -
         return False
     if str(row["organizer"] or "") == username or not is_private(row):
         return True
-    return username in participants(conn, str(row["id"])) or _tagged(conn, row, username)
+    if username in participants(conn, str(row["id"])) or _tagged(conn, row, username):
+        return True
+    from aird.plugins.collab import chat_access
+
+    if chat_access.live_grant(conn, "poll", str(row["id"]), username):
+        return True
+    # One of my groups (a chat group, an access tag, an organization group) is on the poll's people.
+    from aird.next.tags import groups as tag_groups
+
+    return tag_groups.people_group_grants(conn, "poll", str(row["id"]), username)
 
 
 def visible_rows(conn: sqlite3.Connection, username: str) -> list[sqlite3.Row]:
     """Every poll *username* may open, most recent activity first."""
-    params = {"me": username}
+    from aird.plugins.collab import chat_access
+
+    params: dict[str, Any] = {"me": username, "tags": _my_tags(conn, username)}
+    from aird.next.tags import groups as tag_groups
+
+    # Polls a group chat gives access to now (people who join later), and those a group on their people gives.
+    live = sorted(set(chat_access.live_item_ids(conn, "poll", username)) | tag_groups.people_item_ids(conn, "poll", username))
+    chats = ""
+    if live:
+        chats = "OR p.id IN (" + ",".join(f":live{n}" for n in range(len(live))) + ")"
+        params.update({f"live{n}": poll_id for n, poll_id in enumerate(live)})
     try:
-        return conn.execute(_VISIBLE.format(tagged=f"OR EXISTS ({_TAGGED})", limit=MAX_POLLS), params).fetchall()
+        return conn.execute(_VISIBLE.format(tagged=f"OR EXISTS ({_TAGGED}) {chats}", limit=MAX_POLLS), params).fetchall()
     except sqlite3.OperationalError:
         # No tag tables (a bare collab database): tags grant nothing.
-        return conn.execute(_VISIBLE.format(tagged="", limit=MAX_POLLS), params).fetchall()
+        return conn.execute(_VISIBLE.format(tagged=chats, limit=MAX_POLLS), params).fetchall()
 
 
 def iso(value: Any) -> str | None:
@@ -223,8 +251,14 @@ def records(conn: sqlite3.Connection, main: sqlite3.Connection | None, username:
     options = _options(conn, ids)
     votes = _votes(conn, ids)
     people = _people(conn, ids)
-    return [
-        _record(
+    from aird.next.polls import e2ee
+    from aird.plugins.collab import chat_access
+
+    # Only with the e2ee flag: whether a poll's space is end-to-end (its question and option labels are sealed).
+    sealed = e2ee.e2e_ids(conn, ids) if e2ee.on() else None
+    out = []
+    for row in rows:
+        record = _record(
             row,
             options.get(str(row["id"]), []),
             votes.get(str(row["id"]), []),
@@ -232,8 +266,33 @@ def records(conn: sqlite3.Connection, main: sqlite3.Connection | None, username:
             _tags(main, str(row["organizer"] or ""), str(row["id"]), username),
             username,
         )
-        for row in rows
-    ]
+        # The chats that give access to it (see docs/chat-list-access-api.md).
+        record["chats"] = chat_access.chats(conn, "poll", str(row["id"]), username)
+        # Groups on the poll's people ("@@Family · 5 people"; names only for the group's members) and exceptions.
+        record["groups"] = _people_groups(conn, str(row["id"]), username)
+        record["except"] = _people_except(conn, str(row["id"]))
+        if sealed is not None:
+            record["e2e"] = str(row["id"]) in sealed
+        out.append(record)
+    return out
+
+
+def _people_groups(conn: sqlite3.Connection, poll_id: str, username: str) -> list[dict[str, Any]]:
+    from aird.next.tags import groups as tag_groups
+
+    try:
+        return tag_groups.people_groups(conn, "poll", poll_id, username)
+    except sqlite3.Error:
+        return []
+
+
+def _people_except(conn: sqlite3.Connection, poll_id: str) -> list[str]:
+    from aird.next.tags import groups as tag_groups
+
+    try:
+        return tag_groups.people_except(conn, "poll", poll_id)
+    except sqlite3.Error:
+        return []
 
 
 def polls(conn: sqlite3.Connection, main: sqlite3.Connection | None, username: str) -> list[dict[str, Any]]:

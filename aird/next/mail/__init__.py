@@ -22,7 +22,7 @@ from typing import Any
 
 
 def routes() -> list:
-    from aird.next.mail import admin, files, gateway, links, push_actions
+    from aird.next.mail import admin, e2ee, files, gateway, links, push_actions
 
     return [
         *gateway.routes(),
@@ -30,6 +30,7 @@ def routes() -> list:
         *links.routes(),
         *files.routes(),
         *admin.routes(),
+        *e2ee.routes(),
     ]
 
 

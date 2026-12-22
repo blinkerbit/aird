@@ -320,14 +320,19 @@ def test_list_audience_is_shared_people(collab_db):
     assert audience_names(collab_db, "list", lst["id"]) == {"alice", "bob"}
 
 
-def test_meet_first_join_starts_again_after_end(collab_db):
+def test_meet_call_starts_again_after_it_stops_but_an_ended_link_stays_dead(collab_db):
+    from aird.plugins.collab.meet_db import note_call_stopped
+
     meet = create_meet(collab_db, organizer="alice", title="Standup", visibility="public")
     assert claim_session_start(collab_db, meet["id"], "alice") is True
     assert claim_session_start(collab_db, meet["id"], "bob") is False
-    assert end_meet(collab_db, meet["id"], "alice")
+    assert note_call_stopped(collab_db, meet["id"]) is True
     assert claim_session_start(collab_db, meet["id"], "bob") is True
     ok, _reason = meet_join_allowed(collab_db, meet["id"], "carol")
     assert ok
+    assert end_meet(collab_db, meet["id"], "alice")
+    assert claim_session_start(collab_db, meet["id"], "bob") is False
+    assert meet_join_allowed(collab_db, meet["id"], "carol") == (False, "Meeting ended")
 
 
 def test_list_notes_groups_and_one_reminder(collab_db):
@@ -871,3 +876,35 @@ def test_recurring_meeting_is_copied_to_every_calendar(collab_db):
         if row["title"] == "Review" and row["username"] == "alice"
     ]
     assert shown == [(monday + timedelta(days=d)).date().isoformat() for d in (0, 2, 7, 9)]
+    # Its room is a scheduled meeting that works until 6 hours after the last occurrence.
+    from aird.plugins.collab.meet_db import get_meet
+
+    room = get_meet(collab_db, event["meet_id"])
+    assert room["kind"] == "scheduled" and not room["no_expiry"]
+    last_end = monday + timedelta(days=9, hours=1)
+    assert datetime.fromisoformat(room["expires_at"]) == last_end + timedelta(hours=6)
+    # The list's calendar copies stay when the room changes.
+    from aird.plugins.collab.meet_db import update_meet
+
+    update_meet(collab_db, room["id"], "alice", title="Review (moved)")
+    assert len([row for row in events_for_user(collab_db, "bob") if row["title"] == "Review"]) == 1
+
+
+def test_a_list_event_series_with_no_end_keeps_its_room(collab_db):
+    from aird.plugins.collab.meet_db import get_meet
+
+    start = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
+    lst = create_list(collab_db, organizer="alice", title="Weekly", kind="todo", visibility="private", items=[])
+    event = schedule_event(
+        collab_db,
+        lst["id"],
+        "alice",
+        title="Standup",
+        starts_at=start.isoformat(),
+        ends_at=(start + timedelta(hours=1)).isoformat(),
+        meet=True,
+        repeat={"freq": "daily", "interval": 1},
+    )
+    assert "COUNT" not in event["rrule"] and "UNTIL" not in event["rrule"]
+    room = get_meet(collab_db, event["meet_id"])
+    assert room["kind"] == "scheduled" and room["no_expiry"] and room["live"]

@@ -26,9 +26,21 @@ export function visibleAttachments(parts: readonly EmailBodyPart[] | undefined, 
   });
 }
 
+/** The message an attachment came from: the saved file gets the "Email attachment" tag, naming it. */
+export interface SavedFrom {
+  readonly emailId: string;
+  readonly subject: string;
+}
+
 /** Save an attachment into Files: in "Mail attachments", or the folder given ('' is the top); under its own name or the one given. */
-export async function saveToFiles(account: string, part: EmailBodyPart, folder?: string, name?: string): Promise<MailFileSaved> {
-  return getEngine().http.post<MailFileSaved>('/api/mail/files/save', { accountId: account, blobId: part.blobId, name: name || part.name || 'attachment', ...(folder === undefined ? {} : { folder }) });
+export async function saveToFiles(account: string, part: EmailBodyPart, folder?: string, name?: string, from?: SavedFrom | null): Promise<MailFileSaved> {
+  return getEngine().http.post<MailFileSaved>('/api/mail/files/save', {
+    accountId: account,
+    blobId: part.blobId,
+    name: name || part.name || 'attachment',
+    ...(folder === undefined ? {} : { folder }),
+    ...(from?.emailId ? { emailId: from.emailId, subject: from.subject } : {}),
+  });
 }
 
 /** Click a link the browser treats as a download. */

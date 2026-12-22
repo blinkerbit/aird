@@ -192,13 +192,15 @@ interface BodyEditorProps {
   readonly text: string;
   readonly onText: (value: string) => void;
   readonly host: Ref<HTMLDivElement>;
+  /** The plain text box, for the references' suggestions and picker. */
+  readonly box?: Ref<HTMLTextAreaElement>;
   readonly ready: boolean;
 }
 
 /** The plain text box (in the writing direction and language), or the host the rich editor mounts into. */
-export function BodyEditor({ plain, text, onText, host, ready }: BodyEditorProps) {
+export function BodyEditor({ plain, text, onText, host, box, ready }: BodyEditorProps) {
   const { dir, lang } = writing();
-  if (plain) return <TextArea class="mail-plain-editor" label={t('mail.compose.body')} hideLabel rows={12} maxRows={40} value={text} onValue={onText} dir={dir} lang={lang || undefined} spellcheck />;
+  if (plain) return <TextArea ref={box} class="mail-plain-editor" label={t('mail.compose.body')} hideLabel rows={12} maxRows={40} value={text} onValue={onText} dir={dir} lang={lang || undefined} spellcheck />;
   return (
     <div class="mail-editor" ref={host} style={composeStyle()}>
       {ready ? null : <span class="mail-editor-wait">{t('mail.compose.loadingEditor')}</span>}

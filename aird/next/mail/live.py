@@ -22,6 +22,11 @@ and what happens:
   or mailboxes) go to ``aird.next.live.notify``: an in-tab ``notify`` plus a
   web push with the same id and Archive / Mark read buttons
   (:mod:`aird.next.mail.push_actions`);
+* new mail also gets its automatic tags (``newsletter``, ``invite``,
+  ``mentions-me``; :mod:`aird.next.mail.autotags`), whatever the notification
+  settings, and a mail whose ``X-Aird-Mentions`` header names the person is
+  announced as "Ravi mentioned you: ‹subject›" and kept in Notifications
+  (kind ``mention``);
 * ``CalendarAlert`` becomes a ``calendar.alert`` reminder the same way.
 
 Preferences come from :func:`set_prefs_source` (the foundation maps the
@@ -50,8 +55,9 @@ from aird.next import flags
 from aird.next import live as next_live
 from aird.next.core import staging
 from aird.next.jobs import Job
-from aird.next.mail import accounts, creds, push_actions, rawhttp, upstream
+from aird.next.mail import accounts, autotags, creds, push_actions, rawhttp, upstream
 from aird.next.mail import db as mail_db
+from aird.next.mail.e2ee import push as e2ee_push
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +86,10 @@ ALERT_PUSH_TTL_S = 3600
 MAX_PUSH_PER_BATCH = 3
 REMEMBER_IDS = 500
 RESYNC_ACCOUNTS = 10
-EMAIL_PROPERTIES = ["id", "threadId", "mailboxIds", "keywords", "from", "subject", "preview", "receivedAt"]
+EMAIL_PROPERTIES = ["id", "threadId", "mailboxIds", "keywords", "from", "subject", "preview", "receivedAt",
+                    *autotags.DELIVERY_PROPERTIES]
+#: The person's own addresses (identities) are read again after this long.
+IDENTITIES_S = 900.0
 #: Types re-read after a reconnect: type -> capability.
 RESYNC_TYPES: dict[str, str] = {
     "Mailbox": MAIL,
@@ -232,6 +241,12 @@ class _Stream:
     mailboxes: dict[str, tuple[str, dict[str, dict[str, Any]]]] = field(default_factory=dict)
     notified: OrderedDict = field(default_factory=OrderedDict)
     new_mail_lock: asyncio.Lock | None = None
+    #: Accounts that are the person's own (not shared mailboxes), from the session.
+    personal: frozenset[str] = frozenset()
+    primary: str = ""
+    #: The person's addresses (identities), and when they were read.
+    addresses: frozenset[str] = frozenset()
+    addresses_at: float = 0.0
 
 
 class Bridge:
@@ -380,6 +395,9 @@ class Bridge:
     async def _stream_once(self, st: _Stream, cred: creds.Credential, conn: Any) -> None:
         session = await upstream.sessions.get(cred)  # also checks the password before the long request
         accounts.remember(conn, st.username, session)
+        st.personal = frozenset(
+            str(a) for a, info in (session.get("accounts") or {}).items() if isinstance(info, Mapping) and info.get("isPersonal"))
+        st.primary = str((session.get("primaryAccounts") or {}).get(MAIL) or "")
         await self._resync(st, cred, conn, session)
         url = upstream.checked_base() + EVENTSOURCE_PATH
         headers = {
@@ -530,33 +548,41 @@ class Bridge:
     async def _new_mail(self, st: _Stream, cred: creds.Credential, account_id: str, since: str | None,
                         mailbox_state: str | None) -> None:
         prefs = self._prefs(st.username)
-        if _muted(prefs, account_id) or prefs.get("mail") is False:
-            return
+        # Automatic tags and mentions don't depend on the new-mail alert settings.
+        alerts = not (_muted(prefs, account_id) or prefs.get("mail") is False)
         if st.new_mail_lock is None:
             st.new_mail_lock = asyncio.Lock()
         async with st.new_mail_lock:
             boxes = await self._mailboxes(st, cred, account_id, mailbox_state)
             emails = await self._recent_emails(cred, account_id, since, boxes)
+            seen = st.notified.setdefault(account_id, OrderedDict())
+            new = [e for e in emails if str(e.get("id") or "") and str(e.get("id")) not in seen]
+            mine = await self._my_addresses(st, cred, new)
+            mentioned = await self._tag(st, cred, account_id, new, boxes, mine)
+            if not flags.enabled(flags.REFERENCES):
+                mentioned = set()
             inbox_only = prefs.get("inboxOnly", True) is not False
             skip_roles = {"junk", "trash", "sent", "drafts", "archive"}
             now = time.time()
             fresh: list[dict[str, Any]] = []
-            seen = st.notified.setdefault(account_id, OrderedDict())
-            for email in emails:
+            for email in new:
                 email_id = str(email.get("id") or "")
                 keywords = email.get("keywords") or {}
                 box_ids = [str(b) for b in (email.get("mailboxIds") or {})]
                 roles = {str((boxes.get(b) or {}).get("role") or "") for b in box_ids}
-                if not email_id or email_id in seen:
-                    continue
                 if keywords.get("$seen") or keywords.get("$draft"):
                     continue
-                if inbox_only and "inbox" not in roles:
-                    continue
-                if not inbox_only and roles & skip_roles:
-                    continue
-                if _muted(prefs, account_id, box_ids):
-                    continue
+                if email_id in mentioned:
+                    # A mention is announced from any folder but junk, trash and the like.
+                    if roles & skip_roles:
+                        continue
+                else:
+                    if inbox_only and "inbox" not in roles:
+                        continue
+                    if not inbox_only and roles & skip_roles:
+                        continue
+                    if _muted(prefs, account_id, box_ids):
+                        continue
                 received = _parse_utc(email.get("receivedAt"))
                 if received is None or now - received > NOTIFY_WINDOW_S:
                     continue
@@ -569,11 +595,74 @@ class Bridge:
                 return
             badge = _inbox_unread(boxes)
             quiet = in_quiet_hours(prefs) or prefs.get("push") is False
-            if len(fresh) > MAX_PUSH_PER_BATCH:
-                self._notify_many(st.username, account_id, fresh, badge=badge, push=not quiet)
-                return
-            for email in fresh:
-                self._notify_email(st.username, account_id, email, badge=badge, push=not quiet)
+            mentions = [e for e in fresh if str(e["id"]) in mentioned]
+            rest = [e for e in fresh if str(e["id"]) not in mentioned]
+            if alerts:
+                for email in mentions:
+                    self._notify_email(st.username, account_id, email, badge=badge, push=not quiet, mention=True)
+                if len(rest) > MAX_PUSH_PER_BATCH:
+                    self._notify_many(st.username, account_id, rest, badge=badge, push=not quiet)
+                else:
+                    for email in rest:
+                        self._notify_email(st.username, account_id, email, badge=badge, push=not quiet)
+            if mentions and flags.enabled(flags.REFERENCES):
+                with autotags.database() as db:
+                    for email in mentions:
+                        # Pushed here only when the new-mail alert didn't (mail alerts off), never for a muted account.
+                        autotags.note_mention(db, st.username, account_id, email,
+                                              alerted=alerts or _muted(prefs, account_id))
+
+    async def _my_addresses(self, st: _Stream, cred: creds.Credential, emails: list[dict[str, Any]]) -> frozenset[str]:
+        """The person's addresses: their mailbox, their login and their identities (read when a mail mentions anyone)."""
+        from aird.mail.address import mailbox_address
+
+        base = {a.lower() for a in (mailbox_address(st.username) or "", cred.login) if a and "@" in a}
+        wanted = any(e.get(autotags.MENTIONS_HEADER) for e in emails)
+        if wanted and st.primary and (not st.addresses_at or time.monotonic() - st.addresses_at > IDENTITIES_S):
+            try:
+                answer = await upstream.call(cred, [MAIL, "urn:ietf:params:jmap:submission"], [
+                    ["Identity/get", {"accountId": st.primary, "properties": ["email"]}, "i"],
+                ])
+                found = upstream.result(answer, "i").get("list") or []
+                st.addresses = frozenset(
+                    str(i.get("email") or "").strip().lower() for i in found if isinstance(i, Mapping) and i.get("email"))
+                st.addresses_at = time.monotonic()
+            except upstream.Unauthorized:
+                raise
+            except upstream.UpstreamError:
+                logger.info("mail live: identities of %s could not be read", st.username)
+        return frozenset(base | st.addresses)
+
+    async def _tag(self, st: _Stream, cred: creds.Credential, account_id: str, emails: list[dict[str, Any]],
+                   boxes: Mapping[str, Mapping[str, Any]], mine: frozenset[str]) -> set[str]:
+        """Automatic tags on new mail (and their keywords in the person's own account); returns the ids that mention them."""
+        mentioned: set[str] = set()
+        clean: list[dict[str, Any]] = []
+        junk: list[dict[str, Any]] = []
+        for email in emails:
+            roles = {str((boxes.get(str(b)) or {}).get("role") or "") for b in (email.get("mailboxIds") or {})}
+            if roles & autotags.SKIP_ROLES or (email.get("keywords") or {}).get("$draft"):
+                continue
+            # Anyone can write the header: junk never mentions you.
+            if {"junk", "trash"} & roles:
+                junk.append(email)
+                continue
+            clean.append(email)
+            if autotags.mentions(email, mine):
+                mentioned.add(str(email.get("id")))
+        if not clean and not junk:
+            return mentioned
+        try:
+            personal = account_id in st.personal
+            with autotags.database() as db:
+                patches = autotags.tag_delivered(db, st.username, account_id, clean, mine, personal=personal)
+                patches.update(autotags.tag_delivered(db, st.username, account_id, junk, (), personal=personal))
+            await autotags.set_keywords(cred, account_id, patches)
+        except upstream.Unauthorized:
+            raise
+        except Exception:
+            logger.warning("mail live: automatic tags for %s were not set", st.username, exc_info=True)
+        return mentioned
 
     async def _recent_emails(self, cred: creds.Credential, account_id: str, since: str | None,
                              boxes: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -581,6 +670,7 @@ class Bridge:
             answer = await upstream.call(cred, [MAIL], [
                 ["Email/changes", {"accountId": account_id, "sinceState": since, "maxChanges": 100}, "c"],
                 ["Email/get", {"accountId": account_id, "properties": EMAIL_PROPERTIES,
+                               "bodyProperties": autotags.BODY_PROPERTIES,
                                "#ids": {"resultOf": "c", "name": "Email/changes", "path": "/created"}}, "g"],
             ])
             changes = next((a for n, a, c in answer if c == "c"), {})
@@ -597,19 +687,24 @@ class Bridge:
             ["Email/query", {"accountId": account_id, "filter": {"inMailbox": inbox, "after": after},
                              "sort": [{"property": "receivedAt", "isAscending": False}], "limit": 20}, "q"],
             ["Email/get", {"accountId": account_id, "properties": EMAIL_PROPERTIES,
+                           "bodyProperties": autotags.BODY_PROPERTIES,
                            "#ids": {"resultOf": "q", "name": "Email/query", "path": "/ids"}}, "g"],
         ])
         return list(upstream.result(answer, "g").get("list") or [])
 
     def _notify_email(self, username: str, account_id: str, email: Mapping[str, Any], *, badge: int | None,
-                      push: bool) -> None:
+                      push: bool, mention: bool = False) -> None:
         email_id = str(email["id"])
         sender = (email.get("from") or [{}])[0] if isinstance(email.get("from"), list) else {}
         sender = sender if isinstance(sender, Mapping) else {}
         title = str(sender.get("name") or sender.get("email") or "New mail")[:256]
         subject = str(email.get("subject") or "(no subject)")
-        preview = str(email.get("preview") or "")
+        preview = e2ee_push.preview_for(email, str(email.get("preview") or ""))
         body = (subject + ("\n" + preview if preview else ""))[:1024]
+        if mention:
+            # "Ravi mentioned you: Lunch?", then the first lines.
+            title = autotags.mention_title(email)[0]
+            body = preview[:1024]
         notify(
             username, kind="mail.new", title=title, body=body, url=email_url(account_id, email_id),
             tag=f"mail:{account_id}:{email.get('threadId') or email_id}"[:128],

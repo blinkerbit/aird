@@ -38,8 +38,10 @@ def routes() -> list[Any]:
 
 def ensure_schema(conn: Any) -> None:
     from aird.next.lists import states
-    from aird.next.polls import live
+    from aird.next.polls import e2ee, live
 
+    # The space kind ``poll`` (end-to-end polls, behind the ``e2ee`` flag).
+    e2ee.register()
     states.ensure_schema(conn)
     live.ensure_schema(conn)
 

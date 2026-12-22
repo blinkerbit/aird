@@ -18,6 +18,7 @@ import { loadOneDriveKeyBackup, type OneDriveKeyBackup } from '@lib/legacy/chat/
 import { readRaw } from '@lib/storage';
 import { useMe } from '@shell';
 import { fullTime } from '../time';
+import { e2eeFlag, keysState } from '../../e2ee/state';
 import type { DialogBaseProps, KeyBackupNext } from './base';
 import { reloadPage } from './page';
 import { errorText, whoAmI } from './shared';
@@ -210,6 +211,8 @@ export default function KeyBackupDialog({ open, onDone, onClosed }: Readonly<Dia
 
   const busy = restoring !== null;
   const driveReady = supported && !busy && oneDrive.signedIn === true;
+  // End-to-end encryption on: the recovery kit replaces the key file (no export without a passphrase).
+  const replaced = e2eeFlag() && keysState.value !== 'disabled' && keysState.value !== 'off';
 
   return (
     <Dialog
@@ -227,27 +230,34 @@ export default function KeyBackupDialog({ open, onDone, onClosed }: Readonly<Dia
     >
       <div class="chat-key">
         <p>{t('chat.dialog.keyIntro')}</p>
-        <p class="chat-key-warning">
-          <Icon name="warning" size={16} />
-          <span>{t('chat.dialog.keyWarning')}</span>
-        </p>
+        {replaced ? (
+          <p class="chat-key-warning" role="note">
+            <Icon name="lock" size={16} />
+            <span>{t('chat.e2ee.kitReplaces')}</span>
+          </p>
+        ) : (
+          <p class="chat-key-warning">
+            <Icon name="warning" size={16} />
+            <span>{t('chat.dialog.keyWarning')}</span>
+          </p>
+        )}
         {supported ? null : (
           <p class="chat-key-warning text-fg-error" role="alert">
             <Icon name="circle-alert" size={16} />
             <span>{t('chat.dialog.noCrypto')}</span>
           </p>
         )}
-        <section class="chat-settings-section" aria-labelledby={backupId}>
+        <section class="chat-settings-section" aria-labelledby={backupId} hidden={replaced}>
           <h3 id={backupId} class="chat-settings-heading">
             {t('chat.dialog.keyBackupTitle')}
           </h3>
           <p class="text-sm text-fg-muted">{last}</p>
           <div class="chat-key-actions">
-            <Button variant="primary" icon="download" disabled={!supported || busy} onClick={download}>
+            <Button variant="primary" icon="download" disabled={!supported || busy || replaced} onClick={download}>
               {t('chat.dialog.keyDownload')}
             </Button>
             {drive ? (
-              <Button variant="secondary" icon="upload" disabled={!driveReady} onClick={backupOneDrive}>
+              <Button variant="secondary" icon="upload" disabled={!driveReady || replaced} onClick={backupOneDrive}>
                 {t('chat.dialog.keyBackupOneDrive', { path: drive.path })}
               </Button>
             ) : null}

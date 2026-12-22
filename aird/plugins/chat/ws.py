@@ -14,6 +14,7 @@ from aird.core.security import is_valid_websocket_origin
 from aird.handlers.base_handler import ManagedWebSocketMixin, authenticate_handler
 from aird.plugins.chat import db as chat_db
 from aird.plugins.chat import is_chat_enabled
+from aird.plugins.chat import e2ee as chat_e2ee
 from aird.plugins.chat.e2e import metadata_from_e2e_request
 from aird.plugins.chat.notify import (
     announce_enhanced_invite,
@@ -39,7 +40,15 @@ from aird.utils.util import WebSocketConnectionManager
 logger = logging.getLogger(__name__)
 _ENHANCED_MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{12,80}$")
 # Presence only has to stay fresher than the 60 s window the grace check reads.
+# The same tick repeats this worker's online list to the other workers.
 _PRESENCE_TICK_SEC = 15.0
+# Someone's last socket closed: wait this long before telling others they went
+# offline. A page reload opens the new socket on another worker, and that
+# worker's news takes a moment to arrive here.
+_OFFLINE_SETTLE_SEC = 2.0
+# A page in the background or a locked phone counts as away only after this
+# long, so switching tabs for a moment doesn't flicker online and offline.
+_AWAY_AFTER_SEC = 60.0
 
 
 def _query_available(handler) -> bool:
@@ -73,6 +82,20 @@ def flush_enhanced(conn) -> None:
         hub.touch_presence(names)
 
 
+def _settle_offline(username: str, user_id: int) -> None:
+    """Tell people someone went offline, once the other workers have caught up."""
+
+    def _check() -> None:
+        if not get_chat_hub().is_visible(user_id):
+            logger.info("Chat presence: %s offline", username)
+            dispatch_presence(username, user_id, False)
+
+    try:
+        tornado.ioloop.IOLoop.current().call_later(_OFFLINE_SETTLE_SEC, _check)
+    except Exception:
+        _check()
+
+
 def _ensure_enhanced_pump(app) -> None:
     if app.settings.get("_enhanced_pump"):
         return
@@ -84,6 +107,16 @@ def _ensure_enhanced_pump(app) -> None:
             flush_enhanced(app.settings.get("db_conn"))
         except Exception:
             logger.debug("enhanced secure presence failed", exc_info=True)
+        try:
+            for handler in get_chat_hub().dead_sockets():
+                logger.info("Chat socket cleared after it died: %s", handler._username or "?")
+                handler.on_connection_close()
+        except Exception:
+            logger.debug("chat dead socket sweep failed", exc_info=True)
+        try:
+            get_chat_hub().publish_presence()
+        except Exception:
+            logger.debug("chat presence beat failed", exc_info=True)
         io.call_later(_PRESENCE_TICK_SEC, tick)
 
     io.call_later(_PRESENCE_TICK_SEC, tick)
@@ -118,6 +151,7 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         self._username: str | None = None
         self._session_id: str | None = None
         self._device_id: str | None = None
+        self._away_timer = None
 
     def check_origin(self, origin: str) -> bool:
         return is_valid_websocket_origin(self, origin)
@@ -132,6 +166,23 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         return True
 
     def open(self):
+        try:
+            self._open()
+        except tornado.websocket.WebSocketClosedError:
+            # They left while being let in. Tornado calls on_close only after
+            # open() finishes, so without this the socket would count as
+            # online until the next restart.
+            logger.info("Chat socket gone while opening: %s", self._username or "?")
+            self.on_connection_close()
+        except Exception:
+            self.on_connection_close()
+            raise
+
+    def _client_kind(self) -> str:
+        agent = str(self.request.headers.get("User-Agent") or "")
+        return "app" if "AirdAndroid" in agent else "web"
+
+    def _open(self):
         if not is_chat_enabled():
             user = authenticate_handler(self)
             name = user.get("username") if isinstance(user, dict) else None
@@ -168,6 +219,10 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         self._available = _query_available(self)
         chat_db.maybe_migrate_user(conn, username)
         get_chat_hub().add(uid, self, username)
+        logger.info(
+            "Chat socket open: %s (%s, %s)",
+            username, self._client_kind(), "on screen" if self._available else "away",
+        )
         get_enhanced_secure_hub().clear_offline(username)
         get_enhanced_secure_hub().touch_presence({username})
         _ensure_enhanced_pump(self.application)
@@ -192,12 +247,14 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
         from aird.next.core import socket as next_socket
 
         next_socket.on_close(self)
+        self._cancel_away()
         if self._user_id is not None and self._username:
             was_visible = get_chat_hub().is_visible(self._user_id)
             still = get_chat_hub().is_online(self._user_id)
             get_chat_hub().remove(self._user_id, self)
-            if was_visible and not get_chat_hub().is_visible(self._user_id):
-                dispatch_presence(self._username, self._user_id, False)
+            logger.info("Chat socket closed: %s (%s)", self._username, self._client_kind())
+            if was_visible:
+                _settle_offline(self._username, self._user_id)
             if still and not get_chat_hub().is_online(self._user_id):
                 self._arm_enhanced_secure_grace(self._username, self._user_id)
         super().on_close()
@@ -366,10 +423,19 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
                     reply_to_id=reply_to,
                     client_id=client_id,
                 )
+        except chat_e2ee.PlainRejected as exc:
+            # Something readable for an end-to-end chat (docs/e2ee-built-D.md).
+            self.write_message(json.dumps({"type": "error", "message": str(exc), "conversation_id": conversation_id, **exc.answer()}))
+            return
         except ValueError as exc:
             self.write_message(json.dumps({"type": "error", "message": str(exc)}))
             return
-        dispatch_message(msg, sender_id=self._user_id, sender_username=self._username)
+        dispatch_message(
+            msg,
+            sender_id=self._user_id,
+            sender_username=self._username,
+            push=chat_e2ee.sealed_push(conversation_id, data.get("push")),
+        )
 
     def _handle_read(self, data: dict) -> None:
         conversation_id = str(data.get("conversation_id") or "")
@@ -405,7 +471,40 @@ class ChatWebSocketHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHan
             available = raw.strip().lower() in {"1", "true", "on", "yes"}
         else:
             available = bool(raw)
+        if available:
+            self._cancel_away()
+            self._apply_available(True)
+        elif getattr(self, "_available", True) and getattr(self, "_away_timer", None) is None:
+            logger.info(
+                "Chat presence: %s left the screen on %s (away in %ds)",
+                self._username, self._client_kind(), int(_AWAY_AFTER_SEC),
+            )
+            self._away_timer = tornado.ioloop.IOLoop.current().call_later(
+                _AWAY_AFTER_SEC, self._go_away
+            )
+
+    def _cancel_away(self) -> None:
+        timer = getattr(self, "_away_timer", None)
+        self._away_timer = None
+        if timer is not None:
+            try:
+                tornado.ioloop.IOLoop.current().remove_timeout(timer)
+            except Exception:
+                pass
+
+    def _go_away(self) -> None:
+        self._away_timer = None
+        if self._user_id is None or self.ws_connection is None:
+            return
+        self._apply_available(False)
+
+    def _apply_available(self, available: bool) -> None:
         was, now = get_chat_hub().set_available(self, available)
+        logger.info(
+            "Chat presence: %s %s on %s%s",
+            self._username, "back" if available else "away", self._client_kind(),
+            "" if was != now else " (no change)",
+        )
         if was != now:
             dispatch_presence(self._username, self._user_id, now)
 

@@ -54,8 +54,22 @@ export interface CaretWord {
   readonly end: number;
 }
 
+/** The caret's block as text, for reading what is being typed (references). */
+export interface CaretText {
+  /** The block's text, one character per editor position (line breaks and other leaves are one each). */
+  readonly text: string;
+  /** The caret, as an index into text. */
+  readonly caret: number;
+  /** The editor position of text's first character: index i is position base + i. */
+  readonly base: number;
+  /** The caret is in inline code (no references there). */
+  readonly inCode: boolean;
+}
+
 export interface ChatEditor {
   readonly dom: HTMLElement;
+  /** The field's name changed (a group's title opened): its aria-label and the placeholder shown follow. */
+  relabel(label: string): void;
   /** The wire body (plain text when nothing is formatted). */
   wire(): string;
   setWire(body: string): void;
@@ -74,6 +88,10 @@ export interface ChatEditor {
   /** Whether the caret is in a table cell. */
   inTable(): boolean;
   word(): CaretWord | null;
+  /** The caret's block and where the caret is in it; null with a selection. */
+  caretText(): CaretText | null;
+  /** Where a position is on screen (suggestions open there). */
+  rectAt(pos: number): DOMRect | null;
   replace(start: number, end: number, text: string): void;
   destroy(): void;
 }
@@ -151,6 +169,11 @@ export function createChatEditor(options: ChatEditorOptions): ChatEditor {
 
   const api: ChatEditor = {
     dom: editor.view.dom,
+    relabel: (label) => {
+      editor.view.dom.setAttribute('aria-label', label);
+      // The placeholder is drawn per transaction: an empty one draws it again with the new name.
+      if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
+    },
     wire: () => wireFromDoc(editor.getJSON() as DocNode),
     setWire: (body) => {
       loading = true;
@@ -237,6 +260,22 @@ export function createChatEditor(options: ChatEditorOptions): ChatEditor {
       while (end < line.length && !SPACE.test(line.charAt(end))) end += 1;
       const base = $from.start();
       return { word: line.slice(start, end), start: base + start, end: base + end };
+    },
+    caretText: () => {
+      const { selection } = editor.state;
+      if (!selection.empty) return null;
+      const { $from } = selection;
+      const text = $from.parent.textBetween(0, $from.parent.content.size, '\n', '\n');
+      return { text, caret: $from.parentOffset, base: $from.start(), inCode: editor.isActive('code') };
+    },
+    rectAt: (pos) => {
+      try {
+        const size = editor.state.doc.content.size;
+        const box = editor.view.coordsAtPos(Math.max(0, Math.min(pos, size)));
+        return new DOMRect(box.left, box.top, Math.max(0, box.right - box.left), Math.max(0, box.bottom - box.top));
+      } catch {
+        return null;
+      }
     },
     replace: (start, end, text) => {
       const nodes = inlineNodes(text);

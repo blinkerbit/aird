@@ -4,7 +4,7 @@ import { t } from '@shell';
 import type { Row } from '../../data/model';
 import { indent } from '../../data/model';
 import type { EditorContext } from './edits';
-import { addAfter, indentRow, moveRow, outdentRow, removeBranch, setKind, toggleFold } from './edits';
+import { addAfter, duplicateBranch, indentRow, moveRow, outdentRow, removeBranch, setKind, toggleFold } from './edits';
 
 const KINDS = ['checkbox', 'bullet', 'paragraph'] as const;
 
@@ -13,6 +13,14 @@ function structureEntries(ctx: EditorContext, row: Row): MenuEntry[] {
   return [
     { kind: 'separator' },
     { id: 'add', label: t('lists.item.addBelow'), icon: 'plus', run: () => addAfter(ctx, row) },
+    {
+      id: 'duplicate',
+      label: t(row.parent ? 'lists.item.duplicateBranch' : 'lists.item.duplicate'),
+      icon: 'copy',
+      run: () => {
+        duplicateBranch(ctx, row);
+      },
+    },
     { id: 'indent', label: t('lists.item.indent'), icon: 'chevron-right', shortcut: 'Tab', disabled: !indent(ctx.items, row.index), run: () => indentRow(ctx, row) },
     { id: 'outdent', label: t('lists.item.outdent'), icon: 'chevron-left', shortcut: 'Shift+Tab', disabled: !row.item.depth, run: () => outdentRow(ctx, row) },
     { id: 'up', label: t('lists.item.moveUp'), icon: 'chevron-up', shortcut: 'Alt+Shift+↑', run: () => moveRow(ctx, row, -1) },

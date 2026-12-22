@@ -19,6 +19,10 @@ const manifest: SectionManifest = {
   settings: MAIL_SETTINGS,
   liveTopics: ['mail'],
   alwaysOn: () => import('./AlwaysOn'),
+  // ">>" for an email: suggestions, peek, the reader in the large view, read-only copies.
+  refs: () => import('./refs').then((m) => m.default),
+  // Moves this section's own plain data to end-to-end once the person turns encryption on.
+  e2eeMigrate: () => import('./e2ee/migrate'),
 };
 
 export default manifest;

@@ -4,9 +4,10 @@
 // tables from the keyboard (Ctrl/Cmd+B, I, U, Shift+X, K, E) or the format bar
 // ("Aa"); no Markdown, so * and ** stay text. Excel, Word and Google Sheets
 // copies paste as tables. Enter sends (old switch 'aird-chat-enter-to-send'='0'
-// turns it off), except in a list or a table. Replies, edits, @people,
-// lists/polls/meetings, file paths, emoji, GIFs, files, server files, voice,
-// paste and drop. One composer serves chats and Secure Chat.
+// turns it off), except in a list or a table. Replies, edits, references
+// (@people, @@groups, #tags, $$lists, %%polls, //meetings, >>mail, !!events,
+// ~/files: composer/refs.tsx), file paths, emoji, GIFs, files, server files,
+// voice, paste and drop. One composer serves chats and Secure Chat.
 import { signal, useSignal, type Signal } from '@preact/signals';
 import type { TargetedClipboardEvent, TargetedKeyboardEvent } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
@@ -14,17 +15,17 @@ import { IconButton } from '@kit/button';
 import { promptDialog } from '@kit/dialog';
 import type { IconName } from '@contracts/ui';
 import { Icon } from '@kit/icons';
-import { useBreakpoint } from '@kit/layout';
 import { MenuButton, type MenuEntry } from '@kit/menu';
 import { Popover } from '@kit/popover';
 import { toast } from '@kit/toast';
-import { chatRefText, dragGesture, listRefText, t, useMe } from '@shell';
+import type { RefAccessAnswer, RefKind } from '@contracts/refs';
+import { tokenText } from '@lib/refs/parse';
+import { chatRefText, dragGesture, t, useMe } from '@shell';
 import { readRaw } from '@lib/storage';
-import { chatApi } from '../data/api';
-import { collabSuggest, quickList, quickMeet, quickPoll, triggerFromToken, type CollabItem, type CollabKind, type CollabTrigger } from '../data/collab';
+import { quickList, quickMeet, quickPoll } from '../data/collab';
 import { bodyText, isFormatted } from '../data/format';
 import type { SharedPath } from '../data/share';
-import { me } from '../data/store';
+import { conversation, me } from '../data/store';
 import type { Conversation, KlipyItem } from '../data/types';
 import {
   composerFor,
@@ -39,9 +40,11 @@ import {
 } from './composer-state';
 import { pastedFiles, pasteKind } from './composer/clipboard';
 import type { ChatEditor, ChatFormats, ChatMark, ChatTableAction } from './composer/editor';
+import { chatRefKinds, readTyped, useChatRefs, type ChatRefs } from './composer/refs';
 import { moveActive, SuggestList, type Suggestion, type SuggestOption } from './composer/suggest';
 import { joinWire } from './composer/wire';
 import { registerChatIcons } from './icons';
+import { quoteRuns } from './rich-text';
 import { askQuickPoll } from './composer/QuickPoll';
 import { completePath, EmojiPicker, FileBrowserDialog, GifPicker, looksLikePath, suggestPaths, VoiceRecorder, type PathHit } from './pickers';
 
@@ -49,7 +52,7 @@ registerChatIcons();
 
 /** What was written, ready to go. */
 export interface Draft {
-  /** The message's text (for @mentions and list/poll/meeting tokens). */
+  /** The message's text (for @mentions and references). */
   readonly text: string;
   /** The wire body: plain text, or the chat HTML subset when formatted. */
   readonly body: string;
@@ -57,6 +60,8 @@ export interface Draft {
   readonly paths: readonly SharedPath[];
   readonly reply: ReplyTarget | null;
   readonly voice: boolean;
+  /** Answers to "Give people here access?" and "Let people here see it?", acted on when it's sent (data/access.ts). */
+  readonly answers?: ReadonlyMap<string, RefAccessAnswer>;
 }
 
 /** Where the composer delivers: a conversation or a Secure Chat room. */
@@ -71,12 +76,9 @@ export interface ComposerTarget {
   readonly restoreText: boolean;
   readonly send: (draft: Draft, signal: AbortSignal) => Promise<void>;
   readonly sendGif: (item: KlipyItem, reply: ReplyTarget | null) => Promise<void>;
-  readonly edit: (id: string, body: string) => Promise<void>;
+  readonly edit: (id: string, body: string, answers?: ReadonlyMap<string, RefAccessAnswer>) => Promise<void>;
   readonly typing: () => void;
 }
-
-const PLUGIN_OF: Readonly<Record<CollabKind, string>> = { list: 'lists', poll: 'polls', meet: 'meet' };
-const ICON_OF: Readonly<Record<CollabKind, IconName>> = { list: 'list-checks', poll: 'vote', meet: 'video' };
 
 /** The format bar stays open or closed across conversations, like Teams. */
 const formatBarOpen = signal(false);
@@ -92,13 +94,21 @@ function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : t('chat.composer.failed');
 }
 
-function takeDraft(state: ComposerState, voice: File | null): Draft | null {
+function takeDraft(state: ComposerState, voice: File | null, answers?: ReadonlyMap<string, RefAccessAnswer>): Draft | null {
   const typed = state.text.value.trim() ? state.text.value : '';
   const body = voice ? '' : typed;
   const files = voice ? [voice] : state.files.value;
   const paths = voice ? [] : state.paths.value;
   if (!body && !files.length && !paths.length) return null;
-  const draft: Draft = { text: body ? bodyText(body) : '', body, files, paths, reply: state.reply.value, voice: voice !== null };
+  const draft: Draft = {
+    text: body ? bodyText(body) : '',
+    body,
+    files,
+    paths,
+    reply: state.reply.value,
+    voice: voice !== null,
+    ...(answers?.size && body ? { answers } : {}),
+  };
   if (!voice) {
     state.text.value = '';
     state.files.value = [];
@@ -156,24 +166,8 @@ interface SuggestApi {
   readonly suggestion: Signal<Suggestion | null>;
   readonly refresh: () => void;
   readonly onKey: (event: KeyboardEvent) => boolean;
-  readonly pick: (index: number) => Promise<void>;
+  readonly pick: (index: number) => void;
   readonly close: () => void;
-}
-
-function mentionOptions(c: Conversation, query: string): SuggestOption[] {
-  const needle = query.toLowerCase();
-  return c.members
-    .filter((m) => m.username !== me.value)
-    .filter((m) => m.username.toLowerCase().includes(needle) || (m.display_name ?? '').toLowerCase().includes(needle))
-    .slice(0, 8)
-    .map((m) => ({ id: m.username, label: m.display_name || m.username, hint: `@${m.username}`, lead: (m.display_name || m.username).charAt(0).toUpperCase() }));
-}
-
-function collabOptions(trig: CollabTrigger, items: readonly CollabItem[]): SuggestOption[] {
-  const options: SuggestOption[] = items.map((item) => ({ id: `i:${item.id}`, label: item.title || item.token, hint: item.token, icon: ICON_OF[trig.kind] }));
-  if (trig.kind === 'meet') options.push({ id: 'create', label: t('chat.composer.createMeeting'), icon: 'plus' });
-  options.push({ id: 'keep', label: t('chat.composer.keepSigil', { sigil: trig.sigil }), icon: 'x' });
-  return options;
 }
 
 function pathOptions(hits: readonly PathHit[]): SuggestOption[] {
@@ -184,9 +178,9 @@ function folderPrefix(word: string): string {
   return word.slice(0, word.lastIndexOf('/') + 1);
 }
 
-function useSuggestions(target: ComposerTarget, editor: EditorRef, plugins: Readonly<Record<string, boolean | undefined>>): SuggestApi {
+/** File path suggestions ('docs/re…'); references have their own (composer/refs.tsx). */
+function useSuggestions(target: ComposerTarget, editor: EditorRef, refKinds: readonly RefKind[]): SuggestApi {
   const suggestion = useSignal<Suggestion | null>(null);
-  const items = useRef<readonly CollabItem[]>([]);
   const hits = useRef<readonly PathHit[]>([]);
   const suppressed = useRef('');
   const pending = useRef<AbortController | null>(null);
@@ -213,16 +207,6 @@ function useSuggestions(target: ComposerTarget, editor: EditorRef, plugins: Read
     editor.current?.replace(start, end, insert);
   };
 
-  const showCollab = (w: { start: number; end: number; word: string }, trig: CollabTrigger): void => {
-    suggestion.value = { kind: 'collab', ...w, options: collabOptions(trig, []), active: 0 };
-    later(120, async (signal) => {
-      const found = await collabSuggest(trig.kind, trig.query, signal);
-      if (signal.aborted) return;
-      items.current = found;
-      suggestion.value = { kind: 'collab', ...w, options: collabOptions(trig, found), active: 0 };
-    });
-  };
-
   const showPaths = (w: { start: number; end: number; word: string }): void => {
     later(40, async (signal) => {
       const found = await suggestPaths(w.word, signal);
@@ -242,39 +226,10 @@ function useSuggestions(target: ComposerTarget, editor: EditorRef, plugins: Read
     // The caret moved inside the same word: nothing new to look up.
     if (now && now.word === w.word && now.start === w.start) return;
     tabStep.current = 0;
-    if (w.word.startsWith('@') && target.group) {
-      const options = mentionOptions(target.group, w.word.slice(1));
-      suggestion.value = options.length ? { kind: 'mention', ...w, options, active: 0 } : null;
-      return;
-    }
-    const trig = target.convId ? triggerFromToken(w.word) : null;
-    if (trig && plugins[PLUGIN_OF[trig.kind]]) showCollab(w, trig);
+    // A reference being typed ('//standup', '~/docs', '$$list/line') isn't a path.
+    if (readTyped(editor.current, refKinds)) close();
     else if (target.convId && looksLikePath(w.word)) showPaths(w);
     else close();
-  };
-
-  const pickCollab = async (s: Suggestion, id: string): Promise<void> => {
-    const convId = target.convId;
-    if (!convId) return;
-    if (id === 'keep') {
-      suppressed.current = s.word;
-      close();
-      return;
-    }
-    close();
-    let token = '';
-    if (id === 'create') {
-      const trig = triggerFromToken(s.word);
-      const title = await promptDialog({ title: t('chat.composer.createMeeting'), label: t('chat.composer.meetingTitle'), value: trig?.query ?? '', confirmLabel: t('chat.composer.create') });
-      if (title === null) return;
-      token = await quickMeet(convId, title);
-    } else {
-      const item = items.current.find((row) => `i:${row.id}` === id);
-      if (!item) return;
-      const data = await chatApi.addRef(convId, { kind: item.kind, id: item.id });
-      token = data.ref.token ?? item.token;
-    }
-    replace(s.start, s.end, token ? `${token} ` : '');
   };
 
   const pickPath = (s: Suggestion, index: number): void => {
@@ -285,19 +240,12 @@ function useSuggestions(target: ComposerTarget, editor: EditorRef, plugins: Read
     replace(s.start, s.end, folderPrefix(s.word));
   };
 
-  const pick = async (index: number): Promise<void> => {
+  const pick = (index: number): void => {
     const s = suggestion.value;
     const option = s?.options[index];
     if (!s || !option) return;
     try {
-      if (s.kind === 'mention') {
-        close();
-        replace(s.start, s.end, `@${option.id} `);
-      } else if (s.kind === 'path') {
-        pickPath(s, index);
-      } else {
-        await pickCollab(s, option.id);
-      }
+      if (s.kind === 'path') pickPath(s, index);
     } catch (error) {
       toast({ message: errorText(error), tone: 'error' });
     }
@@ -333,7 +281,7 @@ function useSuggestions(target: ComposerTarget, editor: EditorRef, plugins: Read
       return true;
     }
     if ((event.key === 'Enter' || event.key === 'Tab') && s.options.length) {
-      void pick(s.active);
+      pick(s.active);
       return true;
     }
     return false;
@@ -399,7 +347,7 @@ function ContextBar({ state, onCancelEdit }: Readonly<{ state: ComposerState; on
     <div class="chat-contextbar">
       <Icon name="reply" size={14} />
       <span class="chat-contextbar-text">
-        {t('chat.composer.replyingTo')} <q>{reply.quote}</q>
+        {t('chat.composer.replyingTo')} <q>{quoteRuns(reply.quote, me.value)}</q>
       </span>
       <IconButton icon="x" label={t('chat.composer.cancelReply')} size="xs" variant="ghost" onClick={() => (state.reply.value = null)} />
     </div>
@@ -417,7 +365,7 @@ function isSendKey(event: KeyboardEvent): boolean {
   return event.ctrlKey || event.metaKey || enterSends();
 }
 
-type Tool = 'files' | 'browse' | 'gif' | 'voice' | 'meet' | 'list' | 'poll';
+type Tool = 'files' | 'browse' | 'gif' | 'voice' | 'meet' | 'list' | 'poll' | 'signs';
 
 function keepSelection(event: { preventDefault(): void }): void {
   event.preventDefault();
@@ -498,10 +446,11 @@ function DesktopTools({
   canList,
   canPoll,
   canMeet,
+  canSigns,
   gifOpen,
   onTool,
   onGif,
-}: Readonly<{ target: ComposerTarget; canList: boolean; canPoll: boolean; canMeet: boolean; gifOpen: boolean; onTool: (what: Tool) => void; onGif: () => void }>) {
+}: Readonly<{ target: ComposerTarget; canList: boolean; canPoll: boolean; canMeet: boolean; canSigns: boolean; gifOpen: boolean; onTool: (what: Tool) => void; onGif: () => void }>) {
   return (
     <div class="chat-composer-tools" role="toolbar" aria-label={t('chat.composer.tools')}>
       <FormatToggle />
@@ -511,6 +460,7 @@ function DesktopTools({
       {canList ? <IconButton icon="list-checks" label={t('chat.composer.quickList')} size="sm" variant="ghost" onClick={() => onTool('list')} /> : null}
       {canPoll ? <IconButton icon="vote" label={t('chat.composer.quickPoll')} size="sm" variant="ghost" onClick={() => onTool('poll')} /> : null}
       {canMeet ? <IconButton icon="video" label={t('chat.composer.quickMeet')} size="sm" variant="ghost" onClick={() => onTool('meet')} /> : null}
+      {canSigns ? <IconButton icon="info" label={t('core.refs.guide.open')} size="sm" variant="ghost" class="chat-signs-guide" onClick={() => onTool('signs')} /> : null}
     </div>
   );
 }
@@ -527,13 +477,14 @@ function PickerPanel({ panel, onEmoji, onGif, onUpload, onClose }: Readonly<{ pa
   return null;
 }
 
-function toolEntries(target: ComposerTarget, open: (what: Tool) => void, flags: { readonly list: boolean; readonly poll: boolean; readonly meet: boolean }): MenuEntry[] {
+function toolEntries(target: ComposerTarget, open: (what: Tool) => void, flags: { readonly list: boolean; readonly poll: boolean; readonly meet: boolean; readonly signs: boolean }): MenuEntry[] {
   const entries: MenuEntry[] = [{ id: 'files', label: t('chat.composer.upload'), icon: 'paperclip', run: () => open('files') }];
   if (target.convId) entries.push({ id: 'browse', label: t('chat.composer.browse'), icon: 'folder', run: () => open('browse') });
   entries.push({ id: 'gif', label: t('chat.composer.gif'), icon: 'gif', run: () => open('gif') }, { id: 'voice', label: t('chat.composer.voice'), icon: 'mic', run: () => open('voice') });
   if (flags.list) entries.push({ id: 'list', label: t('chat.composer.quickList'), icon: 'list-checks', run: () => open('list') });
   if (flags.poll) entries.push({ id: 'poll', label: t('chat.composer.quickPoll'), icon: 'vote', run: () => open('poll') });
   if (flags.meet) entries.push({ id: 'meet', label: t('chat.composer.quickMeet'), icon: 'video', run: () => open('meet') });
+  if (flags.signs) entries.push({ id: 'signs', label: t('core.refs.guide.open'), icon: 'info', run: () => open('signs') });
   return entries;
 }
 
@@ -559,6 +510,7 @@ interface Handlers {
   readonly onState: () => void;
   readonly onPaste: (event: ClipboardEvent) => boolean;
   readonly onDrop: (event: DragEvent) => boolean;
+  readonly onFocus: () => void;
   readonly onBlur: () => void;
   readonly label: string;
 }
@@ -590,6 +542,7 @@ function useChatEditor(host: { readonly current: HTMLDivElement | null }, plain:
           onKey: (event) => latest.current.onKey(event),
           onPaste: (event) => latest.current.onPaste(event),
           onDrop: (event) => latest.current.onDrop(event),
+          onFocus: () => latest.current.onFocus(),
           onBlur: () => latest.current.onBlur(),
         });
         lastWire.current = body;
@@ -638,6 +591,26 @@ async function startPoll(convId: string): Promise<void> {
   }
 }
 
+/** Ctrl/⌘+K: a selection or a link at the caret is linked, as in a word processor; otherwise the picker for every kind. */
+function linkOrPick(editor: EditorRef, refs: ChatRefs, canRefer: boolean): void {
+  const ed = editor.current;
+  if (!canRefer || !ed || ed.caretText() === null || ed.formats().link) void addLink(editor);
+  else refs.openPicker();
+}
+
+/** The conversation whose people '@' suggests first (a group, or the direct chat). */
+function peopleOf(target: ComposerTarget): Conversation | null {
+  if (target.group) return target.group;
+  return target.convId ? (conversation(target.convId) ?? null) : null;
+}
+
+/** Which suggestion list the editor controls (references first, then file paths) and its active option. */
+function listAria(refs: ChatRefs, paths: Suggestion | null, pathListId: string): { controls: string; activeOption: string | undefined } {
+  if (refs.open) return { controls: refs.listId, activeOption: refs.activeId };
+  if (!paths) return { controls: '', activeOption: undefined };
+  return { controls: pathListId, activeOption: paths.options.length ? `${pathListId}-${paths.active}` : undefined };
+}
+
 /** Which shared items this composer can start: only in a chat, and only those the person has. */
 function startable(convId: string | null, plugins: Readonly<Record<string, boolean | undefined>>): { readonly list: boolean; readonly poll: boolean; readonly meet: boolean } {
   const on = (plugin: string): boolean => convId !== null && plugins[plugin] === true;
@@ -657,7 +630,6 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   const recording = useSignal(false);
   const formats = useSignal<ChatFormats>({ bold: false, italic: false, underline: false, strike: false, code: false, bullet: false, ordered: false, link: false, table: false });
   const listId = useId();
-  const phone = useBreakpoint() === 'phone';
   const who = useMe();
   const plugins = who?.plugins ?? {};
   const can = startable(target.convId, plugins);
@@ -665,7 +637,9 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   const editing = state.editing.value;
   const hasContent = text.trim() !== '' || state.files.value.length > 0 || state.paths.value.length > 0;
   const editor = useRef<ChatEditor | null>(null);
-  const suggest = useSuggestions(target, editor, plugins);
+  const refKinds = chatRefKinds(target.convId, plugins);
+  const suggest = useSuggestions(target, editor, refKinds);
+  const refs = useChatRefs({ editor, convId: target.convId, conversation: peopleOf(target), kinds: refKinds });
 
   const cancelEdit = (): void => {
     state.editing.value = null;
@@ -684,7 +658,8 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     }
     cancelEdit();
     try {
-      await target.edit(edit.id, value);
+      const answers = refs.takeAnswers();
+      await (answers.size ? target.edit(edit.id, value, answers) : target.edit(edit.id, value));
     } catch (error) {
       state.editing.value = edit;
       state.text.value = value;
@@ -702,9 +677,10 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
       toast({ message: t('chat.composer.uploadBusy'), tone: 'warning' });
       return;
     }
-    const draft = takeDraft(state, voice);
+    const draft = takeDraft(state, voice, voice ? undefined : refs.takeAnswers());
     if (!draft) return;
     suggest.close();
+    refs.close();
     const controller = withFiles ? trackUpload(target.key) : new AbortController();
     try {
       await target.send(draft, controller.signal);
@@ -724,6 +700,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
 
   /** Keys both boxes share: suggestions, Escape, send. True when used. */
   const commonKey = (event: KeyboardEvent): boolean => {
+    if (refs.onKey(event)) return true;
     if (suggest.onKey(event)) return true;
     if (event.isComposing) return false;
     if (event.key === 'Escape' && (editing || state.reply.value)) {
@@ -741,7 +718,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
     const key = event.key.toLowerCase();
     if (mod && !event.shiftKey && key === 'k') {
-      void addLink(editor);
+      linkOrPick(editor, refs, refKinds.length > 0);
       return true;
     }
     if (mod && event.shiftKey && key === 'x') {
@@ -784,6 +761,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
       if (!ed) return;
       const next = ed.formats();
       if (!sameFormats(next, formats.peek())) formats.value = next;
+      refs.refresh();
       suggest.refresh();
     },
     onPaste: (event) => {
@@ -796,7 +774,11 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
       // A list or a chat dragged in: the composer's own drop handler writes its token.
       return gesture?.kind === 'list' || gesture?.kind === 'chat';
     },
-    onBlur: () => setTimeout(suggest.close, 150),
+    onFocus: () => refs.focused(true),
+    onBlur: () => {
+      refs.focused(false);
+      setTimeout(suggest.close, 150);
+    },
   });
 
   // What's stored changed from outside the editor (sent, an edit started, another conversation): show it.
@@ -810,9 +792,9 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     formats.value = ed.formats();
   }, [text, ready, state]);
 
-  // The field's name follows the conversation.
+  // The field's name, and the placeholder shown, follow the conversation.
   useEffect(() => {
-    editor.current?.dom.setAttribute('aria-label', target.label);
+    editor.current?.relabel(target.label);
   }, [target.label, ready]);
 
   // Focus when a reply or an edit starts.
@@ -823,16 +805,18 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
   }, [state.reply.value, editing]);
 
   const s = suggest.suggestion.value;
-  const activeOption = s?.options.length ? `${listId}-${s.active}` : undefined;
+  const { controls, activeOption } = listAria(refs, s, listId);
   // The suggestion list belongs to the editing area.
   useEffect(() => {
     const dom = editor.current?.dom;
     if (!dom) return;
-    if (s) dom.setAttribute('aria-controls', listId);
+    dom.setAttribute('aria-autocomplete', 'list');
+    dom.setAttribute('aria-expanded', String(controls !== ''));
+    if (controls) dom.setAttribute('aria-controls', controls);
     else dom.removeAttribute('aria-controls');
     if (activeOption) dom.setAttribute('aria-activedescendant', activeOption);
     else dom.removeAttribute('aria-activedescendant');
-  }, [s !== null, activeOption, ready]);
+  }, [controls, activeOption, ready]);
 
   const open = (what: Tool): void => {
     if (what === 'files') fileInput.current?.click();
@@ -841,6 +825,7 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
     else if (what === 'voice') recording.value = true;
     else if (what === 'list' && target.convId) void startList(target.convId);
     else if (what === 'poll' && target.convId) void startPoll(target.convId);
+    else if (what === 'signs') refs.openGuide();
     else void startMeet();
   };
 
@@ -907,23 +892,21 @@ export function Composer({ target }: Readonly<{ target: ComposerTarget }>) {
         event.preventDefault();
         event.stopPropagation();
         setRefOver(false);
-        if (gesture.kind === 'list') insert(listRefText(gesture.slug));
+        if (gesture.kind === 'list') insert(`${tokenText({ kind: 'list', name: gesture.slug.toLowerCase() })} `);
         else insert(chatRefText(gesture.title, gesture.quote));
       }}
     >
       <ContextBar state={state} onCancelEdit={cancelEdit} />
       <Pending state={state} />
-      <SuggestList id={listId} suggestion={suggest.suggestion} label={t('chat.composer.suggestions')} onPick={(index) => void suggest.pick(index)} />
+      <SuggestList id={listId} suggestion={suggest.suggestion} label={t('chat.composer.suggestions')} onPick={(index) => suggest.pick(index)} />
+      {refs.ui}
       {formatBarOpen.value ? <FormatBar editor={ready ? editor.current : null} formats={formats.value} onLink={() => void addLink(editor)} /> : null}
       <div class="chat-composer-row" ref={emojiAnchor}>
-        {phone ? (
-          <>
-            <MenuButton entries={toolEntries(target, open, can)} label={t('chat.composer.attachMenu')} icon="plus" variant="ghost" size="sm" />
-            <FormatToggle />
-          </>
-        ) : (
-          <DesktopTools target={target} canList={can.list} canPoll={can.poll} canMeet={can.meet} gifOpen={panel.value === 'gif'} onTool={open} onGif={() => (panel.value = panel.value === 'gif' ? null : 'gif')} />
-        )}
+        <span class="chat-tools-menu">
+          <MenuButton entries={toolEntries(target, open, { ...can, signs: refKinds.length > 0 })} label={t('chat.composer.attachMenu')} icon="plus" variant="ghost" size="sm" />
+          <FormatToggle />
+        </span>
+        <DesktopTools target={target} canList={can.list} canPoll={can.poll} canMeet={can.meet} canSigns={refKinds.length > 0} gifOpen={panel.value === 'gif'} onTool={open} onGif={() => (panel.value = panel.value === 'gif' ? null : 'gif')} />
         <div class="chat-input" data-ready={ready ? '' : undefined}>
           <div ref={host} class="chat-input-host" hidden={!ready} />
           {ready ? null : (

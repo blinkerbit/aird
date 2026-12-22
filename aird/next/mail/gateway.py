@@ -29,7 +29,7 @@ from tornado import httputil
 
 from aird.next import flags
 from aird.next.core.http import ApiError, NextJsonHandler
-from aird.next.mail import accounts, creds, policy, rawhttp, upstream
+from aird.next.mail import accounts, autotags, creds, policy, rawhttp, upstream
 from aird.next.mail import db as mail_db
 from aird.next.mail.policy import GatewayRefusal
 
@@ -218,6 +218,9 @@ class JmapHandler(GatewayHandler):
                 await self._forward_buffered(cred, payload, checked)
             else:
                 await self._forward_streamed(cred, payload)
+            if _creates_submission(checked.body):
+                # Files from Files that went out get their automatic tag (checked against the server, later).
+                autotags.after_send_soon(cred, checked.body)
         except GatewayRefusal as refusal:
             return self.send_refusal(refusal)
 

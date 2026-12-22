@@ -15,7 +15,12 @@ Both go through Aird's own file rules, as the signed-in person:
   ``file_upload`` feature, the ``file.write`` access check, destination
   validation (extensions, confinement, read-only mounts), the storage quota
   and the audit log. A name already taken gets `` (1)``, `` (2)`` … Answers
-  ``201 {"path", "name", "size"}``.
+  ``201 {"path", "name", "size"}``. With ``"emailId"`` (and ``"subject"``,
+  the message's subject for the tag's origin), the saved file gets the
+  automatic tag ``email-attachment``.
+
+Files attached from Files are remembered, so when the message is sent the
+sender's file gets ``email-attachment`` too (:mod:`aird.next.mail.autotags`).
 """
 
 from __future__ import annotations
@@ -30,7 +35,7 @@ from typing import Any
 
 from aird.next import flags
 from aird.next.core.http import ApiError, NextJsonHandler
-from aird.next.mail import accounts, creds, policy, rawhttp, upstream
+from aird.next.mail import accounts, autotags, creds, policy, rawhttp, upstream
 from aird.next.mail import db as mail_db
 
 CHUNK = 256 * 1024
@@ -99,6 +104,7 @@ class _FilesTool(NextJsonHandler):
 class AttachHandler(_FilesTool):
     async def post(self) -> None:
         from aird.core.security import is_within_root
+        from aird.core.user_storage import VAULT_REFUSED, is_vault_rel, vault_refused_body
         from aird.handlers.base_handler import resolve_handler_rel
 
         data = self.json_body()
@@ -108,6 +114,9 @@ class AttachHandler(_FilesTool):
             raise ApiError(400, "bad_request", "path is required")
         if not _feature("file_download"):
             raise ApiError(403, "forbidden", "file_download_disabled")
+        if is_vault_rel(rel.strip().strip("/")):
+            # Encrypted storage: the server holds only ciphertext, so it can't attach the file.
+            raise ApiError(403, VAULT_REFUSED, vault_refused_body(VAULT_REFUSED)["detail"], extra={"feature": "attach"})
         self.take_rate()
         abspath, confine = resolve_handler_rel(self, rel)
         if not abspath or not confine or not is_within_root(abspath, confine):
@@ -158,8 +167,10 @@ class AttachHandler(_FilesTool):
             raise self.upstream_failed(upstream.UpstreamError("bad_response", "upload answer is not JSON")) from None
         blob_id = str(answer.get("blobId") or "")
         accounts.record_blobs(self.db_conn, self.username, account_id, [blob_id])
+        sent_size = int(answer.get("size") or size)
+        autotags.record_attached(self.db_conn, self.username, account_id, blob_id, rel.strip("/"), name, sent_size)
         self.send_json({"accountId": account_id, "blobId": blob_id, "type": kind,
-                        "size": int(answer.get("size") or size), "name": name}, status=201)
+                        "size": sent_size, "name": name}, status=201)
 
 
 def _clean_name(name: Any) -> str:
@@ -184,6 +195,11 @@ class SaveHandler(_FilesTool):
 
         data = self.json_body()
         account_id, blob_id = self.ids(data, "accountId", "blobId")
+        email_id = data.get("emailId")
+        if email_id is not None and (not isinstance(email_id, str) or not upstream.ID_RE.match(email_id)):
+            raise ApiError(400, "bad_request", "emailId")
+        subject = data.get("subject")
+        subject = subject[:300] if isinstance(subject, str) else ""
         name = _clean_name(data.get("name"))
         if not name:
             raise ApiError(400, "bad_request", "name is required")
@@ -238,6 +254,11 @@ class SaveHandler(_FilesTool):
         if not ok:
             code = {413: "too_large", 403: "forbidden", 415: "bad_request"}.get(status, "unavailable")
             raise ApiError(status if status in (400, 403, 413, 415) else 503, code, str(message)[:200])
+        if email_id:
+            from aird.next.tags import auto
+
+            auto.apply(self.db_conn, self.username, "email-attachment", "file", rel,
+                       autotags.origin_of(account_id, email_id, subject))
         self.send_json({"path": rel, "name": final_name, "size": size}, status=201)
 
     async def _download(self, cred: creds.Credential, url: str, fd: int, temp_path: str, cap: int) -> int:

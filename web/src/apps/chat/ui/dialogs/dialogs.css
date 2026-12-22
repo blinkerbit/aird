@@ -366,20 +366,36 @@
 }
 .chat-viewer-stage {
   position: relative;
-  display: grid;
   min-height: 0;
   flex: 1;
-  place-items: center;
   overflow: hidden;
   outline: none;
-  touch-action: pan-y pinch-zoom;
+  /* The viewer handles swipes, pinches and drags itself. */
+  touch-action: none;
   user-select: none;
 }
+.chat-viewer-stage[data-zoomed] {
+  cursor: grab;
+}
+.chat-viewer-stage[data-moving] {
+  cursor: grabbing;
+}
+/* Centred in the stage. Until the picture's size is known the stage's size
+   bounds it; then the viewer sets its fitted or zoomed size in pixels. (A grid
+   row would grow to the picture's height, so a tall one showed cropped.) */
 .chat-viewer-img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
   transition: transform var(--motion-medium) var(--ease-standard);
+  -webkit-user-drag: none;
+}
+.chat-viewer-img[data-sized] {
+  max-width: none;
+  max-height: none;
 }
 .chat-viewer-img[data-dragging] {
   transition: none;
@@ -414,8 +430,26 @@
   padding: 0.5rem 1rem max(0.75rem, env(safe-area-inset-bottom, 0px));
 }
 .chat-viewer-count {
+  flex: 1 1 0;
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
+}
+.chat-viewer-zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.chat-viewer-zoom .btn {
+  color: inherit;
+}
+.chat-viewer-zoom-level {
+  min-width: 3.25rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.chat-viewer-bar > a {
+  flex: 0 0 auto;
 }
 /* The arrows stay on phones too: a swipe can't be the only way (WCAG 2.5.1). */
 @media (max-width: 640px) {

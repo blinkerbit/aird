@@ -1,6 +1,8 @@
 // The messages of one conversation, oldest first: day separators, bubbles
 // grouped by sender, my sends still on their way, older pages on scroll,
-// "jump to latest", jumping to a message, select mode and read receipts.
+// "jump to latest", jumping to a message, select mode and read receipts. In a
+// long chat an @ button with a count steps through the messages that mention
+// me that I haven't seen yet, oldest first (as WhatsApp does).
 import { signal, useSignal, useSignalEffect, type Signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Button } from '@kit/button';
@@ -15,8 +17,10 @@ import { bodyText } from '../data/format';
 import { sendRead } from '../data/send';
 import { dropMessage, loadOlder, me, viewedIds, type LocalSend, type Thread } from '../data/store';
 import type { Conversation, Message, Receipt } from '../data/types';
+import { reportDeleted } from '../data/uses';
 import { openForward } from './dialogs/host';
-import { LocalBubble, MessageBubble } from './MessageBubble';
+import { LocalBubble, MessageBubble, mentionsMe } from './MessageBubble';
+import { forgetSelectedMessages, selectMessages } from './message-actions';
 import { closeInTime, dayKey, dayLabel } from './time';
 
 /** Select mode: which messages are ticked, in which conversation. */
@@ -83,6 +87,7 @@ function SelectBar({ c, data }: Readonly<{ c: Conversation; data: Thread }>) {
     for (const id of ids) {
       await chatApi.remove(c.id, id);
       dropMessage(c.id, id);
+      void reportDeleted(c.id, id);
     }
     selectMode.value = null;
   };
@@ -107,6 +112,73 @@ function SelectBar({ c, data }: Readonly<{ c: Conversation; data: Thread }>) {
   );
 }
 
+/** A mention counts as seen once most of it has been on screen. */
+const SEEN_RATIO = 0.6;
+
+/**
+ * Where "not seen yet" starts: the first unread message when the chat
+ * opened (or, with none unread, anything newer than the newest then).
+ */
+interface Since {
+  readonly at: string;
+  readonly inclusive: boolean;
+}
+
+function sinceAtOpen(messages: readonly Message[], unread: number): Since | null {
+  if (!messages.length) return null;
+  const first = unread > 0 ? messages[Math.max(0, messages.length - unread)] : undefined;
+  if (first) return { at: first.created_at, inclusive: true };
+  return { at: messages[messages.length - 1]?.created_at ?? '', inclusive: false };
+}
+
+function after(m: Message, since: Since): boolean {
+  return since.inclusive ? m.created_at >= since.at : m.created_at > since.at;
+}
+
+/** The messages that mention me, unseen, oldest first; and what marks one seen. */
+export function pendingMentions(messages: readonly Message[], since: Since | null, seen: ReadonlySet<string>, mine: string): Message[] {
+  if (!since || !mine) return [];
+  return messages.filter((m) => mentionsMe(m, mine) && after(m, since) && !seen.has(m.id));
+}
+
+function useMentionJumps(c: Conversation, data: Thread, scroller: { readonly current: HTMLDivElement | null }, jump: Signal<string>) {
+  const unreadAtOpen = useRef(c.unread);
+  const since = useRef<Since | null>(null);
+  const seen = useSignal<ReadonlySet<string>>(new Set());
+  const messages = data.messages.value;
+  since.current ??= sinceAtOpen(messages, unreadAtOpen.current);
+  const pending = pendingMentions(messages, since.current, seen.value, me.value);
+  const markSeen = (ids: readonly string[]): void => {
+    const fresh = ids.filter((id) => !seen.peek().has(id));
+    if (fresh.length) seen.value = new Set([...seen.peek(), ...fresh]);
+  };
+  // Seen once on screen.
+  const pendingKey = pending.map((m) => m.id).join(' ');
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root || !pendingKey || typeof IntersectionObserver === 'undefined') return undefined;
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        const shown = entries.filter((entry) => entry.isIntersecting && entry.intersectionRatio >= SEEN_RATIO).map((entry) => (entry.target as HTMLElement).dataset['msgId'] ?? '');
+        markSeen(shown.filter(Boolean));
+      },
+      { root, threshold: [SEEN_RATIO] },
+    );
+    for (const id of pendingKey.split(' ')) {
+      const el = root.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
+      if (el) watcher.observe(el);
+    }
+    return () => watcher.disconnect();
+  }, [pendingKey, data.id]);
+  const next = (): void => {
+    const first = pending[0];
+    if (!first) return;
+    markSeen([first.id]);
+    jump.value = first.id;
+  };
+  return { count: pending.length, next };
+}
+
 export function MessageList({ c, data, jump }: Readonly<{ c: Conversation; data: Thread; jump: Signal<string> }>) {
   const scroller = useRef<HTMLDivElement>(null);
   const topSentinel = useRef<HTMLDivElement>(null);
@@ -118,9 +190,9 @@ export function MessageList({ c, data, jump }: Readonly<{ c: Conversation; data:
   const items = buildItems(messages, local);
   const lastCount = useRef(0);
   const anchor = useRef<{ height: number; top: number } | null>(null);
-  const members = new Set(c.members.map((m) => m.username));
   const myLast = [...messages].reverse().find((m) => m.sender_username === me.value);
   const newest = messages[messages.length - 1];
+  const mentions = useMentionJumps(c, data, scroller, jump);
 
   // Keep the view pinned to the bottom when new messages come in, or count them.
   useLayoutEffect(() => {
@@ -182,6 +254,16 @@ export function MessageList({ c, data, jump }: Readonly<{ c: Conversation; data:
     const state = textOf(theirs, shown).state;
     if (state === 'waiting' || state === 'failed') return;
     sendRead(data.id, theirs.id, state === 'ok');
+  });
+
+  // Ticked messages are the selection (the command bar offers their actions); leaving select mode clears it.
+  useSignalEffect(() => {
+    const mode = selectMode.value;
+    if (mode?.convId !== c.id) {
+      forgetSelectedMessages(c.id);
+      return;
+    }
+    selectMessages(c, data.messages.peek().filter((m) => mode.ids.has(m.id)));
   });
 
   // Jump to a message (a reply's quote, a pin, a search hit), loading older pages if needed.
@@ -249,7 +331,6 @@ export function MessageList({ c, data, jump }: Readonly<{ c: Conversation; data:
               data={data}
               first={item.first}
               last={item.last}
-              members={members}
               receipt={receipt}
               highlighted={highlight.value === item.m.id}
               onJump={(id) => (jump.value = id)}
@@ -257,10 +338,19 @@ export function MessageList({ c, data, jump }: Readonly<{ c: Conversation; data:
           );
         })}
       </div>
-      {!atBottom.value ? (
-        <Button class="chat-latest" size="sm" variant="primary" icon="chevron-down" onClick={toLatest}>
-          {unseen.value ? t('chat.thread.newMessages', { count: unseen.value }) : t('chat.thread.latest')}
-        </Button>
+      {mentions.count || !atBottom.value ? (
+        <div class="chat-jumps">
+          {mentions.count ? (
+            <Button class="chat-mentions-jump" size="sm" variant="secondary" icon="at-sign" onClick={mentions.next} aria-label={t('chat.thread.mentionsJump', { count: mentions.count })} title={t('chat.thread.mentionsJump', { count: mentions.count })}>
+              {mentions.count}
+            </Button>
+          ) : null}
+          {!atBottom.value ? (
+            <Button class="chat-latest" size="sm" variant="primary" icon="chevron-down" onClick={toLatest}>
+              {unseen.value ? t('chat.thread.newMessages', { count: unseen.value }) : t('chat.thread.latest')}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

@@ -24,7 +24,8 @@ interface DirectoryUser {
   readonly email?: string;
 }
 
-function contactName(card: Args): string {
+/** A contact card's name: its full name, or its parts joined. */
+export function contactName(card: Args): string {
   const name = card.name;
   if (!name || typeof name !== 'object') return '';
   const { full, components } = name as Args;
@@ -37,7 +38,7 @@ function contactName(card: Args): string {
 }
 
 /** The card's addresses, preferred first. */
-function contactEmails(card: Args): string[] {
+export function contactEmails(card: Args): string[] {
   const emails = card.emails;
   if (!emails || typeof emails !== 'object') return [];
   return Object.values(emails as Args)
@@ -47,10 +48,14 @@ function contactEmails(card: Args): string[] {
     .filter((address) => address.includes('@'));
 }
 
-/** Under the name: the address, or @username for an Aird user without one. */
+/**
+ * Under the name: the address, and an Aird user's @username, so two people
+ * with the same name are told apart.
+ */
 function subtitleOf(person: PersonRef): string | undefined {
-  if (person.email) return person.name ? person.email : undefined;
-  return person.username ? `@${person.username}` : undefined;
+  const handle = person.username ? `@${person.username}` : '';
+  if (person.email) return person.name || handle ? [handle, person.email].filter(Boolean).join(' · ') : undefined;
+  return handle || undefined;
 }
 
 function personHit(person: PersonRef, score: number, accountId?: string): SearchHit {
@@ -67,13 +72,19 @@ function personHit(person: PersonRef, score: number, accountId?: string): Search
   };
 }
 
-async function searchContacts(engine: Engine, text: string, limit: number): Promise<SearchHit[]> {
+/** The address books to search: the person's own first, then shared ones (at most five). */
+export async function contactBooks(engine: Engine = getEngine()): Promise<string[]> {
   const session = await engine.jmapSession();
-  const books = Object.entries(session.accounts)
+  const primary = session.primaryAccounts[CAPABILITIES.contacts];
+  return Object.entries(session.accounts)
     .filter(([, account]) => CAPABILITIES.contacts in account.accountCapabilities)
     .map(([id]) => id)
-    .sort((a, b) => Number(b === session.primaryAccounts[CAPABILITIES.contacts]) - Number(a === session.primaryAccounts[CAPABILITIES.contacts]))
+    .sort((a, b) => Number(b === primary) - Number(a === primary))
     .slice(0, MAX_BOOKS);
+}
+
+async function searchContacts(engine: Engine, text: string, limit: number): Promise<SearchHit[]> {
+  const books = await contactBooks(engine);
   if (!books.length) return [];
   const answers = await engine.jmap(
     books.flatMap((accountId, index) => [

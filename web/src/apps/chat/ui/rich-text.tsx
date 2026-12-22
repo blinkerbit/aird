@@ -3,9 +3,18 @@
 // i). They are parsed in an inert document and rebuilt as Preact nodes: only
 // those tags survive, no attributes, only http(s) and mailto links, and
 // nothing is ever written as HTML. A table scrolls sideways inside the bubble.
+//
+// With `refs`, references show as chips (the kit's RefChip, @kit/ref): a
+// person as '@Name', a mention of you in bold colour, '@everyone' as a mark.
+// Never inside code or a link, and web addresses stay links. The old explicit
+// forms ('#list:groceries', '$$poll:lunch', '//meet:standup') still show as
+// buttons (the `collab` hook).
 import type { ComponentChildren, JSX } from 'preact';
 import { Fragment, h } from 'preact';
+import { RefChip, refRuns } from '@kit/ref';
+import type { RefMatch } from '@lib/refs/parse';
 import { bodyText, chatPlain, isFormatted } from '../data/format';
+import { EVERYONE } from '../data/uses';
 
 const INLINE: Readonly<Record<string, string>> = {
   STRONG: 'strong',
@@ -30,18 +39,29 @@ const INLINE: Readonly<Record<string, string>> = {
 const STRUCTURE = new Set(['UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TR']);
 const SAFE_HREF = /^(?:https?:|mailto:)/i;
 
+export interface RichTextRefs {
+  /** Who is reading: a chip naming them stands out. */
+  readonly me?: string;
+  /** Chips that open nothing (a quote inside a button, a preview). */
+  readonly inert?: boolean;
+}
+
 export interface RichTextOptions {
-  /** Usernames that may be shown as @mentions (members of the conversation). */
+  /** Usernames that may be shown as @mentions (members of the conversation); without `refs` only. */
   readonly mentions?: ReadonlySet<string>;
   /** Turn plain-text URLs into links (bodies from the composer are plain text). */
   readonly linkify?: boolean;
   /** Called with a token like $$poll:slug or #list:slug, to render a live card link. */
   readonly collab?: (token: string) => ComponentChildren | null;
+  /** Show references as chips. */
+  readonly refs?: RichTextRefs;
 }
 
 const URL_RE = /\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]}]/g;
 const MENTION_RE = /@([A-Za-z0-9_.\-@]+)/g;
 const COLLAB_RE = /(?:\$\$|\/\/|#)[A-Za-z0-9:-]+/g;
+/** With chips, only the old explicit forms are left for the collab hook (anything else that looks like a sign was escaped or isn't a token). */
+const EXPLICIT_RE = /(?:\$\$|\/\/|#)(?:list|poll|meet):[a-z0-9-]+/gi;
 
 function link(href: string, children: ComponentChildren, key?: string | number): JSX.Element {
   return h('a', { key, href, target: '_blank', rel: 'noopener noreferrer', class: 'chat-link' }, children);
@@ -56,13 +76,30 @@ function runNode(whole: string, before: string, options: RichTextOptions, key: s
   return node === null ? null : h(Fragment, { key }, node);
 }
 
+/** A reference as a chip; '@everyone' as a mark of its own. */
+function chipFor(token: RefMatch, refs: RichTextRefs): ComponentChildren {
+  if (token.kind === 'person' && token.name === EVERYONE) return h('span', { class: 'chat-mention chat-mention-all' }, token.raw);
+  const mine = token.kind === 'person' && !!refs.me && token.name.toLowerCase() === refs.me.toLowerCase();
+  return h(RefChip, { token, size: 'sm', inert: refs.inert === true, ...(mine ? { class: 'chat-mention-me' } : {}) });
+}
+
 /** Plain text with mentions, list/poll/meeting tokens and (optionally) URLs picked out. */
 export function textRuns(text: string, options: RichTextOptions, keyBase = ''): ComponentChildren[] {
+  const refs = options.refs;
+  if (refs) {
+    // URLs are never read as references (the parser skips them); links and old forms in the plain runs as before.
+    return refRuns(text, { keyBase, plain: (run, key) => legacyRuns(run, options, key, true), chip: (token) => chipFor(token, refs) });
+  }
+  return legacyRuns(text, options, keyBase, false);
+}
+
+function legacyRuns(text: string, options: RichTextOptions, keyBase: string, explicitOnly: boolean): ComponentChildren[] {
   const out: ComponentChildren[] = [];
-  const sources = [MENTION_RE.source];
+  const sources = explicitOnly ? [] : [MENTION_RE.source];
   if (options.linkify) sources.unshift(URL_RE.source);
-  if (options.collab) sources.push(COLLAB_RE.source);
-  const pattern = new RegExp(sources.join('|'), 'g');
+  if (options.collab) sources.push(explicitOnly ? EXPLICIT_RE.source : COLLAB_RE.source);
+  if (!sources.length) return [text];
+  const pattern = new RegExp(sources.join('|'), explicitOnly ? 'gi' : 'g');
   let last = 0;
   let index = 0;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
@@ -79,13 +116,21 @@ export function textRuns(text: string, options: RichTextOptions, keyBase = ''): 
   return out;
 }
 
-function walk(node: Node, options: RichTextOptions, key: string): JSX.Element {
-  if (node.nodeType === 3) return h(Fragment, { key }, textRuns(node.textContent ?? '', options, key));
+/** Inside code nothing is a reference or a link; inside a link, no chips (a chip in a link would be a control in a control). */
+function insideOf(tag: string, options: RichTextOptions): RichTextOptions | null {
+  if (tag === 'CODE') return null;
+  if (tag === 'A') return { linkify: false };
+  return options;
+}
+
+function walk(node: Node, options: RichTextOptions | null, key: string): JSX.Element {
+  if (node.nodeType === 3) return h(Fragment, { key }, options ? textRuns(node.textContent ?? '', options, key) : (node.textContent ?? ''));
   if (node.nodeType !== 1) return h(Fragment, { key });
   const el = node as Element;
   const tag = el.tagName;
   const inside = STRUCTURE.has(tag) ? [...el.childNodes].filter((child) => child.nodeType === 1) : [...el.childNodes];
-  const kids = inside.map((child, at) => walk(child, options, `${key}.${at}`));
+  const within = options ? insideOf(tag, options) : null;
+  const kids = inside.map((child, at) => walk(child, within, `${key}.${at}`));
   if (tag === 'BR') return h('br', { key });
   if (tag === 'P') return h(Fragment, { key }, kids, h('br', null));
   if (tag === 'TABLE') return h('div', { key, class: 'chat-table-wrap' }, h('table', { class: 'chat-table' }, tableBody(el, kids)));
@@ -130,6 +175,14 @@ export function richText(body: string, options: RichTextOptions = {}): JSX.Eleme
     return h(Fragment, null, [...doc.body.childNodes].map((child, at) => walk(child, linked, `n${at}`)));
   }
   return lines(bodyText(raw), options);
+}
+
+/**
+ * Plain text (a reply's quote, a pinned message, the reply being written) with
+ * its references as chips that open nothing: they sit inside buttons.
+ */
+export function quoteRuns(text: string, me?: string): ComponentChildren[] {
+  return refRuns(text, { keyBase: 'q', chip: (token) => chipFor(token, { inert: true, ...(me ? { me } : {}) }) });
 }
 
 /** Whether a body has anything to show. */

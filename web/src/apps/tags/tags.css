@@ -251,5 +251,77 @@
     justify-content: flex-end;
     gap: 0.5rem;
   }
+
+  /* ── Groups on a tag ──────────────────────────────────────────────── */
+  .tags-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-primary) 35%, transparent);
+    border-radius: var(--radius-box);
+    background: color-mix(in oklab, var(--color-primary) 6%, var(--color-base-100));
+  }
+  .tags-choice-text {
+    font-size: 0.875rem;
+  }
+  .tags-choice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .tags-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .tags-group-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .tags-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .tags-group[data-state='gone'] .kit-chip,
+  .tags-group[data-state='paused'] .kit-chip {
+    opacity: 0.65;
+  }
+  .tags-group-note,
+  .tags-group-people {
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+  }
+
+  /* ── Automatic tags: quiet, outlined, marked ✦ ─────────────────────── */
+  .kit-chip.tags-chip-auto {
+    border-style: dashed;
+    border-color: color-mix(in oklab, var(--tone) 55%, transparent);
+    background: transparent;
+    color: var(--fg-muted);
+  }
+  .kit-chip.tags-chip-auto .kit-chip-label::before {
+    content: '\2726\00a0';
+    color: var(--tone);
+  }
+  .tags-dot.tags-dot-auto {
+    border: 1.5px dashed var(--tone);
+    background: transparent;
+  }
+
+  /* ── End to end: the badge and "needs your keys" under the tag's name ─ */
+  .tags-e2e {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.375rem;
+  }
+  .tags-e2e-locked {
+    margin-top: 0.375rem;
+  }
 }
 }

@@ -7,7 +7,7 @@ import type { Me } from '@contracts/wire.generated';
 import { DialogHost } from '@kit/dialog';
 import { Toaster } from '@kit/toast';
 import type * as ShellApi from '@shell';
-import type { AbacItems, Items, MyTag, Overview, SharedTag } from './data/api';
+import type { AbacItems, AutoRule, GroupChoice, GroupInfo, Items, MyTag, Overview, SharedTag } from './data/api';
 
 configure({ asyncUtilTimeout: 4000 });
 vi.setConfig({ testTimeout: 15_000 });
@@ -41,13 +41,22 @@ export class FakeTags {
   tags: MyTag[] = [];
   shared: SharedTag[] = [];
   abac: { name: string; color: MyTag['color'] }[] = [];
+  auto: AutoRule[] = [];
+  groups: GroupChoice[] = [];
+  readonly groupInfo = new Map<string, GroupInfo>();
   readonly items = new Map<number, Items>();
   readonly abacItems = new Map<string, AbacItems>();
   readonly calls: Call[] = [];
   #next = 10;
 
   overview(): Overview {
-    return { tags: this.tags, shared: this.shared, abac: this.abac };
+    return { tags: this.tags, shared: this.shared, abac: this.abac, auto: this.auto };
+  }
+
+  /** Group ids as the server answers them on a tag. */
+  #groupsOf(value: unknown): GroupInfo[] {
+    const ids = Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+    return ids.map((id) => this.groupInfo.get(id) ?? { id, kind: 'chat', name: id, members: 0, state: 'gone' });
   }
 
   #log({ method, url, body }: FakeRequest): void {
@@ -61,7 +70,16 @@ export class FakeTags {
       const body = isObject(request.body) ? request.body : {};
       const name = typeof body['name'] === 'string' ? body['name'] : '';
       if (this.tags.some((tag) => tag.name.toLowerCase() === name.toLowerCase())) refuse(409, 'conflict', 'name');
-      const tag: MyTag = { id: this.#next++, name, color: (body['color'] as MyTag['color'] | undefined) ?? 'indigo', people: (body['people'] as string[] | undefined) ?? [], counts: zero, createdAt: '2026-12-10T10:00:00Z' };
+      const tag: MyTag = {
+        id: this.#next++,
+        name,
+        color: (body['color'] as MyTag['color'] | undefined) ?? 'indigo',
+        people: (body['people'] as string[] | undefined) ?? [],
+        groups: this.#groupsOf(body['groups']),
+        except: (body['except'] as string[] | undefined) ?? [],
+        counts: zero,
+        createdAt: '2026-12-10T10:00:00Z',
+      };
       this.tags = [...this.tags, tag];
       this.items.set(tag.id, { tag: { id: tag.id, name, owner: 'ana', mine: true, color: tag.color, people: tag.people }, files: [], polls: [], lists: [], meetings: [] });
       return tag;
@@ -77,6 +95,19 @@ export class FakeTags {
       const wanted = (request.url.searchParams.get('q') ?? '').toLowerCase();
       return { users: [{ username: 'ben', display_name: 'Ben Brooks' }, { username: 'cleo', display_name: 'Cleo Chen' }].filter((user) => user.username.includes(wanted) || user.display_name.toLowerCase().includes(wanted)) };
     });
+    server.route('GET', '/api/refs/groups', (request) => {
+      this.#log(request);
+      const wanted = (request.url.searchParams.get('q') ?? '').toLowerCase();
+      return { groups: this.groups.filter((group) => group.name.toLowerCase().includes(wanted)) };
+    });
+    for (const id of ['chat:c1', 'tag:2']) {
+      server.route('GET', `/api/next/tags/groups/${id}`, (request) => {
+        this.#log(request);
+        const found = this.groupInfo.get(id);
+        if (!found?.people) refuse(404, 'not_found', 'group');
+        return found;
+      });
+    }
     for (let id = 1; id < 20; id++) this.#serveTag(server, id);
   }
 
@@ -87,7 +118,7 @@ export class FakeTags {
       const tag = own();
       if (!tag) refuse(404, 'not_found', 'tag');
       const change = isObject(request.body) ? request.body : {};
-      const next: MyTag = { ...tag, ...change };
+      const next: MyTag = { ...tag, ...change, ...('groups' in change ? { groups: this.#groupsOf(change['groups']) } : {}) };
       this.tags = this.tags.map((entry) => (entry.id === id ? next : entry));
       return next;
     });
@@ -109,8 +140,16 @@ export class FakeTags {
       const found = this.items.get(id);
       const key = request.url.searchParams.get('key');
       if (!found || !found.files.some((entry) => entry.key === key)) refuse(404, 'not_found', 'item');
-      this.items.set(id, { ...found, files: found.files.filter((entry) => entry.key !== key) });
+      // An automatic tag remembers what it was taken off.
+      const removed = found.tag.auto ? [...(found.removed ?? []), { kind: 'file' as const, key: key ?? '' }] : found.removed;
+      this.items.set(id, { ...found, files: found.files.filter((entry) => entry.key !== key), ...(removed ? { removed } : {}) });
       return { removed: true };
+    });
+    server.route('POST', `/api/next/tags/${id}/items`, (request) => {
+      this.#log(request);
+      const found = this.items.get(id);
+      if (!found?.tag.auto) refuse(400, 'bad_request', 'item');
+      return { restored: true };
     });
     server.route('POST', `/api/user-tags/${id}/links`, (request) => {
       this.#log(request);
@@ -149,6 +188,21 @@ export function seedTags(tags: FakeTags): void {
     lists: [],
     meetings: [],
   });
+  // Groups ana is in, and her automatic "photo" tag (15).
+  tags.groups = [{ id: 'chat:c1', name: 'Family', kind: 'chat', members: 3, token: '@@family' }];
+  tags.groupInfo.set('chat:c1', { id: 'chat:c1', kind: 'chat', name: 'Family', members: 3, state: 'ok', people: ['ana', 'ben', 'cleo'] });
+  tags.auto = [
+    { key: 'photo', kinds: ['file'], history: false, computed: false, on: true, adminOff: false, count: 1, color: 'neutral', tagId: 15 },
+    { key: 'video', kinds: ['file'], history: false, computed: false, on: true, adminOff: false, count: 0, color: 'neutral', tagId: null },
+  ];
+  tags.items.set(15, {
+    tag: { id: 15, name: '\u2726photo', owner: 'ana', mine: true, color: 'neutral', auto: 'photo' },
+    files: [{ key: 'Camera/IMG_1.jpg', path: 'Camera/IMG_1.jpg', name: 'IMG_1.jpg', folder: false, exists: true, url: '/files/Camera/IMG_1.jpg', origin: { kind: 'chat.conversation', id: 'c1', title: 'Family' } }],
+    polls: [],
+    lists: [],
+    meetings: [],
+    removed: [{ kind: 'file', key: 'Old/shot.jpg' }],
+  });
   tags.abacItems.set('photos', {
     tag: { name: 'photos', color: 'neutral' },
     files: [
@@ -161,7 +215,7 @@ export function seedTags(tags: FakeTags): void {
 
 /** Where the screen navigated, and the hook that moves the rendered screen there. */
 export const nav = { to: null as ((url: string) => void) | null, urls: [] as string[] };
-export const who = { admin: false };
+export const who = { admin: false, e2ee: false };
 
 /** '@shell' with navigation recorded and ana signed in. */
 export function mockShell(real: typeof ShellApi): typeof ShellApi {
@@ -174,7 +228,7 @@ export function mockShell(real: typeof ShellApi): typeof ShellApi {
     useMe: (): Me => ({
       user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: who.admin },
       plugins: {},
-      flags: {},
+      flags: who.e2ee ? { e2ee: true } : {},
       mail: { primary: 'ana@example.com', shared: [] },
       build: 'test',
     }),

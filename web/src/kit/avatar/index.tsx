@@ -3,6 +3,9 @@ import type { PersonRef } from '@contracts/wire.generated';
 import { t } from '@lib/i18n';
 import { cx } from '../cx';
 import { colorFor, toneClass } from '../tokens';
+import { pictureAddress } from './versions';
+
+export { pictureAddress, pictureChanged } from './versions';
 
 export type Presence = 'online' | 'away' | 'busy' | 'offline';
 
@@ -22,6 +25,9 @@ export function initials(person: PersonRef): string {
     .toLocaleUpperCase();
 }
 
+/** A ring around the avatar: 'new' (coloured) when the person has something you haven't seen, 'seen' (grey) after. */
+export type AvatarRing = 'new' | 'seen';
+
 export interface AvatarProps {
   person: PersonRef;
   size?: number;
@@ -29,24 +35,40 @@ export interface AvatarProps {
   /** Spoken label; defaults to the person's name. Pass '' when the name is already next to it. */
   label?: string;
   class?: string;
+  /** A ring around the picture (Blinks: something new to see, or seen). */
+  ring?: AvatarRing;
+  /**
+   * Makes the avatar a button (Blinks: open what the ring is about). Its
+   * spoken name is `actionLabel`, else the label or the person's name.
+   */
+  onClick?: (event: MouseEvent) => void;
+  actionLabel?: string;
+  /**
+   * Inside a row that is itself one control (a listbox option), a button
+   * would nest: the avatar then takes pointer clicks only, and the row's own
+   * keyboard path stays the way in.
+   */
+  pointerOnly?: boolean;
 }
 
-export function Avatar({ person, size = 32, presence, label, class: className }: Readonly<AvatarProps>) {
-  const [broken, setBroken] = useState(false);
+export function Avatar({ person, size = 32, presence, label, class: className, ring, onClick, actionLabel, pointerOnly = false }: Readonly<AvatarProps>) {
+  // The address that failed to load: a changed picture has a new one and gets its try.
+  const [broken, setBroken] = useState('');
   const name = displayName(person);
   const seed = person.email ?? person.username ?? name;
-  const showImage = !!person.avatarUrl && !broken;
+  const picture = person.avatarUrl ? pictureAddress(person.avatarUrl) : '';
+  const showImage = picture !== '' && picture !== broken;
   const spoken = label ?? name;
-  return (
+  const face = (
     <span
-      class={cx('kit-avatar', !showImage && toneClass(colorFor(seed)), className)}
+      class={cx('kit-avatar', !showImage && toneClass(colorFor(seed)), ring && `kit-avatar-ring kit-avatar-ring-${ring}`, !onClick && className)}
       style={{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.max(10, Math.round(size * 0.4))}px` }}
-      role={spoken ? 'img' : undefined}
-      aria-label={spoken || undefined}
-      aria-hidden={spoken ? undefined : 'true'}
+      role={spoken && !onClick ? 'img' : undefined}
+      aria-label={spoken && !onClick ? spoken : undefined}
+      aria-hidden={spoken && !onClick ? undefined : 'true'}
     >
       {showImage ? (
-        <img src={person.avatarUrl} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onError={() => setBroken(true)} />
+        <img src={picture} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onError={() => setBroken(picture)} />
       ) : (
         <span aria-hidden="true">{initials(person)}</span>
       )}
@@ -54,6 +76,23 @@ export function Avatar({ person, size = 32, presence, label, class: className }:
         <span class={cx('kit-presence', `kit-presence-${presence}`)} title={t(`core.presence.${presence}`)} aria-hidden="true" />
       ) : null}
     </span>
+  );
+  if (!onClick) return face;
+  const click = (event: MouseEvent) => {
+    event.stopPropagation();
+    onClick(event);
+  };
+  if (pointerOnly) {
+    return (
+      <span class={cx('kit-avatar-action kit-avatar-action-pointer', className)} onClick={click} title={actionLabel || spoken || name}>
+        {face}
+      </span>
+    );
+  }
+  return (
+    <button type="button" class={cx('kit-avatar-action', className)} aria-label={actionLabel || spoken || name} onClick={click}>
+      {face}
+    </button>
   );
 }
 

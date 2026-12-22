@@ -1,8 +1,8 @@
-// Small pure helpers: where a meeting's link points, whether it is live, how
-// long it has left, and its short name (//name in chat).
+// Small pure helpers: where a meeting's link points, where it is (in a call,
+// upcoming, ready, past), how long it has left, and its short name (//name in chat).
 import { formatInstant } from '@lib/time';
 import { t } from '@shell';
-import type { Meeting } from './api';
+import type { Meeting, MeetingStatus } from './api';
 
 const HOUR_MS = 3_600_000;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'] as const;
@@ -33,14 +33,31 @@ export function parseInstant(iso: string): number | null {
   return Number.isNaN(at) ? null : at;
 }
 
-export type MeetingStatus = 'live' | 'ended' | 'expired';
+export type { MeetingStatus } from './api';
 
-/** Ended by the organiser, past its 48 hours, or live. Time moves on after the server answered. */
-export function meetingStatus(meeting: Pick<Meeting, 'live' | 'endedAt' | 'expiresAt'>, now: number = Date.now()): MeetingStatus {
-  if (meeting.endedAt) return 'ended';
+type StatusFields = Pick<Meeting, 'state' | 'live' | 'endedAt' | 'expiresAt' | 'noExpiry' | 'inCall' | 'kind' | 'startsAt'>;
+
+/** Worked out as the server would, for servers that don't send `state`. */
+function guessedStatus(meeting: StatusFields, now: number): MeetingStatus {
+  if (meeting.endedAt || !meeting.live) return 'past';
+  if (meeting.inCall) return 'in_call';
+  const start = parseInstant(meeting.startsAt);
+  return meeting.kind !== 'now' && start !== null && start > now ? 'upcoming' : 'ready';
+}
+
+/**
+ * The server's state, kept true as time moves on after it answered: a link
+ * past its end no longer works, and an upcoming meeting whose start has come
+ * is ready. A running call stays so until the server says otherwise.
+ */
+export function meetingStatus(meeting: StatusFields, now: number = Date.now()): MeetingStatus {
+  const status = meeting.state ?? guessedStatus(meeting, now);
+  if (status === 'past' || status === 'in_call') return status;
   const end = parseInstant(meeting.expiresAt);
-  if (!meeting.live || (end !== null && end <= now)) return 'expired';
-  return 'live';
+  if (!meeting.noExpiry && end !== null && end <= now) return 'past';
+  const start = parseInstant(meeting.startsAt);
+  if (status === 'upcoming' && start !== null && start <= now) return 'ready';
+  return status;
 }
 
 /** "about 5 h left", "less than an hour left"; empty when the end isn't known or has passed. */
@@ -56,17 +73,59 @@ export function formatWhen(ms: number): string {
   return formatInstant(ms, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
-/** One line on when the link works: "Until Thu 11 Dec, 14:30 · about 5 h left", "Ended …", "Expired …". */
-export function whenLine(meeting: Pick<Meeting, 'live' | 'endedAt' | 'expiresAt'>, now: number = Date.now()): string {
-  const status = meetingStatus(meeting, now);
-  if (status === 'ended') {
-    const at = parseInstant(meeting.endedAt);
-    return at === null ? t('meet.status.ended') : t('meet.endedAt', { when: formatWhen(at) });
-  }
+/** A clock time as "14:30" in the person's locale. */
+function formatClock(ms: number): string {
+  return formatInstant(ms, { hour: 'numeric', minute: '2-digit' });
+}
+
+type LineFields = StatusFields & Pick<Meeting, 'peopleInCall'>;
+
+function pastLine(meeting: LineFields): string {
+  const ended = parseInstant(meeting.endedAt);
+  if (ended !== null) return t('meet.endedAt', { when: formatWhen(ended) });
   const end = parseInstant(meeting.expiresAt);
-  if (status === 'expired') return end === null ? t('meet.status.expired') : t('meet.expiredAt', { when: formatWhen(end) });
-  if (end === null) return t('meet.status.live');
+  return end === null ? t('meet.status.past') : t('meet.expiredAt', { when: formatWhen(end) });
+}
+
+function readyLine(meeting: LineFields, now: number): string {
+  if (meeting.noExpiry) return t('meet.whileEvent');
+  const end = parseInstant(meeting.expiresAt);
+  if (end === null) return t('meet.status.ready');
   return t('meet.until', { when: formatWhen(end), left: timeLeft(meeting.expiresAt, now) });
+}
+
+function upcomingLine(meeting: LineFields): string {
+  const start = parseInstant(meeting.startsAt);
+  const starts = start === null ? t('meet.status.upcoming') : t('meet.startsAt', { when: formatWhen(start) });
+  return meeting.noExpiry ? `${starts} · ${t('meet.whileEvent')}` : starts;
+}
+
+/**
+ * One line on where the meeting is: "In a call now · 3 people", "Starts Mon
+ * 22 Dec, 09:30", "Link works until Thu 11 Dec, 14:30 · about 5 h left",
+ * "Expired …".
+ */
+export function whenLine(meeting: LineFields, now: number = Date.now()): string {
+  switch (meetingStatus(meeting, now)) {
+    case 'in_call':
+      return t('meet.inCallNow', { count: meeting.peopleInCall });
+    case 'upcoming':
+      return upcomingLine(meeting);
+    case 'past':
+      return pastLine(meeting);
+    default:
+      return readyLine(meeting, now);
+  }
+}
+
+/** A scheduled or booked meeting's time: "Mon 22 Dec, 09:30 – 10:00"; empty when not known. */
+export function scheduleLine(meeting: Pick<Meeting, 'startsAt' | 'endsAt'>): string {
+  const start = parseInstant(meeting.startsAt);
+  if (start === null) return '';
+  const end = parseInstant(meeting.endsAt);
+  if (end === null || end <= start) return formatWhen(start);
+  const sameDay = new Date(start).toDateString() === new Date(end).toDateString();
+  return `${formatWhen(start)} – ${sameDay ? formatClock(end) : formatWhen(end)}`;
 }
 
 function trimDashes(value: string): string {

@@ -23,6 +23,28 @@ export interface MailQueryContext {
   readonly tagKeywords?: readonly string[];
   readonly timeZone?: string;
   readonly today?: PlainDate;
+  /** My addresses, for is:mentioned (the X-Aird-Mentions header Aird writes); asked only then. */
+  readonly me?: () => readonly string[];
+  /** The server refused the header search: is:mentioned uses the keyword Aird's server sets for me. */
+  readonly mentionsByKeyword?: boolean;
+}
+
+/** is: values meaning "mail that @mentions me". */
+export const MENTION_VALUES: ReadonlySet<string> = new Set(['mentioned', 'mentionsme', 'mentions', 'mention']);
+/** The keyword Aird's server puts on mail that @mentions you, in your own mailbox (aird/next/mail/autotags.py). */
+export const MENTIONS_KEYWORD = '$aird-mentions-me';
+
+/**
+ * Mail that @mentions me: the X-Aird-Mentions header naming one of my
+ * addresses (JMAP's header condition: the header contains the text), or
+ * the server's keyword. JMAP's text search doesn't look in other headers,
+ * so when the server refuses the header condition only the keyword is left.
+ */
+export function mentionsFilter(me: readonly string[] | undefined, byKeyword = false): JmapFilter {
+  const keyword: JmapFilter = { hasKeyword: MENTIONS_KEYWORD };
+  const addresses = [...new Set((me ?? []).map((address) => address.trim().toLowerCase()).filter(Boolean))];
+  if (byKeyword || !addresses.length) return keyword;
+  return { operator: 'OR', conditions: [...addresses.map((address): JmapFilter => ({ header: ['X-Aird-Mentions', address] })), keyword] };
 }
 
 /** has: values meaning "none of my tags" (Gmail's spelling included). */
@@ -146,6 +168,7 @@ class Compiler {
   }
 
   #is(term: Term): JmapFilter | null {
+    if (MENTION_VALUES.has(term.value.toLowerCase())) return mentionsFilter(this.ctx.me?.(), this.ctx.mentionsByKeyword);
     const found = IS_KEYWORD[term.value.toLowerCase()];
     if (!found) return this.#problem(term, 'badValue');
     const [keyword, present] = found;

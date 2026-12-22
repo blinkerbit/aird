@@ -1,8 +1,9 @@
 // The lists you can open: pinned ones first, then each of your groups, then
 // the rest; a search box and filters on top. Each group has its own menu
 // (new list, settings and sharing, remove) and a list can be filed into a
-// group from its menu or by dragging it onto the group.
-import { useState } from 'preact/hooks';
+// group from its menu or by dragging it onto the group. A list with changes
+// you haven't seen shows their count and a bold title.
+import { useEffect, useState } from 'preact/hooks';
 import type { TargetedDragEvent } from 'preact';
 import type { IconName } from '@contracts/ui';
 import { Button, IconButton } from '@kit/button';
@@ -14,6 +15,8 @@ import type { MenuEntry } from '@kit/menu';
 import { MenuButton, useContextMenu } from '@kit/menu';
 import { EmptyState, ErrorState, Skeleton, Spinner } from '@kit/states';
 import { beginDrag, dragGesture, endDrag, t, useSetting } from '@shell';
+import { refreshUnread, unreadCounts } from '../data/activity';
+import { lineMentions, useLineMentions } from '../data/mentions';
 import { isOverdue, progressLabel, whenLabel } from '../data/format';
 import type { GroupRecord, ListRecord, TagView } from '../data/model';
 import { groupLists, listMatches, PINNED } from '../data/model';
@@ -92,12 +95,16 @@ function groupEntries(actions: RailActions, group: GroupRecord): MenuEntry[] {
 
 function ListRow({ list, selected, actions }: Readonly<{ list: ListRecord; selected: boolean; actions: RailActions }>) {
   const label = progressLabel(list.progress, list.itemCount);
+  const unseen = unreadCounts.value.lists.get(list.id) ?? 0;
+  const mentioned = lineMentions.value.some((mention) => mention.listId === list.id);
   return (
     <li>
       <a
         class="lists-rail-row"
         href={`/lists?id=${encodeURIComponent(list.id)}`}
         aria-current={selected ? 'page' : undefined}
+        data-unread={unseen ? '' : undefined}
+        data-mentioned={mentioned ? '' : undefined}
         draggable
         onDragStart={(event: TargetedDragEvent<HTMLAnchorElement>) => {
           beginDrag({ kind: 'list', id: list.id, slug: list.slug, title: list.title || t('lists.untitled') }, event);
@@ -119,6 +126,12 @@ function ListRow({ list, selected, actions }: Readonly<{ list: ListRecord; selec
             {list.mine ? '' : ` · ${list.organizer}`}
           </span>
         </span>
+        {mentioned ? <span class="lists-mention-dot" role="img" aria-label={t('lists.mention.list')} title={t('lists.mention.list')} /> : null}
+        {unseen ? (
+          <span class="lists-rail-pill" role="img" aria-label={t('lists.who.unseen', { count: unseen })}>
+            {unseen > 99 ? '99+' : unseen}
+          </span>
+        ) : null}
         {list.progress.total > 0 ? <span class="lists-ring" style={{ '--done': String(list.progress.done / list.progress.total) }} role="img" aria-label={label} /> : null}
       </a>
     </li>
@@ -191,6 +204,12 @@ export function Rail({ index, selected, onNewList, onEditGroup }: Readonly<RailP
   const [tag, setTag] = useState<string | null>(null);
   const [pinned, setPinned] = useSetting<readonly string[] | undefined>(PINNED);
   const menu = useContextMenu();
+  // Lists someone mentioned you in get a dot (kept current while the rail shows).
+  useLineMentions();
+  // The counts are kept fresh by the section's always-on part (AlwaysOn.tsx); ask once more on showing.
+  useEffect(() => {
+    void refreshUnread();
+  }, []);
 
   if (index.status !== 'ready' && !index.lists.length) {
     return (

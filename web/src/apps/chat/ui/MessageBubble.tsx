@@ -18,16 +18,22 @@ import { attachmentName, chatApi, fileUrl } from '../data/api';
 import { collabHref, mentionTokens, resolveToken } from '../data/collab';
 import { textOf } from '../data/decrypt';
 import { bodyText, toEditable } from '../data/format';
+import { findRef } from '../data/refs';
 import { retryLocal } from '../data/send';
+import { reportDeleted } from '../data/uses';
 import { conversationName, dropLocal, dropMessage, me, memberName, type LocalSend, type Thread } from '../data/store';
 import type { Attachment, Conversation, Message } from '../data/types';
+import { AccessLine, accessOf } from './access';
+import { e2eeFlag, isE2EChat, isSealedValue, isV2Message, reactionText } from '../e2ee/state';
+import { cardTitle, confirmPlainCopy, downloadSealed, SealedFiles, sealedFiles, SealedLaterNote, UnverifiedNote } from '../e2ee/parts';
 import { composerFor, stopUpload } from './composer-state';
 import { replyQuote, slideTransform, SwipeReplyHint, useMessageSwipe, withLongPress } from './swipe-reply';
 import { openForward, openImageViewer } from './dialogs/host';
 import { LoopGif } from './LoopGif';
 import { selectMode } from './MessageList';
 import { EmojiPicker, FileBrowserDialog } from './pickers';
-import { richText } from './rich-text';
+import { messageActionEntries, selectMessages } from './message-actions';
+import { quoteRuns, richText } from './rich-text';
 import { fullTime, messageTime } from './time';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🎉'] as const;
@@ -150,7 +156,9 @@ function CardView({ m }: Readonly<{ m: Message }>) {
   const card = m.metadata?.card;
   if (!card || m.msg_type !== 'card') return null;
   const kind = card.kind.toLowerCase();
-  const snap = card.snapshot ?? {};
+  // The counts now, from the chat's refs (reloaded on every collab_update), over the ones from when it was posted.
+  const live = kind === 'list' || kind === 'poll' ? findRef(m.conversation_id, kind, card.id)?.counts : undefined;
+  const snap: Readonly<Record<string, unknown>> = { ...(card.snapshot ?? {}), ...(live ?? {}) };
   let meta: string;
   let icon: IconName;
   let href: string;
@@ -167,11 +175,14 @@ function CardView({ m }: Readonly<{ m: Message }>) {
     icon = 'video';
     href = collabHref('meet', card.id, typeof snap['slug'] === 'string' ? snap['slug'] : '');
   }
+  // Who can open it, from the conversation's refs (loaded by the shelf); none when it isn't linked there.
+  const access = kind === 'list' || kind === 'poll' ? accessOf(findRef(m.conversation_id, kind, card.id)) : null;
   return (
     <div class="chat-card">
       <Icon name={icon} size={20} />
       <span class="chat-card-text">
-        <span class="chat-card-title">{card.title || kind}</span>
+        <span class="chat-card-title">{cardTitle(m, card)}</span>
+        {access ? <AccessLine access={access} /> : null}
         <span class="chat-card-meta">{meta}</span>
       </span>
       <Button size="xs" variant="ghost" onClick={() => navigate(href)}>
@@ -181,14 +192,19 @@ function CardView({ m }: Readonly<{ m: Message }>) {
   );
 }
 
+/** A reaction as shown: sealed ones (end-to-end chats) once opened here, a lock until then. */
+function shownEmoji(value: string): string {
+  return isSealedValue(value) ? reactionText(value) || '🔒' : value;
+}
+
 function Reactions({ c, m }: Readonly<{ c: Conversation; m: Message }>) {
   if (!m.reactions.length) return null;
   const groups = new Map<string, string[]>();
-  for (const r of m.reactions) groups.set(r.emoji, [...(groups.get(r.emoji) ?? []), r.display_name || memberName(c, r.username)]);
+  for (const r of m.reactions) groups.set(shownEmoji(r.emoji), [...(groups.get(shownEmoji(r.emoji)) ?? []), r.display_name || memberName(c, r.username)]);
   return (
     <div class="chat-reactions">
       {[...groups.entries()].map(([emoji, names]) => {
-        const mine = m.reactions.some((r) => r.emoji === emoji && r.username === me.value);
+        const mine = m.reactions.some((r) => shownEmoji(r.emoji) === emoji && r.username === me.value);
         return (
           <button
             key={emoji}
@@ -207,9 +223,18 @@ function Reactions({ c, m }: Readonly<{ c: Conversation; m: Message }>) {
   );
 }
 
+/** What goes to the server for a reaction: in an end-to-end chat, sealed (my own stored one again to take it off). */
+async function reactionValue(c: Conversation, m: Message, emoji: string): Promise<string> {
+  if (!e2eeFlag() || !isE2EChat(c)) return emoji;
+  const mine = m.reactions.find((r) => r.username === me.value);
+  if (mine && isSealedValue(mine.emoji) && reactionText(mine.emoji) === emoji) return mine.emoji;
+  const { sealReaction } = await import('../e2ee/messages');
+  return sealReaction(c.id, m.id, emoji);
+}
+
 async function react(c: Conversation, m: Message, emoji: string): Promise<void> {
   try {
-    await chatApi.react(c.id, m.id, emoji);
+    await chatApi.react(c.id, m.id, await reactionValue(c, m, emoji));
   } catch (error) {
     toast({ message: error instanceof Error ? error.message : t('chat.msg.failed'), tone: 'error' });
   }
@@ -229,9 +254,10 @@ function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () 
   const mine = m.sender_username === me.value;
   const shown = textOf(m);
   const text = bodyText(shown.body);
-  const atts = m.metadata?.attachments ?? [];
+  const atts = isV2Message(m) ? [] : (m.metadata?.attachments ?? []);
+  const sealed = sealedFiles(m);
   const pinned = data.pins.value.some((p) => p.message_id === m.id);
-  const editable = mine && m.msg_type === 'text' && !atts.length && (shown.state === 'ok' || shown.state === 'plain');
+  const editable = mine && m.msg_type === 'text' && !atts.length && !(m.metadata?.attachments ?? []).length && (shown.state === 'ok' || shown.state === 'plain');
   const entries: MenuEntry[] = [
     { id: 'react', label: t('chat.msg.addReaction'), icon: 'smile', run: onPickEmoji },
     {
@@ -278,6 +304,12 @@ function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () 
       },
     },
   );
+  // Other sections' actions ("Add to list"), when they apply.
+  entries.push(...messageActionEntries(c, m));
+  sealed.forEach((file, index) => {
+    entries.push({ id: `dl${index}`, label: t('chat.msg.downloadNamed', { name: file.name }), icon: 'download', run: () => downloadSealed(c, m, file) });
+    if (!mine) entries.push({ id: `save${index}`, label: t('chat.msg.saveNamed', { name: file.name }), icon: 'upload', run: () => onSave(index) });
+  });
   atts.forEach((att, index) => {
     const name = attachmentName(att);
     entries.push({ id: `dl${index}`, label: t('chat.msg.downloadNamed', { name }), icon: 'download', run: () => navigate(fileUrl(c.id, m.id, index, true)) });
@@ -305,6 +337,7 @@ function messageMenu(c: Conversation, m: Message, data: Thread, onPickEmoji: () 
         if (!ok) return;
         await chatApi.remove(c.id, m.id);
         dropMessage(c.id, m.id);
+        void reportDeleted(c.id, m.id);
       },
     },
   );
@@ -352,12 +385,23 @@ function tokenButton(token: string): JSX.Element | null {
   );
 }
 
-function Body({ m, members }: Readonly<{ m: Message; members: ReadonlySet<string> }>) {
+function Body({ m }: Readonly<{ m: Message }>) {
   const shown = textOf(m);
   if (shown.state === 'waiting' && !shown.body) return <p class="chat-msg-note">{t('chat.msg.waitingKey')}</p>;
   if (shown.state === 'failed' && !shown.body) return <p class="chat-msg-note chat-msg-note-error">{t('chat.msg.cannotDecrypt')}</p>;
   if (!bodyText(shown.body)) return null;
-  return <div class="chat-msg-text">{richText(shown.body, { mentions: members, collab: tokenButton })}</div>;
+  // References as chips ('@Lakshmi', '$$groceries'); a mention of me stands out. Old explicit forms stay buttons.
+  return <div class="chat-msg-text">{richText(shown.body, { refs: { me: me.value }, collab: tokenButton })}</div>;
+}
+
+/** The server says this message mentions me (by name, through a group, or @everyone). */
+export function mentionsMe(m: Message, mine: string = me.value): boolean {
+  return !!mine && m.sender_username !== mine && (m.mentions ?? []).includes(mine);
+}
+
+/** What "jump to mentions" looks for on screen. */
+function mentionMark(m: Message): Record<string, string> {
+  return mentionsMe(m) ? { 'data-mention-me': '' } : {};
 }
 
 export interface BubbleProps {
@@ -366,7 +410,8 @@ export interface BubbleProps {
   readonly data: Thread;
   readonly first: boolean;
   readonly last: boolean;
-  readonly members: ReadonlySet<string>;
+  /** The conversation's usernames (no longer needed: references resolve on the server). */
+  readonly members?: ReadonlySet<string>;
   readonly receipt: string;
   readonly highlighted: boolean;
   readonly onJump: (id: string) => void;
@@ -418,12 +463,12 @@ function QuoteView({ c, m, data, onJump }: Readonly<{ c: Conversation; m: Messag
   return (
     <button type="button" class="chat-quote" onClick={() => onJump(replyTo)} aria-label={t('chat.msg.jumpToReply', { name: quote.name })}>
       <span class="chat-quote-name">{quote.name}</span>
-      <span class="chat-quote-text">{quote.text}</span>
+      <span class="chat-quote-text">{quoteRuns(quote.text, me.value)}</span>
     </button>
   );
 }
 
-function BubbleContent({ c, m, data, members, onJump, onSave }: Readonly<{ c: Conversation; m: Message; data: Thread; members: ReadonlySet<string>; onJump: (id: string) => void; onSave: (indexes: readonly number[]) => void }>) {
+function BubbleContent({ c, m, data, onJump, onSave }: Readonly<{ c: Conversation; m: Message; data: Thread; onJump: (id: string) => void; onSave: (indexes: readonly number[]) => void }>) {
   const mine = m.sender_username === me.value;
   return (
     <div class={`chat-bubble ${mine ? 'chat-bubble-mine' : 'chat-bubble-theirs'}`}>
@@ -434,9 +479,15 @@ function BubbleContent({ c, m, data, members, onJump, onSave }: Readonly<{ c: Co
       ) : null}
       <QuoteView c={c} m={m} data={data} onJump={onJump} />
       {m.msg_type === 'gif' ? <GifView m={m} /> : null}
-      <Attachments c={c} m={m} onSave={onSave} />
+      {isV2Message(m) ? (
+        <SealedFiles c={c} m={m} mine={mine} onSave={onSave} onView={(url, name) => openImageViewer([{ url, name }], 0)} />
+      ) : (
+        <Attachments c={c} m={m} onSave={onSave} />
+      )}
       <CardView m={m} />
-      <Body m={m} members={members} />
+      <Body m={m} />
+      <UnverifiedNote c={c} m={m} />
+      <SealedLaterNote c={c} m={m} />
       {m.edited_at ? <span class="chat-edited">{t('chat.msg.edited')}</span> : null}
     </div>
   );
@@ -467,7 +518,10 @@ function HoverTools({ c, m, entries, anchor }: Readonly<{ c: Conversation; m: Me
         </button>
       ))}
       <IconButton icon="reply" label={t('chat.msg.reply')} size="xs" variant="ghost" onClick={() => replyTo(c, m)} />
-      <MenuButton entries={entries()} label={t('chat.msg.more')} icon="more" variant="ghost" size="xs" />
+      {/* Opening the menu makes this message the selection (the command bar offers its actions too). */}
+      <span class="chat-msg-more" onClickCapture={() => selectMessages(c, [m])}>
+        <MenuButton entries={entries()} label={t('chat.msg.more')} icon="more" variant="ghost" size="xs" />
+      </span>
     </div>
   );
 }
@@ -483,7 +537,9 @@ function SaveToAird({ c, m, indexes, onDone }: Readonly<{ c: Conversation; m: Me
       onClose={onDone}
       onPick={(picked) => {
         onDone();
-        saveToAird(c, m, indexes, picked[0]?.path ?? '').catch((error: unknown) =>
+        // End to end: opened here and saved as plain copies (the person agreed first).
+        const save = isV2Message(m) ? import('../e2ee/save').then((e2ee) => e2ee.savePlainCopies(c, m, indexes, picked[0]?.path ?? '')) : saveToAird(c, m, indexes, picked[0]?.path ?? '');
+        save.catch((error: unknown) =>
           toast({ message: error instanceof Error ? error.message : t('chat.msg.failed'), tone: 'error' }),
         );
       }}
@@ -500,6 +556,8 @@ function rowClass(m: Message, first: boolean, last: boolean, highlighted: boolea
     last ? 'chat-msg-last' : '',
     highlighted ? 'chat-msg-highlight' : '',
     ticked ? 'chat-msg-ticked' : '',
+    // A mark at the side of a message that mentions me.
+    mentionsMe(m) ? 'chat-msg-mentioned' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -509,7 +567,7 @@ function senderAvatar(c: Conversation, m: Message): { username: string; name: st
   return { username: m.sender_username, name: senderName(c, m), avatarUrl: `/api/avatar/${encodeURIComponent(m.sender_username)}` };
 }
 
-export function MessageBubble({ m, c, data, first, last, members, receipt, highlighted, onJump }: BubbleProps) {
+export function MessageBubble({ m, c, data, first, last, receipt, highlighted, onJump }: BubbleProps) {
   const menuAt = useSignal<{ x: number; y: number } | null>(null);
   const picking = useSignal(false);
   const saving = useSignal<readonly number[] | null>(null);
@@ -519,7 +577,10 @@ export function MessageBubble({ m, c, data, first, last, members, receipt, highl
   const swipe = useMessageSwipe(() => replyTo(c, m), !selecting && m.msg_type !== 'missed' && m.msg_type !== 'call');
   // Right-click, or a long press on touch: the message's menu.
   const longPress = useLongPress<HTMLDivElement>((point) => {
-    if (selectMode.peek()?.convId !== c.id) menuAt.value = point;
+    if (selectMode.peek()?.convId !== c.id) {
+      selectMessages(c, [m]);
+      menuAt.value = point;
+    }
   });
   if (m.msg_type === 'missed' || m.msg_type === 'call') return <CallNote c={c} m={m} />;
   const theirsInGroup = m.sender_username !== me.value && c.kind === 'group';
@@ -532,13 +593,16 @@ export function MessageBubble({ m, c, data, first, last, members, receipt, highl
     selectMode.value = { convId: c.id, ids };
   };
   const onSave = (indexes: readonly number[]): void => {
-    saving.value = indexes;
+    // An end-to-end file's copy in Files is plain: say so first.
+    if (isV2Message(m)) void import('../e2ee/save').then(async (e2ee) => { if (!(await e2ee.saveEncrypted(c, m, indexes)) && (await confirmPlainCopy())) saving.value = indexes; });
+    else saving.value = indexes;
   };
   const entries = (): MenuEntry[] => messageMenu(c, m, data, () => (picking.value = true), (index) => onSave([index]));
   return (
     <div
       class={rowClass(m, first, last, highlighted, ticked)}
       data-msg-id={m.id}
+      {...mentionMark(m)}
       tabIndex={-1}
       draggable
       onDragStart={(event) => {
@@ -559,7 +623,7 @@ export function MessageBubble({ m, c, data, first, last, members, receipt, highl
         {theirsInGroup ? <span class="chat-msg-avatar">{last ? <Avatar person={senderAvatar(c, m)} size={28} label="" /> : null}</span> : null}
         <div class="chat-msg-stack">
           {first && theirsInGroup ? <span class="chat-msg-name">{senderName(c, m)}</span> : null}
-          <BubbleContent c={c} m={m} data={data} members={members} onJump={onJump} onSave={onSave} />
+          <BubbleContent c={c} m={m} data={data} onJump={onJump} onSave={onSave} />
           <Reactions c={c} m={m} />
           <MetaLine m={m} show={last} receipt={receipt} />
         </div>
@@ -637,7 +701,7 @@ export function LocalBubble({ l, c }: Readonly<{ l: LocalSend; c: Conversation }
         <div class="chat-bubble chat-bubble-mine">
           {l.gifUrl ? <LoopGif src={l.gifUrl} alt={l.body || 'GIF'} /> : null}
           <LocalFiles l={l} />
-          {l.kind !== 'gif' && bodyText(l.body) ? <div class="chat-msg-text">{richText(l.body)}</div> : null}
+          {l.kind !== 'gif' && bodyText(l.body) ? <div class="chat-msg-text">{richText(l.body, { refs: { me: me.value } })}</div> : null}
           {uploading ? <progress class="progress progress-primary w-full" value={l.progress} max={1} aria-label={localStatus(l)} /> : null}
         </div>
         <LocalMeta l={l} c={c} />

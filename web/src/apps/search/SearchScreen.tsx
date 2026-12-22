@@ -16,6 +16,7 @@ import type { Mode, Query } from './data/query';
 import { ALL_FILES, cleanFolder, folderPattern, patternProblem, QUICK_PATTERNS, queryFrom, sameQuery, TEXT_MAX, urlFor } from './data/query';
 import type { Run } from './data/run';
 import { isRunning, MAX_MATCHES, run, startSearch, stopSearch } from './data/run';
+import { DeviceResults } from './ui/DeviceResults';
 import { Results } from './ui/Results';
 
 const MODES: readonly Mode[] = ['content', 'filename'];
@@ -195,6 +196,7 @@ export default function SearchScreen({ query }: Readonly<RouteProps>) {
             </p>
           ) : null}
         </form>
+        {asked ? <DeviceResults text={asked.text} /> : null}
         {shown ? <Status current={shown} /> : null}
         {shown?.files.length ? (
           <Results key={`${shown.query.mode}:${shown.query.pattern}:${shown.query.text}`} files={shown.files} mode={shown.query.mode} text={shown.query.text} />

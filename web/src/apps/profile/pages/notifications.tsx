@@ -1,11 +1,13 @@
-// Notifications: pushes on this device, quiet hours for all of Aird (the
+// Notifications: pushes on this device, what reaches Notifications and your
+// devices per kind (notify.kinds), quiet hours for all of Aird (the
 // notify.quiet_hours setting the server reads before every push), and where
 // each section's own notification settings live.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useId, useState } from 'preact/hooks';
+import type { IconName } from '@contracts/ui';
 import type { QuietHours } from '@contracts/wire.generated';
 import { Button } from '@kit/button';
 import { TimeField } from '@kit/datetime';
-import { Check } from '@kit/field';
+import { Check, Select, type ChoiceOption } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { toast } from '@kit/toast';
 import type { PlainTime } from '@lib/time';
@@ -16,6 +18,45 @@ import { problem } from './common';
 
 export const QUIET_KEY = 'notify.quiet_hours';
 const DEFAULT_QUIET = { start: '22:00', end: '07:00' } as const;
+
+/** Per group: 'push' (in Aird and pushed), 'app' (in Aird only) or 'off'; a missing group means 'push' (docs/blinks-notifications-api.md). */
+export const KINDS_KEY = 'notify.kinds';
+export type KindMode = 'push' | 'app' | 'off';
+type KindModes = Readonly<Record<string, KindMode>>;
+
+interface KindGroup {
+  readonly id: string;
+  readonly icon: IconName;
+  /** Mentions and calls push as Chat's settings say: here they only show or don't. */
+  readonly onOff?: true;
+  /** Always in Aird and pushed, and can't be muted (the server ignores any setting for it). */
+  readonly always?: true;
+}
+
+export const KIND_GROUPS: readonly KindGroup[] = [
+  { id: 'lists', icon: 'list-checks' },
+  { id: 'mentions', icon: 'at-sign', onOff: true },
+  { id: 'calls', icon: 'phone', onOff: true },
+  { id: 'meetings', icon: 'video' },
+  { id: 'calendar', icon: 'calendar-days' },
+  { id: 'shares', icon: 'share' },
+  { id: 'polls', icon: 'vote' },
+];
+
+/** With end-to-end encryption (the e2ee flag): new devices on the account and encryption resets (keys.device, keys.reset). */
+export const SECURITY_GROUP: KindGroup = { id: 'security', icon: 'shield', always: true };
+
+const MODES: readonly KindMode[] = ['push', 'app', 'off'];
+
+function isMode(value: unknown): value is KindMode {
+  return value === 'push' || value === 'app' || value === 'off';
+}
+
+/** The saved modes, whatever shape the setting came in. */
+export function readKinds(value: unknown): KindModes {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, KindMode] => isMode(entry[1])));
+}
 
 export function timeOf(text: string): PlainTime {
   const [hour = '0', minute = '0'] = text.split(':');
@@ -40,6 +81,7 @@ export function NotificationsPage() {
   return (
     <>
       <DeviceGroup />
+      <KindsGroup />
       <QuietGroup />
       <SettingsGroup title={t('profile.notify.sections')} hint={t('profile.notify.sectionsHint')}>
         {mail ? (
@@ -106,6 +148,72 @@ function DeviceGroup() {
           {error}
         </p>
       ) : null}
+    </SettingsGroup>
+  );
+}
+
+interface ControlProps {
+  readonly group: KindGroup;
+  readonly mode: KindMode;
+  readonly onMode: (mode: KindMode) => void;
+  readonly label: string;
+  readonly noteId: string;
+  readonly options: ChoiceOption<KindMode>[];
+}
+
+function KindControl({ group, mode, onMode, label, noteId, options }: Readonly<ControlProps>) {
+  // Security notices can't be turned off or muted: said, with nothing to press.
+  if (group.always) return <span class="settings-item-sub shrink-0">{t('profile.kinds.always')}</span>;
+  if (group.onOff) {
+    return (
+      <input
+        type="checkbox"
+        role="switch"
+        class="toggle toggle-primary"
+        aria-label={label}
+        aria-describedby={noteId}
+        checked={mode !== 'off'}
+        // On is 'push', the default: whether they push is Chat's to say.
+        onChange={(event) => onMode(event.currentTarget.checked ? 'push' : 'off')}
+      />
+    );
+  }
+  return <Select label={label} hideLabel size="sm" class="w-52 max-w-full shrink-0" options={options} value={mode} onChange={onMode} />;
+}
+
+function KindRow({ group, mode, onMode }: Readonly<{ group: KindGroup; mode: KindMode; onMode: (mode: KindMode) => void }>) {
+  const noteId = useId();
+  const label = t(`profile.kinds.${group.id}`);
+  const options: ChoiceOption<KindMode>[] = MODES.map((value) => ({ value, label: t(`profile.kinds.mode.${value}`) }));
+  return (
+    <li class="settings-item">
+      <Icon name={group.icon} size={18} class="text-fg-muted" />
+      <div class="settings-item-main">
+        <span>{label}</span>
+        <span id={noteId} class="settings-item-sub">
+          {t(group.onOff ? 'profile.kinds.chatNote' : `profile.kinds.${group.id}Hint`)}
+        </span>
+      </div>
+      <KindControl group={group} mode={mode} onMode={onMode} label={label} noteId={noteId} options={options} />
+    </li>
+  );
+}
+
+function KindsGroup() {
+  const [stored] = useSetting<unknown>(KINDS_KEY);
+  const modes = readKinds(stored);
+  const save = (group: string, mode: KindMode) => void saveSetting(KINDS_KEY, { ...modes, [group]: mode });
+  const groups = useMe()?.flags['e2ee'] === true ? [...KIND_GROUPS, SECURITY_GROUP] : KIND_GROUPS;
+  return (
+    <SettingsGroup title={t('profile.kinds.title')} hint={t('profile.kinds.hint')}>
+      <ul class="settings-list">
+        {groups.map((group) => (
+          <KindRow key={group.id} group={group} mode={modes[group.id] ?? 'push'} onMode={(mode) => save(group.id, mode)} />
+        ))}
+      </ul>
+      <Button size="sm" variant="ghost" iconRight="chevron-right" class="self-start" onClick={() => navigate('/notifications')}>
+        {t('profile.kinds.open')}
+      </Button>
     </SettingsGroup>
   );
 }

@@ -48,6 +48,15 @@ describe('http', () => {
     expect(onAuthExpired).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps a refused device signature or a removed device apart from signing out, with the server code as reason', async () => {
+    const onAuthExpired = vi.fn();
+    const answers = [json({ error: 'bad_device_sig', detail: 'stale' }, 401), json({ error: 'device_removed' }, 401)];
+    const { http } = setup(() => answers.shift()!, { onAuthExpired });
+    await expect(http.post('/api/keys/x', {})).rejects.toMatchObject({ code: 'forbidden', status: 401, reason: 'bad_device_sig', message: 'stale' });
+    await expect(http.get('/api/keys/me')).rejects.toMatchObject({ code: 'forbidden', status: 401, reason: 'device_removed', message: 'device_removed' });
+    expect(onAuthExpired).not.toHaveBeenCalled();
+  });
+
   it('refreshes a stale XSRF token once and tries again', async () => {
     const refreshXsrf = vi.fn(() => {
       ctl.setToken('two');

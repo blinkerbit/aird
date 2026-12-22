@@ -4,10 +4,10 @@
 import type { MessageKey } from '@contracts/ui';
 import { toast } from '@kit/toast';
 import { t } from '@shell';
-import type { ItemKind, ItemPatch, ItemRecord, ListRecord, Row, Updates } from '../../data/model';
+import type { ItemKind, ItemPatch, ItemRecord, ItemSend, ListRecord, Row, Updates } from '../../data/model';
 import { branchEnd, indent, MAX_DEPTH, moveTo, newItemId, nextKind, orphans, outdent, parsePaste, slotAfter, slotBefore } from '../../data/model';
 import { keysBetween } from '../../data/order';
-import { changeItems, dropText, recreate, waitingText } from '../../data/store';
+import { changeItems, copyOf, dropText, recreate, waitingText } from '../../data/store';
 
 /** Where to put the caret in a line: a position, or its start or end. */
 export type Caret = number | 'start' | 'end';
@@ -122,6 +122,41 @@ export function dropRow(ctx: EditorContext, row: Row, target: number, depth: num
   if (ctx.structure) send(ctx, moveTo(ctx.items, row.index, target, depth), 'lists.change.move');
 }
 
+// ---------------------------------------------------------------- new empty lines
+
+/**
+ * Lines made empty here by Enter or "Add a line", the caret in them. One the
+ * caret leaves still empty, with nothing else on it, goes again (leaveLine),
+ * so ending a list with Enter, Escape or a click elsewhere leaves no blank
+ * line behind. A line stops being one when the caret leaves it with words in
+ * it, when its menu, buttons or details are used (keepLine), or when Enter in
+ * it, still empty, makes another line (a gap made on purpose).
+ */
+const drafts = new Set<string>();
+const draftKey = (listId: string, id: string) => `${listId}\n${id}`;
+
+function markDraft(listId: string, id: string): void {
+  drafts.add(draftKey(listId, id));
+}
+
+export function isDraft(listId: string, id: string): boolean {
+  return drafts.has(draftKey(listId, id));
+}
+
+/** The line is wanted as it is (its menu, a button on it or its details were used). */
+export function keepLine(listId: string, id: string): void {
+  drafts.delete(draftKey(listId, id));
+}
+
+/** The caret has left a line: one made here that is still empty (and has nothing else on it) is removed, quietly. */
+export function leaveLine(ctx: EditorContext, id: string): boolean {
+  if (!drafts.delete(draftKey(ctx.list.id, id))) return false;
+  const item = ctx.items.find((entry) => entry.id === id);
+  if (!item || !ctx.structure || ctx.valueOf(item).trim() || hasDetails(item)) return false;
+  removeLines(ctx, [item], true);
+  return true;
+}
+
 /** An empty line after `row` (or at the end), focused. */
 export function addAfter(ctx: EditorContext, row: Row | null): void {
   if (!ctx.list.canEdit) return;
@@ -130,6 +165,7 @@ export function addAfter(ctx: EditorContext, row: Row | null): void {
   const id = newItemId();
   const kind = nextKind(ctx.list, row?.item ?? ctx.items[ctx.items.length - 1]);
   changeItems(ctx.list.id, { create: { [id]: { text: '', kind, depth: slot.depth, order: slot.order } }, label: t('lists.change.add') });
+  markDraft(ctx.list.id, id);
   ctx.focusOn(id, 'start');
 }
 
@@ -149,7 +185,10 @@ export function removeLines(ctx: EditorContext, gone: readonly ItemRecord[], qui
   const listId = ctx.list.id;
   const ids = new Set(gone.map((item) => item.id));
   const moved = orphanMoves(ctx.items, ids);
-  for (const id of ids) dropText(listId, id);
+  for (const id of ids) {
+    dropText(listId, id);
+    keepLine(listId, id);
+  }
   changeItems(listId, { update: moved, destroy: [...ids], label: t('lists.change.delete') });
   if (quiet) return;
   const restore: Record<string, ItemPatch> = {};
@@ -163,6 +202,29 @@ export function removeLines(ctx: EditorContext, gone: readonly ItemRecord[], qui
       changeItems(listId, { create: Object.fromEntries(gone.map((item) => [item.id, recreate(item)])), update: restore, label: t('lists.change.restore') });
     },
   });
+}
+
+/**
+ * Copy a line and the lines under it, right after them (Duplicate). The copy
+ * keeps its references; nobody is notified again, and people, due times and
+ * meetings stay with the original.
+ */
+export function duplicateBranch(ctx: EditorContext, row: Row): string | null {
+  if (!ctx.structure) return null;
+  const end = branchEnd(ctx.items, row.index);
+  const branch = ctx.items.slice(row.index, end);
+  if (!branch.length) return null;
+  const keys = keysBetween(ctx.items[end - 1]?.order ?? null, ctx.items[end]?.order ?? null, branch.length);
+  const create: Record<string, ItemSend> = {};
+  let first: string | null = null;
+  branch.forEach((item, at) => {
+    const id = newItemId();
+    first ??= id;
+    create[id] = copyOf({ ...item, text: ctx.valueOf(item) }, keys[at] ?? item.order);
+  });
+  changeItems(ctx.list.id, { create, label: t('lists.change.duplicate') });
+  if (first) ctx.focusOn(first, 'end');
+  return first;
 }
 
 /** Remove a line and everything under it. */
@@ -222,6 +284,9 @@ export function split(ctx: EditorContext, row: Row, value: string, start: number
     ...(changed ? { update: { [item.id]: { text: value.slice(0, start) } } } : {}),
     label: t('lists.change.add'),
   });
+  // Enter in an empty new line that makes another: the gap is wanted.
+  if (!value.trim()) keepLine(ctx.list.id, item.id);
+  if (!after) markDraft(ctx.list.id, id);
   ctx.focusOn(id, 'start');
 }
 
@@ -235,6 +300,7 @@ export function join(ctx: EditorContext, upper: ItemRecord, lower: ItemRecord, u
   const index = ctx.items.findIndex((item) => item.id === lower.id);
   dropText(ctx.list.id, upper.id);
   dropText(ctx.list.id, lower.id);
+  keepLine(ctx.list.id, lower.id);
   changeItems(ctx.list.id, { update: { ...orphans(ctx.items, index), [upper.id]: { text: upperValue + lowerValue } }, destroy: [lower.id], label: t('lists.change.join') });
   ctx.focusOn(upper.id, upperValue.length);
   return true;

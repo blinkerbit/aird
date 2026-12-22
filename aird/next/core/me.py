@@ -35,10 +35,63 @@ def plugin_map(username: str, conn: sqlite3.Connection | None) -> dict[str, bool
     return out
 
 
-def flag_map() -> dict[str, bool]:
+def flag_map(conn: sqlite3.Connection | None = None, username: str = "") -> dict[str, bool]:
     from aird.utils.util import get_current_feature_flags
 
-    return {str(name): bool(value) for name, value in get_current_feature_flags().items()}
+    flags = {str(name): bool(value) for name, value in get_current_feature_flags().items()}
+    if flags.get("e2ee") and not e2ee_preview_allows(conn, username):
+        flags["e2ee"] = False
+    return flags
+
+
+#: Server config key: ``{"people": [...]}`` while end-to-end encryption is shown
+#: only to some people (the rollout). Missing or an empty list: everyone.
+E2EE_PREVIEW = "e2ee_preview"
+
+
+def e2ee_preview_allows(conn: sqlite3.Connection | None, username: str) -> bool:
+    """Whether *username* sees end-to-end encryption while it is rolled out.
+
+    Only the web app's view changes: the ``e2ee`` flag itself stays on, so the
+    keys routes, the CSP and the server's checks work as for everyone. Someone
+    who has already turned it on always sees it, or their encrypted items
+    would stop opening.
+    """
+    if conn is None or not username:
+        return True
+    try:
+        from aird.db.config import load_json_server_config
+
+        people = load_json_server_config(conn, E2EE_PREVIEW).get("people")
+    except Exception:
+        logger.warning("/api/me: e2ee preview list unavailable", exc_info=True)
+        return True
+    if not isinstance(people, list) or not people:
+        return True
+    if username in {str(name) for name in people}:
+        return True
+    try:
+        from aird.next.keys import spaces
+
+        return spaces.is_on(conn, username)
+    except Exception:
+        logger.warning("/api/me: e2ee state unavailable for %s", username, exc_info=True)
+        return True
+
+
+def e2ee_managed(conn: sqlite3.Connection | None, username: str, flags: dict[str, bool]) -> bool:
+    """``flags.e2eeManaged``: the ``e2ee`` flag is on for *username*, admin recovery is on
+    (``AIRD_E2EE_ADMIN_RECOVERY``) and the admin's rules mark this account as managed
+    (docs/e2ee-admin-recovery.md §3). Never fails: False when anything is unavailable."""
+    if not flags.get("e2ee") or conn is None or not username:
+        return False
+    try:
+        from aird.next.keys import adminrecovery
+
+        return bool(adminrecovery.enabled() and adminrecovery.managed(conn, username))
+    except Exception:
+        logger.warning("/api/me: admin recovery state unavailable for %s", username, exc_info=True)
+        return False
 
 
 def mail_info(conn: sqlite3.Connection | None, username: str) -> dict[str, Any]:
@@ -85,10 +138,13 @@ def me_payload(handler: Any) -> dict[str, Any]:
     build = shell.current_build()
     from aird.next.admin.features import overlay
 
+    flags = flag_map(conn, username)
+    if "e2ee" in flags:
+        flags["e2eeManaged"] = e2ee_managed(conn, username, flags)
     return {
         "user": user_info(handler, username),
         "plugins": overlay(conn, username, plugin_map(username, conn)),
-        "flags": flag_map(),
+        "flags": flags,
         "mail": mail_info(conn, username),
         "build": build.id if build else "",
     }

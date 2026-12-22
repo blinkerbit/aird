@@ -43,13 +43,14 @@ afterEach(() => {
 const open = (slug: string) => render(<JoinScreen params={{ slug }} query={{}} />);
 
 describe('/meet/<name>', () => {
-  it('shows the meeting, who organised it, and Join while it is live', async () => {
+  it('shows the meeting, who organised it, and Join while its link works', async () => {
     server.route('GET', BY_SLUG, () => ROW);
     server.route('POST', '/api/meet/m1/token', () => ({ url: 'wss://lk.test', token: 'tok', room: 'r', conversation_id: 'c1' }));
     open('standup-dec10-0a0b');
     expect(await screen.findByRole('heading', { level: 1, name: 'Standup' })).toBeTruthy();
     expect(screen.getByText(/Organised by ben/)).toBeTruthy();
-    expect(screen.getByText('Live')).toBeTruthy();
+    // An older server sends no state: a link that works with no call in it is ready.
+    expect(screen.getByText('Ready')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Meeting details' }).getAttribute('href')).toBe('/meet?id=m1');
     expect(screen.getByRole('link', { name: 'Back to Meet' }).getAttribute('href')).toBe('/meet');
     fireEvent.click(screen.getByRole('button', { name: 'Join' }));
@@ -57,11 +58,28 @@ describe('/meet/<name>', () => {
     expect(vi.mocked(joinMeeting).mock.calls[0]?.[0]).toEqual({ url: 'wss://lk.test', token: 'tok', mode: 'video', conversation_id: 'c1' });
   });
 
-  it('says when the meeting is over, without Join', async () => {
-    server.route('GET', BY_SLUG, () => ({ ...ROW, live: false, ended_at: new Date().toISOString() }));
+  it('says when the link no longer works, without Join', async () => {
+    server.route('GET', BY_SLUG, () => ({ ...ROW, state: 'past', live: false, expires_at: new Date(Date.now() - HOUR).toISOString() }));
     open('standup-dec10-0a0b');
-    expect(await screen.findByText('This meeting has ended or expired.')).toBeTruthy();
+    expect(await screen.findByText("This meeting's link no longer works.")).toBeTruthy();
+    expect(screen.getByText('Past')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Join' })).toBeNull();
+  });
+
+  it('offers Join before a scheduled meeting starts, and while a call is running', async () => {
+    const starts = new Date(Date.now() + 2 * HOUR).toISOString();
+    let row: Record<string, unknown> = { ...ROW, kind: 'scheduled', state: 'upcoming', starts_at: starts };
+    server.route('GET', BY_SLUG, () => row);
+    const view = open('standup-dec10-0a0b');
+    expect(await screen.findByText('Upcoming')).toBeTruthy();
+    expect(screen.getByText(/Starts /)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Join' })).toBeTruthy();
+    view.unmount();
+    row = { ...ROW, state: 'in_call', in_call: true, people_in_call: 3 };
+    open('standup-dec10-0a0b');
+    expect(await screen.findByText('In a call')).toBeTruthy();
+    expect(screen.getByText(/In a call now · 3 people/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Join' })).toBeTruthy();
   });
 
   it('explains a refused join: calls not set up (503)', async () => {

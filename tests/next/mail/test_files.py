@@ -17,8 +17,8 @@ class Quota:
         self.free = free
         self.used: dict[str, int] = {}
 
-    def reserve_bytes(self, conn, username, delta):
-        if delta > self.free:
+    def reserve_bytes(self, conn, username, delta, enforce=True):
+        if enforce and delta > self.free:
             return False
         self.free -= delta
         self.used[username] = self.used.get(username, 0) + delta

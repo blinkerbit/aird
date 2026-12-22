@@ -22,6 +22,14 @@ destroy
 Refusals are JMAP SetErrors: ``notFound`` (missing, or not shown to the
 reader), ``forbidden`` (not the organizer; ``description: "closed"`` for a
 vote on a closed poll) and ``invalidProperties`` with ``properties``.
+
+End-to-end polls (``e2ee`` flag; :mod:`aird.next.polls.e2ee`): create with
+``id`` (claimed from ``POST /api/next/polls/e2ee/claim``, epoch 1 made), a
+sealed ``question`` and options ``{id, label: sealed}`` (the page makes the
+ids: each label is sealed as field ``option:<id>``). Such a poll is private;
+plain text is refused (``plain_rejected``), and ``mentions`` (usernames) and
+``refs`` (reference tokens) come as lists from the device instead of being
+read from the question. Its short name is random; search skips it.
 """
 
 from __future__ import annotations
@@ -35,7 +43,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from aird.next.lists import states
-from aird.next.polls import records
+from aird.next.polls import e2ee, records
+from aird.next.polls import refs as poll_refs
 from aird.next.polls.records import ME, TYPE_POLL
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
@@ -44,8 +53,11 @@ LABEL_MAX = 200
 MIN_OPTIONS = 2
 MAX_OPTIONS = 50
 MAX_SET = 100
-EDIT_FIELDS = frozenset({"question", "options", "multi", "visibility", "people", "tagIds", "closesAt", "slug"})
+EDIT_FIELDS = frozenset({"question", "options", "multi", "visibility", "people", "tagIds", "closesAt", "slug", "groups", "except"})
 POLL_FIELDS = EDIT_FIELDS | {"myVotes"}
+#: With the e2ee flag: the claimed id of a new end-to-end poll; mentions and references the device read from the question.
+E2EE_CREATE = frozenset({"id"})
+E2EE_FIELDS = frozenset({"mentions", "refs", "push"})
 
 
 class StoreError(Exception):
@@ -71,6 +83,10 @@ class Ctx:
     also_tell: set[str] = field(default_factory=set)
     #: Polls deleted by this call (already announced to old pages).
     deleted: set[str] = field(default_factory=set)
+    #: Polls whose chips show something new (question, closed, deleted): their people's chips look again.
+    refs_changed: set[str] = field(default_factory=set)
+    #: Polls whose people may have changed (their key spaces look again after the call).
+    members_touched: set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------------- reading
@@ -177,6 +193,9 @@ def search(ctx: Ctx, text: str, limit: int = 20) -> list[dict[str, Any]]:
         return []
     hits: list[dict[str, Any]] = []
     for record in records.polls(ctx.conn, ctx.main, ctx.username):
+        if record.get("e2e"):
+            # Sealed: the device searches it.
+            continue
         haystack = [record["question"], record["slug"], *(option["label"] for option in record["options"])]
         if any(needle in str(value).casefold() for value in haystack):
             hits.append(
@@ -225,7 +244,9 @@ def _new_id() -> str:
     return secrets.token_urlsafe(12)
 
 
-def _question(value: Any) -> str | None:
+def _question(value: Any, sealed: bool = False) -> str | None:
+    if sealed:
+        return value if e2ee.sealed_ok(value) else None
     text = " ".join(str(value).split()) if isinstance(value, str) else ""
     return text if 0 < len(text) <= QUESTION_MAX else None
 
@@ -236,8 +257,13 @@ class _Option:
     label: str
 
 
-def _options(value: Any) -> list[_Option] | None:
-    """The options asked for, each with an id (a new one when none was given); None when they don't make a poll."""
+def _options(value: Any, sealed: bool = False) -> list[_Option] | None:
+    """The options asked for, each with an id (a new one when none was given); None when they don't make a poll.
+
+    *sealed*: an end-to-end poll's options, each ``{id, label: sealed}`` (the id is in the sealed field's name).
+    """
+    if sealed:
+        return _sealed_options(value)
     if not isinstance(value, list) or not MIN_OPTIONS <= len(value) <= MAX_OPTIONS:
         return None
     out: list[_Option] = []
@@ -257,6 +283,22 @@ def _options(value: Any) -> list[_Option] | None:
         labels.add(label.casefold())
         ids.add(option_id)
         out.append(_Option(option_id, label))
+    return out
+
+
+def _sealed_options(value: Any) -> list[_Option] | None:
+    if not isinstance(value, list) or not MIN_OPTIONS <= len(value) <= MAX_OPTIONS:
+        return None
+    out: list[_Option] = []
+    ids: set[str] = set()
+    for raw in value:
+        if not isinstance(raw, Mapping):
+            return None
+        option_id, label = str(raw.get("id") or ""), raw.get("label")
+        if not ID_RE.match(option_id) or option_id in ids or not e2ee.sealed_ok(label):
+            return None
+        ids.add(option_id)
+        out.append(_Option(option_id, str(label)))
     return out
 
 
@@ -323,19 +365,63 @@ class _Edit:
     closes: tuple[bool, str | None] = (False, None)
     slug: str | None = None
     votes: list[str] | None = None
+    #: Group ids on the poll's people, and names excepted from them (None: unchanged).
+    groups: list[str] | None = None
+    excepted: list[str] | None = None
+    #: End-to-end only: the claimed id, and the mentions and references the device sent (None: none sent).
+    claimed: str = ""
+    mentions: list[str] | None = None
+    refs: list[Any] | None = None
+    #: The device's sealed push for the people it mentions (format §8).
+    push: Any = None
 
 
-def _checked(ctx: Ctx, props: Mapping[str, Any], *, creating: bool) -> _Edit:
-    bad = sorted(str(name) for name in props if name not in (EDIT_FIELDS if creating else POLL_FIELDS))
+def _plain_code(props: Mapping[str, Any]) -> list[str]:
+    """Fields of an end-to-end poll that came plain (they are refused as ``plain_rejected``)."""
+    plain: list[str] = []
+    if "question" in props and not e2ee.sealed_ok(props.get("question")):
+        plain.append("question")
+    options = props.get("options")
+    if "options" in props and isinstance(options, list):
+        if any(not (isinstance(raw, Mapping) and e2ee.sealed_ok(raw.get("label"))) for raw in options):
+            plain.append("options")
+    return plain
+
+
+def _checked(ctx: Ctx, props: Mapping[str, Any], *, creating: bool, sealed: bool = False) -> _Edit:
+    """The edit asked for. *sealed*: the poll is (or is made) end-to-end: sealed question and labels only."""
+    allowed = (EDIT_FIELDS if creating else POLL_FIELDS) | (E2EE_FIELDS | (E2EE_CREATE if creating else frozenset()) if e2ee.on() else frozenset())
+    bad = sorted(str(name) for name in props if name not in allowed)
     edit = _Edit()
+    if sealed:
+        plain = _plain_code(props)
+        if plain:
+            raise _Refused("invalidProperties", "plain_rejected", plain)
+        if props.get("visibility") == "public":
+            raise _Refused("invalidProperties", "e2e", ["visibility"])
     if "question" in props or creating:
-        edit.question = _question(props.get("question"))
+        edit.question = _question(props.get("question"), sealed)
         if edit.question is None:
             bad.append("question")
     if "options" in props or creating:
-        edit.options = _options(props.get("options"))
+        edit.options = _options(props.get("options"), sealed)
         if edit.options is None:
             bad.append("options")
+    if creating and "id" in props:
+        edit.claimed = str(props["id"] or "")
+        if not ID_RE.match(edit.claimed):
+            bad.append("id")
+    if "mentions" in props:
+        edit.mentions = e2ee.shared.clean_names(props["mentions"])
+        if edit.mentions is None:
+            bad.append("mentions")
+    if "push" in props:
+        edit.push = props["push"]
+    if "refs" in props:
+        if isinstance(props["refs"], list) and len(props["refs"]) <= 200:
+            edit.refs = list(props["refs"])
+        else:
+            bad.append("refs")
     if "multi" in props:
         if isinstance(props["multi"], bool):
             edit.multi = props["multi"]
@@ -365,6 +451,16 @@ def _checked(ctx: Ctx, props: Mapping[str, Any], *, creating: bool) -> _Edit:
             edit.slug = props["slug"]
         else:
             bad.append("slug")
+    for name in ("groups", "except"):
+        if name in props:
+            value = props[name]
+            if isinstance(value, list) and all(isinstance(entry, str) for entry in value) and len(value) <= 200:
+                if name == "groups":
+                    edit.groups = list(dict.fromkeys(value))
+                else:
+                    edit.excepted = list(dict.fromkeys(value))
+            else:
+                bad.append(name)
     if "myVotes" in props:
         votes = props["myVotes"]
         if isinstance(votes, list) and all(isinstance(v, str) for v in votes) and len(votes) <= MAX_OPTIONS:
@@ -405,6 +501,10 @@ def _write_people(conn: sqlite3.Connection, poll_id: str, organizer: str, privat
         conn.execute("DELETE FROM poll_participants WHERE poll_id = ?", (poll_id,))
         return set()
     names = {organizer, *(people if people is not None else before)}
+    # People a chat gave access to stay: they come and go with that chat, not with this edit.
+    from aird.plugins.collab import chat_access
+
+    names |= chat_access.kept_people(conn, "poll", poll_id)
     conn.execute("DELETE FROM poll_participants WHERE poll_id = ?", (poll_id,))
     for name in sorted(names):
         conn.execute("INSERT OR IGNORE INTO poll_participants (poll_id, username) VALUES (?,?)", (poll_id, name))
@@ -420,20 +520,94 @@ def _write_tags(ctx: Ctx, poll_id: str, tag_ids: list[int] | None) -> None:
     replace_artifact_tag_links(ctx.main, owner_username=ctx.username, kind=user_tags_db.KIND_POLL, resource_key=poll_id, tag_ids=tag_ids)
 
 
+def _write_groups(ctx: Ctx, poll_id: str, edit: _Edit, *, strict: bool) -> None:
+    """Groups on the poll's people (only the organizer edits a poll). *strict*: a group they may not add is refused."""
+    if edit.groups is None and edit.excepted is None:
+        return
+    from aird.next.tags import groups as tag_groups
+
+    conn = ctx.conn
+    current = [g["id"] for g in tag_groups.people_groups(conn, "poll", poll_id, ctx.username)]
+    wanted = edit.groups if edit.groups is not None else current
+    for group_id in set(current) | set(wanted):
+        ctx.also_tell |= tag_groups.members(conn, group_id, via=ctx.username)
+    try:
+        from aird.next.lists.refs import set_groups
+
+        excepted = edit.excepted
+        if excepted is None and edit.groups == []:
+            # Taking off every group forgets the exceptions there; keep them.
+            excepted = tag_groups.people_except(conn, "poll", poll_id)
+        set_groups(conn, "poll", poll_id, ctx.username, wanted, excepted)
+        conn.commit()
+    except tag_groups.GroupError as refused:
+        conn.rollback()
+        if strict:
+            field_name = "except" if refused.field == "except" else "groups"
+            raise _Refused("invalidProperties", refused.group_id or field_name, [field_name]) from refused
+
+
 def _tell(conn: sqlite3.Connection, poll_id: str, actor: str, preview: str, recipients: set[str]) -> None:
-    """A chat notification (and web push) through the collab notifier, as the old Polls page sends."""
+    """A chat notification (and web push) through the collab notifier, as the old Polls page sends.
+
+    An end-to-end poll's question is sealed, so its notifications say "A poll" instead.
+    """
     if not recipients:
+        return
+    if e2ee.is_e2e(conn, poll_id):
+        e2ee.tell(conn, poll_id, actor, preview, recipients)
         return
     from aird.plugins.collab.live import notify_event
 
     notify_event(conn, kind="poll", artifact_id=poll_id, actor=actor, preview=preview, recipients=recipients)
 
 
+def _claim_ok(ctx: Ctx, poll_id: str) -> None:
+    """A new end-to-end poll's id: claimed by the writer, not used yet, its space end-to-end."""
+    conn = ctx.conn
+    if e2ee.shared.claimed_by(conn, e2ee.KIND, poll_id) != ctx.username or records.poll_row(conn, poll_id) is not None:
+        raise _Refused("invalidProperties", "claim", ["id"])
+    if not e2ee.is_e2e(conn, poll_id):
+        raise _Refused("invalidProperties", "not_e2e", ["id"])
+
+
+def _sealed_saved(ctx: Ctx, poll_id: str, edit: _Edit) -> None:
+    """References and @mentions of an end-to-end poll, as the device listed them (the question is sealed).
+
+    Kept under the same place kind as a plain poll's (``polls.poll``); the place
+    title is the sealed question, whole, which "Linked from" opens as
+    ``poll:<id>`` / ``question``.
+    """
+    from aird.next.polls import refs as places_refs
+
+    if edit.refs is not None:
+        row = ctx.conn.execute("SELECT question FROM polls WHERE id = ?", (poll_id,)).fetchone()
+        question = str(row[0] or "") if row is not None else ""
+        e2ee.shared.refs_saved(ctx.conn, place_kind=places_refs.POLL, place_id=poll_id, place_title=question, author=ctx.username, tokens=edit.refs)
+    if edit.mentions is not None:
+        e2ee.shared.mentions_saved(
+            ctx.conn,
+            author=ctx.username,
+            place_kind=places_refs.POLL,
+            place_id=poll_id,
+            url=places_refs.poll_url(poll_id),
+            names=edit.mentions,
+            may_view=lambda name: records.may_view(ctx.conn, records.poll_row(ctx.conn, poll_id), name),
+            kind_title="a poll",
+            sealed=edit.push,
+            space=e2ee.space(poll_id),
+        )
+
+
 def _create(ctx: Ctx, props: Mapping[str, Any]) -> str:
-    edit = _checked(ctx, props, creating=True)
+    sealed = bool(props.get("id")) and e2ee.on()
+    edit = _checked(ctx, props, creating=True, sealed=sealed)
     assert edit.question is not None and edit.options is not None
     conn = ctx.conn
-    poll_id = _new_id()
+    if sealed:
+        _claim_ok(ctx, edit.claimed)
+        edit.visibility = "private"
+    poll_id = edit.claimed if sealed else _new_id()
     if _taken_option_ids(conn, poll_id, edit.options):
         raise _Refused("invalidProperties", "option ids in use", ["options"])
     if edit.closes[0] and edit.closes[1] is not None and records.iso(_now()) >= edit.closes[1]:
@@ -451,9 +625,20 @@ def _create(ctx: Ctx, props: Mapping[str, Any]) -> str:
 
         assign_slug(conn, "polls", poll_id, edit.question, edit.slug)
     _write_tags(ctx, poll_id, edit.tag_ids)
+    # A group the organizer may not add is left off; the poll is made all the same.
+    _write_groups(ctx, poll_id, edit, strict=False)
     ctx.touched.add(poll_id)
+    ctx.members_touched.add(poll_id)
+    if sealed:
+        e2ee.shared.drop_claim(conn, e2ee.KIND, poll_id)
+        conn.commit()
     if private:
         _tell(conn, poll_id, ctx.username, "Shared with you", {name for name in edit.people or [] if name != ctx.username})
+    if sealed:
+        _sealed_saved(ctx, poll_id, edit)
+        return poll_id
+    # References, @mentions and #tags in the question.
+    poll_refs.question_saved(ctx, poll_id)
     return poll_id
 
 
@@ -462,6 +647,7 @@ def _edit(ctx: Ctx, row: sqlite3.Row, edit: _Edit) -> None:
     poll_id = str(row["id"])
     if edit.options is not None and _taken_option_ids(conn, poll_id, edit.options):
         raise _Refused("invalidProperties", "option ids in use", ["options"])
+    _write_groups(ctx, poll_id, edit, strict=True)
     private = records.is_private(row) if edit.visibility is None else edit.visibility == "private"
     multi = bool(row["allow_multi"]) if edit.multi is None else edit.multi
     before_people = records.participants(conn, poll_id) if private else set()
@@ -496,6 +682,19 @@ def _edit(ctx: Ctx, row: sqlite3.Row, edit: _Edit) -> None:
     if private and edit.people is not None:
         added = set(edit.people) - before_people - {ctx.username}
         _tell(conn, poll_id, ctx.username, "Shared with you", added)
+    before_question = str(row["question"] or "")
+    if edit.visibility is not None or edit.people is not None or edit.groups is not None or edit.excepted is not None or edit.tag_ids is not None:
+        ctx.members_touched.add(poll_id)
+    if e2ee.is_e2e(conn, poll_id):
+        _sealed_saved(ctx, poll_id, edit)
+        if edit.question is not None and edit.question != before_question:
+            ctx.refs_changed.add(poll_id)
+    elif edit.question is not None and edit.question != before_question:
+        # Only mentions added in the edit notify; one removed within a minute is taken back.
+        poll_refs.question_saved(ctx, poll_id, before=before_question)
+        ctx.refs_changed.add(poll_id)
+    if edit.closes[0] and edit.closes[1] != records.iso(row["closes_at"]):
+        ctx.refs_changed.add(poll_id)
 
 
 def _vote(ctx: Ctx, row: sqlite3.Row, picks: list[str]) -> None:
@@ -528,8 +727,8 @@ def _update(ctx: Ctx, poll_id: str, props: Mapping[str, Any]) -> None:
     if not records.may_view(ctx.conn, row, ctx.username):
         raise _Refused("notFound")
     assert row is not None
-    edit = _checked(ctx, props, creating=False)
-    if set(props) & EDIT_FIELDS:
+    edit = _checked(ctx, props, creating=False, sealed=e2ee.is_e2e(ctx.conn, poll_id))
+    if set(props) & (EDIT_FIELDS | E2EE_FIELDS):
         if str(row["organizer"] or "") != ctx.username:
             raise _Refused("forbidden", "Only the organizer changes a poll.")
         from aird.next.polls import live
@@ -558,6 +757,7 @@ def _destroy(ctx: Ctx, poll_id: str) -> None:
     live.fan_out(ctx.conn, poll_id)
     polls_db.delete_poll(ctx.conn, poll_id, ctx.username)
     ctx.deleted.add(poll_id)
+    ctx.refs_changed.add(poll_id)
 
 
 def set_(ctx: Ctx, type_: str, account: str, create: Any, update: Any, destroy: Any) -> dict[str, Any]:
@@ -586,6 +786,9 @@ def set_(ctx: Ctx, type_: str, account: str, create: Any, update: Any, destroy: 
             result.destroyed.append(poll_id)
         except _Refused as refused:
             result.not_destroyed[poll_id] = refused.error
+    for poll_id in sorted(ctx.members_touched - ctx.deleted):
+        # Who may hold the poll's key changed: grants, removed members' wraps, rotation, ready.
+        e2ee.changed(ctx.conn, poll_id)
     after, new_state = _current(ctx)
     by_id = {record["id"]: record for record in after}
     for creation_id, made in list(result.created.items()):

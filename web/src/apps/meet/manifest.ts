@@ -13,6 +13,10 @@ const manifest: SectionManifest = {
     // A meeting's join link, for people signed in (guests keep the server's page).
     { path: '/meet/:slug', load: () => import('./JoinScreen') },
   ],
+  // //standup references: suggestions, the peek (Join, Live now) and the meeting as the large view.
+  refs: () => import('./refs').then((m) => m.default),
+  // Moves this section's own plain data to end-to-end once the person turns encryption on.
+  e2eeMigrate: () => import('./e2ee/migrate'),
 };
 
 export default manifest;

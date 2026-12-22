@@ -71,9 +71,44 @@ const EXCEL =
   '<body><table border=0 cellpadding=0 cellspacing=0 width=128><col width=64 span=2><tr height=20><td height=20 class=xl65 width=64>Item</td><td class=xl65 width=64>Qty</td></tr>' +
   '<tr height=20><td height=20 class=xl66>Tea</td><td align=right>2</td></tr></table></body></html>';
 
+function team(): Conversation {
+  return {
+    id: 'g1',
+    kind: 'group',
+    title: 'Team',
+    peer_username: '',
+    peer_display_name: '',
+    members: [
+      { username: 'ana', display_name: 'Ana', accepted: 1 },
+      { username: 'ben', display_name: 'Ben', accepted: 1 },
+      { username: 'bea', display_name: 'Bea', accepted: 1 },
+    ],
+    request: null,
+    muted: false,
+    updated_at: '',
+    unread: 0,
+    last_preview: '',
+    last_type: null,
+    last_e2e: null,
+    avatar_url: '',
+  } as unknown as Conversation;
+}
+
 describe('Composer', () => {
   afterEach(() => {
     writeRaw('aird-chat-enter-to-send', null, 'local');
+  });
+
+  it("shows the field's new name once it changes (a group's title opened): label and placeholder", { timeout: 15_000 }, async () => {
+    const first = target('k-relabel');
+    const view = render(<Composer target={first} />);
+    const dom = await editor();
+    const shown = () => dom.querySelector('[data-placeholder]')?.getAttribute('data-placeholder');
+    expect(shown()).toBe('Message Ben');
+    view.rerender(<Composer target={{ ...first, label: 'Message Q3 planning' }} />);
+    await waitFor(() => expect(dom.getAttribute('aria-label')).toBe('Message Q3 planning'));
+    // Staging round 2: the label followed, the placeholder kept the members' names.
+    expect(shown()).toBe('Message Q3 planning');
   });
 
   it('sends on Enter; Shift+Enter adds a line; plain text goes as typed, asterisks included', { timeout: 15_000 }, async () => {
@@ -123,7 +158,7 @@ describe('Composer', () => {
     const dom = await editor();
     for (const icon of ['bold', 'italic', 'underline', 'strikethrough', 'list', 'list-ordered', 'code', 'table', 'a-large-small', 'gif']) expect(hasIcon(icon)).toBe(true);
     expect(screen.queryByRole('toolbar', { name: 'Text formatting' })).toBeNull();
-    const toggle = screen.getByRole('button', { name: 'Formatting' });
+    const toggle = screen.getAllByRole('button', { name: 'Formatting' })[0]!;
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     const bar = await screen.findByRole('toolbar', { name: 'Text formatting' });
@@ -235,7 +270,8 @@ describe('Composer', () => {
       last_e2e: null,
       avatar_url: '',
     } as unknown as Conversation;
-    render(<Composer target={target('k6', group)} />);
+    const t6 = target('k6', group);
+    render(<Composer target={t6} />);
     const dom = await typeText('hi @be');
     const options = await screen.findAllByRole('option');
     expect(options.map((o) => o.textContent)).toEqual(['BBen@ben', 'BBea@bea']);
@@ -243,6 +279,7 @@ describe('Composer', () => {
     fireEvent.keyDown(dom, { key: 'Enter' });
     expect(composerFor('k6').text.value).toBe('hi @bea ');
     expect(dom.textContent).toBe('hi @bea ');
+    expect(t6.send).not.toHaveBeenCalled();
   });
 
   it('drops a list or a chat into this conversation, not the focused one', { timeout: 15_000 }, async () => {
@@ -258,7 +295,8 @@ describe('Composer', () => {
     expect(composerFor('tile').text.value).toBe('');
     dragGesture.value = { kind: 'list', id: '1', slug: 'groceries', title: 'Groceries' };
     fireEvent.drop(composer!);
-    expect(composerFor('tile').text.value).toBe('#list:groceries ');
+    // The list sign is '$$' now (the server still reads old '#list:' tokens).
+    expect(composerFor('tile').text.value).toBe('$$groceries ');
     expect(composerFor('other').text.value).toBe('');
     dragGesture.value = { kind: 'chat', id: 'other', title: 'Ops', quote: 'Ship it' };
     fireEvent.drop(composer!);
@@ -267,5 +305,56 @@ describe('Composer', () => {
     expect(activeId.value).toBe('other');
     dragGesture.value = null;
     activeId.value = '';
+  });
+
+  it('offers @everyone in a group; Enter after a bare @ still sends; Escape keeps the text', { timeout: 15_000 }, async () => {
+    me.value = 'ana';
+    const t7 = target('k7', team());
+    render(<Composer target={t7} />);
+    // A bare sign shows the people here, but Enter isn't taken from sending until you choose with the arrows.
+    const dom = await typeText('see you @');
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Ben'), expect.stringContaining('Everyone')]));
+    fireEvent.keyDown(dom, { key: 'Enter' });
+    expect(sent(t7)).toBe('see you @');
+    // Typing a name picks on Enter; Escape keeps what was typed and closes the list.
+    await typeText('@ev');
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining('Everyone')]);
+    fireEvent.keyDown(dom, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(0));
+    expect(composerFor('k7').text.value).toBe('@ev');
+    // That word stays closed; the next one opens again.
+    dom.editor.commands.insertContent('e');
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    dom.editor.commands.insertContent(' @eve');
+    expect(await screen.findAllByRole('option')).toHaveLength(1);
+    fireEvent.keyDown(dom, { key: 'Enter' });
+    expect(composerFor('k7').text.value).toBe('@eve @everyone ');
+  });
+
+  it('explains the signs from ⓘ, and a pressed sign is typed into the message', { timeout: 15_000 }, async () => {
+    me.value = 'ana';
+    const t9 = target('k9', team());
+    render(<Composer target={t9} />);
+    await editor();
+    fireEvent.click(screen.getByRole('button', { name: 'Signs and references' }));
+    expect(await screen.findByRole('dialog', { name: 'Point at anything' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Type @ for Everyone here' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Type # for Tag' }));
+    await waitFor(() => expect(composerFor('k9').text.value).toBe('#'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Point at anything' })).toBeNull());
+  });
+
+  it('offers no @everyone in a direct chat, and nothing to pick inside code', { timeout: 15_000 }, async () => {
+    me.value = 'ana';
+    const t8 = target('k8');
+    render(<Composer target={t8} />);
+    const dom = await typeText('`@ev');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    dom.editor.commands.selectAll();
+    dom.editor.commands.insertContent('@ev');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryAllByRole('option').map((o) => o.textContent)).not.toEqual(expect.arrayContaining([expect.stringContaining('Everyone')]));
   });
 });

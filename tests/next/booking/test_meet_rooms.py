@@ -1,4 +1,4 @@
-"""Meet rooms made for bookings stay valid until after the booked time, however far ahead it is."""
+"""Meet rooms made for bookings stay valid until 6 hours after the booked time, however far ahead it is."""
 
 from __future__ import annotations
 
@@ -33,22 +33,24 @@ def test_a_scheduled_room_lasts_until_after_the_meeting(meets):
     room = meet_db.create_meet(
         meets, organizer="ana", title="Intro", visibility="private", participants=[], starts_at=start, ends_at=start + timedelta(minutes=30)
     )
-    assert parse(room["expires_at"]) == start + timedelta(minutes=30, hours=meet_db.MEET_TTL_HOURS)
+    assert parse(room["expires_at"]) == start + timedelta(minutes=30, hours=meet_db.SCHEDULED_GRACE_HOURS)
     assert parse(room["starts_at"]) == start and meet_db.is_scheduled(room)
+    assert room["kind"] == "scheduled" and room["state"] == "upcoming"
     assert meet_db.meet_join_allowed(meets, room["id"], "ana") == (True, "")
 
 
-def test_an_ad_hoc_room_keeps_its_48_hours(meets):
+def test_a_meet_now_room_lasts_a_day_after_it_was_last_used(meets):
     room = meet_db.create_meet(meets, organizer="ana", title="Now", visibility="private", participants=[])
     left = parse(room["expires_at"]) - datetime.now(UTC)
-    assert timedelta(hours=47) < left <= timedelta(hours=48)
+    assert timedelta(hours=23) < left <= timedelta(hours=24)
     assert room["starts_at"] is None and not meet_db.is_scheduled(room)
+    assert room["kind"] == "now" and room["state"] == "ready"
 
 
-def test_a_room_booked_soon_still_gets_48_hours(meets):
+def test_a_room_booked_soon_lasts_6_hours_after_it_ends(meets):
     start = later(0.01)
     room = meet_db.create_meet(meets, organizer="ana", title="Soon", visibility="private", starts_at=start, ends_at=start + timedelta(minutes=15))
-    assert parse(room["expires_at"]) - datetime.now(UTC) > timedelta(hours=47)
+    assert parse(room["expires_at"]) == start + timedelta(minutes=15, hours=6)
 
 
 def test_times_must_make_sense(meets):
@@ -67,7 +69,7 @@ def test_moving_a_room(meets):
     moved_to = later(40)
     moved = meet_db.schedule_meet(meets, room["id"], "ana", starts_at=moved_to, ends_at=moved_to + timedelta(hours=1))
     assert parse(moved["starts_at"]) == moved_to and moved["ended_at"] is None
-    assert parse(moved["expires_at"]) == moved_to + timedelta(hours=1 + meet_db.MEET_TTL_HOURS)
+    assert parse(moved["expires_at"]) == moved_to + timedelta(hours=1 + meet_db.SCHEDULED_GRACE_HOURS)
 
 
 def test_scheduled_rooms_are_not_copied_to_the_calendar_at_creation_time(meets):
@@ -102,6 +104,7 @@ def test_booking_rooms_adapter(meets):
     assert room is not None and room.slug.startswith("booked-") and room.join_path() == f"/meet/{room.slug}"
     row = meet_db.get_meet(meets, room.id)
     assert row["visibility"] == "private" and row["organizer"] == "ana" and parse(row["starts_at"]) == start
+    assert row["kind"] == "booking"
     moved_to = later(21)
     rooms.move("ana", room.id, moved_to, moved_to + timedelta(minutes=30))
     assert parse(meet_db.get_meet(meets, room.id)["starts_at"]) == moved_to

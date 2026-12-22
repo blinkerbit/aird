@@ -1,5 +1,7 @@
-// One list: its header (name, who has it, progress, tools) and its outline.
-import { useEffect, useState } from 'preact/hooks';
+// One list: its header (name, who has it, progress, tools), the "since you
+// last looked" line when others changed it, and its outline. Opening it reads
+// the mentions of you in its lines (their dots stay while it is open).
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { Button, IconButton } from '@kit/button';
 import { Chip } from '@kit/chip';
@@ -10,15 +12,27 @@ import type { MenuEntry } from '@kit/menu';
 import { MenuButton } from '@kit/menu';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
+import { copyReference } from '@lib/refs';
 import { navigate, t, useSetting } from '@shell';
+import type { Removed } from '../data/activity';
 import { progressLabel } from '../data/format';
 import type { GroupRecord, ItemRecord, ListRecord } from '../data/model';
-import { HIDE_DONE, progress, toMarkdown } from '../data/model';
-import { flushText, removeList, updateList, useListRecord, useOutline } from '../data/store';
+import { chatsOf, HIDE_DONE, newItemId, progress, soloPeople, toMarkdown } from '../data/model';
+import { readListMentions, useLineMentions } from '../data/mentions';
+import { changeItems, createList, flushText, refusal, removeList, updateList, useListRecord, useOutline } from '../data/store';
+import { ListBadge, ListLocked } from '../e2ee/ui';
+import type { ActivityGroup } from '../data/who';
+import { restoreDepth } from '../data/who';
+import { chatName } from '../e2ee/chat';
 import { ChatShare } from './ChatShare';
 import { ItemDialog } from './ItemDialog';
 import { ListDialog } from './ListDialog';
 import { Outline } from './Outline';
+import { ActivityPanel, type PanelData } from './who/ActivityPanel';
+import { Folding, SinceLine } from './who/SinceLine';
+import type { Place } from './who/state';
+import { keepPlace, placeIn, usePassed, useWho } from './who/state';
+import { whoPeople, whoView } from './who/view';
 
 export interface ListViewProps {
   readonly id: string;
@@ -77,6 +91,28 @@ export function ListView({ id, note, groups, me }: Readonly<ListViewProps>) {
   return <ListBody list={list} items={outline.items} stale={outline.stale} note={note} groups={groups} me={me} />;
 }
 
+/** Put a removed item back where it was, with a new id (the usual create). */
+function restore(list: ListRecord, items: readonly ItemRecord[], removed: Removed): void {
+  const { item } = removed;
+  const above = [...items].reverse().find((entry) => entry.order < item.order);
+  changeItems(list.id, {
+    create: {
+      [newItemId()]: {
+        // Its references come back without telling anyone again.
+        quiet: true,
+        text: item.text,
+        kind: item.kind,
+        done: item.done,
+        depth: restoreDepth(item.depth, above),
+        order: item.order,
+        notes: item.notes,
+        labels: item.labels,
+      },
+    },
+    label: t('lists.change.restore'),
+  });
+}
+
 interface BodyProps {
   readonly list: ListRecord;
   readonly items: readonly ItemRecord[];
@@ -87,6 +123,7 @@ interface BodyProps {
 }
 
 function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>) {
+  const [showActivity, setShowActivity] = useState(false);
   const [hidden, setHidden] = useSetting<Readonly<Record<string, boolean>> | undefined>(HIDE_DONE);
   const hideDone = Boolean(hidden?.[list.id]);
   const [finding, setFinding] = useState(false);
@@ -96,6 +133,64 @@ function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>)
   const [settings, setSettings] = useState(false);
   const [share, setShare] = useState(false);
   const detailItem = details ? (items.find((item) => item.id === details) ?? null) : null;
+  // Lines someone mentioned you in: read once seen here, dotted while the list stays open.
+  const mentions = useLineMentions();
+  const [mentioned, setMentioned] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const read = readListMentions(list.id);
+    if (read.size) setMentioned((was) => new Set([...was, ...read]));
+  }, [list.id, mentions]);
+
+  // Who changed what since you last looked, and live while you watch.
+  const who = useWho(list.id, me);
+  const [onlyChanges, setOnlyChanges] = useState(false);
+  const [folded, setFolded] = useState(false);
+  const [restored, setRestored] = useState<ReadonlySet<string>>(new Set());
+  const [jump, setJump] = useState<{ readonly id: string; readonly seq: number } | null>(null);
+  const body = useRef<HTMLElement>(null);
+  const place = useRef<Place | null>(null);
+  const people = useMemo(() => whoPeople(who), [who.opened, who.latest]);
+  const view = useMemo(() => whoView(who, items, restored, people), [who.opened, who.latest, who.calm, who.live, who.settled, items, restored, people]);
+  const lineOpen = Boolean(who.opened && who.opened.changes > 0 && !who.calm && !folded);
+  // Not while showing only changes: folding then would drop the reader back into the whole list.
+  usePassed(body, lineOpen && !onlyChanges, view.key, () => setFolded(true));
+
+  /** Turn Show only changes off, keeping the reader's place (unless a jump is about to move it anyway). */
+  const showAll = (keep = true) => {
+    if (!onlyChanges) return;
+    place.current = keep ? placeIn(body.current) : null;
+    setOnlyChanges(false);
+  };
+  useLayoutEffect(() => {
+    if (onlyChanges || !place.current) return;
+    keepPlace(body.current, place.current);
+    place.current = null;
+  }, [onlyChanges]);
+  const markSeen = () => {
+    showAll();
+    void who.markSeenNow().catch(() => undefined);
+  };
+  const onRestore = (removed: Removed) => {
+    restore(list, items, removed);
+    setRestored(new Set([...restored, removed.itemId]));
+  };
+
+  // The Activity panel (drawn by the shell) shows this list while it is open.
+  const jumpTo = (group: ActivityGroup) => {
+    const here = group.itemIds.filter((id) => items.some((item) => item.id === id));
+    const first = here[0];
+    if (!first) return;
+    if (onlyChanges && here.some((id) => !view.changed.has(id))) showAll(false);
+    setJump({ id: first, seq: (jump?.seq ?? 0) + 1 });
+    who.wash(here, group.by, false);
+  };
+  const panelData: PanelData = {
+    activity: who.latest,
+    failed: who.latest === null && who.failed,
+    people,
+    onJump: jumpTo,
+    onRetry: who.reload,
+  };
 
   const toggleFind = () => {
     if (finding) {
@@ -112,32 +207,71 @@ function ListBody({ list, items, stale, note, groups, me }: Readonly<BodyProps>)
   };
 
   return (
-    <article class="lists-view" aria-labelledby={`list-${list.id}`}>
+    <div class="lists-view-wrap" data-activity={showActivity ? '' : undefined}>
+    <article ref={body} class="lists-view" aria-labelledby={`list-${list.id}`}>
       <ListHeader list={list} items={items}>
+        <IconButton icon="history" label={t('lists.who.activity')} size="sm" variant="ghost" pressed={showActivity} onClick={() => setShowActivity((on) => !on)} />
         <IconButton icon="search" label={t('lists.find.label')} size="sm" variant="ghost" pressed={finding} onClick={toggleFind} />
         <IconButton icon={hideDone ? 'eye' : 'eye-off'} label={hideDone ? t('lists.showDone') : t('lists.hideDone')} size="sm" variant="ghost" pressed={hideDone} onClick={toggleHide} />
         {list.mine ? <IconButton icon="user-plus" label={t('lists.share')} size="sm" variant="ghost" onClick={() => setSettings(true)} /> : null}
         <MenuButton entries={listMenu(list, items, { settings: () => setSettings(true), chat: () => setShare(true) })} label={t('lists.more')} icon="more" variant="ghost" size="sm" />
       </ListHeader>
+      {who.opened ? (
+        <Folding open={lineOpen}>
+          <SinceLine activity={who.opened} people={view.people} onlyChanges={onlyChanges} onOnlyChanges={() => (onlyChanges ? showAll() : setOnlyChanges(true))} onMarkSeen={markSeen} />
+        </Folding>
+      ) : null}
       {finding ? <FindBar items={items} find={find} label={label} onFind={setFind} onLabel={setLabel} /> : null}
+      <ListLocked list={list} />
       {list.notes ? <p class="lists-notes">{list.notes}</p> : null}
       {stale ? (
         <p class="lists-quiet" role="status">
           {t('lists.stale')}
         </p>
       ) : null}
-      <Outline list={list} items={items} me={me} hideDone={hideDone} find={find} label={label} target={note} onDetails={setDetails} />
+      <Outline
+        list={list}
+        items={items}
+        me={me}
+        hideDone={hideDone}
+        find={find}
+        label={label}
+        target={note}
+        onDetails={setDetails}
+        who={view}
+        onlyChanges={onlyChanges}
+        onRestore={onRestore}
+        jump={jump}
+        mentioned={mentioned}
+      />
       <ItemDialog list={list} item={detailItem} items={items} me={me} onClose={() => setDetails(null)} />
       <ListDialog open={settings} list={list} groups={groups} me={me} onClose={() => setSettings(false)} />
-      <ChatShare open={share} listId={list.id} onClose={() => setShare(false)} />
+      <ChatShare open={share} listId={list.id} title={list.title} onClose={() => setShare(false)} />
     </article>
+    {showActivity ? <ActivityPanel data={panelData} onClose={() => setShowActivity(false)} /> : null}
+    </div>
   );
 }
 
+/** Who has the list: its owner, everyone, or the chats it's shared in and the people invited one by one ("Family group chat · LSVK"). */
 function whoHasIt(list: ListRecord): string {
   if (!list.mine) return t('lists.meta.from', { owner: list.organizer });
   if (list.visibility === 'public') return t('lists.meta.public');
-  return list.participants.length ? t('lists.meta.sharedByYou', { count: list.participants.length }) : t('lists.meta.onlyYou');
+  const chats = chatsOf(list);
+  if (!chats.length) return list.participants.length ? t('lists.meta.sharedByYou', { count: list.participants.length }) : t('lists.meta.onlyYou');
+  const parts = chats
+    .filter((chat) => chat.mine)
+    .map((chat) => {
+      // An end-to-end group's name opens here ("A group chat" until it does).
+      const name = chatName(chat.conversationId, chat.title, chat.sealedTitle) || t('lists.chat.untitled');
+      if (chat.sealedTitle && name === t('lists.e2ee.aGroup')) return t('lists.meta.sealedGroupChat');
+      return chat.kind === 'group' ? t('lists.meta.groupChat', { name }) : t('lists.meta.directChat', { name });
+    });
+  const elsewhere = chats.filter((chat) => !chat.mine).length;
+  if (elsewhere) parts.push(t('lists.meta.otherChats', { count: elsewhere }));
+  const solo = soloPeople(list.participants, chats);
+  if (solo.length) parts.push(solo.length <= 2 ? solo.join(', ') : t('lists.meta.people', { count: solo.length }));
+  return parts.join(' · ');
 }
 
 /** The list's name (double-click or the pencil renames it), who has it, progress and tags; `children` are the tools. */
@@ -180,6 +314,7 @@ function ListHeader({ list, items, children }: Readonly<{ list: ListRecord; item
             {list.title || t('lists.untitled')}
           </h2>
         )}
+        <ListBadge list={list} onMakePrivate={() => updateList(list.id, { visibility: 'private' }).done.then(() => undefined)} />
         <p class="lists-view-meta">
           <span class="inline-flex items-center gap-1">
             <Icon name={list.visibility === 'private' ? 'lock' : 'globe'} size={12} />
@@ -239,14 +374,39 @@ async function remove(list: ListRecord): Promise<void> {
   navigate('/lists');
 }
 
+/** A copy of the list, yours and private: its lines with their references (nobody is notified), not its people. */
+export async function duplicateList(list: ListRecord): Promise<string | null> {
+  flushText(list.id);
+  try {
+    const outcome = await createList({ title: t('lists.duplicate.title', { title: list.title || t('lists.untitled') }), copyOf: list.id, kind: list.kind, notes: list.notes, visibility: 'private' }).done;
+    const id = outcome.created['list'] ?? null;
+    toast({ message: t('lists.duplicate.done'), tone: 'success' });
+    if (id) navigate(`/lists?id=${encodeURIComponent(id)}`);
+    return id;
+  } catch (failure) {
+    toast({ message: refusal(failure), tone: 'error' });
+    return null;
+  }
+}
+
+function copyMention(list: ListRecord): void {
+  void copyReference({ kind: 'list', name: list.slug.toLowerCase() }, list.title).then(
+    () => toast({ message: t('lists.copied.mention'), tone: 'success' }),
+    () => undefined,
+  );
+}
+
 function listMenu(list: ListRecord, items: readonly ItemRecord[], open: { readonly settings: () => void; readonly chat: () => void }): MenuEntry[] {
   const link = `${location.origin}/lists?id=${encodeURIComponent(list.id)}`;
   const markdown = () => toMarkdown(list.title, list.notes, items);
   const chat: MenuEntry[] = list.mayShare ? [{ id: 'chat', label: t('lists.chat.title'), icon: 'message', run: open.chat }] : [];
+  const mention: MenuEntry[] = list.slug ? [{ id: 'mention', label: t('lists.copyMention'), icon: 'at-sign', run: () => copyMention(list) }] : [];
   return [
     { id: 'settings', label: list.mine ? t('lists.settings.title') : t('lists.settings.details'), icon: 'settings', run: open.settings },
     ...chat,
     { id: 'copy', label: t('lists.copyLink'), icon: 'link', run: () => copy(link) },
+    ...mention,
+    { id: 'duplicate', label: t('lists.duplicate.label'), icon: 'copy', run: () => void duplicateList(list) },
     { id: 'preview', label: t('lists.preview'), icon: 'external-link', run: () => window.open(`/lists/${encodeURIComponent(list.id)}/preview`, '_blank', 'noopener') },
     { kind: 'separator' },
     { id: 'markdown', label: t('lists.export.download'), icon: 'download', run: () => download(`${list.title || 'list'}.md`, markdown()) },

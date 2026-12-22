@@ -1,7 +1,7 @@
 // The kept transfer engine, for the sections that move files (Files, Share):
 // load it with loadTransfers(), and show `transfers` wherever transfers show.
 export { applyTransferStrategy, loadTransfers, maxFileSize, saveFile } from './engine';
-export type { TransferEngine, TransferOutcome, UploadItem } from './engine';
+export type { CipherSource, DecipherRead, DecryptedDownload, DecryptedResult, EncryptedUpload, TransferEngine, TransferOutcome, UploadItem } from './engine';
 export { copyToOneDrive, oneDriveFolder, oneDrivePending, resumeOneDrive } from './onedrive';
 export type { OneDriveCopy, OneDriveItem, OneDriveProgress } from './onedrive';
 export {

@@ -1,11 +1,19 @@
 // Polls on the page: the reader's polls, one poll, and the changes the screen
 // makes. Everything goes through the engine (../source.ts), so a vote shows at
 // once, survives a reload and is sent when the device is back online.
+//
+// End-to-end polls (record `e2e`, only with the e2ee flag): records are shown
+// opened (../e2ee/view.ts); the question and labels are sealed before they
+// reach the engine (../e2ee/write.ts). A new private poll is end-to-end when
+// this device has keys.
 import { useEffect } from 'preact/hooks';
 import { getEngine, isEngineError, useQuery } from '@engine';
 import type { ChangeHandle, DataRecord, Where } from '@engine';
 import { toast } from '@kit/toast';
 import { t } from '@shell';
+import { e2eeFlag } from '../e2ee/sealed';
+import { openPoll, unindexPoll } from '../e2ee/view';
+import { deferred, inOrder, NoKeys, sealedCreate, sealPoll, startsSealed } from '../e2ee/write';
 import type { PollRecord } from './model';
 import { ME, SOURCE, toPoll } from './model';
 
@@ -31,7 +39,7 @@ export function usePolls(): PollsState {
   const polls: PollRecord[] = [];
   for (const id of query.ids) {
     const raw = id ? engine.record<DataRecord>(pollsWhere, id).value : null;
-    if (raw) polls.push(toPoll(raw));
+    if (raw) polls.push(toPoll(openPoll(raw)));
   }
   return {
     polls,
@@ -46,11 +54,19 @@ export function usePolls(): PollsState {
 export function usePollRecord(id: string | null): PollRecord | null | undefined {
   if (!id) return null;
   const raw = getEngine().record<DataRecord>(pollsWhere, id).value;
-  return raw ? toPoll(raw) : raw;
+  return raw ? toPoll(openPoll(raw)) : raw;
+}
+
+/** Polls made end-to-end on this device (their record may not have arrived yet). */
+const sealedHere = new Set<string>();
+
+export function isSealedPoll(id: string): boolean {
+  return sealedHere.has(id) || getEngine().record<DataRecord>(pollsWhere, id).peek()?.['e2e'] === true;
 }
 
 /** What to tell the person when the server refused a change. */
 export function refusal(error: unknown): string {
+  if (error instanceof NoKeys) return t('polls.e2ee.noKeys');
   if (isEngineError(error)) {
     if (error.code === 'offline') return t('polls.error.offline');
     if (error.message === 'closed' || error.jmapType === 'forbidden') return error.message === 'closed' ? t('polls.error.closed') : t('polls.error.forbidden');
@@ -82,13 +98,34 @@ export interface PollPatch {
   readonly tagIds?: readonly number[];
   readonly closesAt?: string | null;
   readonly slug?: string;
+  /** Group ids on the poll's people, and names excepted from them. */
+  readonly groups?: readonly string[];
+  readonly except?: readonly string[];
 }
 
 export function createPoll(props: PollPatch & { readonly question: string; readonly options: readonly PollOptionInput[] }): ChangeHandle {
-  return watch(getEngine().change({ ...pollsWhere, create: { poll: { ...props } }, label: t('polls.change.create') }));
+  if (!e2eeFlag() || props.visibility !== 'private') return watch(getEngine().change({ ...pollsWhere, create: { poll: { ...props } }, label: t('polls.change.create') }));
+  return watch(
+    deferred(
+      (async () => {
+        const fields: Readonly<Record<string, unknown>> = { ...props };
+        if (!(await startsSealed(fields))) return getEngine().change({ ...pollsWhere, create: { poll: fields }, label: t('polls.change.create') });
+        const sealed = await sealedCreate(fields, claimPoll);
+        sealedHere.add(String(sealed['id']));
+        return getEngine().change({ ...pollsWhere, create: { poll: sealed }, label: t('polls.change.create') });
+      })(),
+    ),
+  );
+}
+
+async function claimPoll(): Promise<string> {
+  return (await getEngine().http.post<{ id: string }>('/api/next/polls/e2ee/claim', {})).id;
 }
 
 export function updatePoll(id: string, patch: PollPatch, label = t('polls.change.update')): ChangeHandle {
+  if (isSealedPoll(id) && ('question' in patch || 'options' in patch)) {
+    return watch(deferred(inOrder(id, async () => getEngine().change({ ...pollsWhere, update: { [id]: await sealPoll(id, { ...patch }) }, label }))));
+  }
   return watch(getEngine().change({ ...pollsWhere, update: { [id]: { ...patch } }, label }));
 }
 
@@ -98,5 +135,6 @@ export function vote(id: string, picks: readonly string[]): ChangeHandle {
 }
 
 export function deletePoll(id: string): ChangeHandle {
+  if (isSealedPoll(id)) unindexPoll(id);
   return watch(getEngine().change({ ...pollsWhere, destroy: [id], label: t('polls.change.delete') }));
 }

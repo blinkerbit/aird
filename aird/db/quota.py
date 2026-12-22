@@ -22,8 +22,10 @@ def get_user_quota(conn: sqlite3.Connection, username: str) -> dict:
     return {"quota_bytes": None, "used_bytes": 0}
 
 
-def reserve_user_bytes(conn: sqlite3.Connection, username: str, delta: int) -> bool:
+def reserve_user_bytes(conn: sqlite3.Connection, username: str, delta: int, enforce: bool = True) -> bool:
     """Add delta only when it still fits the quota. Serialized by the write lock.
+
+    With *enforce* off the bytes are still counted (so usage is always known) but never refused.
 
     *username* is the login (``users.username``). Someone without a row there
     (an access token, say) has no quota to keep, as chat attachments already
@@ -39,11 +41,12 @@ def reserve_user_bytes(conn: sqlite3.Connection, username: str, delta: int) -> b
                    SET used_bytes = COALESCE(used_bytes, 0) + ?
                  WHERE username = ?
                    AND (
-                        quota_bytes IS NULL
+                        ? = 0
+                        OR quota_bytes IS NULL
                         OR COALESCE(used_bytes, 0) + ? <= quota_bytes
                    )
                 """,
-                (delta, username, delta),
+                (delta, username, 1 if enforce else 0, delta),
             )
             if cursor.rowcount == 1:
                 return True

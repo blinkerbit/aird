@@ -19,6 +19,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Each worker repeats its presence every 15 s (the chat socket's presence tick).
+# A worker not heard from for this long has gone, or its frames were lost: what
+# it last said is dropped, so nobody stays online on its word.
+REMOTE_PRESENCE_TTL_S = 50.0
+
 
 class ChatHub:
     """Track WebSocket connections per user id.
@@ -33,6 +38,11 @@ class ChatHub:
         self._username: dict[int, str] = {}
         self._remote: dict[int, dict[int, str]] = {}
         self._remote_visible: dict[int, set[int]] = {}
+        # When each worker was last heard from, and the number of its newest
+        # frame: an older snapshot that arrives late must not undo a newer one.
+        self._remote_seen: dict[int, float] = {}
+        self._remote_seq: dict[int, int] = {}
+        self._seq = 0
         self._loop: tornado.ioloop.IOLoop | None = None
 
     def add(self, user_id: int, handler: ChatWebSocketHandler, username: str = "") -> None:
@@ -58,7 +68,40 @@ class ChatHub:
                 self._by_user.pop(user_id, None)
         self.publish_presence()
 
+    def dead_sockets(self, grace_s: float = 10.0) -> list[ChatWebSocketHandler]:
+        """Sockets that closed without on_close, closed for over *grace_s*.
+
+        A safety net: such a socket would keep its owner online until restart.
+        """
+        now = time.monotonic()
+        dead = []
+        with self._lock:
+            for bucket in self._by_user.values():
+                for handler in bucket:
+                    if not hasattr(handler, "ws_connection"):
+                        continue
+                    ws = handler.ws_connection
+                    if ws is not None and not ws.is_closing():
+                        handler._dead_since = None
+                        continue
+                    since = getattr(handler, "_dead_since", None)
+                    if since is None:
+                        handler._dead_since = now
+                    elif now - since >= grace_s:
+                        dead.append(handler)
+        return dead
+
+    def _prune_remote_locked(self) -> None:
+        """Forget workers that stopped saying who is online. Call with the lock held."""
+        cutoff = time.monotonic() - REMOTE_PRESENCE_TTL_S
+        for worker in [w for w, seen in self._remote_seen.items() if seen < cutoff]:
+            self._remote.pop(worker, None)
+            self._remote_visible.pop(worker, None)
+            self._remote_seen.pop(worker, None)
+            self._remote_seq.pop(worker, None)
+
     def _remote_has(self, user_id: int) -> bool:
+        self._prune_remote_locked()
         return any(user_id in bucket for bucket in self._remote.values())
 
     def is_online(self, user_id: int) -> bool:
@@ -68,6 +111,7 @@ class ChatHub:
     def connected_user_ids(self) -> set[int]:
         """Every signed-in socket, including a phone that is not on screen."""
         with self._lock:
+            self._prune_remote_locked()
             ids = {uid for uid, sockets in self._by_user.items() if sockets}
             for bucket in self._remote.values():
                 ids.update(bucket)
@@ -76,6 +120,7 @@ class ChatHub:
     def online_user_ids(self) -> set[int]:
         """Users shown as online. A connected phone with a locked screen is not included."""
         with self._lock:
+            self._prune_remote_locked()
             ids = {uid for uid, bucket in self._by_user.items() if self._bucket_visible(bucket)}
             for bucket in self._remote_visible.values():
                 ids.update(bucket)
@@ -83,9 +128,7 @@ class ChatHub:
 
     def is_visible(self, user_id: int) -> bool:
         with self._lock:
-            if self._bucket_visible(self._by_user.get(user_id, ())):
-                return True
-            return any(user_id in bucket for bucket in self._remote_visible.values())
+            return self._visible_locked(user_id)
 
     def set_available(self, handler: ChatWebSocketHandler, available: bool) -> tuple[bool, bool]:
         """Mark one socket available. Return whether this user was and is shown online."""
@@ -109,6 +152,7 @@ class ChatHub:
             return False
         if self._bucket_visible(self._by_user.get(user_id, ())):
             return True
+        self._prune_remote_locked()
         return any(user_id in bucket for bucket in self._remote_visible.values())
 
     def username_for(self, user_id: int) -> str | None:
@@ -116,6 +160,7 @@ class ChatHub:
             name = self._username.get(user_id)
             if name:
                 return name
+            self._prune_remote_locked()
             for bucket in self._remote.values():
                 found = bucket.get(user_id)
                 if found:
@@ -134,12 +179,17 @@ class ChatHub:
     def online_usernames(self) -> set[str]:
         with self._lock:
             names = self.local_usernames()
+            self._prune_remote_locked()
             for bucket in self._remote.values():
                 names.update(name for name in bucket.values() if name)
             return names
 
     def publish_presence(self) -> None:
         with self._lock:
+            # The system's monotonic clock, so a new worker that gets a gone
+            # worker's pid still counts as newer.
+            self._seq = max(self._seq + 1, time.monotonic_ns())
+            seq = self._seq
             online = [
                 {"id": uid, "username": self._username.get(uid, "")}
                 for uid, sockets in self._by_user.items()
@@ -153,9 +203,19 @@ class ChatHub:
         self._bus({
             "op": "presence",
             "worker": os.getpid(),
+            "seq": seq,
             "online": online,
             "visible": visible,
         })
+
+    def on_bus_connect(self) -> None:
+        """Joined (or rejoined) the bus: say who is here, and ask the others.
+
+        Frames sent while this worker was away are lost, so what it knew about
+        the other workers may be old.
+        """
+        self.publish_presence()
+        self._bus({"op": "presence_sync", "worker": os.getpid()})
 
     def handle_bus_frame(self, frame: dict) -> None:
         op = frame.get("op")
@@ -169,10 +229,15 @@ class ChatHub:
 
             on_bus_frame(frame)
             return
+        if op == "presence_sync":
+            if frame.get("worker") != os.getpid():
+                self.publish_presence()
+            return
         if op == "presence":
             worker = frame.get("worker")
             if worker == os.getpid():
                 return
+            seq = frame.get("seq")
             mapped: dict[int, str] = {}
             for item in frame.get("online") or []:
                 if not isinstance(item, dict):
@@ -191,8 +256,13 @@ class ChatHub:
             else:
                 shown = set(mapped)
             with self._lock:
+                if isinstance(seq, int):
+                    if seq <= self._remote_seq.get(worker, 0):
+                        return
+                    self._remote_seq[worker] = seq
                 self._remote[worker] = mapped
                 self._remote_visible[worker] = shown
+                self._remote_seen[worker] = time.monotonic()
             return
         if op != "deliver":
             return

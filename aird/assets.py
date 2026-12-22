@@ -28,7 +28,9 @@ _HASHED_SUFFIXES = {
     ".woff",
     ".woff2",
 }
-_SKIP = {"js/sw.js"}
+#: The service worker and the scripts it loads with importScripts: fetched by
+#: their plain URL (no ?v=, so no-store), never through the import map.
+_SKIP = {"js/sw.js", "js/sw-e2ee-push.js", "js/sw-e2ee-stream.js"}
 #: The new web app (web/, built into static/app) names files by content hash and
 #: has its own manifest, so this index and the import map leave it out.
 _SKIP_PREFIXES = ("app/",)

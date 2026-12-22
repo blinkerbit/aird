@@ -1,4 +1,10 @@
-"""HLC timestamps, fractional order keys, and list block op apply."""
+"""HLC timestamps, fractional order keys, and list block op apply.
+
+The newest-edit-wins merge works on opaque values: in an end-to-end list
+(:mod:`aird.next.lists.e2ee`) content and labels arrive sealed and are stored,
+logged in ``list_ops`` and compared as they are, never clipped or read. Plain
+content for such a list is refused (``plain_rejected``).
+"""
 
 from __future__ import annotations
 
@@ -113,8 +119,30 @@ def block_type(value, fallback: str = "checkbox") -> str:
     return fallback
 
 
+def _sealed(value) -> bool:
+    from aird.next.lists import e2ee
+
+    return e2ee.sealed_ok(value)
+
+
 def clip_content(value, limit: int = 8000) -> str:
+    if _sealed(value):
+        return str(value)
     return str(value or "").strip()[:limit]
+
+
+def _plain_refused(conn: sqlite3.Connection, list_id: str, action: str, payload: dict) -> bool:
+    """Plain content or labels for an end-to-end list (nothing is refused with the ``e2ee`` flag off)."""
+    values: dict[str, Any] = {}
+    if action in ("INSERT", "UPDATE_CONTENT"):
+        values["content"] = payload.get("content") if "content" in payload else payload.get("text")
+    if action in ("INSERT", "SET_TAGS"):
+        values["labels"] = payload.get("tags") if "tags" in payload else payload.get("labels")
+    if not values:
+        return False
+    from aird.next.lists import e2ee
+
+    return e2ee.plain_refused(conn, list_id, values)
 
 
 def _ordered_items(conn: sqlite3.Connection, list_id: str) -> list[sqlite3.Row]:
@@ -168,7 +196,12 @@ def apply_op(
             payload = json.loads(payload)
         except json.JSONDecodeError:
             payload = {}
+    if isinstance(payload, dict) and _plain_refused(conn, list_id, action, payload):
+        return {"ok": False, "reason": "plain_rejected"}
 
+    from aird.plugins.collab import list_activity
+
+    before = list_activity.snapshot(conn, block_id)
     clock = clock or HybridClock()
     remote_hlc = str(op.get("hlcTimestamp") or op.get("hlc") or "")
     stale = False
@@ -200,6 +233,8 @@ def apply_op(
             _delete_block(conn, list_id, block_id)
     except ValueError as err:
         return {"ok": False, "reason": str(err)}
+    if not stale:
+        list_activity.record_item(conn, list_id, block_id, actor, before)
 
     conn.execute(
         "INSERT INTO list_ops (op_id, list_id, block_id, actor_id, hlc, action, payload_json, created_at) "
@@ -376,7 +411,7 @@ def _apply_tags(conn, list_id, block_id, payload, now) -> None:
         raw = []
     clean = []
     for tag in raw:
-        name = str(tag).strip().lstrip("#")
+        name = str(tag) if _sealed(tag) else str(tag).strip().lstrip("#")
         if name and name not in clean:
             clean.append(name)
     conn.execute(

@@ -14,6 +14,9 @@ DELETE ``?keepEvents=0|1``, 204)
 ``POST /api/calendar/subscriptions/<id>/refresh`` → 202 CalendarSubscription (once a minute)
 ``POST /api/calendar/import-url`` ``{url, account?}`` → ``{blobId, type, size}``
 
+References to events (flag ``calendar``; see :mod:`aird.next.calendar.refs`):
+``POST /api/next/calendar/refs/changed`` and ``POST /api/next/calendar/refs/people``.
+
 See :mod:`aird.next.calendar.feeds`. Errors are ``ApiError`` bodies.
 """
 
@@ -22,7 +25,7 @@ from __future__ import annotations
 from typing import Any
 
 from aird.next import flags
-from aird.next.calendar import feeds, freebusy, principals
+from aird.next.calendar import feeds, freebusy, principals, refs
 from aird.next.core.http import ApiError, NextJsonHandler
 
 ID = r"([A-Za-z0-9_-]{1,64})"
@@ -98,6 +101,7 @@ def routes() -> list[tuple[str, type]]:
         (rf"/api/calendar/subscriptions/{ID}", SubscriptionHandler),
         (rf"/api/calendar/subscriptions/{ID}/refresh", SubscriptionRefreshHandler),
         (r"/api/calendar/import-url", ImportUrlHandler),
+        *refs.routes(),
     ]
 
 

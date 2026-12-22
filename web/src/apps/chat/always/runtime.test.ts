@@ -174,6 +174,55 @@ describe('chat on every page', () => {
     }
   });
 
+  it('passes "answered on another device" from the service worker to the call engine, not as an end', () => {
+    stop();
+    let onMessage: ((event: MessageEvent<unknown>) => void) | null = null;
+    const posted: Record<string, unknown>[] = [];
+    const sw = {
+      controller: { postMessage: (m: Record<string, unknown>) => posted.push(m) },
+      addEventListener: (type: string, fn: (event: MessageEvent<unknown>) => void) => {
+        if (type === 'message') onMessage = fn;
+      },
+      removeEventListener: () => undefined,
+      ready: new Promise(() => undefined),
+    };
+    Object.defineProperty(navigator, 'serviceWorker', { value: sw, configurable: true });
+    const relayed: unknown[] = [];
+    const grab = (event: Event): void => {
+      relayed.push((event as CustomEvent<unknown>).detail);
+    };
+    globalThis.addEventListener('aird-call-invite', grab);
+    try {
+      stop = startAlways('ana');
+      onMessage!(new MessageEvent('message', { data: { type: 'aird-call-answered', payload: { conversation_id: 'c1', call_id: 'k1' } } }));
+      expect(relayed).toContainEqual({ conversation_id: 'c1', call_id: 'k1', type: 'call_answered' });
+      expect(posted).toContainEqual({ type: 'aird-call-clear' });
+      expect((globalThis as AndroidWindow).AndroidHost!.onCallEnded).not.toHaveBeenCalled();
+    } finally {
+      globalThis.removeEventListener('aird-call-invite', grab);
+      stop();
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+    }
+  });
+
+  it("passes the server's call limit and close frames to the call engine", () => {
+    const relayed: unknown[] = [];
+    const grab = (event: Event): void => {
+      relayed.push((event as CustomEvent<unknown>).detail);
+    };
+    globalThis.addEventListener('aird-call-invite', grab);
+    try {
+      listener?.({ type: 'call_limit', room: 'aird-meet-m1', reason: 'max_length', ends_at: '2026-12-20T10:00:00+00:00' });
+      listener?.({ type: 'call_closed', room: 'aird-meet-m1', reason: 'alone' });
+      expect(relayed).toEqual([
+        { type: 'call_limit', room: 'aird-meet-m1', reason: 'max_length', ends_at: '2026-12-20T10:00:00+00:00' },
+        { type: 'call_closed', room: 'aird-meet-m1', reason: 'alone' },
+      ]);
+    } finally {
+      globalThis.removeEventListener('aird-call-invite', grab);
+    }
+  });
+
   it('tells the Android app about calls through window events', () => {
     const host = (globalThis as AndroidWindow).AndroidHost!;
     listener?.({ type: 'call_invite', conversation_id: 'c2', call_id: 'k1', from: 'ben', mode: 'video' });

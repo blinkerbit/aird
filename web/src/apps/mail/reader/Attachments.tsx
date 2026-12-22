@@ -13,7 +13,7 @@ import { toast } from '@kit/toast';
 import { navigate, pickFolder, t } from '@shell';
 import { fileIcon, formatSize } from '@lib/files';
 import type { EmailBodyPart } from '../data/types';
-import { downloadAll, downloadUrl, saveToFiles, startDownload } from './attachments-data';
+import { downloadAll, downloadUrl, saveToFiles, startDownload, type SavedFrom } from './attachments-data';
 import { previewKind, PreviewDialog, type PreviewTarget } from './preview';
 
 /** Pictures small enough to show as a thumbnail, and how many tiles get one. */
@@ -56,13 +56,14 @@ interface TileProps {
   readonly thumb: boolean;
   readonly onPreview: (target: PreviewTarget) => void;
   readonly onRename: (name: string) => void;
+  readonly from?: SavedFrom | null;
 }
 
 function savedToast(path: string): void {
   toast({ message: t('mail.attachment.saved', { path }), tone: 'success', action: { label: t('mail.attachment.openFiles'), run: () => navigate(`/files/${path.split('/').slice(0, -1).map(encodeURIComponent).join('/')}`) } });
 }
 
-function tileMenu({ account, part, name, onPreview, onRename }: TileProps, target: PreviewTarget, canPreview: boolean): MenuEntry[] {
+function tileMenu({ account, part, name, onPreview, onRename, from }: TileProps, target: PreviewTarget, canPreview: boolean): MenuEntry[] {
   const type = part.type ?? 'application/octet-stream';
   const href = downloadUrl(account, part.blobId ?? '', name);
   return [
@@ -78,14 +79,14 @@ function tileMenu({ account, part, name, onPreview, onRename }: TileProps, targe
       },
     },
     { kind: 'separator' },
-    { id: 'files', label: t('mail.attachment.saveToFiles'), icon: 'folder-down', run: async () => savedToast((await saveToFiles(account, part, undefined, name)).path) },
+    { id: 'files', label: t('mail.attachment.saveToFiles'), icon: 'folder-down', run: async () => savedToast((await saveToFiles(account, part, undefined, name, from)).path) },
     {
       id: 'folder',
       label: t('mail.attachment.saveToFolder'),
       icon: 'folder-input',
       run: async () => {
         const folder = await pickFolder({ title: t('mail.attachment.saveToFolderTitle', { name }), confirmLabel: t('mail.attachment.saveHere') });
-        if (folder !== null) savedToast((await saveToFiles(account, part, folder, name)).path);
+        if (folder !== null) savedToast((await saveToFiles(account, part, folder, name, from)).path);
       },
     },
     ...(isCalendar(type, name)
@@ -126,7 +127,7 @@ function Tile(props: Readonly<TileProps>) {
   );
 }
 
-export function Attachments({ account, parts, subject }: Readonly<{ account: string; parts: readonly EmailBodyPart[]; subject: string }>) {
+export function Attachments({ account, parts, subject, emailId }: Readonly<{ account: string; parts: readonly EmailBodyPart[]; subject: string; emailId?: string }>) {
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   const [zipping, setZipping] = useState<string | null>(null);
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
@@ -169,6 +170,7 @@ export function Attachments({ account, parts, subject }: Readonly<{ account: str
               part={part}
               name={name}
               thumb={thumb}
+              from={emailId ? { emailId, subject } : null}
               onPreview={setPreview}
               onRename={(next) => {
                 setNames(new Map(names).set(part.blobId ?? '', next));

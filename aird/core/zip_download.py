@@ -61,11 +61,14 @@ class _ZipEntryCollector:
 
 def _skip_sensitive(dirpath: str, dirnames: list[str]) -> None:
     from aird.constants import AIRD_META_FOLDER
+    from aird.core.user_storage import USER_VAULT_DIRNAME, vault_enabled
 
+    # Encrypted storage (flag e2ee) holds only ciphertext: never zipped by the server.
+    vault = USER_VAULT_DIRNAME if vault_enabled() else None
     kept = []
     for name in dirnames:
         full = os.path.join(dirpath, name)
-        if name == AIRD_META_FOLDER or os.path.islink(full):
+        if name in (AIRD_META_FOLDER, vault) or os.path.islink(full):
             continue
         kept.append(name)
     dirnames[:] = kept

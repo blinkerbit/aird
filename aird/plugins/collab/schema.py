@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import sqlite3
 
+from aird.plugins.collab.chat_access import SCHEMA as CHAT_ACCESS_SCHEMA
+from aird.plugins.collab.list_activity import ACTIVITY_SCHEMA
 from aird.plugins.collab.lists_db import LISTS_SCHEMA
 from aird.plugins.collab.meet_db import MEET_SCHEMA
 from aird.plugins.collab.polls_db import POLLS_SCHEMA
 from aird.plugins.collab.refs import REFS_SCHEMA
 from aird.plugins.collab.slugs import assign_slug
 
-_SCHEMA = POLLS_SCHEMA + LISTS_SCHEMA + MEET_SCHEMA + REFS_SCHEMA
+_SCHEMA = POLLS_SCHEMA + LISTS_SCHEMA + MEET_SCHEMA + REFS_SCHEMA + ACTIVITY_SCHEMA + CHAT_ACCESS_SCHEMA
 
 
 def collab_conn() -> sqlite3.Connection | None:
@@ -31,8 +33,10 @@ def ensure_collab_schema(conn: sqlite3.Connection) -> None:
         cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
         if "slug" not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN slug TEXT")
-        if table == "meets" and "session_started_at" not in cols:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN session_started_at TEXT")
+        if table == "meets":
+            from aird.plugins.collab.meet_db import ensure_meet_columns
+
+            ensure_meet_columns(conn)
         if table == "collab_lists" and "notes" not in cols:
             conn.execute("ALTER TABLE collab_lists ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
         if table == "collab_lists" and "allow_forward" not in cols:

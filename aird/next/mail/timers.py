@@ -47,7 +47,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from aird.next.mail import creds, upstream
+from aird.next.mail import autotags, creds, upstream
 from aird.next.mail import db as mail_db
 
 logger = logging.getLogger(__name__)
@@ -440,6 +440,11 @@ async def handle_send_later(timer: Mapping[str, Any]) -> None:
         if kind in FINAL_SUBMISSION_ERRORS:
             raise TimerFailed(f"the mail server refused to send it: {kind}")
         raise upstream.UpstreamError("method_error", f"submission: {kind}")
+    try:
+        # Files from Files in it get their automatic tag (email-attachment) for the sender.
+        await autotags.after_send(mail_db.conn(), cred, account_id, [email_id], checked=True)
+    except Exception:
+        logger.info("mail.send_later: sent files of %s were not tagged", cred.username, exc_info=True)
 
 
 def timer_validators() -> dict[str, Callable[[Any], dict[str, Any]]]:

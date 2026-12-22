@@ -8,8 +8,11 @@ from aird.plugins import access
 
 
 def test_every_new_flag_exists_and_is_off():
-    for name in flags.ALL:
+    # Flags in DEFAULT_ON (references) start on; every other new flag starts off.
+    for name in set(flags.ALL) - flags.DEFAULT_ON:
         assert constants.FEATURE_FLAGS.get(name) is False, name
+    for name in flags.DEFAULT_ON:
+        assert constants.FEATURE_FLAGS.get(name) is True, name
 
 
 def test_new_plugins_are_listed(monkeypatch):

@@ -24,7 +24,7 @@ import { alertDrafts } from './draft';
 import type { AlertDraft } from './draft';
 import { spanText, zoneCity } from './format';
 import type { AirdCopy } from './model/links';
-import { isHtmlDescription, joinLink, linkify, mapLink, placeName } from './model/links';
+import { isHtmlDescription, joinLink, mapLink, placeName } from './model/links';
 import type { Occurrence } from './model/occurrences';
 import { addressOf, answerCounts, guests, iOrganize, isOptional, myStatus, newGuest, organizerAddress, participantKey } from './model/people';
 import { eventZone, isRecurring, rulesOf } from './model/recur';
@@ -34,6 +34,7 @@ import { answer, copyLink, copyTo, download, remove, report, saveBlob } from './
 import { StatusIcon } from './pickers/GuestField';
 import { isEmail } from './pickers/people';
 import { reminderText } from './pickers/ReminderPicker';
+import { PlainDescription } from './refs/description';
 
 export interface EventCardProps {
   readonly occurrence: Occurrence;
@@ -272,7 +273,7 @@ function GuestsRow({ occurrence }: Readonly<{ occurrence: Occurrence }>) {
   );
 }
 
-/** The description row: HTML ones (from Outlook and Google invites) through the kit's RichText. */
+/** The description row: HTML ones (from Outlook and Google invites) through the kit's RichText; plain ones with their references as chips. */
 export function DescriptionRow({ text, html }: Readonly<{ text: string; html: boolean }>) {
   if (html) {
     return (
@@ -283,17 +284,7 @@ export function DescriptionRow({ text, html }: Readonly<{ text: string; html: bo
   }
   return (
     <Row icon="file-text" label={t('calendar.editor.description')}>
-      <p class="cal-card-description">
-        {linkify(text).map((part, index) =>
-          part.href ? (
-            <a key={index} class="link" href={part.href} target="_blank" rel="noopener noreferrer">
-              {part.text}
-            </a>
-          ) : (
-            <span key={index}>{part.text}</span>
-          ),
-        )}
-      </p>
+      <PlainDescription text={text} class="cal-card-description" />
     </Row>
   );
 }

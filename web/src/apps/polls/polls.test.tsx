@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { stopEngine } from '@engine';
 import { FakeJmap, startTestEngine } from '@engine/testing';
 import { toasts } from '@kit/toast';
-import { FakePolls, nav, renderScreen, seedPolls, warmUp } from './fixtures';
+import { FakePolls, nav, pollRecord, renderScreen, seedPolls, warmUp } from './fixtures';
 import manifest from './manifest';
 import source from './source';
 
@@ -126,5 +126,48 @@ describe('polls screen', () => {
         { id: 'P1-o2', label: 'Pizza' },
       ],
     });
+  });
+
+  it('shows the chats it is shared in, and edits only the people invited one by one', async () => {
+    const server = new FakeJmap();
+    polls = new FakePolls();
+    seedPolls(polls);
+    polls.put([
+      pollRecord('P4', 'Picnic?', ['Saturday', 'Sunday'], {
+        visibility: 'private',
+        people: ['asha', 'ben', 'lsvk'],
+        chats: [
+          { conversationId: 'c1', title: 'Family', kind: 'group', members: 5, follow: false, people: ['asha', 'ben'], canChange: true, mine: true },
+          { conversationId: 'c2', title: '', kind: 'group', members: 0, follow: true, people: [], canChange: false, mine: false },
+        ],
+      }),
+    ]);
+    polls.serve(server);
+    startTestEngine({ server, sources: [source] });
+    await renderScreen({ id: 'P4' });
+    expect(await screen.findByText('Family group chat')).toBeTruthy();
+    expect(screen.getByText("A chat you're not in")).toBeTruthy();
+    expect(screen.getByText('Shared with lsvk')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Edit poll' });
+    expect(within(dialog).getByText('People invited one by one')).toBeTruthy();
+    expect(within(dialog).getByText("People in Family group chat, A chat you're not in can open it too.")).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Remove lsvk' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Remove asha' })).toBeNull();
+    // Another change leaves the people alone.
+    fireEvent.input(within(dialog).getByLabelText(/^Question/), { target: { value: 'Picnic this weekend?' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save poll' }));
+    await waitFor(() => expect(polls.sets).toHaveLength(1));
+    expect(polls.sets[0]?.update?.['P4']).toEqual({ question: 'Picnic this weekend?' });
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit poll' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    dialog = await screen.findByRole('dialog', { name: 'Edit poll' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove lsvk' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save poll' }));
+    await waitFor(() => expect(polls.sets).toHaveLength(2));
+    // Only the people invited one by one go out: the server keeps the chats' people.
+    expect(polls.sets[1]?.update?.['P4']).toEqual({ people: [] });
   });
 });

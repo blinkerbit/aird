@@ -1,0 +1,22 @@
+# Features owned by "refs".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: refs
+items:
+  - id: refs.page
+    title: The /r/<word>/<name> link page
+    from: docs/references-plan.md
+    status: done
+    test: "web/src/apps/refs/refs.test.tsx; e2e/refs/refs.spec.ts › a list reference nobody made says only its owner can open it"
+    note: >-
+      Shows the item's view (or its peek as a page) with "Go to ‹section›"; "Only X can open this"
+      with "Ask for access"; "Deleted ‹kind›"; and "‹Section› is turned off for you". Loading it
+      changes nothing.
+  - id: refs.live
+    title: Chips follow live topic 'refs'
+    from: docs/references-api.md
+    status: done
+    test: "web/src/apps/refs/refs.test.tsx"
+    note: >-
+      Every page follows topic 'refs'; a frame refreshes the chips on screen (by key or kind), and
+      a reconnect refreshes them all. The server must register the live area 'refs'.

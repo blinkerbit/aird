@@ -1,0 +1,884 @@
+/* End-to-end encryption: the key screens (/keys/*), the kit's E2EE parts
+   (badge, banner, locked notice, key-change warning, QR code and scanner,
+   word grid, strength meter), the Profile and Admin cards' few extras, and the
+   printed recovery kit. One file so every E2EE look sits together. The CSS is
+   always in the bundle's styles (sections.generated.css); nothing here shows
+   until an E2EE part renders, and those render only with the 'e2ee' flag.
+   Theme tokens only. Every control shows hover, press and focus. */
+
+/* ── Badge ─────────────────────────────────────────────────────────────── */
+.e2ee-badge-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.e2ee-badge {
+  --e2ee-tone: var(--color-base-content);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.0625rem 0.5rem 0.0625rem 0.375rem;
+  border: 1px solid color-mix(in oklab, var(--e2ee-tone) 28%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--e2ee-tone) 10%, var(--color-base-100));
+  color: color-mix(in oklab, var(--e2ee-tone) var(--fg-share-status), var(--color-base-content));
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  cursor: default;
+  transition:
+    background-color var(--motion-instant) var(--ease-standard),
+    border-color var(--motion-instant) var(--ease-standard);
+
+  &:hover {
+    border-color: color-mix(in oklab, var(--e2ee-tone) 50%, transparent);
+    background: color-mix(in oklab, var(--e2ee-tone) 16%, var(--color-base-100));
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  &.is-on {
+    --e2ee-tone: var(--color-success);
+  }
+  &.is-waiting {
+    --e2ee-tone: var(--color-warning);
+  }
+  &.is-off,
+  &.is-public {
+    --e2ee-tone: var(--color-base-content);
+    color: var(--fg-muted);
+  }
+  &.is-problem {
+    --e2ee-tone: var(--color-error);
+  }
+  &.is-compact {
+    padding: 0.125rem;
+  }
+}
+.e2ee-badge-text {
+  overflow: hidden;
+  max-width: 22rem;
+  text-overflow: ellipsis;
+}
+
+/* ── Banner ────────────────────────────────────────────────────────────── */
+.e2ee-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  max-width: 34rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-primary) 30%, transparent);
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-primary) 7%, var(--color-base-100));
+  color: var(--color-base-content);
+
+  &.is-floating {
+    box-shadow: var(--elevation-3);
+  }
+  &.is-required {
+    border-color: color-mix(in oklab, var(--color-warning) 55%, transparent);
+    background: color-mix(in oklab, var(--color-warning) 10%, var(--color-base-100));
+  }
+}
+.e2ee-banner-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+  color: var(--fg-accent);
+}
+.e2ee-banner-main {
+  flex: 1;
+  min-width: 0;
+}
+.e2ee-banner-title {
+  margin: 0;
+  font-weight: 600;
+}
+.e2ee-banner-body {
+  margin: 0.125rem 0 0;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.e2ee-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+}
+/* Above the page, bottom right; on phones above the bottom bar. */
+.e2ee-banner-dock {
+  position: fixed;
+  z-index: var(--layer-popover);
+  right: 1rem;
+  bottom: 1rem;
+  left: auto;
+  max-width: calc(100vw - 2rem);
+  animation: e2ee-rise var(--motion-medium) var(--ease-enter);
+}
+/* Phones: full width, above the bottom bar when there is one. */
+@media (max-width: 40rem) {
+  .e2ee-banner-dock {
+    right: 0.5rem;
+    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    left: 0.5rem;
+  }
+  body:has(.shell-bottom) .e2ee-banner-dock {
+    bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+@keyframes e2ee-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .e2ee-banner-dock {
+    animation: none;
+  }
+}
+
+/* ── Locked notice, key-change warning ─────────────────────────────────── */
+.e2ee-locked,
+.e2ee-key-change {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-base-content) 3%, var(--color-base-100));
+
+  &.is-compact {
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8125rem;
+  }
+}
+.e2ee-key-change {
+  border-color: color-mix(in oklab, var(--color-warning) 50%, transparent);
+  background: color-mix(in oklab, var(--color-warning) 9%, var(--color-base-100));
+
+  & + & {
+    margin-top: 0.5rem;
+  }
+}
+.e2ee-locked-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.e2ee-key-change-icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--fg-warning);
+}
+.e2ee-locked-main,
+.e2ee-key-change-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  margin: 0;
+}
+.e2ee-locked-title,
+.e2ee-key-change-title {
+  margin: 0;
+  font-weight: 600;
+}
+.e2ee-locked-body,
+.e2ee-key-change-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.e2ee-locked-main > .btn {
+  align-self: flex-start;
+  margin-top: 0.375rem;
+}
+.e2ee-key-change-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* ── QR code, scanner ──────────────────────────────────────────────────── */
+.e2ee-qr {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: calc(var(--radius-box) / 2);
+  /* Codes scan as dark on light in every theme. */
+  color-scheme: light;
+}
+.e2ee-qr-light {
+  fill: white;
+}
+.e2ee-qr-dark {
+  fill: black;
+}
+.e2ee-scan {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.e2ee-scan-view {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 22rem;
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: var(--radius-box);
+  background: var(--color-neutral);
+}
+.e2ee-scan-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.e2ee-scan-frame {
+  position: absolute;
+  inset: 15%;
+  border: 3px solid color-mix(in oklab, var(--color-primary) 80%, white);
+  border-radius: var(--radius-box);
+  box-shadow: 0 0 0 100vmax color-mix(in oklab, black 30%, transparent);
+  animation: e2ee-pulse 1.6s var(--ease-standard) infinite;
+}
+@keyframes e2ee-pulse {
+  50% {
+    border-color: color-mix(in oklab, var(--color-primary) 40%, white);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .e2ee-scan-frame {
+    animation: none;
+  }
+}
+.e2ee-scan-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  color: var(--color-neutral-content);
+  font-size: 0.875rem;
+  text-align: center;
+
+  &.is-problem {
+    background: color-mix(in oklab, var(--color-neutral) 92%, transparent);
+  }
+}
+.e2ee-scan-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+/* ── Words: the kit's 24, a device's six ───────────────────────────────── */
+.e2ee-words {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--e2ee-word-rows, 12), auto);
+  gap: 0.375rem 1.5rem;
+  margin: 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-base-content) 3%, var(--color-base-100));
+  list-style: none;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.e2ee-word {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.25rem;
+  transition: background-color var(--motion-instant) var(--ease-standard);
+
+  &:hover {
+    background: color-mix(in oklab, var(--color-primary) 8%, transparent);
+  }
+}
+.e2ee-word-number {
+  min-width: 1.5rem;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  text-align: end;
+}
+.e2ee-word-text {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  user-select: all;
+}
+.e2ee-device-words {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.375rem;
+  margin: 0;
+}
+.e2ee-device-word {
+  padding: 0.25rem 0.625rem;
+  border-radius: var(--radius-field);
+  background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* ── Strength meter ────────────────────────────────────────────────────── */
+.e2ee-strength {
+  --e2ee-tone: var(--color-base-content);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+
+  &.is-0 {
+    --e2ee-tone: var(--color-error);
+  }
+  &.is-1 {
+    --e2ee-tone: var(--color-warning);
+  }
+  &.is-2 {
+    --e2ee-tone: var(--color-info);
+  }
+  &.is-3,
+  &.is-4 {
+    --e2ee-tone: var(--color-success);
+  }
+}
+.e2ee-strength-bars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.25rem;
+}
+.e2ee-strength-bar {
+  height: 0.3125rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+
+  &.is-lit {
+    background: var(--e2ee-tone);
+  }
+}
+.e2ee-strength-text {
+  margin: 0;
+  color: color-mix(in oklab, var(--e2ee-tone) var(--fg-share-status), var(--color-base-content));
+  font-size: 0.8125rem;
+}
+
+/* ── Key screens (/keys/setup, /keys/approve, /keys/kit) ───────────────── */
+.keys-screen {
+  display: flex;
+  justify-content: center;
+  min-height: 100%;
+  overflow-y: auto;
+  background: var(--color-base-200);
+
+  &.is-wide {
+    align-items: flex-start;
+    padding: 3rem 1.5rem;
+  }
+  &.is-phone {
+    background: var(--color-base-100);
+  }
+}
+.keys-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-width: 38rem;
+
+  .is-wide > & {
+    padding: 2rem 2.25rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--elevation-2);
+  }
+  .is-phone > & {
+    min-height: 100%;
+    padding: 1.25rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+.keys-dots {
+  display: flex;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.keys-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-content) 18%, transparent);
+  transition:
+    width var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+
+  &.is-done {
+    background: color-mix(in oklab, var(--color-primary) 55%, transparent);
+  }
+  &.is-current {
+    width: 1.5rem;
+    background: var(--color-primary);
+  }
+}
+.keys-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+
+  &:focus {
+    outline: none;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 4px;
+  }
+}
+.keys-lead {
+  color: var(--fg-muted);
+
+  & p {
+    margin: 0 0 0.5rem;
+  }
+}
+.keys-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.keys-subtitle {
+  margin: 0 0 0.375rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.keys-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+.keys-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+
+  & li::marker {
+    color: var(--fg-accent);
+  }
+}
+.keys-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+
+  .is-phone & {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    padding-bottom: 0.25rem;
+    background: var(--color-base-100);
+  }
+}
+.keys-actions-note {
+  flex: 1 1 12rem;
+}
+.keys-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.keys-row-actions-start {
+  justify-content: flex-start;
+}
+.keys-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.keys-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-field);
+  font-size: 0.875rem;
+
+  &.is-warning {
+    background: color-mix(in oklab, var(--color-warning) 12%, var(--color-base-100));
+    color: var(--fg-warning);
+  }
+  &.is-danger {
+    background: color-mix(in oklab, var(--color-error) 10%, var(--color-base-100));
+    color: var(--fg-error);
+  }
+  &.is-info {
+    background: color-mix(in oklab, var(--color-info) 10%, var(--color-base-100));
+    color: var(--fg-info);
+  }
+  & > .kit-icon {
+    flex: none;
+    margin-top: 0.125rem;
+  }
+}
+.keys-outcome {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: 0.875rem;
+
+  &.is-error {
+    color: var(--fg-error);
+  }
+  &.is-done {
+    color: var(--fg-success);
+  }
+}
+.keys-success {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--fg-success);
+  font-weight: 600;
+}
+.keys-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+  transition: color var(--motion-instant) var(--ease-standard);
+
+  &:hover {
+    color: color-mix(in oklab, var(--fg-accent) 75%, var(--color-base-content));
+    text-decoration-thickness: 2px;
+  }
+  &:active {
+    opacity: 0.7;
+  }
+  &:focus-visible {
+    border-radius: 0.125rem;
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+.keys-help {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+
+/* Recovery kit step. */
+.keys-kit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+.keys-kit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.keys-kit-email {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-primary) 30%, transparent);
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-primary) 5%, var(--color-base-100));
+}
+.keys-kit-email-title {
+  margin: 0;
+  font-weight: 600;
+}
+.keys-code {
+  margin: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: clamp(1.5rem, 6vw, 2.25rem);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  user-select: all;
+}
+
+/* Approve this device. */
+.keys-approve-code,
+.keys-approve-self {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.keys-approve-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+}
+.keys-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.keys-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.keys-way {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  border-radius: var(--radius-box);
+  animation: e2ee-rise var(--motion-fast) var(--ease-enter);
+}
+@media (prefers-reduced-motion: reduce) {
+  .keys-way {
+    animation: none;
+  }
+}
+.keys-words-input textarea {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.keys-words-status {
+  margin: 0;
+  font-size: 0.8125rem;
+
+  &.is-muted {
+    color: var(--fg-muted);
+  }
+  &.is-error {
+    color: var(--fg-error);
+  }
+  &.is-done {
+    color: var(--fg-success);
+  }
+}
+.keys-emailed,
+.keys-reset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* ── Profile → Security card, Admin → Security ─────────────────────────── */
+.e2ee-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-weight: 600;
+
+  &.is-on {
+    color: var(--fg-success);
+  }
+  &.is-waiting {
+    color: var(--fg-warning);
+  }
+  &.is-off {
+    color: var(--fg-muted);
+  }
+}
+.e2ee-card-off {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.e2ee-sees {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  font-size: 0.875rem;
+}
+/* The served build's fingerprint: selectable, and wraps in groups of four. */
+.e2ee-fingerprint {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+
+  & code {
+    display: block;
+    margin-top: 0.25rem;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    word-spacing: 0.25em;
+    overflow-wrap: anywhere;
+    user-select: all;
+    color: var(--color-base-content);
+  }
+}
+.e2ee-device-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 500;
+
+  & .profile-badge {
+    margin-inline-start: 0.25rem;
+  }
+}
+.e2ee-pending-badge {
+  background: color-mix(in oklab, var(--color-warning) 18%, transparent);
+  color: var(--fg-warning);
+}
+.e2ee-form,
+.e2ee-approve-find,
+.e2ee-approve-found,
+.e2ee-approve-words {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.e2ee-approve-device {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--color-primary) 30%, transparent);
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--color-primary) 6%, var(--color-base-100));
+
+  & p {
+    margin: 0;
+  }
+}
+.e2ee-approve-device-name {
+  font-weight: 600;
+}
+.e2ee-approve-error {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.75rem;
+}
+.e2ee-safety {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.e2ee-safety-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+}
+.e2ee-safety-digits {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 0.375rem 1rem;
+  margin: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+.e2ee-admin-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+
+  &.is-on {
+    color: var(--fg-success);
+  }
+  &.is-off {
+    color: var(--fg-muted);
+  }
+}
+
+/* ── Printing the recovery kit ─────────────────────────────────────────── */
+.keys-print-root {
+  display: none;
+}
+@media print {
+  html.keys-printing body > :not(.keys-print-root) {
+    display: none !important;
+  }
+  html.keys-printing .keys-print-root {
+    display: block;
+    color: black;
+    background: white;
+  }
+  .keys-print-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 12pt;
+    font-size: 11pt;
+
+    & h1 {
+      margin: 0;
+      font-size: 20pt;
+    }
+    & .e2ee-words {
+      border-color: black;
+      background: white;
+    }
+    & .e2ee-word:hover {
+      background: none;
+    }
+  }
+  .keys-print-facts {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2pt 12pt;
+    margin: 0;
+
+    & dt {
+      font-weight: 700;
+    }
+    & dd {
+      margin: 0;
+    }
+  }
+  .keys-print-qr {
+    align-self: flex-end;
+  }
+  .keys-print-footer {
+    font-weight: 700;
+  }
+}

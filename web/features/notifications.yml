@@ -1,0 +1,204 @@
+# Features owned by "notifications".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+# Plan: docs/blinks-notifications-lists-plan.md, "2. Notifications"; API:
+# docs/blinks-notifications-api.md, "Notifications" and "Live updates".
+section: notifications
+items:
+  - id: notifications.bell.rail
+    title: Bell in the rail
+    from: Notifications plan, Where
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/shell/frame.test.tsx › the bell in the rail › sits above Account with its count, not
+      among the sections; web/src/shell/frame.test.tsx › the bell in the rail › opens the list beside
+      the screen, and closes it again
+    detail: |-
+      - Tablets and desktops: a bell just above Account with the unread count (99+ past 99), spoken
+        as "Notifications, 4".
+      - The section is not also a nav item in the rail.
+      - Click opens the list in the side panel (the section's route with ?view=panel); a second click
+        closes it; a tile already showing /notifications gets the focus instead.
+  - id: notifications.bell.phone
+    title: Bell in the bottom bar
+    from: Notifications plan, Where
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/shell/frame.test.tsx › the bell on a phone › is a bottom-bar item with its count;
+      web/src/shell/frame.test.tsx › the bell on a phone › puts its count on More when the bar has no
+      room for it
+    detail: |-
+      - Phones: an ordinary bottom-bar item (nav order 35, after Files, Mail, Calendar and Chat) going
+        to /notifications, with its count.
+      - When the bar puts it under More, More shows the count of every section it holds.
+  - id: notifications.page
+    title: Full page and the panel's way to it
+    from: Notifications plan, Where
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the panel › shows only the list, opens items
+      where they belong and goes to the full page
+    detail: |-
+      - /notifications: heading, a settings button (Profile → Notifications) and the list.
+      - The panel shows only the list, with "Open full page".
+  - id: notifications.badge
+    title: Unread count, kept live
+    from: Notifications API, Live updates
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/AlwaysOn.test.tsx › notifications always on › follows the live topic
+      and sets the badge from the unread count; web/src/apps/notifications/AlwaysOn.test.tsx ›
+      notifications always on › fetches the count again once frames settle, 500 ms after the last
+    detail: |-
+      - The always-on part fetches GET /api/next/notifications/unread on start and calls
+        setBadge('notifications', unread).
+      - live_state frames on topic notifications with changed.Notification fetch it again, debounced
+        500 ms; so does the socket coming back after a drop. Other frames are ignored.
+      - The topic is followed through the section's engine source (source.ts: topics only), which an
+        empty watch puts on the engine's live subscription.
+    note: >-
+      Not yet checked against the real server: the topic's acceptance (aird.next.live area
+      "notifications") is the server's part.
+  - id: notifications.list.days
+    title: Today, Yesterday and Earlier
+    from: Notifications plan, Grouping
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/data/format.test.ts › day groups › puts items in Today, Yesterday and
+      Earlier by their last update, newest first; web/src/apps/notifications/notifications.test.tsx ›
+      the list › groups by day and shows merged items with their people and count
+    detail: |-
+      - By local day of updatedAt, newest first; empty groups left out.
+      - Times: "Just now", "5 min. ago", "3 hr. ago" today; the time yesterday; the date before.
+  - id: notifications.list.item
+    title: Each item
+    from: Notifications plan, Each item
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the list › groups by day and shows merged
+      items with their people and count; web/src/apps/notifications/data/format.test.ts › kinds › has
+      an icon per kind and the bell for kinds it does not know
+    detail: |-
+      - The actors' avatars (two, then "+N" from actorCount) with the kind's icon, or the kind's icon
+        alone; the bell for kinds this app doesn't know.
+      - Title (bold while unread) and body on one or two lines, the time, an unread dot.
+      - Merged items: "7 updates" and who ("Asha, Ravi and 3 others") for screen readers.
+  - id: notifications.list.open
+    title: Click opens and marks read
+    from: Notifications plan, Each item
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the list › opens an item with the router
+      and marks it read; web/src/apps/notifications/notifications.test.tsx › the list › puts the dot
+      back and says so when marking read fails
+    detail: |-
+      - POST read {ids}, shown at once; on failure the dot comes back with a toast.
+      - The page navigates in its tile; the panel opens the item with openLink (and gets out of the
+        way on tablets). Ctrl/middle click opens a new tab and still marks it read.
+  - id: notifications.list.filters
+    title: Filters
+    from: Notifications plan, Filters and actions
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the list › filters by kind
+    detail: |-
+      - All, Mentions, Lists, Meetings, Calendar (filter= on the list call), as pressed chips.
+      - A filter with nothing says what would show there, with "Show all".
+  - id: notifications.list.read-all
+    title: Mark all read
+    from: Notifications plan, Filters and actions
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the list › marks everything read
+  - id: notifications.list.mute
+    title: Turn off for this list or meeting
+    from: Notifications plan, Filters and actions
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the list › turns pushes off for a list, then
+      on again; web/src/apps/notifications/notifications.test.tsx › the list › names a meeting when
+      turning one off, and knows groups already muted
+    detail: |-
+      - Each item's menu: "Mark as read" (unread items) and "Turn off for this list / meeting / poll /
+        chat" (POST mute), which then reads "Turn on again"; muted items show a quiet bell-off mark.
+  - id: notifications.list.paging
+    title: Older items
+    from: Notifications API, GET /api/next/notifications
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the list › pages back with the cursor
+  - id: notifications.list.live
+    title: Live updates keep your place
+    from: Notifications API, Live updates
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the list › fetches the first page again on
+      a live update, keeping older pages; web/src/apps/notifications/data/format.test.ts › listing ›
+      folds a fresh first page above the older pages already shown
+    note: >-
+      The scroll anchor (the first row in view stays put when rows arrive above it) needs layout, so
+      it is not covered by the unit tests.
+  - id: notifications.list.empty
+    title: Empty state invites
+    from: Notifications plan
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/notifications/notifications.test.tsx › the list › invites rather than apologises
+      when there is nothing yet
+  - id: notifications.settings.kinds
+    title: Settings per kind
+    from: Notifications plan, Settings
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/profile/profile.test.tsx › notifications page › saves per kind what shows in
+      Notifications and what also pushes
+    detail: |-
+      - Profile → Notifications, block "Notifications": Lists, Mentions, Calls, Meetings, Calendar and
+        bookings, Shares, Polls.
+      - "In Aird and push" / "In Aird only" / "Off" in notify.kinds (missing means push); Mentions and
+        Calls are on/off, noting that Chat's own settings decide their pushes.
+  - id: notifications.settings.quiet
+    title: Quiet hours hold back these pushes
+    from: Notifications plan, Settings
+    sources:
+      - New
+    status: done
+    test: >-
+      web/src/apps/profile/profile.test.tsx › notifications page › says quiet hours now hold back every
+      push but calls and chat
+  - id: notifications.android
+    title: Android Notifications screen
+    from: Notifications plan, Android
+    sources:
+      - New
+    status: todo
+    test: null
+    note: Built by the Android session from docs/blinks-notifications-android.md (not written yet).

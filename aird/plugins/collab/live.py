@@ -35,6 +35,13 @@ def notify_changed(conn: sqlite3.Connection, kind: str, artifact_id: str, *, new
         logger.debug("collab fanout failed", exc_info=True)
     if new_topics:
         _tell_new_app(conn, kind, artifact_id)
+    if str(kind or "").strip().lower() == "list" and artifact_id:
+        try:
+            from aird.plugins.collab import list_activity
+
+            list_activity.after_change(conn, str(artifact_id).strip())
+        except Exception:
+            logger.debug("collab: list unread update failed", exc_info=True)
 
 
 def _tell_new_app(conn: sqlite3.Connection, kind: str, artifact_id: str) -> None:
@@ -120,11 +127,14 @@ def audience_names(conn: sqlite3.Connection, kind: str, artifact_id: str) -> set
         except Exception:
             continue
     try:
+        # People on the organizer's tags linked here, directly or through a group, and the
+        # members of groups on the item's people (aird.next.tags.groups): alerts follow live membership.
+        from aird.next.tags import groups as tag_groups
+
         tagged = conn.execute(
             """
-            SELECT m.username
+            SELECT DISTINCT ut.id
             FROM user_tags ut
-            JOIN user_tag_members m ON m.tag_id = ut.id
             JOIN user_tag_links l ON l.tag_id = ut.id
             WHERE ut.owner_username = ?
               AND l.kind = ?
@@ -133,10 +143,11 @@ def audience_names(conn: sqlite3.Connection, kind: str, artifact_id: str) -> set
             """,
             (str(row["organizer"] or ""), kind, artifact_id),
         ).fetchall()
-        for person in tagged:
-            name = str(person[0] or "").strip()
-            if name:
-                names.add(name)
+        for (tag_id,) in tagged:
+            names.update(tag_groups.tag_members(conn, int(tag_id)))
+        for group in tag_groups.people_groups(conn, kind, artifact_id, ""):
+            if group.get("state") == "ok":
+                names.update(tag_groups.members(conn, str(group["id"])))
     except sqlite3.Error:
         pass
     names.discard("")
@@ -169,6 +180,20 @@ def notify_event(
         )
     except Exception:
         logger.debug("collab notify failed", exc_info=True)
+
+
+def _feed_kind(kind: str, actor: str, preview: str) -> str | None:
+    """The Notifications kind of a collab event, or None if it isn't kept there."""
+    if kind == "list":
+        return None if actor else "list.reminder"
+    if kind == "meet":
+        return "meet.started"
+    if kind == "poll":
+        if preview == "Voted":
+            return "poll.votes"
+        if preview == "Shared with you":
+            return "poll.shared"
+    return None
 
 
 def _place(conn: sqlite3.Connection, kind: str, artifact_id: str) -> tuple[str, str, str]:
@@ -215,6 +240,10 @@ def _notify_event(
     actor = str(actor or "").strip()
     if not kind or not artifact_id or not preview:
         return
+    feed_kind = _feed_kind(kind, actor, preview)
+    if kind == "list" and actor and feed_kind is None:
+        # Item edits: list_activity's alerts tell people after a pause, with the net change.
+        return
     names = set(recipients) if recipients is not None else audience_names(conn, kind, artifact_id)
     names = {n.strip() for n in names if n and n.strip() and n.strip().lower() != actor.lower()}
     if not names:
@@ -240,14 +269,36 @@ def _notify_event(
     if item_id:
         socket_payload["collab_item_id"] = item_id
 
+    from aird.next.notifications import store as feed
+
+    group = f"{kind}:{artifact_id}"
     for name in names:
         uid = chat_db.resolve_user_id(conn, name)
         if not uid:
             continue
+        push = True
+        if feed_kind:
+            how = feed.mode(conn, name, feed_kind)
+            if how == "off":
+                continue
+            push = how == "push" and group not in feed.muted_groups(conn, name) and not feed.quiet_now(conn, name)
+            # put() never raises: a feed problem must not stop the push.
+            feed.put(
+                conn,
+                name,
+                kind=feed_kind,
+                group=f"{group}:remind:{item_id}" if feed_kind == "list.reminder" else group,
+                title=title,
+                body="1 new vote" if feed_kind == "poll.votes" else preview,
+                url=url,
+                actors=[actor] if actor else [],
+                many="{n} new votes" if feed_kind == "poll.votes" else "",
+            )
         deliver(
             username=name,
             user_id=int(uid),
             kind="collab",
+            push=push,
             socket_payload=dict(socket_payload),
             push_payload={
                 "title": title,

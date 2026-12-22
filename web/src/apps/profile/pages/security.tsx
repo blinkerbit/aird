@@ -1,9 +1,12 @@
 // Password and security: change the password (or where to change it), two-step
 // sign-in, the recovery email that "Forgot password?" writes to (verified with
 // a mailed code; a new address needs the password, or the authenticator code
-// once two-step is on), passkeys, and the chat encryption key's backup.
+// once two-step is on), passkeys, end-to-end encryption (./e2ee, only with its
+// flag), and the chat encryption key's backup.
+import type { ComponentType } from 'preact';
+import { loadStrings } from '@lib/i18n';
 import { useEffect, useState } from 'preact/hooks';
-import { useAction } from '@actions';
+import { getAction, useAction } from '@actions';
 import { Button } from '@kit/button';
 import { confirmDialog, promptDialog } from '@kit/dialog';
 import { TextField } from '@kit/field';
@@ -31,13 +34,17 @@ import { SecretField, TwoStepGroup } from './two-step';
 
 export function SecurityPage({ account }: Readonly<ProfilePageProps>) {
   const who = useMe();
+  // With end-to-end encryption on, chat's action no longer applies (the recovery kit replaces the old key): the card
+  // goes too. Not while chat hasn't said yet (its actions not registered): the card stays as before.
+  const chatKeyGone = useAction('chat.key-backup') === null && getAction('chat.key-backup') !== undefined;
   return (
     <>
       <PasswordGroup account={account} />
       {account.recovery ? <TwoStepGroup /> : null}
       {account.recovery ? <RecoveryGroup state={account.recovery} /> : null}
       {account.passkeys ? <PasskeysGroup /> : null}
-      {who?.plugins['direct_messages'] ? <ChatKeyGroup /> : null}
+      {who?.flags['e2ee'] === true ? <E2EEGroup /> : null}
+      {who?.plugins['direct_messages'] && !chatKeyGone ? <ChatKeyGroup /> : null}
     </>
   );
 }
@@ -349,6 +356,21 @@ function PasskeysGroup() {
       {body}
     </SettingsGroup>
   );
+}
+
+/** End-to-end encryption's card (./e2ee), loaded on its own the first time it shows. */
+function E2EEGroup() {
+  const [Card, setCard] = useState<ComponentType | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    // The keys strings are a lazy catalog (lib/i18n LAZY): load them with the card.
+    Promise.all([import('./e2ee'), loadStrings('keys')]).then(
+      ([module]) => setCard(() => module.E2EECard),
+      () => setFailed(true),
+    );
+  }, []);
+  if (Card) return <Card />;
+  return <SettingsGroup title={t('keys.card.title')}>{failed ? <Outcome error={t('keys.loadFailed')} /> : <Skeleton lines={2} />}</SettingsGroup>;
 }
 
 function ChatKeyGroup() {

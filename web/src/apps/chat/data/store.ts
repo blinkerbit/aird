@@ -5,7 +5,9 @@
 import { batch, signal, type Signal } from '@preact/signals';
 import { conversationsOnScreen } from '@shell';
 import { chatApi } from './api';
-import { clearPreview, decryptMessages, decryptPreview, keyArrived, texts, textOf } from './decrypt';
+import { clearPreview, decryptMessages, decryptPreview, keyArrived, openSealedReactions, setConversationNamer, texts, textOf } from './decrypt';
+import { isE2EChat, titleText } from '../e2ee/state';
+import { chatPins, loadRefs } from './refs';
 import type { Conversation, Message, Pin, Receipt, Reaction } from './types';
 
 export const MAX_MESSAGES = 500;
@@ -114,15 +116,23 @@ export function conversation(id: string): Conversation | undefined {
 /** The name to show for a conversation. */
 export function conversationName(c: Conversation | undefined, viewer = me.value): string {
   if (!c) return '';
+  // A sealed name (end-to-end chats) shows once opened here, the members' names until then.
+  const title = titleText(c.title);
   if (c.kind === 'group') {
-    if (c.title) return c.title;
+    if (title) return title;
     return c.members
       .filter((m) => m.username !== viewer)
       .map((m) => m.display_name || m.username)
       .join(', ');
   }
-  return c.peer_display_name || c.peer_username || c.title;
+  return c.peer_display_name || c.peer_username || title;
 }
+
+// Search entries name the conversation; end-to-end chats are indexed on this device.
+setConversationNamer(
+  (id) => conversationName(conversation(id)),
+  (id) => isE2EChat(conversation(id) ?? { id }),
+);
 
 export function memberName(c: Conversation | undefined, username: string): string {
   const found = c?.members.find((m) => m.username === username);
@@ -409,6 +419,25 @@ function kindOf(m: Message): LocalSend['kind'] {
   return atts.length ? 'files' : 'text';
 }
 
+type Settled = (local: LocalSend, message: Message) => void;
+const settledListeners = new Set<Settled>();
+
+/** Hear when a pending send is settled by the server's copy (the socket echo): its message id is known then. */
+export function onLocalSettled(listener: Settled): () => void {
+  settledListeners.add(listener);
+  return () => settledListeners.delete(listener);
+}
+
+function settled(local: LocalSend, message: Message): void {
+  for (const listener of settledListeners) {
+    try {
+      listener(local, message);
+    } catch {
+      // One listener failing doesn't stop the others.
+    }
+  }
+}
+
 /**
  * My own messages arriving from the server settle my pending sends: a text
  * settles once it decrypts to the same body, files and GIFs by kind and order.
@@ -426,7 +455,10 @@ function settleLocalFromServer(convId: string, incoming: readonly Message[]): vo
       const body = kind === 'text' ? textOf(m, shown) : null;
       if (body && body.state === 'waiting') continue;
       const match = local.find((l) => l.state === 'sending' && l.kind === kind && (kind !== 'text' || l.body === body?.body));
-      if (match) local = local.filter((l) => l !== match);
+      if (match) {
+        local = local.filter((l) => l !== match);
+        settled(match, m);
+      }
     }
     if (local !== t.local.value) t.local.value = local;
   };
@@ -547,7 +579,12 @@ const HANDLERS: Readonly<Record<string, (frame: Frame, convId: string) => void>>
   },
   chat_reaction: (frame, convId) => {
     const reactions = Array.isArray(frame['reactions']) ? (frame['reactions'] as Reaction[]) : [];
-    patchMessage(convId, str(frame['message_id']), (m) => ({ ...m, reactions }));
+    patchMessage(convId, str(frame['message_id']), (m) => {
+      const next = { ...m, reactions };
+      // Someone else's reaction in an end-to-end chat arrives sealed: open it now, not at the next load.
+      openSealedReactions([next]);
+      return next;
+    });
   },
   chat_receipt: onReceipt,
   chat_delivered: onReceipt,
@@ -570,6 +607,10 @@ const HANDLERS: Readonly<Record<string, (frame: Frame, convId: string) => void>>
   },
   chat_request: () => reloadListSoon(),
   chat_notify: () => reloadListSoon(),
+  // The shelf changed (an email, event or file pinned or taken off): load it again where it's showing.
+  chat_refs_changed: (_frame, convId) => {
+    if (convId && chatPins.peek().has(convId)) void loadRefs(convId).catch(() => undefined);
+  },
   collab_update: (frame) => {
     const ids = Array.isArray(frame['conversation_ids']) ? (frame['conversation_ids'] as unknown[]).map(str) : [];
     for (const id of ids) if (threads.get(id)?.status.value === 'ready') void refreshLatest(id);

@@ -5,8 +5,14 @@ import { navigate } from '@shell';
 import { chatActions } from './actions';
 import { chatApi } from './data/api';
 import { openSendToChat } from './ui/dialogs/host';
+import { keysState } from './e2ee/state';
 
-vi.mock('@shell', async (original) => ({ ...(await original<Record<string, unknown>>()), navigate: vi.fn() }));
+const shell = vi.hoisted((): { flags: Record<string, boolean> } => ({ flags: {} }));
+vi.mock('@shell', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  navigate: vi.fn(),
+  useMe: () => ({ user: { username: 'ana' }, flags: shell.flags, plugins: {} }),
+}));
 vi.mock('./data/api', () => ({ chatApi: { startDirect: vi.fn(() => Promise.resolve({ conversation: { id: 'd1' } })) } }));
 vi.mock('./ui/dialogs/host', () => ({
   openSendToChat: vi.fn(() => Promise.resolve(2)),
@@ -43,5 +49,21 @@ describe('chat actions', () => {
     await direct.run(ctx([{ kind: 'person', id: 'ben' }]));
     expect(chatApi.startDirect).toHaveBeenCalledWith('ben');
     expect(navigate).toHaveBeenCalledWith('/chat?c=d1');
+  });
+
+  it('offers the old chat key backup only until end-to-end encryption is on here', () => {
+    const backup = action('chat.key-backup');
+    expect(backup.when(ctx([]))).toBe(true);
+    shell.flags = { e2ee: true };
+    keysState.value = 'off';
+    expect(backup.when(ctx([]))).toBe(true);
+    for (const state of ['on', 'locked', 'pending'] as const) {
+      keysState.value = state;
+      expect(backup.when(ctx([]))).toBe(false);
+    }
+    // The flag off: as before, whatever the keys say.
+    shell.flags = {};
+    expect(backup.when(ctx([]))).toBe(true);
+    keysState.value = 'disabled';
   });
 });

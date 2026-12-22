@@ -30,6 +30,7 @@ import { clearRecentSearches, forgetSearch, recentSearches, rememberSearch } fro
 import { findSaved, nameFor, ruleUrl, saveSearch } from './saved';
 import { setSnippetSearch } from './snippets';
 import { suggestMailValues } from './suggest';
+import { EncryptedSearchNote } from '../e2ee/ui';
 
 /** The account whose folders the search form offers. */
 function formSet(route: MailRoute, plan: ListPlan | null, sets: ReadonlyMap<string, MailboxSet>): MailboxSet | undefined {
@@ -317,6 +318,7 @@ export function SearchBar({ route, plan }: Readonly<Pick<MailSearchProps, 'route
           ))}
         </ul>
       ) : null}
+      <EncryptedSearchNote />
       <span class="mail-search-actions">
         {saved ? (
           <Button size="xs" variant="ghost" icon="check" onClick={() => navigate(routeUrl({ account: route.account, view: `saved:${saved.id}` }))}>

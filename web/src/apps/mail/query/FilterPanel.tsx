@@ -38,6 +38,7 @@ const FLAGS = [
   { key: 'starred', label: 'mail.search.flag.starred', icon: 'star' },
   { key: 'attachment', label: 'mail.search.flag.attachment', icon: 'paperclip' },
   { key: 'noTags', label: 'mail.search.flag.noTags', icon: 'tag' },
+  { key: 'mentions', label: 'mail.search.flag.mentions', icon: 'at-sign' },
 ] as const satisfies readonly { key: keyof FilterForm; label: MessageKey; icon: string }[];
 
 type Flag = (typeof FLAGS)[number]['key'];
@@ -52,6 +53,8 @@ function flip(form: FilterForm, flag: Flag): FilterForm {
       return { ...form, attachment: !form.attachment };
     case 'noTags':
       return { ...form, noTags: !form.noTags };
+    case 'mentions':
+      return { ...form, mentions: !form.mentions };
   }
 }
 

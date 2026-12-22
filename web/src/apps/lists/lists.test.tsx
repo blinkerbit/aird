@@ -110,6 +110,59 @@ describe('lists screen', () => {
     expect(lines()).toEqual([before[0], 'Eggs', '', ...before.slice(1)]);
   });
 
+  it('takes a new line away again when the caret leaves it empty, and keeps one with words in it', async () => {
+    await show({ id: 'L1' });
+    const milk = await screen.findByDisplayValue<HTMLTextAreaElement>('Milk');
+    const before = lines();
+    const enterAtEnd = async (field: HTMLTextAreaElement) => {
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() => expect(document.activeElement).not.toBe(field));
+      return document.activeElement as HTMLTextAreaElement;
+    };
+    const destroyed = () => sets('ListItem').flatMap((call) => call.destroy ?? []);
+    // Enter at the end of a line, then the caret goes elsewhere: no blank line is left behind.
+    const blank = await enterAtEnd(milk);
+    await waitFor(() => expect(lines()).toEqual([before[0], '', ...before.slice(1)]));
+    blank.blur();
+    await waitFor(() => expect(lines()).toEqual(before));
+    await settled();
+    expect(destroyed()).toHaveLength(1);
+    expect(lists.all('ListItem', 'L1').map((item) => item['text'])).toEqual(['Milk', 'Bread', 'Rye']);
+    // Quietly: nothing to undo.
+    expect(toasts.value).toHaveLength(0);
+    // A new line with words in it stays when the caret leaves it.
+    const eggs = await enterAtEnd(line('Milk'));
+    fireEvent.input(eggs, { target: { value: 'Eggs' } });
+    eggs.blur();
+    await waitFor(() => expect(lists.all('ListItem', 'L1').some((item) => item['text'] === 'Eggs')).toBe(true));
+    await settled();
+    expect(destroyed()).toHaveLength(1);
+    expect(lines()).toEqual([before[0], 'Eggs', ...before.slice(1)]);
+  });
+
+  it('ends a list with Enter on its new empty last line, leaving no blank line', async () => {
+    await show({ id: 'L1' });
+    const rye = await screen.findByDisplayValue<HTMLTextAreaElement>('Rye');
+    const before = lines();
+    rye.focus();
+    rye.setSelectionRange(3, 3);
+    fireEvent.keyDown(rye, { key: 'Enter' });
+    await waitFor(() => expect(lines()).toEqual([...before, '']));
+    await waitFor(() => expect(document.activeElement).not.toBe(rye));
+    const blank = document.activeElement as HTMLTextAreaElement;
+    // Enter in it: out a level (it was under Bread), then, on the list's last line, the list ends.
+    fireEvent.keyDown(blank, { key: 'Enter' });
+    await waitFor(() => expect(lists.all('ListItem', 'L1').find((item) => item['text'] === '')?.['depth']).toBe(0));
+    blank.focus();
+    fireEvent.keyDown(blank, { key: 'Enter' });
+    await waitFor(() => expect(lines()).toEqual(before));
+    await settled();
+    expect(lists.all('ListItem', 'L1')).toHaveLength(3);
+    expect(document.activeElement?.tagName).not.toBe('TEXTAREA');
+  });
+
   it('ticks a line and indents another with its children', async () => {
     await show({ id: 'L1' });
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Mark done: Milk' }));

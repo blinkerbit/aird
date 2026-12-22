@@ -130,6 +130,12 @@ def _notify(host: str, **kwargs: Any) -> None:
         live.notify(host, **kwargs)
     except Exception:
         logger.debug("booking notification failed", exc_info=True)
+    try:
+        from aird.next.notifications.feeders import on_booking
+
+        on_booking(host, kwargs)
+    except Exception:
+        logger.debug("booking feed failed", exc_info=True)
 
 
 @dataclass
@@ -1253,6 +1259,7 @@ async def _finalize(booking_id: str, *, approved: bool = False) -> dict[str, Any
             _end_room(host, room.id)
         raise BookingError(409, "conflict", "cancelled")
     svc.freebusy.forget(host)
+    _tag_booking(host, booking_id, ref.event_id, _event_title_for_host(row))
     token = tokens.sign(tokens.MANAGE, booking_id, row["manage_nonce"])
     details = _details(row, manage_url=f"/book/manage/{token}")
     invite = ics.render(_invite(row, details), "REQUEST")
@@ -1271,6 +1278,18 @@ async def _finalize(booking_id: str, *, approved: bool = False) -> dict[str, Any
         entity={"kind": "booking.booking", "id": booking_id, "title": _event_title_for_host(row)},
     )
     return guest_view(row, now=now, token=token)
+
+
+def _tag_booking(host: str, booking_id: str, event_id: str, title: str) -> None:
+    """The host's new event gets the automatic tag ``booking``, from this booking ("From the booking …"). Never raises."""
+    try:
+        from aird.next.tags import auto
+
+        origin = {"kind": "booking.booking", "id": booking_id, "title": title, "url": f"/booking?booking={booking_id}"}
+        with db.session() as conn:
+            auto.apply(conn, host, "booking", "event", event_id, origin=origin)
+    except Exception:
+        logger.debug("booking: automatic tag not applied", exc_info=True)
 
 
 def _end_room(host: str, room_id: str) -> None:

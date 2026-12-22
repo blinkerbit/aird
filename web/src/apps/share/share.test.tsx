@@ -207,6 +207,44 @@ describe('the Share screen', () => {
     expect(within(detail).getByText('3')).toBeTruthy();
   });
 
+  it('shows what each of my shares holds, and the total', async () => {
+    server.route('GET', '/api/share/mine/sizes', () => ({ sizes: { s1: 5_242_880 }, totalBytes: 5_242_880 }));
+    render(<ShareScreen params={{}} query={{}} />);
+    const list = await screen.findByRole('list', { name: 'Shared by me' });
+    expect(await within(list).findByText('5.0 MB')).toBeTruthy();
+    expect(await screen.findByText('1 share · 5.0 MB')).toBeTruthy();
+  });
+
+  it('lists files I sent in chats and by email with a kind tag, and filters by it', async () => {
+    const file = (key: string, source: string, name: string) => ({ key, source, name, sender: 'ana', size: 2_097_152, when: '2026-12-01T10:00:00Z', detail: '', href: '/x', tagIds: [] });
+    server.route('GET', '/api/share/mine/files', (request) =>
+      request.query.get('from') === 'mail' ? { items: [file('sent-mail:1', 'mail', 'invoice.pdf')], truncated: false } : { items: [file('sent-chat:1:0', 'chat', 'build.apk')], truncated: false },
+    );
+    render(<ShareScreen params={{}} query={{}} />);
+    expect(await screen.findByText('build.apk')).toBeTruthy();
+    expect(await screen.findByText('invoice.pdf')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^chat-attachment 1/ }));
+    await waitFor(() => expect(screen.queryByText('invoice.pdf')).toBeNull());
+    expect(screen.getByText('build.apk')).toBeTruthy();
+  });
+
+  it('deletes a chat file from my space after asking', async () => {
+    const file = { key: 'sent-chat:1:0', source: 'chat', name: 'build.apk', sender: 'ana', size: 2_097_152, when: '2026-12-01T10:00:00Z', detail: '', href: '/x', tagIds: [] };
+    server.route('GET', '/api/share/mine/files', (request) => (request.query.get('from') === 'mail' ? { items: [], truncated: false } : { items: [file], truncated: false }));
+    server.route('POST', '/api/share/mine/files/delete', () => ({ key: 'sent-chat:1:0', deleted: 'message', freedBytes: 2_097_152 }));
+    render(
+      <>
+        <ShareScreen params={{}} query={{}} />
+        <DialogHost />
+      </>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete build.apk' }));
+    const ask = await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'));
+    fireEvent.click(within(ask).getByRole('button', { name: 'Delete file' }));
+    await waitFor(() => expect(screen.queryByText('build.apk')).toBeNull());
+    expect(server.writes()).toMatchObject([{ method: 'POST', path: '/api/share/mine/files/delete', body: { key: 'sent-chat:1:0' } }]);
+  });
+
   it("lists a path's shares by the rule behind Files' marks, or by its own when the server can't say", async () => {
     server.route('GET', '/share/list', () => ({ shares: { s1: ROW, s3: TAGGED }, shared_with_me: [] }));
     server.route('GET', '/api/share/details', () => ({ shares: [{ id: 's3', paths: [], share_type: 'tag', tag_name: 'invoices' }] }));

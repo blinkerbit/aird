@@ -25,16 +25,39 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 NOSCRIPT = "This list preview needs JavaScript. Turn it on, or open the list in Aird."
 
 
+def _sealed(list_id: str) -> bool:
+    """Whether the list is end-to-end (never with the ``e2ee`` flag off)."""
+    from aird.next.lists import e2ee
+
+    if not e2ee.on():
+        return False
+    from aird.plugins.collab.schema import collab_conn
+
+    conn = collab_conn()
+    if conn is None:
+        return False
+    try:
+        return e2ee.is_e2e(conn, list_id)
+    finally:
+        conn.close()
+
+
 def render_page(handler: Any, list_id: str, item_id: str = "") -> None:
     """Answer *handler*'s GET with the guest preview page (503 when the build has none)."""
     from aird.next.core.assets import public_entry_tags
     from aird.next.shell import no_build
 
+    list_id = list_id if _ID_RE.match(list_id or "") else ""
+    item_id = item_id if _ID_RE.match(item_id or "") else ""
+    if list_id and _sealed(list_id):
+        # An end-to-end list: only the app, with the keys, can show it (it opens on the line).
+        from urllib.parse import urlencode
+
+        handler.redirect("/lists?" + urlencode({"id": list_id, **({"note": item_id} if item_id else {})}))
+        return
     assets = str(public_entry_tags(handler, ENTRY))
     if not assets:
         raise no_build()
-    list_id = list_id if _ID_RE.match(list_id or "") else ""
-    item_id = item_id if _ID_RE.match(item_id or "") else ""
     handler.set_status(200)
     handler.set_header("Content-Type", "text/html; charset=utf-8")
     handler.set_header("Cache-Control", "no-store")

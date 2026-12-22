@@ -304,6 +304,8 @@ export interface BuildContext {
   readonly displayZone: string;
   /** My address and name, for the organiser entry of a new meeting. */
   readonly me: { address: string; name: string } | null;
+  /** A new event's uid, when it's needed before saving (references in its description name it). */
+  readonly uid?: string;
 }
 
 /** Every property the editor controls, from the draft. */
@@ -346,7 +348,7 @@ export function eventProps(draft: Draft, original: CalendarEvent | null, ctx: Bu
 /** A complete new event. */
 export function newEvent(draft: Draft, ctx: BuildContext): Record<string, unknown> {
   const props = eventProps(draft, null, ctx);
-  const event: Record<string, unknown> = { '@type': 'Event', uid: newUid() };
+  const event: Record<string, unknown> = { '@type': 'Event', uid: ctx.uid || newUid() };
   for (const [key, value] of Object.entries(props)) if (value !== null && value !== '') event[key] = value;
   if (!event.title) event.title = '';
   return event;

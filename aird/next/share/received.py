@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import sqlite3
 from typing import Any
 from urllib.parse import quote
@@ -86,6 +87,64 @@ def chat_items(conn: Any, owner: str) -> list[dict[str, Any]]:
                 when=str(row.get("created_at") or ""),
                 href=str(row.get("file_url") or ""),
                 conversationId=conversation,
+                messageId=message,
+            )
+        )
+    return items
+
+
+def sent_chat_items(conn: Any, owner: str) -> list[dict[str, Any]]:
+    """Files *owner* sent in chats that sit in their own space, newest first (they count toward their usage)."""
+    try:
+        from aird.plugins.chat import db as chat_db
+
+        rows = chat_db.list_sent_by_me(conn, owner)
+    except Exception:
+        logger.debug("mine: chat files unavailable", exc_info=True)
+        return []
+    from aird.plugins.chat import db as chat_db
+    from aird.plugins.chat.files import owner_abs_path
+
+    try:
+        labels = chat_db.conversation_labels(owner)
+    except Exception:
+        labels = {}
+    try:
+        from aird.db.users import display_names_for_usernames
+
+        peers = [str(v.get("peer") or "") for v in labels.values() if v.get("peer")]
+        names = display_names_for_usernames(conn, peers) if peers else {}
+    except Exception:
+        names = {}
+    items = []
+    seen: set[str] = set()
+    for row in rows:
+        name = str(row.get("original_name") or "").strip()
+        rel = str(row.get("relative_path") or "")
+        # One stored file can be named by several messages (forwards) or be gone already: list what is on disk, once.
+        # Files picked from the person's own Files are not copied into the chat; only .aird-chats holds chat copies.
+        if _hidden(name) or rel in seen or not rel.replace("\\", "/").lstrip("/").startswith(".aird-chats/") or not os.path.isfile(owner_abs_path(owner, rel)):
+            continue
+        seen.add(rel)
+        message = str(row.get("id") or "")
+        label = labels.get(str(row.get("conversation_id") or ""), {})
+        if label.get("peer"):
+            where = names.get(label["peer"]) or label["peer"]
+        elif label.get("title"):
+            where = f"{label['title']} (group)"
+        else:
+            where = "Group chat" if int(label.get("count") or 0) > 2 else ""
+        items.append(
+            _item(
+                key=f"sent-chat:{message}:{int(row.get('index') or 0)}",
+                source="chat",
+                name=name,
+                sender=owner,
+                size=int(row.get("size_bytes") or 0),
+                when=str(row.get("created_at") or ""),
+                detail=where,
+                href=str(row.get("file_url") or ""),
+                conversationId=str(row.get("conversation_id") or ""),
                 messageId=message,
             )
         )
@@ -184,6 +243,42 @@ def mail_state(conn: Any, owner: str) -> str:
     except Exception:
         return "off"
     return "ok" if row and row.get("service_secret") else "off"
+
+
+def sent_mail_items(conn: Any, owner: str) -> list[dict[str, Any]]:
+    """Attachments *owner* mailed to others (within the 40 newest emails). Blocks on Stalwart: call off the IO loop."""
+    from aird.mail import store
+    from aird.mail.actions import _mail_key
+    from aird.mail.identity import own_address
+    from aird.mail.stalwart import client_from_env
+
+    client = client_from_env()
+    if client is None:
+        return []
+    row = store.mailbox_row(conn, owner)
+    if not row or not row.get("service_secret"):
+        return []
+    own = (own_address(conn, owner) or row.get("address") or "").strip().lower()
+    items = []
+    for found in client.list_attachments(row["address"], row["service_secret"]):
+        sender = str(found.get("from_email") or "").strip()
+        name = str(found.get("name") or "").strip() or "attachment"
+        if not own or sender.lower() != own or _hidden(name):
+            continue
+        email_id = str(found.get("email_id") or "")
+        items.append(
+            _item(
+                key="sent-" + _mail_key(email_id, str(found.get("blob_id") or ""), name),
+                source="mail",
+                name=name,
+                sender=owner,
+                size=int(found.get("size") or 0),
+                when=str(found.get("received_at") or ""),
+                detail=str(found.get("subject") or "").strip(),
+                href=f"/mail?email={quote(email_id)}" if email_id else "",
+            )
+        )
+    return items
 
 
 def mail_items(conn: Any, owner: str) -> list[dict[str, Any]]:

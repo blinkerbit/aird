@@ -22,6 +22,43 @@ export interface PollOption {
   readonly others: number;
 }
 
+/**
+ * A chat that gives people access to a poll (docs/chat-list-access-api.md):
+ * the people in it when it was shared, or, with `follow`, whoever is in the
+ * group now. The switch lives on the poll's chip in that chat.
+ */
+export interface PollChat {
+  readonly conversationId: string;
+  /** The chat's name as the viewer sees it; '' when the viewer isn't in it. */
+  readonly title: string;
+  /** An end-to-end group's name, sealed in `chat:<id>` (title is then "a group"); '' otherwise. */
+  readonly sealedTitle: string;
+  readonly kind: 'group' | 'dm';
+  /** Accepted members; 0 when the viewer isn't in the chat. */
+  readonly members: number;
+  readonly follow: boolean;
+  /** The people this chat added to the poll ([] with follow on). */
+  readonly people: readonly string[];
+  readonly canChange: boolean;
+  /** The viewer is in this chat. */
+  readonly mine: boolean;
+}
+
+/**
+ * A group on a poll's people ("@@Family · 5 people"): a group chat, an access
+ * tag or an organization group, whose members get the poll now and later.
+ * `people` (the names) only for the group's own members; `state` 'paused'
+ * when whoever added it has left it, 'gone' when it was deleted.
+ */
+export interface PeopleGroup {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly members: number;
+  readonly state: 'ok' | 'paused' | 'gone';
+  readonly people?: readonly string[];
+}
+
 export interface PollRecord {
   readonly id: string;
   readonly slug: string;
@@ -34,8 +71,10 @@ export interface PollRecord {
   /** Other people who voted. */
   readonly othersVoted: number;
   readonly myVotes: readonly string[];
-  /** On a private poll: the people it is shared with (not the organizer). */
+  /** On a private poll: the people it is shared with (not the organizer), the chats' people included. */
   readonly people: readonly string[];
+  /** Chats that give access. */
+  readonly chats: readonly PollChat[];
   readonly tags: readonly TagView[];
   /** The organizer's own tags on it (empty for everyone else). */
   readonly tagIds: readonly number[];
@@ -44,6 +83,15 @@ export interface PollRecord {
   readonly updatedAt: string;
   readonly canEdit: boolean;
   readonly canShare: boolean;
+  /** Groups on the poll's people, and the names excepted from them. */
+  readonly groups: readonly PeopleGroup[];
+  readonly except: readonly string[];
+  /** Its space is end-to-end (e2ee flag only). */
+  readonly e2e?: boolean;
+  /** Its question and labels are sealed (shown opened). */
+  readonly sealed?: boolean;
+  /** End-to-end, but its question or a label is still readable on the server (its organizer's device seals it). */
+  readonly plainLeft?: boolean;
 }
 
 type Raw = Readonly<Record<string, unknown>>;
@@ -54,6 +102,58 @@ const count = (value: unknown): number => (typeof value === 'number' && Number.i
 
 function tagOf(raw: Raw): TagView {
   return { id: typeof raw['id'] === 'number' ? raw['id'] : null, name: str(raw['name']), label: str(raw['label']), color: str(raw['color']) };
+}
+
+function chatOf(raw: Raw): PollChat[] {
+  const conversationId = str(raw['conversationId']);
+  if (!conversationId) return [];
+  return [
+    {
+      conversationId,
+      title: str(raw['title']),
+      sealedTitle: str(raw['sealedTitle']),
+      kind: raw['kind'] === 'group' ? 'group' : 'dm',
+      members: count(raw['members']),
+      follow: raw['follow'] === true,
+      people: strings(raw['people']),
+      canChange: raw['canChange'] === true,
+      mine: raw['mine'] !== false,
+    },
+  ];
+}
+
+/** Groups on a people field, tolerant of missing or odd fields. */
+export function groupsOf(raw: unknown): PeopleGroup[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isRaw).flatMap((entry) => {
+    const id = str(entry['id']);
+    if (!id) return [];
+    const state = entry['state'] === 'paused' || entry['state'] === 'gone' ? entry['state'] : 'ok';
+    const people = Array.isArray(entry['people']) ? strings(entry['people']) : undefined;
+    return [{ id, kind: str(entry['kind']), name: str(entry['name']), members: count(entry['members']), state, ...(people ? { people } : {}) }];
+  });
+}
+
+/** The people invited one by one: everyone it's shared with but the people chats added. */
+export function soloPeople(poll: Pick<PollRecord, 'people' | 'chats'>): string[] {
+  const viaChat = new Set(poll.chats.flatMap((chat) => chat.people.map((name) => name.toLowerCase())));
+  return poll.people.filter((name) => !viaChat.has(name.toLowerCase()));
+}
+
+/** Everyone who can open a private poll, as far as the reader can tell. */
+export function pollPeople(poll: PollRecord): string[] {
+  const out = new Map<string, string>();
+  const add = (name: string) => {
+    if (name && !out.has(name.toLowerCase())) out.set(name.toLowerCase(), name);
+  };
+  add(poll.organizer);
+  for (const name of poll.people) add(name);
+  const except = new Set(poll.except.map((name) => name.toLowerCase()));
+  for (const group of poll.groups) {
+    if (group.state !== 'ok') continue;
+    for (const name of group.people ?? []) if (!except.has(name.toLowerCase())) add(name);
+  }
+  return [...out.values()];
 }
 
 /** A record from the engine (or a pending create) as a poll; tolerant of missing fields. */
@@ -71,6 +171,7 @@ export function toPoll(raw: Raw): PollRecord {
     othersVoted: count(raw['othersVoted']),
     myVotes: strings(raw['myVotes']),
     people: strings(raw['people']),
+    chats: Array.isArray(raw['chats']) ? raw['chats'].filter(isRaw).flatMap(chatOf) : [],
     tags: Array.isArray(raw['tags']) ? raw['tags'].filter(isRaw).map(tagOf) : [],
     tagIds: Array.isArray(raw['tagIds']) ? raw['tagIds'].filter((entry): entry is number => typeof entry === 'number') : [],
     closesAt: str(raw['closesAt']) || null,
@@ -78,6 +179,11 @@ export function toPoll(raw: Raw): PollRecord {
     updatedAt: str(raw['updatedAt']),
     canEdit: raw['canEdit'] !== false,
     canShare: raw['canShare'] !== false,
+    groups: groupsOf(raw['groups']),
+    except: strings(raw['except']),
+    e2e: raw['e2e'] === true,
+    sealed: raw['sealed'] === true,
+    plainLeft: raw['plainLeft'] === true,
   };
 }
 

@@ -4,17 +4,21 @@
 // service-worker call messages) and the Android native call hook.
 import { signal } from '@preact/signals';
 import { getEngine } from '@engine';
+import { pictureChanged } from '@kit/avatar';
 import { toast } from '@kit/toast';
 import { conversationsOnScreen, openLink, setBadge, t } from '@shell';
 import { readRaw, writeRaw } from '@lib/storage';
 import { callsEnabled, callsLoaded, initCallsEngine, type CallsContext } from '@lib/legacy/chat/calls';
+import { callE2EEHooksFor } from '@lib/calls/hooks';
 import { firstKeyMayStart, hasStoredIdentity, initE2E } from '@lib/legacy/chat/e2e';
 import { loadOneDriveKeyBackup } from '@lib/legacy/chat/key-backup';
 import { chatSocket, type ChatFrame } from '@lib/legacy/chat/socket';
-import { chatApi } from '../data/api';
+import { avatarUrl, chatApi } from '../data/api';
 import { setDecryptUser } from '../data/decrypt';
 import { activeId, applyServerUnread, conversation, conversationName, conversations, dockId, listStatus, setMe } from '../data/store';
 import { bootSecureIfRooms } from '../ui/secure-state';
+import { e2eeFlag, isSealedValue, sealedPushOf } from '../e2ee/state';
+import { deleteOldStore, oldStoreGone } from '../e2ee/old-store';
 import { mountCallChat, releaseCallChat } from './call-chat';
 
 /** Total unread messages (the nav badge shows it too). */
@@ -24,7 +28,8 @@ export const dockShown = signal(false);
 /** Opens a conversation in the dock; set by the dock when it can (wide screens, off /chat). */
 export const dockOpener = signal<((convId: string) => boolean) | null>(null);
 
-const CALL_FRAMES = new Set(['call_invite', 'call_accept', 'call_end', 'call_decline', 'call_missed', 'call_answered']);
+// call_limit and call_closed come from the server's call check and Meet (docs/meetings-api.md).
+const CALL_FRAMES = new Set(['call_invite', 'call_accept', 'call_end', 'call_decline', 'call_missed', 'call_answered', 'call_limit', 'call_closed']);
 const SILENCED_KEY = 'aird-silenced-calls';
 const ENHANCED_SEEN_KEY = 'aird-enhanced-notified';
 const VIEW_REPORT_MS = 800;
@@ -161,6 +166,35 @@ function showToast(sender: string, preview: string, open: () => void): void {
   });
 }
 
+/** A site path (`/…`, not `//…` or `/\…`). */
+const sitePath = (url: string): boolean => url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\');
+
+/**
+ * The toast of an end-to-end frame (flag on): the sealed push opened here
+ * (../e2ee/notify), or a collab item's sealed title, falling back to the
+ * frame's general words. False when the frame has nothing sealed.
+ */
+function sealedToast(frame: ChatFrame, open: (url?: string) => void): boolean {
+  const sealed = sealedPushOf(frame);
+  const collab = frame['kind'] === 'collab' && isSealedValue(frame['title']);
+  if (!sealed && !collab) return false;
+  const plain = (): void => showToast(str(frame['sender']), str(frame['preview']), () => open());
+  void import('../e2ee/notify')
+    .then(async (notify) => {
+      if (sealed) {
+        const words = await notify.openToast(sealed);
+        if (words) showToast(words.title, words.body, () => open(words.url));
+        else plain();
+        return;
+      }
+      const words = await notify.openCollabToast(frame, t(`chat.e2ee.card.${str(frame['collab_kind'])}`));
+      if (words) showToast(words.sender, words.preview, () => open());
+      else plain();
+    })
+    .catch(plain);
+  return true;
+}
+
 function onNotify(frame: ChatFrame): void {
   const total = frame['unread_total'];
   if (listStatus.peek() === 'ready') refreshUnreadSoon(0);
@@ -171,10 +205,13 @@ function onNotify(frame: ChatFrame): void {
   const convId = str(frame['conversation_id']);
   if (frame['kind'] !== 'collab' && viewing(convId)) return;
   const url = str(frame['url']);
-  showToast(str(frame['sender']), str(frame['preview']), () => {
+  const open = (opened?: string): void => {
     if (convId && frame['kind'] !== 'collab') openChat(convId);
+    else if (opened && sitePath(opened)) openLink(opened);
     else if (url) openLink(url);
-  });
+  };
+  if (e2eeFlag() && sealedToast(frame, open)) return;
+  showToast(str(frame['sender']), str(frame['preview']), () => open());
 }
 
 function listIn(key: string): string[] {
@@ -218,6 +255,16 @@ function onChatRequest(frame: ChatFrame): void {
   const preview = str(frame['preview']);
   if ((from && from === username) || !preview || !convId || viewing(convId)) return;
   showToast(from, preview, () => openLink(`/chat?c=${encodeURIComponent(convId)}`));
+}
+
+/** Someone in your chats (or you, on another device) has a new photo or new initials. */
+function onAvatar(frame: ChatFrame): void {
+  const who = str(frame['username']);
+  const version = str(frame['v']);
+  if (!who || !version) return;
+  pictureChanged(avatarUrl(who), version);
+  // The browser's own copy as well: that is the one the page asks for after a reload.
+  chatApi.renewAvatar(who).catch(() => undefined);
 }
 
 // ---- Calls -------------------------------------------------------------------
@@ -315,8 +362,9 @@ function onWorkerMessage(event: MessageEvent<unknown>): void {
     showRing(invite);
     trackFallback(invite);
     relayCall(payload);
-  } else if (data.type === 'aird-call-end') {
-    const ended = payload['type'] ? payload : { ...payload, type: 'call_end' };
+  } else if (data.type === 'aird-call-end' || data.type === 'aird-call-answered') {
+    // Answered on another device is not an end: the page that answered is in the call and ignores it.
+    const ended = payload['type'] ? payload : { ...payload, type: data.type === 'aird-call-end' ? 'call_end' : 'call_answered' };
     trackFallback(ended);
     const pending = g.__AIRD_PENDING_CALL__;
     const id = str(ended['call_id']);
@@ -392,6 +440,8 @@ export function callsContext(): CallsContext {
     },
     mountCallChat,
     releaseCallChat,
+    // End-to-end calls (builder H): the flag from /api/me, so a call answered right after load isn't downgraded.
+    callE2EE: callE2EEHooksFor(e2eeFlag),
   };
 }
 
@@ -401,6 +451,7 @@ const FRAME_HANDLERS: Readonly<Record<string, (frame: ChatFrame) => void>> = {
   chat_notify: onNotify,
   enhanced_request: onEnhancedRequest,
   chat_request: onChatRequest,
+  chat_avatar: onAvatar,
   chat_message: () => refreshUnreadSoon(),
   chat_message_deleted: () => refreshUnreadSoon(),
   chat_read: () => refreshUnreadSoon(),
@@ -449,8 +500,15 @@ export function startAlways(user: string, options: AlwaysOptions = {}): () => vo
   setMe(user);
   setDecryptUser(user);
   if (stopAll) return stopAll;
-  void readyFirstKey(user, options.oneDriveRestore === true).catch(() => undefined);
-  void initE2E(user).catch(() => undefined);
+  if (e2eeFlag() && oldStoreGone(user)) {
+    // Every chat is end to end and the old keys are in their keyrings: the old engine
+    // isn't started (it would make its store again), and its store goes before anything opens it.
+    void deleteOldStore();
+    firstKeyMayStart();
+  } else {
+    void readyFirstKey(user, options.oneDriveRestore === true).catch(() => undefined);
+    void initE2E(user).catch(() => undefined);
+  }
   g.__AIRD_SHOW_CALL_POPUP__ = () => undefined;
   g.__AIRD_HIDE_CALL_POPUP__ = () => worker()?.postMessage({ type: 'aird-call-clear' });
   hookAndroid();
@@ -490,6 +548,20 @@ export function startAlways(user: string, options: AlwaysOptions = {}): () => vo
   void refreshUnread();
   keepViewingFresh();
   bootSecureIfRooms();
+  // End-to-end chat (only with the 'e2ee' flag on; it loads lib/e2ee on demand).
+  if (e2eeFlag()) {
+    let stopE2EE: (() => void) | null = null;
+    let stopped = false;
+    void import('../e2ee/runtime')
+      .then((m) => {
+        if (!stopped) stopE2EE = m.startE2EEChat(user);
+      })
+      .catch(() => undefined);
+    stops.push(() => {
+      stopped = true;
+      stopE2EE?.();
+    });
+  }
   if (callsEnabled()) {
     void initCallsEngine(callsContext()).then(() => {
       void pullRing();

@@ -14,6 +14,9 @@ import type { PlainDate, PlainTime } from '@lib/time';
 import { addDays, dayOfWeek, localTimeZone, todayIn, toInstant } from '@lib/time';
 import { t } from '@shell';
 import { fullWhen, whenLabel } from '../data/format';
+import { isSealedList } from '../data/store';
+import { EVENT_TITLE_FIELD, listSpace, shown } from '../e2ee/sealed';
+import { finishMeeting, sealEventTitle } from '../e2ee/write';
 
 export type MeetingScope = { readonly kind: 'list'; readonly id: string; readonly itemId?: string } | { readonly kind: 'group'; readonly id: string };
 
@@ -134,7 +137,7 @@ export function Meetings({ scope, canSchedule, title }: Readonly<{ scope: Meetin
             <li key={card.id} class="lists-meeting">
               <Icon name="calendar-clock" size={18} />
               <div class="min-w-0 flex-1">
-                <p class="truncate font-medium">{card.title}</p>
+                <p class="truncate font-medium">{scope.kind === 'list' ? shown(listSpace(scope.id), EVENT_TITLE_FIELD, card.title) : card.title}</p>
                 <p class="text-xs text-fg-muted" title={fullWhen(card.startsAt)}>
                   {whenLabel(card.startsAt)}
                   {card.repeat ? ` · ${card.repeat}` : ''}
@@ -182,7 +185,8 @@ function ScheduleForm({ scope, title, onDone }: Readonly<{ scope: MeetingScope; 
     const start = toInstant(date, time, zone);
     const end = start + Number(minutes) * 60_000;
     const body: Record<string, unknown> = {
-      title: name.trim(),
+      // An end-to-end list's meeting title is sealed (calendars get "Aird list item").
+      title: scope.kind === 'list' && isSealedList(scope.id) ? await sealEventTitle(scope.id, name.trim()) : name.trim(),
       starts_at: new Date(start).toISOString(),
       ends_at: new Date(end).toISOString(),
       meet: call,
@@ -190,12 +194,16 @@ function ScheduleForm({ scope, title, onDone }: Readonly<{ scope: MeetingScope; 
     if (scope.kind === 'list' && scope.itemId) body['item_id'] = scope.itemId;
     const spec = repeatSpec(repeat, date);
     if (spec) body['repeat'] = spec;
+    let made: unknown;
     try {
-      await getEngine().http.post(`${base(scope)}/events`, body);
+      made = await getEngine().http.post(`${base(scope)}/events`, body);
     } catch (failure) {
       setError(failure instanceof Error && failure.message ? failure.message : t('lists.meetings.failedSave'));
       throw failure;
     }
+    // An end-to-end list's call is an end-to-end meeting: its title is sealed in its own space next.
+    const meetId = isRaw(made) && made['meet_draft'] === true ? str(made['meet_id']) : '';
+    if (meetId) await finishMeeting(meetId, name.trim(), title).catch(() => toast({ message: t('lists.e2ee.meetFailed'), tone: 'error' }));
     toast({ message: t('lists.meetings.scheduled'), tone: 'success' });
     onDone(true);
   };

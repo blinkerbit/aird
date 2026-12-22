@@ -43,23 +43,36 @@ def collab_tag_access(
     if viewer == org:
         return ACCESS_WRITE
     try:
-        row = conn.execute(
+        rows = _links(
+            conn,
             """
-            SELECT 1
+            SELECT l.tag_id
             FROM user_tags ut
-            JOIN user_tag_members m ON m.tag_id = ut.id
             JOIN user_tag_links l ON l.tag_id = ut.id
             WHERE ut.owner_username = ?
-              AND m.username = ?
               AND l.kind = ?
               AND l.resource_key = ?
-            LIMIT 1
             """,
-            (org, viewer, kind, resource_id),
-        ).fetchone()
+            (org, kind, resource_id),
+        )
     except sqlite3.Error:
         return ACCESS_NONE
-    return ACCESS_WRITE if row else ACCESS_NONE
+    # The viewer is on one of those tags, directly or through a group (aird.next.tags.groups).
+    return ACCESS_WRITE if rows and _on_any(conn, viewer, {int(r[0]) for r in rows}) else ACCESS_NONE
+
+
+def _links(conn: sqlite3.Connection, sql: str, args: tuple) -> list:
+    """Links of tags that can give access: automatic tags (``system_key``) never do."""
+    try:
+        return conn.execute(sql + " AND ut.system_key IS NULL", args).fetchall()
+    except sqlite3.OperationalError:
+        return conn.execute(sql, args).fetchall()
+
+
+def _on_any(conn: sqlite3.Connection, viewer: str, tag_ids: set[int]) -> bool:
+    from aird.next.tags.groups import includes
+
+    return bool(includes(conn, viewer, tag_ids))
 
 
 def file_tag_access(
@@ -81,27 +94,28 @@ def file_tag_access(
     if viewer == owner:
         return ACCESS_WRITE
     try:
-        rows = conn.execute(
+        rows = _links(
+            conn,
             """
-            SELECT l.resource_key
+            SELECT l.tag_id, l.resource_key
             FROM user_tags ut
-            JOIN user_tag_members m ON m.tag_id = ut.id
             JOIN user_tag_links l ON l.tag_id = ut.id
             WHERE ut.owner_username = ?
-              AND m.username = ?
               AND l.kind = 'file'
             """,
-            (owner, viewer),
-        ).fetchall()
+            (owner,),
+        )
     except sqlite3.Error:
         return ACCESS_NONE
-    for (key,) in rows:
+    covering: set[int] = set()
+    for tag_id, key in rows:
         pattern = normalize_rel_path(key)
         if not pattern:
             continue
         if rel == pattern or (rel and rel.startswith(pattern + "/")):
-            return ACCESS_WRITE
-    return ACCESS_NONE
+            covering.add(int(tag_id))
+    # The viewer is on one of the tags covering the path, directly or through a group.
+    return ACCESS_WRITE if covering and _on_any(conn, viewer, covering) else ACCESS_NONE
 
 
 def poll_tag_access(conn, viewer, organizer, poll_id: str) -> str:

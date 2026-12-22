@@ -5,6 +5,7 @@
 // receipt as they were) or a mailto: link.
 import { t } from '@shell';
 import { loadBody, escapeHtml, htmlToText } from '../data/bodies';
+import { encryptedFiles, openedChipTitles } from '../e2ee/hooks';
 import { loadRecords } from '../data/load';
 import { DETAIL_PROPS } from '../data/props';
 import { whereOf, type Email, type EmailBodyPart } from '../data/types';
@@ -109,6 +110,11 @@ function filesOf(original: Email): Upload[] {
     .map((part) => ({ key: part.blobId ?? '', name: part.name ?? 'attachment', type: part.type ?? 'application/octet-stream', size: part.size ?? 0, blobId: part.blobId ?? null, progress: 1, error: null, ...(part.cid && part.disposition === 'inline' ? { cid: bareCid(part.cid) } : {}) }));
 }
 
+/** filesOf, but an encrypted message's files are the ones inside it (e2ee/reattach). */
+async function filesFor(account: string, original: Email): Promise<Upload[]> {
+  return (await encryptedFiles(account, original)) ?? filesOf(original);
+}
+
 /** Pictures shown in a message's body (cid: references) as links the editor can show, and the files left. */
 function bodyImages(account: string, html: string, parts: readonly EmailBodyPart[]): { html: string; images: Map<string, InlineImage>; used: Set<string> } {
   const images = new Map<string, InlineImage>();
@@ -134,7 +140,7 @@ function emlName(subject: string | null | undefined): string {
 /** Continuing a draft: what was written, without what the composer adds again. */
 async function continueDraft(account: string, draft: Email): Promise<Initial> {
   const body = await loadBody(account, draft.id).catch(() => null);
-  const files = filesOf(draft);
+  const files = await filesFor(account, draft);
   const base: Initial = { ...EMPTY, account, to: addresses(draft.to), cc: addresses(draft.cc), bcc: addresses(draft.bcc), subject: draft.subject ?? '', inReplyTo: draft.inReplyTo ?? [], references: draft.references ?? [], draftId: draft.id, original: draft, fromEmail: draft.from?.[0]?.email ?? null, priority: importance(draft) ?? 'normal', receipt: receiptTo(draft) !== null };
   if (!body?.rich) {
     // A plain-text draft holds its signature and footer as text: keep them as they are, and add none.
@@ -145,7 +151,8 @@ async function continueDraft(account: string, draft: Email): Promise<Initial> {
   return {
     ...base,
     plain: false,
-    html: pictures.html,
+    // End-to-end chips are saved without their titles: opened again here (e2ee/draftchips).
+    html: await openedChipTitles(pictures.html),
     text: htmlToText(parts.own),
     quote: parts.quote,
     images: pictures.images,
@@ -158,7 +165,7 @@ async function continueDraft(account: string, draft: Email): Promise<Initial> {
 async function editAsNew(account: string, original: Email): Promise<Initial> {
   const body = await loadBody(account, original.id).catch(() => null);
   const pictures = bodyImages(account, body?.html ?? '', original.attachments ?? []);
-  return { ...EMPTY, account, to: addresses(original.to), cc: addresses(original.cc), bcc: addresses(original.bcc), subject: original.subject ?? '', html: pictures.html, text: body?.text ?? '', images: pictures.images, attachments: filesOf(original).filter((file) => !file.blobId || !pictures.used.has(file.blobId)) };
+  return { ...EMPTY, account, to: addresses(original.to), cc: addresses(original.cc), bcc: addresses(original.bcc), subject: original.subject ?? '', html: pictures.html, text: body?.text ?? '', images: pictures.images, attachments: (await filesFor(account, original)).filter((file) => !file.blobId || !pictures.used.has(file.blobId)) };
 }
 
 async function forwardInline(account: string, original: Email, whenText: string): Promise<Initial> {
@@ -171,7 +178,7 @@ async function forwardInline(account: string, original: Email, whenText: string)
     to: t('mail.details.to'),
     cc: t('mail.details.cc'),
   });
-  return { ...EMPTY, account, subject: forwardSubject(original.subject), quote: { html: `${header}${body?.html ?? ''}`, text: `${htmlToText(header)}\n${body?.text ?? ''}` }, attachments: filesOf(original), original };
+  return { ...EMPTY, account, subject: forwardSubject(original.subject), quote: { html: `${header}${body?.html ?? ''}`, text: `${htmlToText(header)}\n${body?.text ?? ''}` }, attachments: await filesFor(account, original), original };
 }
 
 /** Forward as attachments: each message as its own .eml file. */

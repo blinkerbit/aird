@@ -301,3 +301,12 @@ items:
     test: 'e2e/booking/booking.spec.ts › a signed-out guest books a time on a page ana made, and ana cancels it'
     note: 'Built in the Booking section (web/features/booking.yml) and its guest pages (web/src/public/booking).'
     detail: see section 13. (New)
+  - id: calendar.meet.add-aird-meet
+    title: Add Aird Meet
+    from: meetings redesign (docs/meetings-plan.md)
+    sources:
+      - New
+    status: done
+    test: 'web/src/apps/calendar/editing.test.tsx › Aird Meet › adds an Aird Meet link to a new event, and ties the meeting to the event once it is saved'
+    note: 'The meeting follows the event: after a save, move or delete the editor calls POST /api/meet/sync, and the server checks every 10 minutes for changes made elsewhere.'
+    detail: '"Add Aird Meet" beside the meeting link makes a scheduled room (for_calendar) and puts its link in the event. Deleting the event deletes the meeting. (New)'

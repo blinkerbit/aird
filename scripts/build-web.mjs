@@ -104,6 +104,12 @@ function shortHash(buffer) {
   return createHash('sha256').update(buffer).digest('hex').slice(0, 12);
 }
 
+/** One SHA-256 over every file's (sorted by name), as scripts/verify-build.mjs computes it. */
+function buildFingerprint(hashes) {
+  const lines = Object.keys(hashes).sort().map((file) => `${file} ${hashes[file]}\n`);
+  return createHash('sha256').update(lines.join('')).digest('hex');
+}
+
 function buildCss() {
   const input = path.join(root, 'web/src/styles/app.css');
   if (!existsSync(input)) return null;
@@ -203,7 +209,12 @@ function writeManifest(metafile, cssName, sections) {
     }
     return { ...section, preload };
   });
-  const manifest = { build: buildId, entries, sections: described, files: files.sort() };
+  // What an outside check compares (scripts/verify-build.mjs, docs/e2ee-plan.md §10):
+  // each file's SHA-256, and one fingerprint for the whole build.
+  const hashes = {};
+  for (const file of [...files].sort()) hashes[file] = createHash('sha256').update(readFileSync(path.join(outdir, file))).digest('base64url');
+  const fingerprint = buildFingerprint(hashes);
+  const manifest = { build: buildId, fingerprint, entries, sections: described, files: files.sort(), hashes };
   mkdirSync(path.join(outdir, 'manifests'), { recursive: true });
   writeFileSync(path.join(outdir, 'manifests', `${buildId}.json`), JSON.stringify(manifest, null, 2));
   writeFileSync(path.join(outdir, 'manifest.json'), JSON.stringify(manifest, null, 2));

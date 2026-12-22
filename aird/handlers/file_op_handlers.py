@@ -1,5 +1,6 @@
 import tornado.web
 import os
+import re
 import shutil
 import socket
 import tempfile
@@ -38,6 +39,18 @@ from aird.constants.input_limits import (
     SHARE_ID_MAX_LEN,
 )
 from aird.core.security import is_within_root
+from aird.core.user_storage import (
+    VAULT_CLIENT,
+    VAULT_FOLDER_RE,
+    VAULT_OBJECT_RE,
+    VAULT_PATH,
+    VAULT_REFUSED,
+    is_vault_rel,
+    vault_client_refused,
+    vault_enabled,
+    vault_refused_body,
+    vault_shape,
+)
 import aird.constants as constants_module
 from aird.constants.file_ops import (
     ACCESS_DENIED,
@@ -110,6 +123,17 @@ def _handler_mounts(handler) -> list[dict]:
     return mounts_for_username(handler.db_conn, get_username_string_for_db(handler) or "")
 
 
+def _files_hook(name: str, *args, **kwargs) -> None:
+    """Tell aird.next.files.hooks about a change on disk, so automatic tags and
+    references follow it. Never fails the file operation."""
+    try:
+        from aird.next.files import hooks
+
+        getattr(hooks, name)(*args, **kwargs)
+    except Exception:
+        logging.debug("files hook %s failed", name, exc_info=True)
+
+
 def _mounts_for_rel(handler, rel: str) -> list[dict]:
     from aird.core.browse_paths import normalize_rel, split_first
 
@@ -157,6 +181,74 @@ def _deny_write_rel(handler, *rels, as_target: bool = False) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Encrypted storage (.aird-vault): the server holds only ciphertext there
+# (docs/e2ee-plan.md §6). Listing, mkdir, rename, delete, ranged upload and
+# Range download work on the ciphertext; whatever needs the content refuses.
+# Every check is a no-op while the e2ee flag is off (is_vault_rel is False).
+# ---------------------------------------------------------------------------
+
+
+def _vault_refuse(handler, code: str = VAULT_REFUSED, feature: str = "", status: int = 403) -> bool:
+    """Answer *handler* with the vault refusal ``{"error": code, …}``; always True (it answered)."""
+    handler.set_status(status)
+    handler.write(vault_refused_body(code, feature))
+    return True
+
+
+def _vault_write_refused(handler, kind: str, path: str, other: str | None = None) -> bool:
+    """Refuse a write Encrypted storage doesn't keep, answering for it; False when it may go on.
+
+    *kind* is ``mkdir`` (*path* the parent, *other* the new name), ``delete``,
+    ``rename`` (*other* the new name), ``move`` (*other* the destination) or
+    ``copy``. The browser makes folders with the vault API, so ``mkdir`` is
+    for ``.aird-vault/<folderId>`` only, and only objects are deleted,
+    renamed or moved here (within Encrypted storage).
+    """
+    inside = is_vault_rel(path) or (kind in ("move", "copy") and is_vault_rel(other or ""))
+    if not inside:
+        return False
+    if vault_client_refused(handler.request.headers.get("User-Agent")):
+        return _vault_refuse(handler, VAULT_CLIENT, kind)
+    if kind == "copy":
+        return _vault_refuse(handler, VAULT_REFUSED, "copy")
+    if kind == "mkdir":
+        ok = vault_shape(path) == "top" and bool(VAULT_FOLDER_RE.match(other or ""))
+    elif kind == "rename":
+        ok = vault_shape(path) == "object" and bool(VAULT_OBJECT_RE.match(other or ""))
+    elif kind == "move":
+        ok = vault_shape(path) == "object" and vault_shape(other) == "object"
+    else:
+        ok = vault_shape(path) == "object"
+    return False if ok else _vault_refuse(handler, VAULT_PATH, kind, 400)
+
+
+def _vault_upload_problem(upload_dir: str, filename: str) -> tuple[int, str] | None:
+    """Uploads into Encrypted storage: ``<objectId>.e2e`` into ``.aird-vault/<folderId>`` only.
+
+    Their extension is always ``.e2e``, which the upload extension list never
+    holds, so that check is skipped for them (the caller does).
+    """
+    if vault_shape(upload_dir) != "folder" or not VAULT_OBJECT_RE.match(os.path.basename(filename or "")):
+        return (400, VAULT_PATH)
+    return None
+
+
+#: Big files of end-to-end chats (and old ones sealed later) go up in parts into
+#: the sender's own ``.aird-chats/c/<conversationId>/<batch>`` folder as encrypted
+#: objects; the chat's attach route then takes them (chat.handlers._e2e_upload_problems).
+_CHAT_OBJECT_DIR_RE = re.compile(r"^\.aird-chats/c/[A-Za-z0-9-]{1,64}/[A-Za-z0-9_-]{1,64}$")
+#: The same object names the chat's attach route takes (chat.handlers._E2E_OBJECT_NAME).
+_CHAT_OBJECT_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}\.e2e$")
+
+
+def _is_chat_object_upload(upload_dir: str, filename: str) -> bool:
+    """Whether this is an end-to-end chat's encrypted object (``<id>.e2e``, an extension the upload list never holds)."""
+    rel = (upload_dir or "").strip().strip("/")
+    name = os.path.basename(filename or "")
+    return bool(_CHAT_OBJECT_DIR_RE.match(rel) and _CHAT_OBJECT_NAME_RE.match(name)) and vault_enabled()
+
+
+# ---------------------------------------------------------------------------
 # Helpers for upload validation (reduce cognitive complexity)
 # ---------------------------------------------------------------------------
 
@@ -181,11 +273,12 @@ def _resolve_upload_dir(
     return rel, safe_dir_abs, confine, None
 
 
-def _validate_upload_filename(filename: str) -> tuple[str | None, tuple[int, str] | None]:
+def _validate_upload_filename(filename: str, *, vault: bool = False) -> tuple[str | None, tuple[int, str] | None]:
     safe_filename = os.path.basename(filename)
     if not safe_filename or safe_filename in (".", ".."):
         return None, (400, INVALID_FILENAME)
-    allow_all = constants_module.UPLOAD_CONFIG.get("allow_all_file_types", 0)
+    # Encrypted storage and end-to-end chats take .e2e objects (_vault_upload_problem, _is_chat_object_upload).
+    allow_all = vault or constants_module.UPLOAD_CONFIG.get("allow_all_file_types", 0)
     if not allow_all:
         file_ext = os.path.splitext(safe_filename)[1].lower()
         allowed_set = (
@@ -201,6 +294,11 @@ def _validate_upload_filename(filename: str) -> tuple[str | None, tuple[int, str
 
 def _validate_upload_destination(upload_dir, filename, root_dir, mounts=None):
     """Validate upload dir and filename. Return (final_path_abs, None) or (None, (status, message))."""
+    vault = is_vault_rel(upload_dir or "")
+    if vault:
+        problem = _vault_upload_problem(upload_dir, filename)
+        if problem is not None:
+            return (None, problem)
     rel, safe_dir_abs, confine, dir_err = _resolve_upload_dir(
         upload_dir, root_dir, mounts
     )
@@ -210,7 +308,10 @@ def _validate_upload_destination(upload_dir, filename, root_dir, mounts=None):
         return (None, (403, ACCESS_DENIED_PATH))
     if not is_within_root(safe_dir_abs, confine):
         return (None, (403, ACCESS_DENIED_PATH))
-    safe_filename, name_err = _validate_upload_filename(filename)
+    if vault and not os.path.isdir(safe_dir_abs):
+        # Its folder is made when the browser first saves the folder's list (the vault API).
+        return (None, (404, VAULT_PATH))
+    safe_filename, name_err = _validate_upload_filename(filename, vault=vault or _is_chat_object_upload(upload_dir, filename))
     if name_err is not None:
         return (None, name_err)
     final_path_abs = os.path.realpath(os.path.join(safe_dir_abs, safe_filename))
@@ -242,8 +343,9 @@ def finalize_upload_to_disk(
     display label its other entries use); it defaults to *username*.
     """
     reserved = False
-    if quota_service and is_feature_enabled("storage_quotas", False):
-        if not quota_service.reserve_bytes(db_conn, username, upload_bytes):
+    if quota_service:
+        # Usage is always counted; the limit is only enforced while storage quotas are on.
+        if not quota_service.reserve_bytes(db_conn, username, upload_bytes, enforce=is_feature_enabled("storage_quotas", False)):
             return (False, 413, "Storage quota exceeded")
         reserved = True
 
@@ -288,6 +390,8 @@ def finalize_upload_to_disk(
             details=path_to_rel(final_path_abs, user_root),
             ip=remote_ip,
         )
+    # Every upload path ends here (direct, ranged, transfer socket, bulk TCP, mail attachments).
+    _files_hook("uploaded", username, upload_dir, final_path_abs)
     return (True, 200, UPLOAD_SUCCESSFUL)
 
 
@@ -325,10 +429,8 @@ def _query_arg(query_args: dict, name: str) -> str | None:
 def _quota_bytes_freed(abspath: str) -> int:
     """What deleting *abspath* (a file or a whole folder) gives back to the storage quota.
 
-    0 while storage quotas are off, so nothing walks a folder for no reason.
+    Usage is counted whether or not storage quotas are on, so it is always given back.
     """
-    if not is_feature_enabled("storage_quotas", False):
-        return 0
     if os.path.isdir(abspath):
         return compute_folder_size(abspath)[0]
     return get_file_size_safe(abspath)
@@ -384,6 +486,7 @@ def _bulk_delete_one(
         except OSError as e:
             return str(e)
     _give_back_quota(get_service, db_conn, get_display_username(), freed)
+    _files_hook("deleted", get_display_username(), _path, literal=True)
     return None
 
 
@@ -689,6 +792,10 @@ class UploadHandler(BaseHandler):
             self._reject = True
             self._reject_reason = MISSING_UPLOAD_FILENAME_HEADER
             return
+        if is_vault_rel(self.upload_dir or "") and vault_client_refused(self.request.headers.get("User-Agent")):
+            self._reject = True
+            self._reject_status, self._reject_reason = 403, VAULT_CLIENT
+            return
 
         user_root = get_user_root(self)
         final_path_abs, upload_err = _validate_upload_destination(
@@ -922,6 +1029,9 @@ class UploadHandler(BaseHandler):
 
 
 class CreateFolderHandler(BaseHandler):
+    #: Works on Encrypted storage's ciphertext too (see resolve_handler_rel).
+    vault_paths = True
+
     @tornado.web.authenticated
     @require_action("file.write")
     @require_modify_access()
@@ -938,6 +1048,8 @@ class CreateFolderHandler(BaseHandler):
             self.write(FOLDER_NAME_TOO_LONG)
             return
         if _deny_write_rel(self, parent):
+            return
+        if _vault_write_refused(self, "mkdir", parent, name):
             return
         parent_abs, confine = resolve_handler_rel(self, parent)
         if not parent_abs or not confine:
@@ -980,6 +1092,9 @@ def path_to_rel(abspath, root_dir=None):
 
 
 class DeleteHandler(BaseHandler):
+    #: Works on Encrypted storage's ciphertext too (see resolve_handler_rel).
+    vault_paths = True
+
     def _delete_directory(self, abspath):
         """Delete a directory. Returns True if handled (caller should return early on failure)."""
         if not self.require_feature("folder_delete", True, body=FOLDER_DELETE_DISABLED):
@@ -1012,6 +1127,8 @@ class DeleteHandler(BaseHandler):
         path = self.get_argument("path", "")
         if _deny_write_rel(self, path, as_target=True):
             return
+        if _vault_write_refused(self, "delete", path):
+            return
         abspath, confine = resolve_handler_rel(self, path)
         if (
             not abspath
@@ -1032,11 +1149,15 @@ class DeleteHandler(BaseHandler):
             self.set_status(404)
             self.write(FILE_OR_FOLDER_NOT_FOUND)
             return
+        _files_hook("deleted", get_username_string_for_db(self) or self.get_display_username(), path)
         parent = os.path.dirname(path)
         self.respond_mutation(FILES_URL_STRING + parent if parent else FILES_URL_STRING)
 
 
 class RenameHandler(BaseHandler):
+    #: Works on Encrypted storage's ciphertext too (see resolve_handler_rel).
+    vault_paths = True
+
     @tornado.web.authenticated
     @require_action("file.rename")
     @require_modify_access()
@@ -1065,6 +1186,8 @@ class RenameHandler(BaseHandler):
         if _deny_write_rel(self, path, as_target=True):
             return
         if _deny_write_rel(self, os.path.dirname(path.replace("\\", "/"))):
+            return
+        if _vault_write_refused(self, "rename", path, new_name):
             return
 
         abspath, confine = resolve_handler_rel(self, path)
@@ -1097,12 +1220,13 @@ class RenameHandler(BaseHandler):
             return
 
         self.audit("rename", f"{path} -> {new_name}")
+        _files_hook("moved", get_username_string_for_db(self) or self.get_display_username(), path, new_rel)
         parent = os.path.dirname(path)
         self.respond_mutation(FILES_URL_STRING + parent if parent else FILES_URL_STRING)
 
 
 def _resolve_copy_move_paths(
-    handler, path: str, dest: str, *, source_may_be_root: bool = True
+    handler, path: str, dest: str, *, source_may_be_root: bool = True, kind: str = "copy"
 ) -> tuple[str, str] | None:
     """Validate copy/move path pair; write error response and return None on failure.
 
@@ -1114,6 +1238,8 @@ def _resolve_copy_move_paths(
         handler.write(INVALID_REQUEST_PATH_DEST)
         return None
     if _deny_write_rel(handler, path, as_target=True) or _deny_write_rel(handler, dest):
+        return None
+    if _vault_write_refused(handler, kind, path, dest):
         return None
     src_abs, src_confine = resolve_handler_rel(handler, path)
     dest_abs, dest_confine = resolve_handler_rel(handler, dest)
@@ -1188,11 +1314,15 @@ class CopyHandler(BaseHandler):
             self.write(COPY_FAILED)
             return
         self.audit("copy", f"{path} -> {dest}")
+        _files_hook("copied", get_username_string_for_db(self) or self.get_display_username(), path, dest, dest_abs)
         parent = os.path.dirname(dest)
         self.respond_mutation(FILES_URL_STRING + parent if parent else FILES_URL_STRING)
 
 
 class MoveHandler(BaseHandler):
+    #: Works on Encrypted storage's ciphertext too (see resolve_handler_rel).
+    vault_paths = True
+
     @tornado.web.authenticated
     @require_action("file.write")
     @require_modify_access()
@@ -1200,7 +1330,7 @@ class MoveHandler(BaseHandler):
     def post(self):
         path = self.get_argument("path", "").strip()
         dest = self.get_argument("dest", "").strip()
-        resolved = _resolve_copy_move_paths(self, path, dest, source_may_be_root=False)
+        resolved = _resolve_copy_move_paths(self, path, dest, source_may_be_root=False, kind="move")
         if resolved is None:
             return
         src_abs, dest_abs = resolved
@@ -1212,6 +1342,7 @@ class MoveHandler(BaseHandler):
             self.write(MOVE_FAILED)
             return
         self.audit("move", f"{path} -> {dest}")
+        _files_hook("moved", get_username_string_for_db(self) or self.get_display_username(), path, dest)
         parent = os.path.dirname(dest)
         self.respond_mutation(FILES_URL_STRING + parent if parent else FILES_URL_STRING)
 
@@ -1257,6 +1388,10 @@ class DownloadZipHandler(XSRFTokenMixin, BaseHandler):
         if len(paths) > MAX_BULK_PATHS:
             self.set_status(400)
             self.write(BAD_REQUEST)
+            return
+        if any(isinstance(p, str) and is_vault_rel(p) for p in paths):
+            # Encrypted storage is zipped in the browser, which can open it.
+            _vault_refuse(self, VAULT_REFUSED, "zip")
             return
 
         root = get_user_root(self)
@@ -1315,8 +1450,14 @@ def _run_bulk_path_action(
     mounts,
     remote_ip: str,
 ) -> dict:
-    abspath, path_err = _validate_bulk_path(path, root, mounts, as_target=action == "delete")
     display_path = path.strip().strip("/") if isinstance(path, str) else path
+    if isinstance(path, str) and is_vault_rel(path):
+        # Encrypted storage: only its objects are deleted here; nothing else can use the ciphertext.
+        if action != "delete":
+            return {"path": display_path, "ok": False, "error": VAULT_REFUSED}
+        if vault_shape(path) != "object":
+            return {"path": display_path, "ok": False, "error": VAULT_PATH}
+    abspath, path_err = _validate_bulk_path(path, root, mounts, as_target=action == "delete")
     if path_err:
         return {"path": display_path, "ok": False, "error": path_err}
     def _actor() -> str:
@@ -1435,6 +1576,10 @@ class EditHandler(BaseHandler):
         safe_path = str(path).lstrip("/\\")
         if _deny_write_rel(self, safe_path):
             return
+        if is_vault_rel(safe_path):
+            # The browser edits Encrypted storage files itself and uploads them again.
+            _vault_refuse(self, VAULT_REFUSED, "edit")
+            return
         abspath, confine = resolve_handler_rel(self, safe_path)
         if not abspath or not confine or not is_within_root(str(abspath), confine):
             logging.warning(f"EditHandler: access denied for path {path}.")
@@ -1451,6 +1596,7 @@ class EditHandler(BaseHandler):
         try:
             self._atomic_write(abspath, content)
             self.audit("file_edit", path_to_rel(str(abspath), confine))
+            _files_hook("written", get_username_string_for_db(self) or self.get_display_username(), safe_path, str(abspath))
             self.set_status(200)
             if self.request.headers.get("Accept") == HEADER_APPLICATION_JSON:
                 self.write({"ok": True})

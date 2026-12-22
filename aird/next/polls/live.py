@@ -153,3 +153,13 @@ def announce(ctx: Ctx) -> None:
     _publish(set(once.values()))
     for poll_id in sorted(ctx.touched - ctx.deleted):
         fan_out(conn, poll_id)
+    from aird.next import flags
+
+    if ctx.refs_changed and flags.enabled("references"):
+        # Chips of these polls (a new question, closed, deleted) look again: topic 'refs', followed on every page.
+        stamp = secrets.token_hex(6)
+        for name in sorted(once.values(), key=str.casefold):
+            try:
+                next_live.publish_state(name, "refs", {"poll": stamp}, account_id=records.ME)
+            except Exception:  # noqa: BLE001
+                logger.debug("polls: refs update for %s failed", name, exc_info=True)

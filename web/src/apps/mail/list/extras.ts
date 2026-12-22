@@ -1,5 +1,6 @@
 // More about the rows on screen than a list asks for: the sender check (the
-// shield on the picture), importance headers, attachment names (the chips) and
+// shield on the picture), importance headers, who it @mentions (the @ mark),
+// attachment names (the chips) and
 // the message's blob (dragging it out as .eml). Like threads.ts, it loads once
 // scrolling settles and lets go of rows scrolled away; the engine merges these
 // into the records rows already read, so rows re-render as they arrive.
@@ -10,7 +11,7 @@ import { likelyInline } from '../reader/attachments-data';
 import { looksForged, importance } from '../reader/headers';
 
 /** What every row on screen gets. */
-export const EXTRA_PROPS = ['blobId', 'header:Authentication-Results:asText:all', 'header:Importance:asText', 'header:X-Priority:asText'] as const;
+export const EXTRA_PROPS = ['blobId', 'header:Authentication-Results:asText:all', 'header:Importance:asText', 'header:X-Priority:asText', 'header:X-Aird-Mentions:asAddresses'] as const;
 /** What rows with attachments also get. */
 export const ATTACHMENT_PROPS = ['attachments'] as const;
 

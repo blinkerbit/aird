@@ -3,6 +3,8 @@
 @import "./ui/pickers/pickers.css";
 @import "./ui/dialogs/dialogs.css";
 @import "./ui/thread.css";
+@import "./ui/blinks.css";
+@import "./ui/access.css";
 
 html[data-call-incoming="external"] #chatCallIncoming,
 html[data-call-incoming="external"] #chatCallInChat {

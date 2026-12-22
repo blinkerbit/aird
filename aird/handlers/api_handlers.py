@@ -24,6 +24,15 @@ from aird.handlers.constants import (
     CONTENT_TYPE_JSON,
     ACCESS_DENIED_MSG,
 )
+from aird.core.user_storage import (
+    USER_VAULT_DIRNAME,
+    VAULT_CLIENT,
+    VAULT_REFUSED,
+    is_vault_rel,
+    vault_client_refused,
+    vault_enabled,
+    vault_refused_body,
+)
 from aird.handlers.base_handler import (
     BaseHandler,
     ManagedWebSocketMixin,
@@ -203,6 +212,10 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
         if not self.register_connection():
             return
 
+        if is_vault_rel(unquote(path)):
+            # Encrypted storage: the server can't read the lines it would stream.
+            self.close(code=1008, reason=VAULT_REFUSED)
+            return
         abspath, confine = resolve_handler_rel(self, unquote(path))
         if (
             not abspath
@@ -268,6 +281,9 @@ class FileStreamHandler(ManagedWebSocketMixin, tornado.websocket.WebSocketHandle
             self.write_message(
                 json.dumps({"type": "error", "message": "file_path is required"})
             )
+            return
+        if is_vault_rel(rel_path):
+            self.write_message(json.dumps({"type": "error", **vault_refused_body(VAULT_REFUSED, "stream")}))
             return
         abs_path, confine = resolve_handler_rel(self, rel_path)
         if (
@@ -512,10 +528,17 @@ def _attach_listing_tags(handler, files, path) -> dict:
 
 
 class FileListAPIHandler(BaseHandler):
+    #: Lists Encrypted storage's ciphertext objects too (see resolve_handler_rel).
+    vault_paths = True
+
     @tornado.web.authenticated
     @require_action("file.list", resource_arg="path")
     def get(self, path):
         user_root = get_user_root(self)
+        if is_vault_rel(path) and vault_client_refused(self.request.headers.get("User-Agent")):
+            self.set_status(403)
+            self.write(vault_refused_body(VAULT_CLIENT, "list"))
+            return
         abspath, confine = resolve_handler_rel(self, path)
         if not abspath or not confine or not is_within_root(abspath, confine):
             self.set_status(403)
@@ -560,6 +583,10 @@ class FileListAPIHandler(BaseHandler):
                 "tag_colors": tag_colors,
                 "can_tag": bool(get_username_string_for_db(self)),
             }
+            # Automatic tags (✦), worked out once for the whole listing.
+            from aird.next.files.listing import attach_auto_tags
+
+            result.update(attach_auto_tags(self.db_conn, get_username_string_for_db(self) or "", path, files))
             self.write(result)
         except Exception:
             logging.exception("Error listing files")
@@ -913,13 +940,17 @@ class SuperSearchWebSocketHandler(
         files_visited = 0
         from aird.constants import AIRD_META_FOLDER
 
+        # Encrypted storage (beside the files when the home is the root) is ciphertext: never searched.
+        vault_at = os.path.normpath(root_path) if vault_enabled() else None
         for dirpath, dirnames, filenames in os.walk(root_path, followlinks=False):
             if self.stop_event.is_set():
                 raise asyncio.CancelledError
             dirnames[:] = [
                 name
                 for name in dirnames
-                if name != AIRD_META_FOLDER and not os.path.islink(os.path.join(dirpath, name))
+                if name != AIRD_META_FOLDER
+                and not (name == USER_VAULT_DIRNAME and os.path.normpath(dirpath) == vault_at)
+                and not os.path.islink(os.path.join(dirpath, name))
             ]
             for filename in filenames:
                 if self.stop_event.is_set():

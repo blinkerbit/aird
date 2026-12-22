@@ -768,6 +768,26 @@ class TestSecurityHeaders:
         assert calls["Cross-Origin-Embedder-Policy"] == "credentialless"
         assert "Permissions-Policy" in calls
 
+    @pytest.mark.parametrize(
+        ("calls_on", "e2ee_on", "camera", "microphone"),
+        [
+            (False, False, "()", "()"),
+            (True, False, "(self)", "(self)"),
+            # QR codes for approving a device and reading a recovery kit.
+            (False, True, "(self)", "()"),
+            (True, True, "(self)", "(self)"),
+        ],
+    )
+    def test_permissions_policy_camera(self, calls_on, e2ee_on, camera, microphone):
+        handler = MagicMock(spec=BaseHandler)
+        with patch("aird.plugins.calls.is_calls_enabled", return_value=calls_on), patch(
+            "aird.next.keys.enabled", return_value=e2ee_on
+        ):
+            policy = BaseHandler._permissions_policy(handler)
+        assert f"camera={camera}" in policy
+        assert f"microphone={microphone}" in policy
+        assert "geolocation=()" in policy
+
 
 # ===================================================================
 # 12. OPEN REDIRECT PROTECTION

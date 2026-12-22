@@ -576,6 +576,9 @@ def _build_app_context() -> AppContext:
     event_bus.subscribe(ShareCreatedEvent, event_metrics.on_share_created)
     event_bus.subscribe(ShareCreatedEvent, event_logging.on_share_created)
     event_bus.subscribe(ShareCreatedEvent, email_subscriber.on_share_created)
+    from aird.next.notifications.feeders import on_share_created as feed_share_created
+
+    event_bus.subscribe(ShareCreatedEvent, feed_share_created)
     event_bus.subscribe(TransferStartedEvent, event_metrics.on_transfer_started)
     event_bus.subscribe(TransferStartedEvent, event_logging.on_transfer_started)
     event_bus.subscribe(PolicyDecisionEvent, event_logging.on_policy_decision)
@@ -722,7 +725,7 @@ def _connect_chat_hub_bus() -> None:
     from aird.plugins.chat.service import get_chat_hub
 
     hub = get_chat_hub()
-    connect_if_started(hub.handle_bus_frame, on_connect=hub.publish_presence)
+    connect_if_started(hub.handle_bus_frame, on_connect=hub.on_bus_connect)
 
 
 def _run_http_server(app, ssl_options, sockets, http_port: int) -> None:
@@ -764,6 +767,14 @@ def _run_http_server(app, ssl_options, sockets, http_port: int) -> None:
             start_worker0_jobs(io_loop)
         except Exception:
             logger.exception("aird.next jobs failed to start")
+        try:
+            from aird.plugins.calls.limits import start_call_check
+            from aird.plugins.meet.calendar_link import start_calendar_check
+
+            start_call_check(io_loop)
+            start_calendar_check(io_loop)
+        except Exception:
+            logger.exception("call limit and meeting calendar checks failed to start")
     io_loop.start()
 
 

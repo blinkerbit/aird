@@ -106,7 +106,11 @@ class TagsTest(TagsHttpTest):
         assert self.call("/api/next/tags", user=None) == {"error": "auth_required"}
 
     def test_create_edit_share_delete(self):
-        assert self.call("/api/next/tags", expect=200) == {"tags": [], "shared": [], "abac": []}
+        first = self.call("/api/next/tags", expect=200)
+        assert {name: first[name] for name in ("tags", "shared", "abac")} == {"tags": [], "shared": [], "abac": []}
+        # Every automatic tag is listed (aird.next.tags.auto), with nothing on it yet.
+        assert [rule["key"] for rule in first["auto"]][:3] == ["chat-attachment", "email-attachment", "voice-note"]
+        assert all(rule["count"] == 0 and rule["on"] for rule in first["auto"])
         family = self.make("Family", color="rose")
         assert family["name"] == "Family" and family["color"] == "rose" and family["people"] == []
         assert family["counts"] == {"files": 0, "polls": 0, "lists": 0, "meetings": 0}

@@ -98,6 +98,24 @@
     white-space: nowrap;
   }
 
+  /* ── End-to-end items found on this device ───────────────────────── */
+  .search-device {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+  .search-device-title {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .search-device-hint {
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+  }
+
   /* ── Results ──────────────────────────────────────────────────────── */
   .search-results {
     display: flex;

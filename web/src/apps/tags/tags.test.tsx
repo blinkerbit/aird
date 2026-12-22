@@ -1,7 +1,8 @@
 // The Tags screen against the engine and an in-memory Tags server: the list
 // of tags and its search and right-click menu, a tag with what it's on and
 // untagging with Undo, making, renaming and deleting a tag, a tag shared with
-// you, an admin tag, and old /tagged/<name> links.
+// you, an admin tag, old /tagged/<name> links, groups as people, and
+// automatic tags.
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stopEngine } from '@engine';
@@ -154,6 +155,84 @@ describe('tags screen', () => {
   });
 });
 
+describe('groups and automatic tags', () => {
+  beforeAll(warmUp);
+  beforeEach(() => {
+    nav.to = null;
+    nav.urls = [];
+    who.admin = false;
+    toasts.value = [];
+  });
+  afterEach(() => {
+    cleanup();
+    stopEngine();
+  });
+
+  async function pickFamily(dialog: HTMLElement) {
+    const box = within(dialog).getByRole('combobox', { name: 'People' });
+    fireEvent.focus(box);
+    fireEvent.input(box, { target: { value: 'fam' } });
+    fireEvent.click(await screen.findByRole('option', { name: /@@Family · 3 people/ }));
+    return within(dialog).findByRole('group', { name: 'Add Family as:' });
+  }
+
+  it('adds a group for now and later, with an exception', async () => {
+    await show('/tags?tag=2');
+    const view = await screen.findByRole('article');
+    fireEvent.click(await within(view).findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tag' });
+    const choice = await pickFamily(dialog);
+    fireEvent.click(within(choice).getByRole('button', { name: 'Everyone in Family, now and later' }));
+    await waitFor(() => expect(within(dialog).queryByRole('group', { name: 'Add Family as:' })).toBeNull());
+    const except = within(dialog).getByRole('combobox', { name: 'Except' });
+    fireEvent.focus(except);
+    fireEvent.input(except, { target: { value: 'cle' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Cleo Chen/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent('PATCH', '/api/next/tags/2')[0]?.body).toEqual({ groups: ['chat:c1'], except: ['cleo'] }));
+    // The tag shows the group; its members (ana is one) can open the names.
+    const chip = await within(view).findByRole('button', { name: '@@Family · 3 people' });
+    fireEvent.click(chip);
+    expect(await within(view).findByText('ana, ben, cleo')).toBeTruthy();
+    expect(within(view).getByText('Except cleo')).toBeTruthy();
+  });
+
+  it('adds just the people in a group now', async () => {
+    await show('/tags?tag=2');
+    const view = await screen.findByRole('article');
+    fireEvent.click(await within(view).findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tag' });
+    const choice = await pickFamily(dialog);
+    fireEvent.click(within(choice).getByRole('button', { name: 'Just the 2 people now' }));
+    await waitFor(() => expect(within(dialog).getByText('cleo')).toBeTruthy());
+    expect(within(dialog).queryByRole('combobox', { name: 'Except' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent('PATCH', '/api/next/tags/2')[0]?.body).toEqual({ people: ['ben', 'cleo'] }));
+  });
+
+  it('lists an automatic tag, shows where things came from, and takes it off one with Undo', async () => {
+    await show('/tags');
+    const list = await rail();
+    const photo = await within(list).findByRole('link', { name: /Photo/ });
+    expect(photo.getAttribute('href')).toBe('/tags?tag=15');
+    expect(within(list).queryByRole('link', { name: /Video/ })).toBeNull(); // on nothing yet
+    nav.to?.('/tags?tag=15');
+    const view = await screen.findByRole('article');
+    expect(await within(view).findByText('From chat Family')).toBeTruthy();
+    expect(within(view).getByTitle('Automatic tag').textContent).toContain('Photo');
+    expect(within(view).queryByRole('button', { name: 'Edit' })).toBeNull();
+    fireEvent.click(within(view).getByRole('button', { name: 'Remove the automatic tag from IMG_1.jpg' }));
+    await waitFor(() => expect(sent('DELETE', '/api/next/tags/15/items')[0]?.query).toEqual({ kind: 'file', key: 'Camera/IMG_1.jpg' }));
+    expect(await screen.findByText('Removed it from IMG_1.jpg. It stays off.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(sent('POST', '/api/next/tags/15/items')[0]?.body).toEqual({ kind: 'file', key: 'Camera/IMG_1.jpg' }));
+    // Things taken off by hand can get it back.
+    const back = await within(view).findAllByRole('button', { name: 'Put the automatic tag back' });
+    fireEvent.click(back[0]!);
+    await waitFor(() => expect(sent('POST', '/api/next/tags/15/items').some((call) => (call.body as { key?: string }).key === 'Old/shot.jpg')).toBe(true));
+  });
+});
+
 describe('tag names and search', () => {
   it('finds a tag by name the way old links wrote it', () => {
     const fake = new FakeTags();
@@ -168,8 +247,15 @@ describe('tag names and search', () => {
 
     expect(hitsFor(overview, 'fam', 5).map((hit) => [hit.title, hit.ref.url])).toEqual([['Family', '/tags?tag=1']]);
     const hits = hitsFor(overview, 'p', 5);
-    // A name that starts with the text comes first.
-    expect(hits.map((hit) => hit.ref.id)).toEqual(['abac:photos', '7']);
+    // A name that starts with the text comes first; automatic tags after the ones people made.
+    expect(hits.map((hit) => hit.ref.id)).toEqual(['abac:photos', '15', '7']);
     expect(hitsFor(overview, ' ', 5)).toEqual([]);
+    // tag: and # find a tag by name; automatic tags by translated name or key.
+    expect(hitsFor(overview, 'tag:fam', 5).map((hit) => hit.title)).toEqual(['Family']);
+    expect(hitsFor(overview, '#photo', 5).map((hit) => [hit.title, hit.ref.url])).toEqual([
+      ['Photo', '/tags?tag=15'],
+      ['photos', '/tags?abac=photos'],
+    ]);
+    expect(hitsFor(overview, 'tag:video', 5)).toEqual([]);
   });
 });

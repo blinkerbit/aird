@@ -14,7 +14,7 @@ import sqlite3
 from collections.abc import Iterable
 from typing import Any
 
-from aird.plugins.collab import lists_db
+from aird.plugins.collab import chat_access, lists_db
 
 ME = "me"
 TYPE_LIST = "List"
@@ -57,7 +57,7 @@ def item_rows(conn: sqlite3.Connection, list_id: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def item_record(row: sqlite3.Row, members: list[str], events: int) -> dict[str, Any]:
+def item_record(row: sqlite3.Row, members: list[str], events: int, groups: tuple[list[dict[str, Any]], list[str]] | None = None) -> dict[str, Any]:
     kind = lists_db.item_kind(row["kind"])
     text = str(row["text"] or "")
     # The old sync engine stores an empty item as a single space.
@@ -77,10 +77,42 @@ def item_record(row: sqlite3.Row, members: list[str], events: int) -> dict[str, 
         "dueAt": _stamp(row["due_at"]) if kind == "checkbox" else None,
         "remindAt": _stamp(row["remind_at"]) if kind == "checkbox" else None,
         "members": sorted(members, key=str.casefold),
+        # Groups on the line's people ({id, kind, name, members, state}; the same for every reader) and exceptions.
+        "groups": groups[0] if groups else [],
+        "except": groups[1] if groups else [],
         "eventCount": int(events),
         "createdAt": str(row["created_at"] or ""),
         "updatedAt": str(row["updated_at"] or ""),
     }
+
+
+def _line_groups(conn: sqlite3.Connection, list_id: str) -> dict[str, tuple[list[dict[str, Any]], list[str]]]:
+    """Groups and exceptions on each line's people, by line id (only lines that have some)."""
+    from aird.next.tags import groups as tag_groups
+
+    out: dict[str, tuple[list[dict[str, Any]], list[str]]] = {}
+    try:
+        rows = conn.execute(
+            "SELECT g.item_id, g.group_id, g.title, g.created_by FROM collab_people_groups g "
+            "JOIN list_items i ON i.id = g.item_id WHERE g.kind = 'line' AND i.list_id = ? ORDER BY g.added_at, g.group_id",
+            (list_id,),
+        ).fetchall()
+        excepted = conn.execute(
+            "SELECT e.item_id, e.username FROM collab_people_except e "
+            "JOIN list_items i ON i.id = e.item_id WHERE e.kind = 'line' AND i.list_id = ?",
+            (list_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return out
+    for row in rows:
+        shown = tag_groups.info(conn, str(row[1]), "", via=str(row[3] or ""), title=str(row[2] or ""))
+        shown.pop("people", None)
+        out.setdefault(str(row[0]), ([], []))[0].append(shown)
+    for row in excepted:
+        out.setdefault(str(row[0]), ([], []))[1].append(str(row[1]))
+    for _groups, names in out.values():
+        names.sort(key=str.casefold)
+    return out
 
 
 def _members_by_item(conn: sqlite3.Connection, list_id: str) -> dict[str, list[str]]:
@@ -118,7 +150,11 @@ def items(conn: sqlite3.Connection, list_id: str) -> list[dict[str, Any]]:
     """Every item of *list_id*, in reading order (the caller checks access)."""
     members = _members_by_item(conn, list_id)
     events, _whole = _event_counts(conn, list_id)
-    return [item_record(row, members.get(str(row["id"]), []), events.get(str(row["id"]), 0)) for row in item_rows(conn, list_id)]
+    groups = _line_groups(conn, list_id)
+    return [
+        item_record(row, members.get(str(row["id"]), []), events.get(str(row["id"]), 0), groups.get(str(row["id"])))
+        for row in item_rows(conn, list_id)
+    ]
 
 
 # --------------------------------------------------------------------------- lists
@@ -171,6 +207,7 @@ def _list_record(
     *,
     item_shares: dict[str, int],
     list_shares: dict[str, int],
+    sealed: set[str] | None = None,
 ) -> dict[str, Any]:
     from aird.plugins.collab.status import is_active
 
@@ -187,7 +224,7 @@ def _list_record(
     participants = sorted(lists_db._participants(conn, list_id) - {organizer}, key=str.casefold)
     tags, tag_ids = _tags(main, organizer, list_id, username)
     keys = row.keys()
-    return {
+    record: dict[str, Any] = {
         "id": list_id,
         "title": str(row["title"] or ""),
         "notes": str(row["notes"] or "") if "notes" in keys else "",
@@ -213,7 +250,33 @@ def _list_record(
         "slug": str(row["slug"] or "") if "slug" in keys else "",
         "createdAt": str(row["created_at"] or ""),
         "updatedAt": str(row["updated_at"] or ""),
+        "chats": chat_access.chats(conn, "list", list_id, username),
+        # Groups on the list's people ("@@Family · 5 people"; names only for the group's members) and exceptions.
+        "groups": _people_groups(conn, "list", list_id, username),
+        "except": _people_except(conn, "list", list_id),
     }
+    if sealed is not None:
+        # Only with the e2ee flag: whether its space is end-to-end (title, notes and lines are sealed).
+        record["e2e"] = list_id in sealed
+    return record
+
+
+def _people_groups(conn: sqlite3.Connection, kind: str, item_id: str, username: str) -> list[dict[str, Any]]:
+    from aird.next.tags import groups as tag_groups
+
+    try:
+        return tag_groups.people_groups(conn, kind, item_id, username)
+    except sqlite3.Error:
+        return []
+
+
+def _people_except(conn: sqlite3.Connection, kind: str, item_id: str) -> list[str]:
+    from aird.next.tags import groups as tag_groups
+
+    try:
+        return tag_groups.people_except(conn, kind, item_id)
+    except sqlite3.Error:
+        return []
 
 
 def _tags(main: sqlite3.Connection | None, organizer: str, list_id: str, username: str) -> tuple[list[dict[str, Any]], list[int]]:
@@ -242,9 +305,33 @@ def _tags(main: sqlite3.Connection | None, organizer: str, list_id: str, usernam
     return tags, ids
 
 
+def _group_list_ids(conn: sqlite3.Connection, username: str) -> set[str]:
+    """Lists one of *username*'s groups gives them: on the list's people, or on one of its lines' people."""
+    from aird.next.tags import groups as tag_groups
+
+    try:
+        ids = set(tag_groups.people_item_ids(conn, "list", username))
+        lines = sorted(tag_groups.people_item_ids(conn, "line", username))
+        for start in range(0, len(lines), 500):
+            chunk = lines[start : start + 500]
+            marks = ",".join("?" for _ in chunk)
+            ids.update(str(row[0]) for row in conn.execute(f"SELECT DISTINCT list_id FROM list_items WHERE id IN ({marks})", chunk))
+    except sqlite3.Error:
+        return set()
+    return ids
+
+
 def visible_list_rows(conn: sqlite3.Connection, username: str) -> list[sqlite3.Row]:
-    """Lists *username* may open, as the old page offered them (newest first, at most 200 looked at)."""
+    """Lists *username* may open, as the old page offered them (newest first, at most 200 looked at), and those a group gives them."""
     rows = conn.execute("SELECT * FROM collab_lists ORDER BY updated_at DESC LIMIT 200").fetchall()
+    seen = {str(row["id"]) for row in rows}
+    extra = sorted(_group_list_ids(conn, username) - seen)
+    for start in range(0, len(extra), 500):
+        chunk = extra[start : start + 500]
+        marks = ",".join("?" for _ in chunk)
+        rows.extend(conn.execute(f"SELECT * FROM collab_lists WHERE id IN ({marks})", chunk).fetchall())
+    if extra:
+        rows.sort(key=lambda row: str(row["updated_at"] or ""), reverse=True)
     return [row for row in rows if lists_db._user_may_view(conn, row, username)]
 
 
@@ -259,7 +346,10 @@ def lists(conn: sqlite3.Connection, main: sqlite3.Connection | None, username: s
             row = list_row(conn, list_id)
             if row is not None and lists_db._user_may_view(conn, row, username):
                 rows.append(row)
-    return [_list_record(conn, main, row, username, item_shares=item_shares, list_shares=list_shares) for row in rows]
+    from aird.next.lists import e2ee
+
+    sealed = e2ee.e2e_ids(conn, [str(row["id"]) for row in rows]) if e2ee.on() else None
+    return [_list_record(conn, main, row, username, item_shares=item_shares, list_shares=list_shares, sealed=sealed) for row in rows]
 
 
 def order_lists(records: list[dict[str, Any]]) -> list[dict[str, Any]]:

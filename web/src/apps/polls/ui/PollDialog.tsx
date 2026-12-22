@@ -1,25 +1,30 @@
 // A new poll, or the organizer's edit of one: the question, its options (Enter
 // adds the next one; pasting several lines makes one option each), whether
 // people may pick more than one, an optional closing time, who can open it,
-// tags and the short name chat mentions use. Editing keeps votes wherever it
-// can: a renamed option keeps its votes, a removed one loses them.
+// tags and the short name references use ('%%lunch-friday'). The question
+// takes references ('@' for people, '$$' for lists and the rest, Ctrl/⌘+K); a
+// private poll's people take groups too ("Everyone in Family, now and later"
+// or "Just the 4 people now"), with exceptions. Editing keeps votes wherever
+// it can: a renamed option keeps its votes, a removed one loses them.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { TargetedClipboardEvent, TargetedKeyboardEvent } from 'preact';
-import type { SearchHit } from '@contracts/search';
+import type { RefPlace } from '@contracts/refs';
 import { Button, IconButton } from '@kit/button';
 import { DateField, TimeField } from '@kit/datetime';
 import { Dialog } from '@kit/dialog';
 import { Check, RadioGroup, TextArea, TextField } from '@kit/field';
-import { Picker } from '@kit/picker';
+import { RefGuideButton, useRefInput } from '@kit/ref';
 import type { PlainDate, PlainTime } from '@lib/time';
 import { addDays, localTimeZone, toInstant, todayIn, zonedParts } from '@lib/time';
 import { navigate, t } from '@shell';
 import { UserTagField, useUserTags } from '@shell/parts/tags';
 import type { PollRecord } from '../data/model';
-import { LABEL_MAX, linesOf, MAX_OPTIONS, MIN_OPTIONS, ms, newOptionId, QUESTION_MAX, slugFrom, tally } from '../data/model';
-import { accountsProvider, personHit } from '../data/people';
+import { LABEL_MAX, linesOf, MAX_OPTIONS, MIN_OPTIONS, ms, newOptionId, pollPeople, QUESTION_MAX, slugFrom, soloPeople, tally } from '../data/model';
 import type { PollOptionInput, PollPatch } from '../data/store';
 import { createPoll, refusal, updatePoll } from '../data/store';
+import { chatNames } from './chats';
+import type { PeopleValue } from './PeopleField';
+import { groupsPatch, PeopleField, peopleParts, peopleValue, sameSet } from './PeopleField';
 
 export interface PollDialogProps {
   readonly open: boolean;
@@ -79,7 +84,12 @@ function changes(poll: PollRecord, next: PollPatch & { readonly options: readonl
   if (next.options.map((option) => `${option.id}\n${option.label}`).join('\n\n') !== before) patch.options = next.options;
   if (next.multi !== poll.multi) patch.multi = next.multi;
   if (next.visibility !== poll.visibility) patch.visibility = next.visibility;
-  if (next.visibility === 'private' && (next.people ?? []).join('\n') !== poll.people.join('\n')) patch.people = next.people;
+  // Only the people invited one by one are edited here: the server keeps the chats' people.
+  if (next.visibility === 'private' && (next.people ?? []).join('\n') !== soloPeople(poll).join('\n')) patch.people = next.people;
+  if (next.groups && next.except && (!sameSet(next.groups, poll.groups.map((group) => group.id)) || !sameSet(next.except, poll.except))) {
+    patch.groups = next.groups;
+    patch.except = next.except;
+  }
   if (next.closesAt !== poll.closesAt && ms(next.closesAt) !== ms(poll.closesAt)) patch.closesAt = next.closesAt ?? null;
   if (next.slug !== undefined && next.slug !== poll.slug) patch.slug = next.slug;
   if (next.tagIds) patch.tagIds = next.tagIds;
@@ -192,12 +202,27 @@ function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
   const [multi, setMulti] = useState(poll?.multi ?? false);
   const [deadline, setDeadline] = useState<Deadline>(() => deadlineOf(poll));
   const [visibility, setVisibility] = useState<'public' | 'private'>(poll?.visibility ?? 'public');
-  const [people, setPeople] = useState<readonly SearchHit[]>(() => (poll?.people ?? []).map((name) => personHit(name)));
+  const [people, setPeople] = useState<PeopleValue>(() => peopleValue(poll ? soloPeople(poll) : [], poll?.groups ?? [], poll?.except ?? []));
   const [slug, setSlug] = useState(poll?.slug ?? '');
   const [error, setError] = useState<string | null>(null);
   const tags = useUserTags(poll?.tagIds ?? []);
-  // One array for as long as the people stay the same: a new one restarts the Picker's search.
-  const providers = useMemo(() => [accountsProvider(() => [me, ...people.map((hit) => hit.ref.id)])], [me, people]);
+  // References in the question: a pick asks "Give people here access?" for the people the poll goes to.
+  const questionBox = useRef<HTMLTextAreaElement>(null);
+  const place = useMemo<RefPlace>(
+    () => ({
+      kind: 'polls.poll',
+      id: poll?.id ?? 'new',
+      title: question.trim() || t('polls.untitled'),
+      people: () => {
+        if (visibility !== 'private') return [];
+        const saved = poll ? pollPeople(poll) : [me];
+        return [...saved, ...peopleParts(people).usernames];
+      },
+      canShare: () => true,
+    }),
+    [poll, question, visibility, people, me],
+  );
+  const refs = useRefInput(questionBox, { place });
 
   const fail = (message: string): never => {
     setError(message);
@@ -212,12 +237,17 @@ function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
     const closesAt = closesAtOf(deadline);
     const closingChanged = ms(closesAt) !== ms(poll?.closesAt ?? null);
     if (closesAt && closingChanged && Date.parse(closesAt) <= Date.now()) fail(t('polls.form.pastClose'));
+    // A public poll: nobody one by one, no groups.
+    const shared = visibility === 'private' ? people : peopleValue([]);
+    const parts = peopleParts(shared);
+    const groups = groupsPatch(shared, poll?.groups ?? [], poll?.except ?? []);
     const next = {
       question: text,
       options: checked.options,
       multi,
       visibility,
-      people: visibility === 'private' ? people.map((hit) => hit.ref.id) : [],
+      people: parts.usernames,
+      ...groups,
       closesAt,
       ...(slug.trim() ? { slug: slug.trim() } : {}),
       ...(tags.send ? { tagIds: await tags.ids() } : {}),
@@ -247,7 +277,8 @@ function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
         void save().catch(() => undefined);
       }}
     >
-      <TextArea label={t('polls.form.question')} value={question} onValue={setQuestion} rows={2} maxRows={5} maxLength={QUESTION_MAX} required autoFocus />
+      <TextArea ref={questionBox} label={t('polls.form.question')} hint={t('polls.form.questionHint')} value={question} onValue={setQuestion} rows={2} maxRows={5} maxLength={QUESTION_MAX} required autoFocus labelAction={<RefGuideButton onOpen={refs.openGuide} />} />
+      {refs.ui}
       <OptionsField options={options} onChange={setOptions} />
       <Check label={t('polls.form.multi')} description={t('polls.form.multiHint')} checked={multi} onChange={setMulti} variant="switch" />
       <DeadlineField deadline={deadline} onChange={setDeadline} />
@@ -261,7 +292,17 @@ function PollForm({ poll, me, onClose }: Readonly<PollDialogProps>) {
         ]}
       />
       {visibility === 'private' ? (
-        <Picker label={t('polls.form.people')} hint={t('polls.form.peopleHint')} placeholder={t('polls.people.placeholder')} providers={providers} multiple minChars={2} value={people} onChange={setPeople} />
+        <>
+          <PeopleField
+            label={poll?.chats.length ? t('polls.form.peopleOwn') : t('polls.form.people')}
+            hint={t('polls.form.peopleHint')}
+            placeholder={t('polls.people.placeholder')}
+            me={me}
+            value={people}
+            onChange={setPeople}
+          />
+          {poll?.chats.length ? <p class="polls-form-hint">{t('polls.form.chats', { chats: chatNames(poll.chats) })}</p> : null}
+        </>
       ) : null}
       <UserTagField tags={tags} hint={t('polls.form.tagsHint')} />
       <TextField label={t('polls.form.slug')} hint={t('polls.form.slugHint')} placeholder={slugFrom(question) || t('polls.form.slugPlaceholder')} value={slug} onValue={setSlug} maxLength={40} size="sm" />

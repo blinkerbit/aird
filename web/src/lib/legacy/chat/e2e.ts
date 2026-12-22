@@ -2,7 +2,9 @@
 // HKDF 'aird-chat-e2e-v1', AES-GCM with the conversation id as additional data,
 // {v:1,iv,ct} messages and {v:1,kid,epk,iv,ct} key wraps). Importing it boots
 // it once per page: it loads or makes this person's key, publishes it, and
-// answers other devices' chat_e2e_need_key on the page's socket.
+// answers other devices' chat_e2e_need_key on the page's socket. Not once its
+// store is marked gone for this person (apps/chat/e2ee/old-store): then only
+// initE2E starts it.
 //
 // The engine keeps its keys in IndexedDB 'aird-chat-e2e' (stores identity and
 // convKeys) and sets globalThis.AirdChatE2E; this wrapper is its typed face.
@@ -35,6 +37,7 @@ interface AirdChatE2E {
   warmKey(convId: string): Promise<CryptoKey>;
   requestKeyShare(convId: string): void;
   hasConvKey(convId: string): boolean;
+  rawKey?(convId: string): Promise<Uint8Array | null>;
   encrypt(convId: string, plaintext: string): Promise<Envelope>;
   decrypt(convId: string, payload: unknown): Promise<string>;
   extractMentions(text: string, members: readonly string[]): string[];
@@ -103,6 +106,28 @@ export function ensureConversationKey(convId: string, members: readonly string[]
 
 export function hasConversationKey(convId: string): boolean {
   return engine()?.hasConvKey(convId) ?? false;
+}
+
+/**
+ * The conversation's stored 32-byte key (a copy), or null: it becomes epoch 0
+ * of the chat's end-to-end space (docs/e2ee-format.md §6.4, apps/chat/e2ee/legacy.ts).
+ */
+export async function rawConversationKey(convId: string): Promise<Uint8Array | null> {
+  const found = engine();
+  if (!found?.rawKey) return null;
+  return found.rawKey(convId);
+}
+
+/**
+ * With end-to-end encryption on, the recovery kit replaces the key file: the
+ * engine then refuses to export the key without a passphrase.
+ */
+export function blockKeyExport(blocked: boolean): void {
+  (globalThis as { __AIRD_E2EE_ON__?: boolean }).__AIRD_E2EE_ON__ = blocked;
+}
+
+export function keyExportBlocked(): boolean {
+  return (globalThis as { __AIRD_E2EE_ON__?: boolean }).__AIRD_E2EE_ON__ === true;
 }
 
 /** Ask the members' other devices for this conversation's key (chat_e2e_need_key). */

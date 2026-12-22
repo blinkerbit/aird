@@ -1,10 +1,11 @@
 // The frame around every screen: navigation (a rail on tablets and desktops,
 // a bottom bar on phones), status strips (offline, signed out), the side
-// panel, the account menu and the outbox of unsaved changes.
-import type { ComponentChildren } from 'preact';
-import { useId, useRef, useState } from 'preact/hooks';
+// panel, the account menu, the notifications bell and the outbox of unsaved
+// changes.
+import type { ComponentChildren, ComponentType } from 'preact';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { useLocation } from 'preact-iso/router';
-import type { SectionManifest } from '@contracts/section';
+import type { RouteProps, SectionManifest } from '@contracts/section';
 import type { Engine, OutboxItem } from '@engine';
 import { getEngine } from '@engine';
 import { Avatar } from '@kit/avatar';
@@ -14,7 +15,7 @@ import { Icon } from '@kit/icons';
 import { useBreakpoint } from '@kit/layout/breakpoint';
 import { Menu } from '@kit/menu';
 import type { MenuEntry } from '@kit/menu';
-import { EmptyState, OfflineBanner } from '@kit/states';
+import { EmptyState, ErrorState, OfflineBanner, Skeleton } from '@kit/states';
 import { THEMES } from '@kit/tokens';
 import { t } from '@lib/i18n';
 import { openCommandBar } from './command-state';
@@ -24,6 +25,14 @@ import { badges, closePanel, focusOpenSection, mayUse, me, navigate, openPanel, 
 import { setTheme, theme } from './theme';
 
 const PHONE_SLOTS = 4;
+
+/**
+ * The section the rail shows as a bell above Account instead of a nav item
+ * (web/src/apps/notifications). Its button opens the section's route beside
+ * the screen with BELL_QUERY; on phones it stays an ordinary bottom-bar item.
+ */
+const BELL_SECTION = 'notifications';
+const BELL_QUERY: Readonly<Record<string, string>> = { view: 'panel' };
 
 function currentEngine(): Engine | null {
   try {
@@ -43,11 +52,18 @@ function isCurrent(path: string, here: string): boolean {
   return here === path || here.startsWith(path.endsWith('/') ? path : `${path}/`);
 }
 
+function badgeOf(section: SectionManifest): number {
+  const topic = section.nav?.badge;
+  return topic ? (badges.value.get(topic) ?? 0) : 0;
+}
+
+const countText = (count: number) => (count > 99 ? '99+' : String(count));
+
 function NavLink({ section, here, onPick }: Readonly<{ section: SectionManifest; here: string; onPick?: () => void }>) {
   const nav = section.nav;
   if (!nav) return null;
-  const count = nav.badge ? (badges.value.get(nav.badge) ?? 0) : 0;
-  const shown = count > 99 ? '99+' : String(count);
+  const count = badgeOf(section);
+  const shown = countText(count);
   const title = t(section.title);
   const current = isCurrent(nav.path, here);
   return (
@@ -255,13 +271,67 @@ function Brand() {
   );
 }
 
+/** A section's main screen in the side panel (the bell's list), loaded on first open. */
+function SectionPanel({ section }: Readonly<{ section: SectionManifest }>) {
+  const [Screen, setScreen] = useState<ComponentType<RouteProps> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const route = section.routes.find((one) => one.path === section.nav?.path) ?? section.routes[0];
+    setFailed(false);
+    route?.load().then(
+      (module) => {
+        if (live) setScreen(() => module.default);
+      },
+      () => {
+        if (live) setFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [section, attempt]);
+  if (Screen) return <Screen params={{}} query={BELL_QUERY} />;
+  if (failed) return <ErrorState onRetry={() => setAttempt((count) => count + 1)} />;
+  return <Skeleton lines={2} avatar />;
+}
+
+/** The rail's bell: the unread count, and the list beside the screen (a tile already showing it gets the focus instead). */
+function BellButton({ section }: Readonly<{ section: SectionManifest }>) {
+  const count = badgeOf(section);
+  const title = t(section.title);
+  const open = panel.value?.key === section.id;
+  return (
+    <IconButton
+      icon={section.icon}
+      label={title}
+      badge={count ? countText(count) : undefined}
+      variant="ghost"
+      class={open ? 'shell-bell btn-active' : 'shell-bell'}
+      aria-expanded={open}
+      onClick={() => {
+        if (open) {
+          closePanel(section.id);
+          return;
+        }
+        if (focusOpenSection(section.id)) return;
+        openPanel({ key: section.id, title, render: () => <SectionPanel section={section} /> });
+      }}
+    />
+  );
+}
+
 function Rail({ items, here, engine }: Readonly<{ items: readonly SectionManifest[]; here: string; engine: Engine | null }>) {
+  // The bell has its own place above Account, so it isn't a nav item as well.
+  const bell = items.find((section) => section.id === BELL_SECTION);
+  const listed = bell ? items.filter((section) => section !== bell) : items;
   return (
     <div class="shell-rail">
       <Brand />
       <nav class="shell-nav-scroll" aria-label={t('core.shell.nav')}>
       <ul class="shell-nav">
-        {items.map((section) => (
+        {listed.map((section) => (
           <li key={section.id}>
             <NavLink section={section} here={here} />
           </li>
@@ -271,6 +341,7 @@ function Rail({ items, here, engine }: Readonly<{ items: readonly SectionManifes
       <div class="shell-rail-end">
         <IconButton icon="search" label={t('core.command.title')} variant="ghost" onClick={() => openCommandBar()} />
         {engine ? <OutboxButton engine={engine} /> : null}
+        {bell ? <BellButton section={bell} /> : null}
         <AccountButton />
       </div>
     </div>
@@ -281,17 +352,35 @@ function BottomBar({ items, here, engine }: Readonly<{ items: readonly SectionMa
   const [more, setMore] = useState(false);
   const shown = items.length > PHONE_SLOTS + 1 ? items.slice(0, PHONE_SLOTS) : items;
   const rest = items.slice(shown.length);
+  // Counts of the sections under More (the bell's, Chat's…) show on More itself.
+  const hidden = rest.reduce((sum, section) => sum + badgeOf(section), 0);
+  const moreLabel = t('core.shell.more');
   const close = () => setMore(false);
   return (
     <nav class="shell-bottom" aria-label={t('core.shell.nav')}>
       {shown.map((section) => (
         <NavLink key={section.id} section={section} here={here} />
       ))}
-      <button type="button" class="shell-nav-item" aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(true)}>
+      <button
+        type="button"
+        class="shell-nav-item"
+        aria-haspopup="dialog"
+        aria-expanded={more}
+        aria-label={hidden ? t('core.a11y.withCount', { label: moreLabel, count: countText(hidden) }) : undefined}
+        onClick={() => setMore(true)}
+      >
         <span class="shell-nav-icon">
           <Icon name="menu" size={20} />
         </span>
-        <span class="shell-nav-label">{t('core.shell.more')}</span>
+        <span class="shell-nav-label">{moreLabel}</span>
+        {hidden ? (
+          <>
+            {' '}
+            <span class="shell-badge" aria-hidden="true">
+              {countText(hidden)}
+            </span>
+          </>
+        ) : null}
       </button>
       <Dialog open={more} onClose={close} title={t('core.shell.more')} variant="sheet" size="sm">
         <div class="shell-more">

@@ -4,7 +4,10 @@
 // The server (aird/next/lists) keeps snapshots behind its states, so changes
 // and queryChanges work whoever changed a list; an unknown state makes the
 // engine reload that one type. Live frames on topic 'lists' say which list
-// (accountId) changed and its new ListItem state.
+// (accountId) changed and its new ListItem state. The account '~unread' holds
+// no records: watching it (AlwaysOn.tsx) makes the engine follow
+// 'notifications', whose ListUnread frames the page listens to for the unseen
+// counts (data/live.ts); the engine itself has nothing to sync there.
 import { EngineError } from '@engine/source';
 import type {
   ChangesResult,
@@ -18,6 +21,9 @@ import type { LiveState } from '@contracts/wire.generated';
 
 const BASE = '/api/next/lists';
 export const LISTS_TOPIC = 'lists';
+const NOTIFICATIONS_TOPIC = 'notifications';
+/** Not a list (list ids have no '~'): the account whose only use is following the unseen counts' topic. */
+const UNREAD_ACCOUNT = '~unread';
 
 interface ChangesReply {
   readonly cannotCalculateChanges?: boolean;
@@ -110,7 +116,7 @@ const source: SourceDef = {
     });
   },
 
-  topics: () => [LISTS_TOPIC],
+  topics: (account) => (account === UNREAD_ACCOUNT ? [NOTIFICATIONS_TOPIC] : [LISTS_TOPIC]),
 
   fromLive(frame: LiveState) {
     if (frame.topic !== LISTS_TOPIC || !frame.accountId) return null;

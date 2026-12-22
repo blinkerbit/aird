@@ -1,5 +1,6 @@
 // Mail and calendar: your address, mailboxes shared with you, the calendar
 // feed for other calendar apps, and calendars your events are copied to.
+import type { ComponentType } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { Button } from '@kit/button';
 import { confirmDialog } from '@kit/dialog';
@@ -8,12 +9,13 @@ import { Icon } from '@kit/icons';
 import { ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { formatSize } from '@lib/files';
-import { navigate, t } from '@shell';
+import { navigate, t, useMe } from '@shell';
 import { markSaved, SettingsGroup } from '@shell/parts/settings';
 import { addCalendarCopy, loadMail, removeCalendarCopy, type AccountMail } from '../api';
 import { CopyRow, Outcome, problem, useHoldReloads, useSubmitButton } from './common';
 
 export function MailPage() {
+  const who = useMe();
   const [data, setData] = useState<AccountMail | null>(null);
   const [failed, setFailed] = useState(false);
   const load = () => {
@@ -62,8 +64,23 @@ export function MailPage() {
         </div>
       </SettingsGroup>
       <CopiesGroup data={data} onChange={setData} />
+      {who?.flags['e2ee'] === true ? <MailE2EEGroup /> : null}
     </>
   );
+}
+
+/** "Encrypt my stored mail" (./mail-e2ee), loaded on its own with the e2ee flag on. */
+function MailE2EEGroup() {
+  const [Card, setCard] = useState<ComponentType | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    import('./mail-e2ee').then(
+      (module) => setCard(() => module.MailE2EECard),
+      () => setFailed(true),
+    );
+  }, []);
+  if (Card) return <Card />;
+  return <SettingsGroup title={t('profile.mail.e2ee.title')}>{failed ? <Outcome error={t('profile.mail.e2ee.loadFailed')} /> : <Skeleton lines={2} />}</SettingsGroup>;
 }
 
 function CopiesGroup({ data, onChange }: Readonly<{ data: AccountMail; onChange: (next: AccountMail) => void }>) {

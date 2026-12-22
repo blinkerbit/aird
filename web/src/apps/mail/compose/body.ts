@@ -84,6 +84,12 @@ export interface BodyInput {
   readonly footer: boolean;
   readonly fields: FooterFields;
   readonly images: ReadonlyMap<string, InlineImage>;
+  /**
+   * At send only: what was written, with its references made links (chips to
+   * pill links, tokens in the text written out). The quote, signature and
+   * footer are left as they are.
+   */
+  readonly refs?: { readonly html: (own: string) => string; readonly text: (own: string) => string } | null;
 }
 
 /** The message body: HTML (null in plain text), text, and the inline images the HTML uses. */
@@ -91,10 +97,12 @@ export function assembleBody(input: BodyInput): { html: string | null; text: str
   const sig = signatureBlock(input.signature);
   const footer = input.footer ? companyFooter(input.fields) : NO_TEXT;
   const quote = input.quote ?? NO_TEXT;
-  const ownText = input.plain ? input.text : (input.editor?.getText() ?? input.text);
+  const written = input.plain ? input.text : (input.editor?.getText() ?? input.text);
+  const ownText = input.refs ? input.refs.text(written) : written;
   const text = inOrder(ownText, sig.text, quote.text, footer.text).filter(Boolean).join('\n\n').trim();
   if (input.plain) return { html: null, text, inline: [], own: ownText };
-  const own = input.editor?.getHTML() ?? input.html ?? '';
+  const ownHtml = input.editor?.getHTML() ?? input.html ?? '';
+  const own = input.refs ? input.refs.html(ownHtml) : ownHtml;
   const { dir, lang } = writing();
   const langAttribute = lang ? ` lang="${escapeHtml(lang)}"` : '';
   const styled = `<div class="${MARK.body}" dir="${dir}"${langAttribute} style="${composeStyle()}">${own}</div>`;

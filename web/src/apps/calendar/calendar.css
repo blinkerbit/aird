@@ -1227,6 +1227,19 @@
   padding-bottom: 0.625rem;
   color: var(--fg-muted);
 }
+/* The meeting link, with Add Aird Meet beside it. */
+.cal-meet-link {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.cal-meet-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
 .cal-guests {
   display: flex;
   flex-direction: column;

@@ -10,6 +10,7 @@ import tornado.web
 
 from aird.handlers.base_handler import BaseHandler, XSRFTokenMixin, get_username_string_for_db, require_db
 from aird.plugins.access import PLUGIN_CALLS, user_may_use_plugin
+from aird.plugins.calls import e2ee as calls_e2ee
 from aird.plugins.calls import is_calls_enabled
 from aird.plugins.calls.config import (
     call_room_name,
@@ -25,6 +26,7 @@ from aird.plugins.calls.notify import (
     peek_missed,
     read_call_ring,
 )
+from aird.plugins.calls.limits import limits_payload
 from aird.plugins.calls.token import create_participant_token
 from aird.plugins.chat import db as chat_db
 from aird.plugins.chat import is_chat_enabled
@@ -88,6 +90,12 @@ class ChatCallHandler(BaseHandler, XSRFTokenMixin):
                 self.set_status(409)
                 self.write({"error": "Call ended"})
                 return
+        # End-to-end chat (flag on): only a client that encrypts the call goes on; before anyone rings.
+        try:
+            e2ee = calls_e2ee.handler_call_e2ee(self, None, calls_e2ee.chat_space(conversation_id), body)
+        except calls_e2ee.CallRefused as refused:
+            calls_e2ee.write_refusal(self, refused)
+            return
         call_id = supplied_call_id or uuid.uuid4().hex
         room = call_room_name(call_id)
         targets_raw = body.get("targets")
@@ -128,6 +136,8 @@ class ChatCallHandler(BaseHandler, XSRFTokenMixin):
                 "room": room,
                 "mode": mode,
                 "call_id": call_id,
+                "limits": limits_payload(),
+                **({"e2ee": e2ee} if e2ee else {}),
             }
         )
 
@@ -195,3 +205,37 @@ class CallRingHandler(BaseHandler):
         ring = read_call_ring(self.db_conn, username) if username else None
         missed = None if ring or not username else peek_missed(username)
         self.write({"ring": ring, "missed": missed})
+
+
+class CallStillHereHandler(BaseHandler, XSRFTokenMixin):
+    """POST /api/calls/still-here {room}: "Are you still there?" → Stay. The hour alone starts again."""
+
+    @tornado.web.authenticated
+    @require_db
+    async def post(self):
+        self.check_xsrf_cookie()
+        username = get_username_string_for_db(self)
+        try:
+            body = json.loads(self.request.body or b"{}")
+        except json.JSONDecodeError:
+            body = {}
+        room = str((body if isinstance(body, dict) else {}).get("room") or "").strip()
+        if not username or not room:
+            self.set_status(400)
+            self.write({"error": "Room required"})
+            return
+        from aird.plugins.calls import livekit_admin
+        from aird.plugins.calls.limits import still_here
+        from aird.plugins.meet.calendar_link import _blocking
+
+        try:
+            ok = await _blocking(still_here, room, username)
+        except livekit_admin.LiveKitError:
+            self.set_status(503)
+            self.write({"error": "Calls are unavailable"})
+            return
+        if not ok:
+            self.set_status(404)
+            self.write({"error": "Not in that call"})
+            return
+        self.write({"ok": True})

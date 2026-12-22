@@ -2,11 +2,12 @@
 // one (or one occurrence of a repeat). People who were invited (not the
 // organiser) change only their own copy: reminders, colour and busy/free.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { RefPlace } from '@contracts/refs';
 import { getEngine } from '@engine';
 import { Button, IconButton } from '@kit/button';
 import { DateField, TimeField } from '@kit/datetime';
 import { Dialog } from '@kit/dialog';
-import { Check, Select, TextArea, TextField } from '@kit/field';
+import { Check, Select, TextField } from '@kit/field';
 import type { ChoiceOption } from '@kit/field';
 import { Icon } from '@kit/icons';
 import { toast } from '@kit/toast';
@@ -38,6 +39,10 @@ import { GuestField } from './pickers/GuestField';
 import { ReminderPicker } from './pickers/ReminderPicker';
 import { RepeatPicker } from './pickers/RepeatPicker';
 import { ZonePicker } from './pickers/ZonePicker';
+import { syncMeetAfter } from './meet';
+import { MeetLinkField } from './MeetLink';
+import { DescriptionField, openedDraft, useDescriptionRefs } from './refs/editor';
+import type { SavedEvent } from './refs/editor';
 import { fetchBusy } from './server';
 
 export interface EditorRequest {
@@ -138,12 +143,20 @@ interface SaveContext {
   readonly zone: string;
   readonly mine: ReadonlySet<string>;
   readonly me: { readonly address: string; readonly name: string } | null;
+  /** The uid for a new event (references in its description name it). */
+  readonly uid?: string;
+  /** Told what the engine took, once it did (references follow the event). */
+  readonly onSaved?: (saved: SavedEvent) => void;
 }
 
 async function saveNew(c: SaveContext): Promise<void> {
   const notify = c.draft.guests.length > 0;
-  const handle = createEvent(c.info.account, newEvent(c.draft, { displayZone: c.zone, me: c.me }), { notify });
+  const event = newEvent(c.draft, { displayZone: c.zone, me: c.me, uid: c.uid });
+  const handle = createEvent(c.info.account, event, { notify });
   report([handle], notify ? t('calendar.savedInvited') : t('calendar.saved'));
+  c.onSaved?.({ handles: [handle], account: c.info.account, eventId: null });
+  // An Aird Meet link: the meeting now belongs to this event.
+  syncMeetAfter([handle], c.draft.link, typeof event.uid === 'string' ? event.uid : null);
   await handle.queued;
 }
 
@@ -166,7 +179,10 @@ async function saveChanges(c: SaveContext, occurrence: Occurrence): Promise<void
   // Moving to a calendar in another account: a copy there, then removed here.
   if (c.info.account !== occurrence.account) {
     const copy = { ...copyOf(occurrence.base), ...changes };
-    report([createEvent(c.info.account, copy, { notify: false }), destroyEvent(occurrence.account, occurrence.eventId, { notify: false })], t('calendar.moved'));
+    const moved = [createEvent(c.info.account, copy, { notify: false }), destroyEvent(occurrence.account, occurrence.eventId, { notify: false })];
+    report(moved, t('calendar.moved'));
+    syncMeetAfter(moved, c.draft.link, typeof copy.uid === 'string' ? copy.uid : null);
+    c.onSaved?.({ handles: moved, account: c.info.account, eventId: null });
     return;
   }
   const scope = await changeScope(occurrence, changes);
@@ -176,6 +192,8 @@ async function saveChanges(c: SaveContext, occurrence: Occurrence): Promise<void
   const handles = runPlan(occurrence.account, planEdit(occurrence.base, occurrence.recurrenceId, scope, changes), notify, t('calendar.change.update'));
   const invited = notify && addedGuests(c.draft, occurrence.event).length > 0;
   report(handles, invited ? t('calendar.savedInvited') : t('calendar.saved'));
+  syncMeetAfter(handles, c.draft.link, occurrence.base.uid);
+  c.onSaved?.({ handles, account: occurrence.account, eventId: occurrence.eventId });
   await Promise.all(handles.map((handle) => handle.queued));
 }
 
@@ -186,6 +204,8 @@ interface SaveInput {
   readonly zone: string;
   readonly mine: ReadonlySet<string>;
   readonly me: SaveContext['me'];
+  readonly uid?: string;
+  readonly onSaved?: (saved: SavedEvent) => void;
 }
 
 /** Saves the draft, or says what's wrong with it. */
@@ -194,7 +214,7 @@ async function saveDraft(input: SaveInput): Promise<ReturnType<typeof draftProbl
   if (!info) return 'calendar.editor.noCalendar';
   const problem = draftProblem(input.draft, input.zone);
   if (problem) return problem;
-  const context: SaveContext = { draft: input.draft, info, zone: input.zone, mine: input.mine, me: input.me };
+  const context: SaveContext = { draft: input.draft, info, zone: input.zone, mine: input.mine, me: input.me, uid: input.uid, onSaved: input.onSaved };
   await (input.occurrence ? saveChanges(context, input.occurrence) : saveNew(context));
   return null;
 }
@@ -244,7 +264,9 @@ function withStartTime(draft: Draft, time: PlainTime): Partial<Draft> {
 export function Editor({ request, onClose, settings }: Readonly<EditorProps>) {
   const cal = useCal();
   const me = useMe();
-  const [draft, setDraft] = useState<Draft>(request.draft);
+  // References in the description come back as tokens (they are stored as text and links).
+  const [opened] = useState(() => openedDraft(request.draft));
+  const [draft, setDraft] = useState<Draft>(opened);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const occurrence = request.occurrence;
@@ -253,7 +275,8 @@ export function Editor({ request, onClose, settings }: Readonly<EditorProps>) {
   const myAddress = me?.mail.primary ?? null;
   const organizer = organizerOf(original, draft.guests.length, myAddress);
   const locked = original !== null && !iOrganize(original, cal.mine);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(request.draft);
+  const refs = useDescriptionRefs({ request, opened, draft, setDraft, mine: !locked });
+  const dirty = JSON.stringify(draft) !== JSON.stringify(refs.baseline);
   const info = cal.calendars.get(draft.calendarKey);
   const [uploading, setUploading] = useState(0);
 
@@ -263,7 +286,17 @@ export function Editor({ request, onClose, settings }: Readonly<EditorProps>) {
   };
 
   async function save(): Promise<void> {
-    const problem = await saveDraft({ draft, info, occurrence, zone: cal.zone, mine: cal.mine, me: senderOf(myAddress, me?.user.displayName) });
+    const typed = draft;
+    const problem = await saveDraft({
+      draft: await refs.stored(typed),
+      info,
+      occurrence,
+      zone: cal.zone,
+      mine: cal.mine,
+      me: senderOf(myAddress, me?.user.displayName),
+      uid: refs.uid,
+      onSaved: (saved) => refs.saved(saved, typed),
+    });
     if (problem) {
       setError(t(problem));
       throw new Error(problem);
@@ -307,7 +340,7 @@ export function Editor({ request, onClose, settings }: Readonly<EditorProps>) {
         {locked ? (
           <LockedSummary occurrence={occurrence} organizer={organizer} />
         ) : (
-          <MainFields draft={draft} set={set} occurrence={occurrence} info={info} organizer={organizer} myAddress={myAddress} settings={settings} />
+          <MainFields draft={draft} set={set} occurrence={occurrence} info={info} organizer={organizer} myAddress={myAddress} settings={settings} refPlace={refs.place} />
         )}
         <section class="flex flex-col gap-2" aria-labelledby="cal-editor-reminders">
           <h3 id="cal-editor-reminders" class="kit-field-label">
@@ -357,6 +390,8 @@ interface MainFieldsProps {
   readonly organizer: string | null;
   readonly myAddress: string | null;
   readonly settings: unknown;
+  /** Where references typed in the description are seen (the event, its guests). */
+  readonly refPlace: RefPlace | null;
 }
 
 /** What, when, where, which calendar, who, and notes. */
@@ -381,10 +416,10 @@ function MainFields(props: MainFieldsProps) {
       <Select<string> label={t('calendar.editor.calendar')} options={calendarOptions} value={draft.calendarKey} onChange={(calendarKey) => set({ calendarKey })} error={props.info ? null : t('calendar.editor.noCalendar')} />
       <div class="grid gap-3 sm:grid-cols-2">
         <TextField label={t('calendar.editor.location')} icon="map-pin" value={draft.location} onValue={(location) => set({ location })} />
-        <TextField label={t('calendar.editor.link')} icon="video" type="url" value={draft.link} onValue={(link) => set({ link })} placeholder="https://" />
+        <MeetLinkField draft={draft} set={set} />
       </div>
       <PeopleSection draft={draft} set={set} occurrence={props.occurrence} organizer={props.organizer} myAddress={props.myAddress} span={span} settings={props.settings} />
-      <TextArea label={t('calendar.editor.description')} value={draft.description} onValue={(description) => set({ description })} rows={3} />
+      <DescriptionField value={draft.description} onValue={(description) => set({ description })} place={props.refPlace} />
     </>
   );
 }

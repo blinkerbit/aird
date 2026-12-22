@@ -56,6 +56,8 @@ FEATURE_FLAGS = {
     "polls": False,
     "lists": False,
     "meet": False,
+    # Blinks (aird/next/blinks): 24-hour posts, on unless an admin turns them off.
+    "blinks": True,
     "reminders": False,
     "transfer_sendfile": True,
     # New web app (aird/next). Each part stays off until turned on; aird/next/flags.py

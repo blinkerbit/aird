@@ -3,7 +3,8 @@
 // typed and the person's list settings. Sections above the rest of a list
 // (back from snooze, pinned, unread, the Inbox's kinds of mail) are the same
 // query narrowed by a filter each, so the server sorts and counts them.
-import type { Comparator, QuerySpec } from '@engine';
+import { signal } from '@preact/signals';
+import { getEngine, type Comparator, type QuerySpec } from '@engine';
 import type { MessageKey } from '@contracts/ui';
 import { t } from '@shell';
 import type { MailTagDef, SavedSearch, SortChoice, SortLevel } from '../settings/defs';
@@ -11,10 +12,11 @@ import type { MailRoute } from '../state/route';
 import type { CompileProblem, JmapFilter, MailQueryContext } from '../query/jmap';
 import { andFilters, compileMailText, mentionsFolder, namesFolder } from '../query/jmap';
 import type { MailAccount } from './accounts';
+import { identitiesByAccount } from './identities';
 import type { MailboxSet } from './mailboxes';
 import { mailboxName, mailboxPath } from './mailboxes';
 import { ROW_PROPS } from './props';
-import { KEYWORD } from './types';
+import { autoKeyOf, autoKeyword, KEYWORD } from './types';
 
 export interface ListSettings {
   readonly conversations: boolean;
@@ -117,13 +119,37 @@ export function tagResolver(tags: readonly MailTagDef[]): (name: string) => stri
   return (name) => {
     const wanted = name.toLowerCase();
     const found = tags.find((tag) => tag.name.toLowerCase() === wanted || tag.keyword.toLowerCase() === wanted);
-    return found?.keyword ?? name.replace(/[^A-Za-z0-9_.-]/g, '_');
+    if (found) return found.keyword;
+    // tag:newsletter, tag:✦invite: an automatic tag, when no tag of yours has that name.
+    const auto = autoKeyOf(`$aird-${wanted.replace(/^✦\s*/, '')}`);
+    return auto ? autoKeyword(auto) : name.replace(/[^A-Za-z0-9_.-]/g, '_');
   };
 }
 
-/** What compiling a search needs in one account: its folders by name, and the tags. */
+/**
+ * The server refused is:mentioned's header condition this session (Stalwart
+ * may not search a header it doesn't index): it uses the keyword Aird's
+ * server sets on mail that mentions you instead (ListPane sets this).
+ */
+export const mentionsByKeyword = signal(false);
+
+/** My own addresses (my mailbox's identities), for is:mentioned: shared mailboxes' addresses are not me. */
+export function mentionAddresses(): string[] {
+  let primary = '';
+  try {
+    primary = getEngine().session.value?.primaryAccounts['urn:ietf:params:jmap:mail'] ?? '';
+  } catch {
+    return [];
+  }
+  return (identitiesByAccount.value.get(primary) ?? []).map((identity) => (identity.email ?? '').toLowerCase()).filter(Boolean);
+}
+
+/** The search asks for mail that @mentions me. */
+export const asksMentions = (text: string): boolean => /(?:^|[\s(])-?is:(?:mentioned|mentionsme|mentions|mention)(?=$|[\s)])/i.test(text);
+
+/** What compiling a search needs in one account: its folders by name, the tags, and who I am for is:mentioned. */
 export function queryContext(set: MailboxSet, tags: readonly MailTagDef[]): MailQueryContext {
-  return { mailbox: mailboxResolver(set), tag: tagResolver(tags), tagKeywords: tags.map((tag) => tag.keyword) };
+  return { mailbox: mailboxResolver(set), tag: tagResolver(tags), tagKeywords: tags.map((tag) => tag.keyword), me: mentionAddresses, mentionsByKeyword: mentionsByKeyword.value };
 }
 
 interface Where {

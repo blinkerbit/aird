@@ -77,6 +77,8 @@ export interface EngineErrorInfo {
   readonly gateway?: string;
   /** JMAP error type, such as 'notFound', 'overQuota' or 'invalidPatch'. */
   readonly jmapType?: string;
+  /** The server's own `error` code from a JSON error body, such as 'stale_epoch'. */
+  readonly reason?: string;
   /** Errors per item for partly failed changes: id or creation id to its error. */
   readonly items?: Readonly<Record<string, { readonly type: string; readonly description?: string }>>;
 }

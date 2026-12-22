@@ -1,22 +1,28 @@
-// One line's details: notes, due time and reminder (checkboxes), the people
-// invited to it, its tags and the meetings scheduled from it. Each change is
-// saved as it is made.
-import { useMemo, useState } from 'preact/hooks';
+// One line's details: notes (references typed in them work as in the line:
+// '@' for people, '$$' for lists, and so on; shown as chips when not being
+// edited), due time and reminder (checkboxes), the people and groups invited
+// to it, its tags and the meetings scheduled from it. Each change is saved as
+// it is made.
+import { useMemo, useRef, useState } from 'preact/hooks';
 import type { SearchHit, SearchProvider } from '@contracts/search';
 import { Button } from '@kit/button';
 import { DateField, TimeField } from '@kit/datetime';
 import { Dialog } from '@kit/dialog';
 import { TextArea } from '@kit/field';
 import { Picker } from '@kit/picker';
+import { RefGuideButton, RefText, useRefInput } from '@kit/ref';
+import { findTokens } from '@lib/refs';
 import type { PlainDate, PlainTime } from '@lib/time';
 import { localTimeZone, toInstant, zonedParts } from '@lib/time';
 import { t } from '@shell';
 import { ms } from '../data/format';
-import type { ItemPatch, ItemRecord, ListRecord } from '../data/model';
-import { accountsProvider, personHit } from '../data/people';
-import { changeItems } from '../data/store';
+import type { ItemRecord, ItemSend, ListRecord } from '../data/model';
+import { changeItems, isSealedList } from '../data/store';
 import { Meetings } from './Meetings';
 import { mayEditItem } from './Outline';
+import { linePlace } from './outline/place';
+import type { PeopleValue } from './PeopleField';
+import { PeopleField, peopleParts, peopleValue } from './PeopleField';
 
 export interface ItemDialogProps {
   readonly list: ListRecord;
@@ -59,26 +65,92 @@ function labelsProvider(known: () => readonly string[]): SearchProvider {
   };
 }
 
-function People({ list, item, providers, onChange }: Readonly<{ list: ListRecord; item: ItemRecord; providers: readonly SearchProvider[]; onChange: (members: string[]) => void }>) {
+const sameNames = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((name, at) => name === b[at]);
+
+/** The line's people and groups; only the list's editors change them (each change is saved at once). */
+function People({ list, item, me, onSave }: Readonly<{ list: ListRecord; item: ItemRecord; me: string; onSave: (patch: ItemSend) => void }>) {
+  // Kept here while the dialog is open: the record catches up once the server has the change.
+  const [value, setValue] = useState<PeopleValue>(() => peopleValue(item.members, item.groups, item.except));
   if (!list.canEdit) {
-    if (!item.members.length) return null;
+    const names = [...item.members, ...item.groups.map((group) => `@@${group.name}`)];
+    if (!names.length) return null;
     return (
       <p class="text-sm">
-        {t('lists.item.people')}: {item.members.join(', ')}
+        {t('lists.item.people')}: {names.join(', ')}
       </p>
     );
   }
+  const change = (next: PeopleValue) => {
+    const before = peopleParts(value);
+    setValue(next);
+    const parts = peopleParts(next);
+    const patch: { -readonly [K in keyof ItemSend]: ItemSend[K] } = {};
+    if (!sameNames(parts.usernames, before.usernames)) patch.members = parts.usernames;
+    if (!sameNames(parts.groups, before.groups) || !sameNames(parts.except, before.except)) {
+      patch.groups = parts.groups;
+      patch.except = parts.except;
+    }
+    if (Object.keys(patch).length) onSave(patch);
+  };
+  return <PeopleField label={t('lists.item.people')} hint={t('lists.item.peopleHint')} placeholder={t('lists.people.placeholder')} me={me} skip={[list.organizer]} value={value} onChange={change} />;
+}
+
+/** The line's notes: a box with references while editing, the text with chips otherwise. */
+function Notes({ list, item, editable, notes, onNotes, onSave }: Readonly<{ list: ListRecord; item: ItemRecord; editable: boolean; notes: string; onNotes: (notes: string) => void; onSave: () => void }>) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [editing, setEditing] = useState(false);
+  const place = useMemo(() => linePlace(list, item.id), [list, item.id]);
+  const refs = useRefInput(box, { place, disabled: !editable });
+  const chips = !editing && findTokens(notes).length > 0;
+  if (chips) {
+    return (
+      <div class="lists-notes-field">
+        <span class="label text-sm">{t('lists.item.notes')}</span>
+        <div
+          class="lists-ref-text"
+          data-editable={editable ? '' : undefined}
+          role={editable ? 'button' : undefined}
+          tabIndex={editable ? 0 : undefined}
+          aria-label={editable ? t('lists.item.editNotes') : undefined}
+          onClick={(event) => {
+            // A press on a chip opens its peek; anywhere else starts editing.
+            if (!editable || (event.target as HTMLElement).closest('[data-ref-chip], .kit-ref-chip')) return;
+            setEditing(true);
+            requestAnimationFrame(() => box.current?.focus());
+          }}
+          onKeyDown={(event) => {
+            if (!editable || (event.key !== 'Enter' && event.key !== ' ') || event.target !== event.currentTarget) return;
+            event.preventDefault();
+            setEditing(true);
+            requestAnimationFrame(() => box.current?.focus());
+          }}
+        >
+          <RefText text={notes} />
+        </div>
+      </div>
+    );
+  }
   return (
-    <Picker
-      label={t('lists.item.people')}
-      hint={t('lists.item.peopleHint')}
-      placeholder={t('lists.people.placeholder')}
-      providers={providers}
-      multiple
-      minChars={2}
-      value={item.members.map((name) => personHit(name))}
-      onChange={(value) => onChange(value.map((hit) => hit.ref.id))}
-    />
+    <>
+      <TextArea
+        ref={box}
+        label={t('lists.item.notes')}
+        hint={editable ? t('lists.item.notesHint') : undefined}
+        value={notes}
+        rows={3}
+        readOnly={!editable}
+        labelAction={editable ? <RefGuideButton onOpen={refs.openGuide} /> : undefined}
+        onValue={onNotes}
+        onFocus={() => setEditing(true)}
+        onBlur={() => {
+          // The suggestions, the picker and the signs guide take focus for a while: stay in editing while they're open.
+          if (refs.busy) return;
+          setEditing(false);
+          onSave();
+        }}
+      />
+      {refs.ui}
+    </>
   );
 }
 
@@ -97,25 +169,24 @@ function ItemForm({ list, item, items, me }: Readonly<{ list: ListRecord; item: 
   const remind = parts(item.remindAt);
   const known = useMemo(() => [...new Set(items.flatMap((entry) => entry.labels))].sort((a, b) => a.localeCompare(b)), [items]);
   // Arrays kept across renders: a new one restarts the Picker's search.
-  const people = useMemo(() => [accountsProvider(() => item.members)], [item.members]);
   const labels = useMemo(() => [labelsProvider(() => known)], [known]);
 
-  const save = (patch: ItemPatch) => {
+  const save = (patch: ItemSend) => {
     if (!editable) return;
     changeItems(list.id, { update: { [item.id]: patch }, label: t('lists.change.details') });
   };
 
   return (
     <div class="lists-details">
-      <p class="lists-details-text">{item.text || t('lists.item.empty')}</p>
+      <p class="lists-details-text">{item.text ? <RefText text={item.text} /> : t('lists.item.empty')}</p>
       {!editable ? <p class="text-sm text-fg-muted">{t('lists.item.readOnly')}</p> : null}
-      <TextArea
-        label={t('lists.item.notes')}
-        value={notes}
-        rows={3}
-        readOnly={!editable}
-        onValue={setNotes}
-        onBlur={() => {
+      <Notes
+        list={list}
+        item={item}
+        editable={editable}
+        notes={notes}
+        onNotes={setNotes}
+        onSave={() => {
           if (notes !== item.notes) save({ notes });
         }}
       />
@@ -141,9 +212,10 @@ function ItemForm({ list, item, items, me }: Readonly<{ list: ListRecord; item: 
             ) : null}
           </div>
           <p class="text-xs text-fg-muted">{t('lists.item.remindHint')}</p>
+          {isSealedList(list.id) ? <p class="text-xs text-fg-muted">{t('lists.e2ee.calendarNote')}</p> : null}
         </fieldset>
       ) : null}
-      <People list={list} item={item} providers={people} onChange={(members) => save({ members })} />
+      <People list={list} item={item} me={me} onSave={save} />
       {list.canEdit ? (
         <Picker
           label={t('lists.item.tags')}

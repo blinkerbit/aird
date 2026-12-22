@@ -3,8 +3,10 @@
 // progress use XMLHttpRequest with the same XSRF token.
 import { getEngine } from '@engine';
 import type { Envelope } from '@lib/legacy/chat/e2e';
+import type { V2Meta } from '../e2ee/state';
 import type {
   Attachment,
+  ChatPin,
   ChatRef,
   Conversation,
   KlipyItem,
@@ -12,6 +14,8 @@ import type {
   MessagesPage,
   Pin,
   Reaction,
+  RefAccessChange,
+  RefAccessState,
   SearchResult,
   UnreadSummary,
   UserHit,
@@ -28,17 +32,22 @@ export type MessagesQuery =
   | { readonly ids: string }
   | { readonly limit?: number };
 
-/** A text message body: encrypted (the normal case) or plain. */
+/** A sealed body: the old version 1, or version 2 in end-to-end chats (apps/chat/e2ee). */
+export type SealedBody = Envelope | V2Meta;
+
+/** A text message body: encrypted (the normal case) or plain. `push` is the sealed push of an end-to-end chat. */
 export type TextBody =
-  | { readonly e2e: Envelope; readonly mentions: readonly string[]; readonly reply_to_id?: string }
+  | { readonly e2e: SealedBody; readonly mentions: readonly string[]; readonly reply_to_id?: string; readonly push?: unknown }
   | { readonly type: 'text'; readonly body: string; readonly reply_to_id?: string };
 
 export interface UploadInput {
   readonly files?: readonly File[];
   /** Server paths of the person's own files ("/folder/name"). */
   readonly sourcePaths?: readonly string[];
-  readonly e2e?: Envelope | null;
+  readonly e2e?: SealedBody | null;
   readonly mentions?: readonly string[];
+  /** The sealed push of an end-to-end chat (docs/e2ee-format.md §8). */
+  readonly push?: unknown;
   readonly caption?: string;
   readonly replyTo?: string | null;
   readonly voice?: boolean;
@@ -57,6 +66,8 @@ export class UploadError extends Error {
 }
 
 export const chatApi = {
+  /** Loads a person's picture past the browser's copy, which is then the new one. */
+  renewAvatar: (username: string) => http().get<Blob>(avatarUrl(username), { expect: 'blob', cache: 'reload' }),
   conversations: () => http().get<{ conversations: Conversation[] }>('/api/chat/conversations'),
   messages: (id: string, query: MessagesQuery = {}, signal?: AbortSignal) =>
     http().get<MessagesPage>(`${conv(id)}/messages`, { query, ...(signal ? { signal } : {}) }),
@@ -68,14 +79,14 @@ export const chatApi = {
       klipy_id: klipyId,
       ...(replyTo ? { reply_to_id: replyTo } : {}),
     }),
-  edit: (cid: string, mid: string, body: { readonly e2e: Envelope; readonly mentions: readonly string[] } | { readonly body: string }) =>
+  edit: (cid: string, mid: string, body: { readonly e2e: SealedBody; readonly mentions: readonly string[]; readonly push?: unknown } | { readonly body: string }) =>
     http().patch<{ message: Message }>(msg(cid, mid), body),
   remove: (cid: string, mid: string) => http().del<{ deleted: boolean; message_id: string }>(msg(cid, mid)),
   react: (cid: string, mid: string, emoji: string) =>
     http().post<{ reactions: Reaction[] }>(`${msg(cid, mid)}/reactions`, { emoji }),
   pin: (cid: string, mid: string) => http().post<{ pins: Pin[] }>(`${msg(cid, mid)}/pin`, {}),
   unpin: (cid: string, mid: string) => http().del<{ pins: Pin[] }>(`${msg(cid, mid)}/pin`),
-  forward: (cid: string, mid: string, targets: readonly string[], e2e?: Readonly<Record<string, Envelope>>) =>
+  forward: (cid: string, mid: string, targets: readonly string[], e2e?: Readonly<Record<string, SealedBody>>) =>
     http().post<{ results: { conversation_id: string; ok: boolean; message_id?: string; error?: string }[] }>(
       `${msg(cid, mid)}/forward`,
       { conversation_ids: targets, ...(e2e ? { e2e } : {}) },
@@ -90,10 +101,16 @@ export const chatApi = {
   startGroup: (title: string, members: readonly string[]) =>
     http().post<{ conversation: Conversation }>('/api/chat/conversations', { title, members }),
   rename: (cid: string, title: string) => http().patch<{ conversation: Conversation }>(conv(cid), { title }),
-  setAvatar: (cid: string, file: File) => {
+  /** A group photo; in an end-to-end group an encrypted object with the epoch its key is from. */
+  setAvatar: (cid: string, file: File, e2eEpoch?: number) => {
     const form = new FormData();
     form.append('avatar', file);
-    return http().request<{ ok: boolean; conversation: Conversation }>(`${conv(cid)}/avatar`, { method: 'POST', body: form, timeoutMs: 0 });
+    return http().request<{ ok: boolean; conversation: Conversation }>(`${conv(cid)}/avatar`, {
+      method: 'POST',
+      body: form,
+      timeoutMs: 0,
+      ...(e2eEpoch ? { query: { e2e_epoch: e2eEpoch } } : {}),
+    });
   },
   mute: (cid: string, muted: boolean) => http().post<{ muted: boolean }>(`${conv(cid)}/mute`, { muted }),
   addMember: (cid: string, username: string) =>
@@ -114,11 +131,17 @@ export const chatApi = {
       query: { q, offset },
       ...(signal ? { signal } : {}),
     }),
-  refs: (cid: string) => http().get<{ refs: ChatRef[] }>(`${conv(cid)}/refs`),
+  refs: (cid: string) => http().get<{ refs: ChatRef[]; pins?: ChatPin[] }>(`${conv(cid)}/refs`),
+  /** Pin an email, event or file (by its reference name) to the shelf. */
+  addPin: (cid: string, pin: { readonly kind: string; readonly name: string }) => http().post<{ pin: ChatPin }>(`${conv(cid)}/refs`, pin),
   addRef: (cid: string, ref: { readonly kind: string; readonly id: string } | { readonly kind: string; readonly slug: string }) =>
     http().post<{ ref: ChatRef }>(`${conv(cid)}/refs`, ref),
   removeRefs: (cid: string, refs: readonly { readonly kind: string; readonly id: string }[]) =>
     http().request<{ ok?: boolean }>(`${conv(cid)}/refs`, { method: 'DELETE', json: { refs } }),
+  /** Who can open a linked list or poll, and whether the group carries it. */
+  refAccess: (cid: string, kind: string, id: string) => http().get<RefAccessState>(`${conv(cid)}/refs/${enc(kind)}/${enc(id)}/access`),
+  setRefAccess: (cid: string, kind: string, id: string, change: RefAccessChange) =>
+    http().patch<RefAccessState>(`${conv(cid)}/refs/${enc(kind)}/${enc(id)}/access`, change),
   callRing: () => http().get<{ ring?: Record<string, unknown> | null; missed?: unknown }>('/api/chat/call-ring'),
   listFolder: (rel: string, signal?: AbortSignal) =>
     http().get<{ files: { name: string; is_dir: boolean }[] }>(`/api/files/${rel.split('/').filter(Boolean).map(enc).join('/')}`, {
@@ -148,6 +171,7 @@ export function uploadAttachments(cid: string, input: UploadInput): Promise<Mess
   if (input.e2e) {
     form.append('e2e', JSON.stringify(input.e2e));
     form.append('mentions', JSON.stringify(input.mentions ?? []));
+    if (input.push) form.append('push', JSON.stringify(input.push));
   } else if (input.caption) {
     form.append('caption', input.caption);
   }

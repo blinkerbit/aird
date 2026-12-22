@@ -1,15 +1,23 @@
 // One line of the outline: drag handle, fold button, checkbox or bullet, the
-// text field, its detail chips and its menu button.
-import { useLayoutEffect, useRef } from 'preact/hooks';
+// text field, its detail chips, who changed it (if someone did since you
+// looked, or just now) and its menu button. References in the text show as
+// chips while the line isn't being edited (the raw '$$groceries' while it is);
+// a press on a chip opens its peek, anywhere else on the text starts editing.
+// A dot marks a line someone mentioned you in.
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { TargetedPointerEvent } from 'preact';
 import { IconButton } from '@kit/button';
 import { Icon } from '@kit/icons';
+import { RefText } from '@kit/ref';
+import { findTokens } from '@lib/refs';
 import { t } from '@shell';
 import { fullWhen, isOverdue, whenLabel } from '../../data/format';
 import type { ItemRecord, Row } from '../../data/model';
 import { flushText, typeText } from '../../data/store';
 import type { EditorContext } from './edits';
 import { indentRow, mayEditItem, moveRow, outdentRow, pasteLines, toggleDone, toggleFold } from './edits';
+import { RowMark } from '../who/RowMark';
+import type { RowChange } from '../who/view';
 import { onLineKey } from './keys';
 import { fit } from './view';
 
@@ -22,6 +30,12 @@ export interface LineRowProps {
   readonly grip: boolean;
   /** The list's only line, still empty: show a hint. */
   readonly hint: boolean;
+  /** Someone else changed it since you looked, or just now. */
+  readonly change?: RowChange | null;
+  /** The caret is in this line (its references show as typed, not as chips). */
+  readonly editing?: boolean;
+  /** Someone mentioned you in this line (unread when the list was opened). */
+  readonly mentioned?: boolean;
   readonly register: (id: string, field: HTMLTextAreaElement | null, line: HTMLLIElement | null) => void;
   readonly onFocusChange: (id: string, focused: boolean) => void;
   readonly onGrip: (row: Row, event: TargetedPointerEvent<HTMLButtonElement>) => void;
@@ -91,13 +105,48 @@ function Meta({ ctx, item }: Readonly<{ ctx: EditorContext; item: ItemRecord }>)
   );
 }
 
-export function LineRow({ ctx, row, flash, dragged, grip, hint, register, onFocusChange, onGrip, onMenu }: Readonly<LineRowProps>) {
+/** What a changed row adds to its <li>: the person's colour, the change, a live wash, and hover for its history. */
+function changeProps(change: RowChange | null, hover: boolean, setHover: (on: boolean) => void) {
+  if (!change) return { class: 'lists-item', ...(hover ? { onPointerLeave: () => setHover(false) } : {}) };
+  return {
+    class: `lists-item ${change.colour}`,
+    'data-change': change.change ?? undefined,
+    'data-live': change.live ? '' : undefined,
+    'data-wash': change.live?.washing ? change.live.turn : undefined,
+    onPointerEnter: (event: PointerEvent) => {
+      if (event.pointerType === 'mouse') setHover(true);
+    },
+    onPointerLeave: () => setHover(false),
+  };
+}
+
+/** The text with its references as chips; a press anywhere but a chip puts the caret in the line. */
+function ShownText({ text, onEdit }: Readonly<{ text: string; onEdit: (() => void) | null }>) {
+  return (
+    // The line's own field takes the keyboard (it stays focusable): this is for the pointer.
+    <div
+      class="lists-text lists-text-shown"
+      data-editable={onEdit ? '' : undefined}
+      onClick={(event) => {
+        if (!onEdit || (event.target as HTMLElement).closest('[data-ref-chip], button, a')) return;
+        onEdit();
+      }}
+    >
+      <RefText text={text} />
+    </div>
+  );
+}
+
+export function LineRow({ ctx, row, flash, dragged, grip, hint, change = null, editing = false, mentioned = false, register, onFocusChange, onGrip, onMenu }: Readonly<LineRowProps>) {
   const { item } = row;
   const listId = ctx.list.id;
   const editable = mayEditItem(ctx.list, item, ctx.me);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const line = useRef<HTMLLIElement | null>(null);
-  useLayoutEffect(() => fit(field.current), [item.text]);
+  // The mouse is over a changed row: its history shows after a moment.
+  const [hover, setHover] = useState(false);
+  const chips = useMemo(() => findTokens(item.text).length > 0, [item.text]) && !editing;
+  useLayoutEffect(() => fit(field.current), [item.text, chips]);
   useLayoutEffect(() => {
     register(item.id, field.current, line.current);
     return () => register(item.id, null, null);
@@ -106,11 +155,13 @@ export function LineRow({ ctx, row, flash, dragged, grip, hint, register, onFocu
   return (
     <li
       ref={line}
-      class="lists-item"
+      {...changeProps(change, hover, setHover)}
+      data-id={item.id}
       data-kind={item.kind}
       data-done={item.done ? '' : undefined}
       data-flash={flash ? '' : undefined}
       data-dragged={dragged ? '' : undefined}
+      data-mentioned={mentioned ? '' : undefined}
       style={{ '--depth': String(item.depth) }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -129,6 +180,7 @@ export function LineRow({ ctx, row, flash, dragged, grip, hint, register, onFocu
       <textarea
         ref={field}
         class="lists-text"
+        data-chips={chips ? '' : undefined}
         rows={1}
         value={item.text}
         readOnly={!editable}
@@ -154,7 +206,20 @@ export function LineRow({ ctx, row, flash, dragged, grip, hint, register, onFocu
           onFocusChange(item.id, false);
         }}
       />
+      {chips ? (
+        <ShownText
+          text={item.text}
+          onEdit={() => {
+            const box = field.current;
+            if (!box) return;
+            box.focus();
+            box.setSelectionRange(box.value.length, box.value.length);
+          }}
+        />
+      ) : null}
+      {mentioned ? <span class="lists-mention-dot" role="img" aria-label={t('lists.mention.line')} title={t('lists.mention.line')} /> : null}
       <Meta ctx={ctx} item={item} />
+      {change ? <RowMark change={change} text={item.text} hover={hover} /> : null}
       <IconButton icon="more" label={t('lists.item.actions')} size="xs" variant="ghost" class="lists-item-menu" aria-haspopup="menu" onClick={(event) => onMenu(row, event.currentTarget)} />
     </li>
   );

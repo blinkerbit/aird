@@ -10,13 +10,16 @@ import type { Choice } from './ask';
 import { createEvent, destroyEvent, failureText, updateEvent } from './data';
 import { copyOf, moveChanges, planDelete, planEdit } from './model/edit';
 import type { EditPlan, Scope } from './model/edit';
+import { syncMeetAfter } from './meet';
 import { icsName, toIcs } from './model/ics';
+import { joinLink } from './model/links';
 import type { Occurrence } from './model/occurrences';
 import { findMe, hasGuests, iOrganize, rsvpPatch } from './model/people';
 import { isRecurring } from './model/recur';
 import { durationOfMinutes, durationMinutes } from './model/time';
 import type { CalendarEvent, ParticipationStatus } from './model/types';
 import { placeUrl } from './range';
+import { noteEventChanged } from './refs/sync';
 
 /** What's being done to an event, for the questions asked first. */
 export type ChangeVerb = 'edit' | 'delete' | 'move';
@@ -101,6 +104,8 @@ export async function remove(occurrence: Occurrence, mine: ReadonlySet<string>):
   const plan = planDelete(occurrence.base, occurrence.recurrenceId, scope);
   const handles = runPlan(occurrence.account, plan, notify, t('calendar.change.delete'));
   report(handles, t('calendar.deleted'));
+  // An Aird Meet link: the server deletes the meeting once the event is gone (or follows what's left of a repeat).
+  syncMeetAfter(handles, joinLink(occurrence.base), occurrence.base.uid);
   await Promise.all(handles.map((handle) => handle.queued));
 }
 
@@ -117,6 +122,9 @@ export async function move(occurrence: Occurrence, minutes: number, grow: number
   const plan = planEdit(occurrence.base, occurrence.recurrenceId, scope, changes);
   const handles = runPlan(occurrence.account, plan, notify, t('calendar.change.move'));
   report(handles, t('calendar.moved'));
+  syncMeetAfter(handles, joinLink(occurrence.base), occurrence.base.uid);
+  // References to it: shared copies say "Moved to …".
+  noteEventChanged(handles, occurrence.account, occurrence.eventId);
   await Promise.all(handles.map((handle) => handle.queued));
 }
 

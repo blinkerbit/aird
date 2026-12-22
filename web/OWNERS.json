@@ -82,10 +82,14 @@
       ]
     },
     "chat": {
-      "who": "Chat, Calls, Meet and Secure Chat screens, and the always-on layer",
+      "who": "Chat, Calls, Meet, Blinks and Secure Chat screens, and the always-on layer",
       "paths": [
         "web/src/apps/chat/**",
         "web/src/apps/meet/**",
+        "web/src/apps/blinks/**",
+        "aird/next/blinks/**",
+        "tests/next/blinks/**",
+        "web/features/blinks.yml",
         "web/src/lib/legacy/chat/**",
         "aird/static/js/chat-secret.js",
         "aird/static/js/chat-calls.js",

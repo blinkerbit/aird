@@ -62,6 +62,8 @@ def register_chat(routes: list) -> None:
         ChatCollabSuggestHandler,
         ChatConversationRefsHandler,
     )
+    from aird.plugins.chat.ref_access_http import ChatRefAccessHandler
+    from aird.plugins.chat.e2ee_http import routes as e2ee_routes
     from aird.plugins.chat.ws import ChatWebSocketHandler
 
     cid = r"([^/]+)"
@@ -82,6 +84,7 @@ def register_chat(routes: list) -> None:
             (rf"/api/chat/conversations/{cid}/messages/{mid}/forward", ChatForwardHandler),
             (rf"/api/chat/conversations/{cid}/messages/{mid}", ChatMessageHandler),
             (rf"/api/chat/conversations/{cid}/refs", ChatConversationRefsHandler),
+            (rf"/api/chat/conversations/{cid}/refs/(list|poll)/([^/]+)/access", ChatRefAccessHandler),
             (r"/api/chat/collab-suggest", ChatCollabSuggestHandler),
             (rf"/api/chat/conversations/{cid}/cards", ChatConversationCardsHandler),
             (rf"/api/chat/conversations/{cid}/messages", ChatConversationMessagesHandler),
@@ -98,3 +101,5 @@ def register_chat(routes: list) -> None:
             (r"/ws/chat", ChatWebSocketHandler),
         ]
     )
+    # End-to-end chat (docs/e2ee-built-D.md): 404 while the e2ee flag is off.
+    routes.extend(e2ee_routes())

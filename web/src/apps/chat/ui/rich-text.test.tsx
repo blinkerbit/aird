@@ -1,6 +1,8 @@
-import { render } from '@testing-library/preact';
-import { describe, expect, it } from 'vitest';
-import { plainText, richText } from './rich-text';
+import { render, waitFor } from '@testing-library/preact';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeItem, setupFakeRefs, type FakeRefs } from '@kit/ref/testing';
+import { plainText, quoteRuns, richText } from './rich-text';
+import { replyQuote } from './swipe-reply';
 
 function html(node: ReturnType<typeof richText>): string {
   const { container } = render(<p>{node}</p>);
@@ -68,5 +70,64 @@ describe('chat rich text', () => {
     expect(plainText('<p>one</p><p>two<br>three</p>')).toBe('one\ntwo\nthree');
     expect(plainText('a &amp; b')).toBe('a & b');
     expect(plainText('<ul><li>milk</li><li>tea</li></ul><table><tr><td>A</td><td>1</td></tr></table>')).toBe('• milk\n• tea\nA | 1');
+  });
+});
+
+describe('chat rich text with references', () => {
+  let refs: FakeRefs;
+  beforeEach(() => {
+    refs = setupFakeRefs({
+      user: 'lakshmi',
+      items: [
+        fakeItem('groceries', 'Groceries'),
+        { kind: 'person', name: 'lakshmi', state: 'ok', canOpen: true, title: 'Lakshmi' },
+        { kind: 'person', name: 'Ben', state: 'ok', canOpen: true, title: 'Ben Ito' },
+      ],
+    });
+  });
+  afterEach(() => refs.cleanup());
+
+  it('shows references as chips, a mention by the person’s name, and one of me in bold colour', async () => {
+    const { container } = render(<p>{richText('hi @Ben and @lakshmi, see $$groceries.', { refs: { me: 'lakshmi' } })}</p>);
+    await waitFor(() => expect(container.textContent).toBe('hi @Ben Ito and @Lakshmi, see Groceries.'));
+    const chips = [...container.querySelectorAll('.kit-ref-chip')];
+    expect(chips.map((chip) => chip.getAttribute('data-kind'))).toEqual(['person', 'person', 'list']);
+    expect(chips.map((chip) => chip.classList.contains('chat-mention-me'))).toEqual([false, true, false]);
+  });
+
+  it('never reads code, links or escaped signs, and marks @everyone', async () => {
+    const body = '<p><code>$$groceries</code> <a href="https://x.test/">$$groceries</a> \\$$groceries @everyone</p>';
+    const { container } = render(<p>{richText(body, { refs: { me: 'lakshmi' } })}</p>);
+    await waitFor(() => expect(container.querySelector('.chat-mention-all')?.textContent).toBe('@everyone'));
+    expect(container.querySelectorAll('.kit-ref-chip')).toHaveLength(0);
+    expect(container.querySelector('code')?.textContent).toBe('$$groceries');
+    expect(container.querySelector('a.chat-link')?.textContent).toBe('$$groceries');
+  });
+
+  it('leaves URLs alone in plain text and still links them', async () => {
+    const { container } = render(<p>{richText('look https://x.test/$$groceries #tag-not-here', { refs: {} })}</p>);
+    await waitFor(() => expect(container.querySelector('a.chat-link')?.getAttribute('href')).toBe('https://x.test/$$groceries'));
+    expect(container.querySelectorAll('.kit-ref-chip[data-kind="list"]')).toHaveLength(0);
+  });
+
+  it('keeps the old explicit forms for the card hook', () => {
+    const collab = vi.fn((token: string) => <b data-token={token}>card</b>);
+    const { container } = render(<p>{richText('vote $$poll:lunch now', { refs: {}, collab })}</p>);
+    expect(collab).toHaveBeenCalledWith('$$poll:lunch');
+    expect(container.querySelector('b[data-token]')?.getAttribute('data-token')).toBe('$$poll:lunch');
+  });
+
+  it('quotes with chips that open nothing', async () => {
+    const { container } = render(<p>{quoteRuns('ask @Ben about $$groceries', 'lakshmi')}</p>);
+    await waitFor(() => expect(container.textContent).toBe('ask @Ben Ito about Groceries'));
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(container.querySelectorAll('.kit-ref-chip[role="img"]')).toHaveLength(2);
+  });
+
+  it('cuts a reply quote after a reference, never inside one', () => {
+    const long = `${'a'.repeat(75)} $$groceries-for-the-week and more`;
+    expect(replyQuote(long)).toBe(`${'a'.repeat(75)} $$groceries-for-the-week`);
+    expect(replyQuote('short $$groceries')).toBe('short $$groceries');
+    expect(replyQuote('b'.repeat(100))).toHaveLength(80);
   });
 });

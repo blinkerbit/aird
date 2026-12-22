@@ -43,6 +43,7 @@ from aird.db.ranged_uploads import (
     list_reclaimable_sessions,
     update_ranges,
 )
+from aird.core.user_storage import VAULT_CLIENT, is_vault_rel, vault_client_refused, vault_refused_body
 from aird.handlers.base_handler import (
     BaseHandler,
     get_user_root,
@@ -511,6 +512,11 @@ class RangedUploadSessionHandler(BaseHandler):
         if parsed is None:
             return
         upload_dir, filename, total_size = parsed
+        if is_vault_rel(upload_dir or "") and vault_client_refused(self.request.headers.get("User-Agent")):
+            # aird-cli and the old Android app can't encrypt for Encrypted storage.
+            self.set_status(403)
+            self.write(vault_refused_body(VAULT_CLIENT, "upload"))
+            return
 
         if self.db_conn is None:
             self.set_status(500)

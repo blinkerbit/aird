@@ -554,6 +554,14 @@
     font-size: 0.8125rem;
     font-weight: 500;
   }
+  /* A label with a small button at the end of its line (ⓘ). */
+  .kit-field-label-row {
+    display: flex;
+    min-height: 1.5rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
   .kit-field-hint {
     font-size: 0.75rem;
     color: var(--fg-muted);
@@ -947,6 +955,50 @@
   .kit-presence-away { background: var(--color-warning); }
   .kit-presence-busy { background: var(--color-error); }
   .kit-presence-offline { background: color-mix(in oklab, var(--color-base-content) 35%, var(--color-base-100)); }
+  /* A ring around the picture (Blinks): coloured when there is something new, grey once seen. */
+  .kit-avatar-ring {
+    box-shadow:
+      0 0 0 2px var(--color-base-100),
+      0 0 0 4px var(--kit-ring-color, var(--color-primary));
+  }
+  .kit-avatar-ring-new {
+    --kit-ring-color: var(--color-primary);
+  }
+  .kit-avatar-ring-seen {
+    --kit-ring-color: color-mix(in oklab, var(--color-base-content) 28%, var(--color-base-100));
+  }
+  .kit-avatar-action {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: 4px;
+    margin: -4px;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    transition:
+      transform var(--motion-fast) var(--ease-standard),
+      background-color var(--motion-fast) var(--ease-standard);
+  }
+  .kit-avatar-action:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .kit-avatar-action:active {
+    transform: scale(0.94);
+    background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  }
+  .kit-avatar-action:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kit-avatar-action,
+    .kit-avatar-action:active {
+      transition: none;
+      transform: none;
+    }
+  }
   .kit-avatar-stack {
     display: inline-flex;
   }

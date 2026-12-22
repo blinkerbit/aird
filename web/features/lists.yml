@@ -1444,3 +1444,161 @@ items:
         the lists-is-reordering class is never set; tagCatalog is only assigned.
       - In collab/blocks: openTagEditor and root._blocks.sync (block-canvas.js:909, 964), loadBlocks
         (local-db.js:48), HybridClock.receive (hlc.js).
+  - id: lists.who.api
+    title: Who changed what, seen and unseen counts from the server
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › marks each kind of change on its row, with
+      the history and the old text of an edit; web/src/apps/lists/who.test.tsx › who changed what › posts
+      seen a second after opening with focus, not without it, and on leaving"
+    note: "data/activity.ts: activity(listId) GET /api/next/lists/activity?list=, markSeen(listId) POST
+      /api/next/lists/seen (XSRF through the engine's http), unread() GET /api/next/lists/unread, read
+      defensively (docs/blinks-notifications-api.md). A server without them (404) leaves the list as it
+      was. Tested against a stand-in (fixtures.tsx FakeActivity), not the real server."
+  - id: lists.who.seen
+    title: Seen while the list is on screen and the window has focus
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › posts seen a second after opening with
+      focus, not without it, and on leaving; web/src/apps/lists/who.test.tsx › who changed what › washes a
+      row someone else changes while you watch, and not one you change"
+    note: "About 1 s after the list opens (after its activity was fetched, so the marks are read first),
+      about 1 s after a live change by someone else, and on leaving the list. Never while the window has
+      no focus or the tab is hidden; focus coming back sends the one that waited."
+  - id: lists.who.line
+    title: The "since you last looked" line
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › shows the since-you-last-looked line, and
+      folds it once every change was on screen; web/src/apps/lists/who.test.tsx › who changed what ›
+      shows no line when nothing changed, and folds it at once on Mark as seen"
+    note: "Under the list title when changes > 0: the changers' avatars stacked (kit Avatar in their
+      colours; the kit's AvatarStack can't colour each one), \"6 changes since yesterday 18:40\" (or
+      \"since you were added\"), Show only changes and Mark as seen. It folds 3 s after every changed row
+      and ghost row was on screen (IntersectionObserver), or at once on Mark as seen, which also calms
+      the rows. The marks stay as fetched while the list is open."
+  - id: lists.who.colours
+    title: A colour for each person
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › marks each kind of change on its row, with
+      the history and the old text of an edit"
+    note: "FNV-1a of the username (lower case) picks one of 8 colours, --lists-person-0…7 in lists.css
+      (blue, orange, green, violet, pink, teal, amber, indigo at 500, mixed with the surface for
+      backgrounds and with the base content colour by the theme's tone share for text). The same class
+      colours the person's avatar, row edge, wash, tick and Activity entries. Contrast in every theme is
+      not measured by a test."
+  - id: lists.who.rows
+    title: Changed rows show who changed them
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › marks each kind of change on its row, with
+      the history and the old text of an edit"
+    note: "A 3 px edge in the changer's colour, their 16 px avatar at the right end, \"new\" or \"edited\"
+      only for added and edited rows. Hovering the row (after a moment), focusing or tapping the avatar,
+      or holding it on a phone shows the history (\"Ravi added · 09:10 → Asha checked · 10:42\"); for an
+      edit it starts with the old text struck through. A tick by someone else is filled in their colour
+      until Mark as seen (CSS only, not asserted by a test)."
+  - id: lists.who.removed
+    title: Removed items as ghost rows, with Restore
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › shows removed items as a ghost row where they
+      were, and Restore makes the item again; web/src/apps/lists/who.test.tsx › who changed what › offers no
+      Restore to someone who may not edit the list"
+    note: "One folded row per person, placed by the first removed item's order key (\"2 removed by
+      Ravi\"). Opened, the items show struck through; Restore (editors only) creates the item again
+      through the outline's usual set create with a new id and its text, kind, done, depth (kept within
+      one level under the line above), order, notes and labels."
+  - id: lists.who.only-changes
+    title: Show only changes
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › shows only the changes, with the rest folded
+      into breaks, and everything again after"
+    note: "Unchanged rows fold into \"… n more\" breaks (each opens on its own); adding, moving and
+      indenting are off meanwhile. Turning it off scrolls so the top line stays where it was; that scroll
+      needs real layout, so it is not checked by a test."
+  - id: lists.who.live
+    title: Live changes while you watch
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › washes a row someone else changes while you
+      watch, and not one you change"
+    note: "Each ListItem frame for the open list (on the page's socket) fetches the activity again; entries
+      new since the last fetch by someone else give their row one 1.2 s wash of the changer's colour and
+      their name beside the avatar for 3 s, then the row looks normal. A frame whose `by` names only you
+      is not fetched for."
+  - id: lists.who.viewers
+    title: Who has the list open, beside the title
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: todo
+    test: ""
+    note: "Not built: the lists live area (aird/next/lists/live.py) follows only the unscoped topic 'lists',
+      and nothing sends live_presence for a list. Presence on 'lists' would reach every Lists user, telling
+      them which list you have open. It needs a per-list presence topic on the server first. The avatar at
+      the caret of a line being edited waits on the same."
+  - id: lists.who.activity
+    title: The Activity panel
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › lists the history by person in the Activity
+      panel, and an entry shows its row"
+    note: "The Activity button in the list header opens the shell's side panel (openPanel; a sheet on
+      phones, which steps aside after a jump). Entries are grouped by person within 10 minutes (\"Asha ·
+      10:40 — checked Milk, Eggs; added Bread\"), moves, restores and renames included. An entry scrolls to
+      its row (opening folded parents) and washes it. The panel closes when you leave Lists."
+  - id: lists.who.rail
+    title: Unseen changes in the rail
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › counts unseen changes on each list in the
+      rail, with its title in bold"
+    note: "From unread(): a count pill on each list with unseen changes and its title in bold. Seeing a
+      list drops its count at once; the server's next count follows."
+  - id: lists.who.badge
+    title: The Lists nav badge
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › the Lists nav badge › is on the nav, and runs on every page;
+      web/src/apps/lists/who.test.tsx › the Lists nav badge › counts unseen changes on start and after
+      ListUnread frames, debounced"
+    note: "manifest nav.badge 'lists' and an alwaysOn part (AlwaysOn.tsx): unread() on start, after every
+      live_state on topic 'notifications' with changed.ListUnread (500 ms debounce) and after the socket
+      comes back, then setBadge('lists', total). The engine follows 'notifications' through an empty watch
+      on the lists source's account '~unread' (no records)."
+  - id: lists.who.motion
+    title: Calm motion and control states
+    from: Blinks, notifications and list changes plan (3. Shared lists)
+    sources:
+      - New
+    status: done
+    test: "web/src/apps/lists/who.test.tsx › who changed what › washes a row someone else changes while you
+      watch, and not one you change"
+    note: "Under prefers-reduced-motion and Simple mode the wash is a plain tint that appears and goes, the
+      name and the line fold come and go without movement (tests run with reduced motion). Every new
+      control has hover, active and focus-visible styles. Real motion is checked by reading the CSS only."

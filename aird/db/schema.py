@@ -302,6 +302,10 @@ def init_db(conn: sqlite3.Connection) -> None:
         ON user_tag_links (kind, resource_key)
         """
     )
+    # Groups on tags, exceptions and automatic tags (aird/next/tags).
+    from aird.db.user_tags import ensure_tag_tables
+
+    ensure_tag_tables(conn)
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS policies (

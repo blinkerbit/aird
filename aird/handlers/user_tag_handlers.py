@@ -23,6 +23,18 @@ logger = logging.getLogger(__name__)
 CONTENT_TYPE_JSON = "application/json"
 
 
+def _plain_refused(conn, owner: str) -> bool:
+    """Whether a new readable tag name is refused: the e2ee flag is on and *owner*'s own space is end to end."""
+    from aird.next import keys
+    from aird.next.tags import e2ee as tags_e2ee
+
+    try:
+        tags_e2ee.check_plain(conn, owner, None, shared_after=False)
+    except keys.PlainRejected:
+        return True
+    return False
+
+
 class UserTagsAPIHandler(XSRFTokenMixin, BaseHandler):
     @tornado.web.authenticated
     @require_db
@@ -62,6 +74,12 @@ class UserTagsAPIHandler(XSRFTokenMixin, BaseHandler):
         except MemberValidationError as exc:
             self.set_status(400)
             self.write({"error": str(exc)})
+            return
+        if _plain_refused(self.db_conn, name):
+            # End to end: the person's tag names are sealed; a readable one is refused (made sealed on /api/next/tags).
+            self.set_status(422)
+            self.set_header("Content-Type", CONTENT_TYPE_JSON)
+            self.write({"error": "plain_rejected", "fields": ["name"]})
             return
         created = user_tag_service.create_tag(
             self.db_conn,

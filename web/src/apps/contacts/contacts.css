@@ -721,3 +721,154 @@ button.contacts-member-open:active {
     display: none;
   }
 }
+
+/* ── References: people, contacts and groups (web/src/shell/person-peek.tsx) ──
+   The peek of an @person (their hub), an @contact and an @@group, and a
+   person's large view. Here because this stylesheet is on every page. Every
+   row shows hover, press and focus. */
+.contacts-ref-person .kit-person-card {
+  gap: 0.75rem;
+}
+.contacts-ref-person-large {
+  max-width: 40rem;
+  margin-inline: auto;
+}
+.contacts-ref-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.contacts-ref-person-large .contacts-ref-hub {
+  gap: 1.25rem;
+}
+.contacts-ref-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.contacts-ref-heading {
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.contacts-ref-skeleton {
+  padding: 0.25rem 0;
+}
+.contacts-ref-empty {
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+.contacts-ref-rows {
+  display: flex;
+  flex-direction: column;
+  margin-inline: -0.5rem;
+}
+.contacts-ref-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: var(--radius-field, 0.5rem);
+  font-size: 0.875rem;
+  transition:
+    background-color var(--motion-instant) var(--ease-standard),
+    transform var(--motion-instant) var(--ease-standard);
+}
+.contacts-ref-row:hover {
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+}
+.contacts-ref-row:active {
+  background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  transform: scale(0.99);
+}
+.contacts-ref-row:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.contacts-ref-row-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.contacts-ref-row-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.contacts-ref-row-title,
+.contacts-ref-row-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.contacts-ref-row-sub,
+.contacts-ref-row-end {
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+}
+.contacts-ref-row-end {
+  flex: none;
+  white-space: nowrap;
+}
+.contacts-ref-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--fg-success, var(--color-success));
+  font-weight: 600;
+}
+.contacts-ref-fact,
+.contacts-ref-note {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8125rem;
+}
+.contacts-ref-note {
+  align-items: flex-start;
+  color: var(--fg-muted);
+}
+.contacts-ref-note > svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+.contacts-ref-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.contacts-ref-group[data-state='gone'],
+.contacts-ref-group[data-state='paused'] {
+  color: var(--fg-muted);
+}
+.contacts-ref-group-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+.contacts-ref-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.contacts-ref-name {
+  display: inline-flex;
+  max-width: 11rem;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.5rem 0.1rem 0.15rem;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  font-size: 0.8125rem;
+}
+.contacts-ref-more {
+  align-self: center;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}

@@ -4,6 +4,10 @@
 // (chat_send has no reply: the server's chat_message echo settles it) and over
 // HTTP otherwise. A send the echo never settles is checked against the server
 // and then offered for retry.
+//
+// End-to-end chats (docs/e2ee-built-D.md) send version 2 instead: the
+// message, its mentions and its files sealed by ../e2ee, plus a sealed push.
+// Only with the 'e2ee' flag on; otherwise nothing here changes.
 import { chatSocket } from '@lib/legacy/chat/socket';
 import {
   e2eSupported,
@@ -11,19 +15,22 @@ import {
   ensureConversationKey,
   hasConversationKey,
   initE2E,
-  mentionsIn,
   requestKeyShare,
   type Envelope,
 } from '@lib/legacy/chat/e2e';
 import { getEngine } from '@engine';
 import { loadTransfers, tracker, transfers, type TransferEngine } from '@lib/legacy/transfers';
-import { chatApi, uploadAttachments } from './api';
+import { chatApi, uploadAttachments, type SealedBody } from './api';
 import { acceptedMembers, rememberSent } from './decrypt';
 import { bodyText } from './format';
+import { e2eeFlag, type SealedFile } from '../e2ee/state';
+import type { SealedObject } from '../e2ee/files';
+import { keepOldStore } from '../e2ee/old-store';
 import {
   addLocal,
   catchUp,
   conversation,
+  conversationName,
   dropLocal,
   noteRead,
   patchConversation,
@@ -33,7 +40,8 @@ import {
   updateLocal,
   type LocalSend,
 } from './store';
-import type { KlipyItem, Message } from './types';
+import type { Conversation, KlipyItem, Message } from './types';
+import { mentionList, reportUses } from './uses';
 
 const KEY_WAIT_MS = 12_000;
 const ECHO_CHECK_MS = 8000;
@@ -85,6 +93,8 @@ function sleep(ms: number): Promise<void> {
 /** Make sure this conversation's key is here, asking members' devices if needed. */
 export async function ensureKey(convId: string, onWait?: () => void): Promise<void> {
   if (!e2eSupported()) throw new SendError('This browser cannot encrypt chat messages.', 'no-crypto');
+  // A plain chat (version 1) needs the old engine, and so its store in this browser.
+  keepOldStore();
   await initE2E(me.value);
   if (hasConversationKey(convId)) return;
   const members = acceptedMembers(conversation(convId)?.members ?? []);
@@ -108,18 +118,60 @@ export async function ensureKey(convId: string, onWait?: () => void): Promise<vo
   throw new SendError('Could not encrypt this message.', 'no-key');
 }
 
-async function seal(convId: string, body: string, onWait?: () => void): Promise<{ e2e: Envelope; mentions: string[] }> {
-  await ensureKey(convId, onWait);
-  const members = acceptedMembers(conversation(convId)?.members ?? []);
-  const e2e = await encryptText(convId, body);
-  return { e2e, mentions: mentionsIn(bodyText(body), members) };
+interface Sealed {
+  readonly e2e: SealedBody;
+  readonly mentions: string[];
+  /** The sealed push of an end-to-end chat. */
+  readonly push?: unknown;
 }
 
-function landed(convId: string, message: Message | null | undefined, body?: string): void {
+/** Who wrote, and where in a group: the sealed push's title. */
+function pushTitle(c: Conversation | undefined): string {
+  const mine = c?.members.find((m) => m.username === me.value);
+  const who = mine?.display_name || me.value;
+  return c?.kind === 'group' ? `${who} · ${conversationName(c)}` : who;
+}
+
+/** Whether this send goes as version 2 (an end-to-end chat, or one that becomes one now); false with the flag off. */
+async function endToEnd(convId: string): Promise<boolean> {
+  if (!e2eeFlag()) return false;
+  const e2ee = await import('../e2ee/send');
+  return e2ee.usesV2(conversation(convId), convId, me.value);
+}
+
+async function seal(convId: string, body: string, onWait?: () => void, files?: readonly SealedFile[], v2?: boolean): Promise<Sealed> {
+  const c = conversation(convId);
+  const members = acceptedMembers(c?.members ?? []);
+  // Usernames as before, plus @@groups and @everyone for the server to work out.
+  const mentions = mentionList(body, members, c?.kind === 'group');
+  if (v2 ?? (await endToEnd(convId))) {
+    const e2ee = await import('../e2ee/send');
+    const preview = bodyText(body) || (files ?? []).map((f) => f.name).join(', ');
+    const sealed = await e2ee.sealSend(convId, { text: body, mentions, preview, title: pushTitle(c), ...(files?.length ? { files } : {}) });
+    return { e2e: sealed.e2e, mentions, ...(sealed.push ? { push: sealed.push } : {}) };
+  }
+  await ensureKey(convId, onWait);
+  const e2e: Envelope = await encryptText(convId, body);
+  return { e2e, mentions };
+}
+
+/** The server says this chat is end to end now (it took a plain write back): note it, so the next try seals. */
+function refusedPlain(convId: string, error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  const code = error instanceof Error ? error.message : '';
+  if (status !== 422 && code !== 'plain_rejected') return false;
+  if (!e2eeFlag()) return false;
+  patchConversation(convId, { e2ee: 'e2e' });
+  return true;
+}
+
+/** The server's copy is here: show it, and say what it refers to ("Linked from"). */
+function landed(convId: string, message: Message | null | undefined, body?: string, edited = false): void {
   if (!message) return;
   const t = thread(convId);
   if (body !== undefined) rememberSent(message, body);
   if (t.status.value === 'ready') t.messages.value = mergeMessages(t.messages.value, [message]).list;
+  if (body !== undefined) void reportUses(convId, message.id, body, edited);
 }
 
 function watchEcho(convId: string, local: LocalSend): void {
@@ -139,8 +191,8 @@ export interface TextInput {
   readonly replyTo?: string | null;
 }
 
-async function deliverText(convId: string, local: LocalSend): Promise<void> {
-  const { e2e, mentions } = await seal(convId, local.body, () => updateLocal(convId, local.id, { waitingForKey: true }));
+async function deliverText(convId: string, local: LocalSend, again = true): Promise<void> {
+  const { e2e, mentions, push } = await seal(convId, local.body, () => updateLocal(convId, local.id, { waitingForKey: true }));
   updateLocal(convId, local.id, { waitingForKey: false });
   const socket = chatSocket();
   const frame = {
@@ -148,6 +200,7 @@ async function deliverText(convId: string, local: LocalSend): Promise<void> {
     conversation_id: convId,
     e2e,
     mentions,
+    ...(push ? { push } : {}),
     ...(local.replyTo ? { reply_to_id: local.replyTo } : {}),
   };
   if (socket.isOpen() && socket.send(frame)) {
@@ -155,7 +208,13 @@ async function deliverText(convId: string, local: LocalSend): Promise<void> {
     watchEcho(convId, local);
     return;
   }
-  const data = await chatApi.sendText(convId, { e2e, mentions, ...(local.replyTo ? { reply_to_id: local.replyTo } : {}) });
+  let data: { message: Message };
+  try {
+    data = await chatApi.sendText(convId, { e2e, mentions, ...(push ? { push } : {}), ...(local.replyTo ? { reply_to_id: local.replyTo } : {}) });
+  } catch (error) {
+    if (again && refusedPlain(convId, error)) return deliverText(convId, local, false);
+    throw error;
+  }
   landed(convId, data.message, local.body);
   dropLocal(convId, local.id);
 }
@@ -273,8 +332,12 @@ export async function sendFiles(convId: string, input: FilesInput): Promise<void
     progress: 0,
   });
   try {
+    if (await endToEnd(convId)) {
+      await sendSealedFiles(convId, local, { ...input, caption });
+      return;
+    }
     // Every message is encrypted, an empty caption too, as on the old page.
-    const { e2e, mentions } = await seal(convId, caption, () => updateLocal(convId, local.id, { waitingForKey: true }));
+    const { e2e, mentions } = await seal(convId, caption, () => updateLocal(convId, local.id, { waitingForKey: true }), undefined, false);
     updateLocal(convId, local.id, { waitingForKey: false });
     const { engine, directMax } = files.some((file) => file.size > DIRECT_MAX_DEFAULT / 4) ? await bigFileSetup() : { engine: null, directMax: Infinity };
     const big = engine ? files.filter((file) => !fitsOneRequest(file, directMax)) : [];
@@ -303,6 +366,86 @@ export async function sendFiles(convId: string, input: FilesInput): Promise<void
   }
 }
 
+/** A file picked from the person's storage, fetched here so it can be encrypted (it is plain on the server). */
+async function fetchOwnFile(path: string, signal?: AbortSignal): Promise<File> {
+  const clean = path.replace(/^\/+/, '');
+  const name = clean.split('/').filter(Boolean).pop() ?? 'file';
+  const blob = await getEngine().http.get<Blob>(`/files/${clean.split('/').map(encodeURIComponent).join('/')}`, {
+    query: { mode: 'raw' },
+    headers: { Accept: 'application/json' },
+    expect: 'blob',
+    timeoutMs: 0,
+    ...(signal ? { signal } : {}),
+  });
+  return new File([blob], name, { type: blob.type || 'application/octet-stream' });
+}
+
+/** Upload big encrypted objects in parts (made slice by slice as they go); resolves with where each landed. */
+async function uploadSealedBig(convId: string, objects: readonly SealedObject[], engine: TransferEngine, onProgress: (loaded: number) => void, signal?: AbortSignal): Promise<string[]> {
+  const folder = `.aird-chats/c/${convId}/${Date.now().toString(36)}`;
+  const labels = new Set(objects.map((o) => o.label));
+  const mine = () => transfers.value.filter((item) => item.direction === 'upload' && item.where === folder && labels.has(item.name));
+  const stopWatching = transfers.subscribe(() => onProgress(mine().reduce((sum, item) => sum + item.loaded, 0)));
+  const cancel = () => mine().forEach((item) => tracker.cancelTransfer(item.id));
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    const outcomes = await Promise.all(objects.map((cipher) => engine.uploadEncrypted({ cipher, folder, name: cipher.name, label: cipher.label, where: folder })));
+    if (signal?.aborted || outcomes.includes('cancelled')) throw new DOMException('Upload stopped', 'AbortError');
+    if (outcomes.includes('failed')) {
+      const failed = mine().find((item) => item.status === 'failed');
+      throw new Error(failed?.error || 'The upload failed');
+    }
+    return objects.map((o) => `${folder}/${o.name}`);
+  } finally {
+    stopWatching();
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
+/** Encrypted objects uploaded in parts into this chat's folder (old messages sealed later, ../e2ee/seal-history); their paths. */
+export async function uploadObjects(convId: string, objects: readonly SealedObject[], signal?: AbortSignal): Promise<string[]> {
+  const { engine } = await bigFileSetup();
+  return uploadSealedBig(convId, objects, engine, () => undefined, signal);
+}
+
+/**
+ * Files for an end-to-end chat: each one encrypted here (a thumbnail too for
+ * bigger pictures), uploaded as '<id>.e2e' objects, and listed with their keys
+ * inside the sealed message. Big ones go up in parts, encrypted as they go.
+ */
+async function sendSealedFiles(convId: string, local: LocalSend, input: FilesInput & { readonly caption: string }): Promise<void> {
+  const e2ee = await import('../e2ee/files');
+  const picked = [...(input.files ?? [])];
+  for (const path of input.sourcePaths ?? []) picked.push(await fetchOwnFile(path, input.signal));
+  const sealed: { entry: SealedFile; objects: readonly SealedObject[] }[] = [];
+  for (const file of picked) {
+    if (input.signal?.aborted) throw new DOMException('Upload stopped', 'AbortError');
+    sealed.push(await e2ee.sealFile(convId, file, { name: file.name, type: file.type, ...(input.voice ? { voice: true } : {}) }));
+  }
+  const objects = sealed.flatMap((s) => s.objects);
+  const { e2e, mentions, push } = await seal(convId, input.caption, undefined, sealed.map((s) => s.entry), true);
+  const { engine, directMax } = objects.some((o) => o.size > DIRECT_MAX_DEFAULT / 4) ? await bigFileSetup() : { engine: null, directMax: Infinity };
+  const big = engine ? objects.filter((o) => o.size > directMax - 1024 * 1024) : [];
+  const small = await Promise.all(objects.filter((o) => !big.includes(o)).map((o) => e2ee.objectFile(o)));
+  const total = objects.reduce((sum, o) => sum + o.size, 0) || 1;
+  const bigBytes = big.reduce((sum, o) => sum + o.size, 0);
+  const landedPaths = big.length && engine ? await uploadSealedBig(convId, big, engine, (loaded) => updateLocal(convId, local.id, { progress: Math.min(loaded, bigBytes) / total }), input.signal) : [];
+  const message = await uploadAttachments(convId, {
+    files: small,
+    sourcePaths: landedPaths,
+    e2e,
+    mentions,
+    ...(push ? { push } : {}),
+    replyTo: input.replyTo ?? null,
+    voice: input.voice === true,
+    onProgress: (fraction) => updateLocal(convId, local.id, { progress: (bigBytes + fraction * (total - bigBytes)) / total }),
+    ...(input.signal ? { signal: input.signal } : {}),
+  });
+  landed(convId, message, input.caption);
+  dropLocal(convId, local.id);
+  void catchUp(convId);
+}
+
 /** Try a failed text again (files need to be picked again, as they're not kept). */
 export async function retryLocal(convId: string, localId: string): Promise<void> {
   const local = thread(convId).local.value.find((l) => l.id === localId);
@@ -316,11 +459,23 @@ export async function retryLocal(convId: string, localId: string): Promise<void>
   }
 }
 
-/** Edit my text: encrypted like a send. */
+/** Edit my text: encrypted like a send (a version 2 message keeps its files, card and reply). */
 export async function editText(convId: string, messageId: string, body: string): Promise<void> {
-  const { e2e, mentions } = await seal(convId, body);
+  const before = thread(convId).messages.value.find((m) => m.id === messageId);
+  if (e2eeFlag() && before) {
+    const e2ee = await import('../e2ee/send');
+    if (e2ee.isV2Edit(before) || (await endToEnd(convId))) {
+      const c = conversation(convId);
+      const mentions = mentionList(body, acceptedMembers(c?.members ?? []), c?.kind === 'group');
+      const sealed = await e2ee.sealEdit(convId, before, { text: body, mentions, preview: bodyText(body), title: pushTitle(c) });
+      const data = await chatApi.edit(convId, messageId, { e2e: sealed.e2e, mentions, ...(sealed.push ? { push: sealed.push } : {}) });
+      landed(convId, data.message, body, true);
+      return;
+    }
+  }
+  const { e2e, mentions } = await seal(convId, body, undefined, undefined, false);
   const data = await chatApi.edit(convId, messageId, { e2e, mentions });
-  landed(convId, data.message, body);
+  landed(convId, data.message, body, true);
 }
 
 /**

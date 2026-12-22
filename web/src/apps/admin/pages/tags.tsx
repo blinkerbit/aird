@@ -24,6 +24,7 @@ import {
   type TagRules,
 } from '../api';
 import { attempt, CopyRow, EngineNote, Outcome, problem, splitNames, toastProblem, useSubmitButton } from '../common';
+import { AutoTagsGroup } from './auto-tags';
 
 export function TagsPage() {
   const [data, setData] = useState<TagRules | null>(null);
@@ -102,6 +103,7 @@ export function TagsPage() {
         />
       ) : null}
       {sharing ? <ShareTag tag={sharing} onClose={() => setSharing(null)} /> : null}
+      <AutoTagsGroup />
     </>
   );
 }

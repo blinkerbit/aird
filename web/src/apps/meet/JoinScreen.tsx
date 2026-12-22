@@ -1,5 +1,5 @@
 // A meeting's own link (/meet/<name>), for people signed in: what it is, who
-// organised it, whether it is live, and Join. Guests keep the server's page.
+// organised it, whether its link works, and Join. Guests keep the server's page.
 import type { JSX } from 'preact';
 import { useId } from 'preact/hooks';
 import type { RouteProps } from '@contracts/section';
@@ -11,6 +11,7 @@ import { t } from '@shell';
 import type { Meeting } from './data/api';
 import { meetingHref, meetingStatus, whenLine } from './data/format';
 import { JoinNotice, StatusChip, VisibilityChip } from './ui/bits';
+import { MeetE2EEBadge } from './ui/e2ee';
 import { errorReason } from './ui/errors';
 import { useMeName, useMeetingBySlug, useNow } from './ui/hooks';
 import { useJoin } from './ui/useJoin';
@@ -43,24 +44,25 @@ function JoinCard({ meeting, me, now, onStale }: Readonly<{ meeting: Meeting; me
         <div class="meet-chips">
           <StatusChip status={status} />
           <VisibilityChip visibility={meeting.visibility} />
+          <MeetE2EEBadge meeting={meeting} />
         </div>
         <p class="meet-detail-meta">
           {mine ? t('meet.byYou') : t('meet.byName', { name: meeting.organizer })}
           <span aria-hidden="true">{' · '}</span>
           {whenLine(meeting, now)}
         </p>
-        <p class="text-sm">{status === 'live' ? t('meet.joinIntro') : t('meet.joinOver')}</p>
+        <p class="text-sm">{status === 'past' ? t('meet.joinOver') : t('meet.joinIntro')}</p>
         <div class="meet-join-actions">
-          {status === 'live' ? (
+          {status === 'past' ? null : (
             <Button variant="primary" size="lg" icon="video" onClick={join.join}>
               {t('meet.join')}
             </Button>
-          ) : null}
+          )}
           <a class="btn kit-btn kit-btn-secondary" href={meetingHref(meeting.id)}>
             {t('meet.details')}
           </a>
         </div>
-        {join.problem ? <JoinNotice problem={join.problem} onRetry={join.join} onDismiss={join.dismiss} /> : null}
+        {join.problem ? <JoinNotice problem={join.problem} onRetry={join.join} onDismiss={join.dismiss} organiser={mine} /> : null}
         <BackToMeet />
       </div>
     </section>

@@ -24,17 +24,29 @@ list the reader may open (404 otherwise).
 
 ``GET /api/next/lists/<id>/preview[?item=<itemId>]``: what the list preview
 page shows (title, the first 40 items, a link to open the list).
+
+Who changed what (see docs/blinks-notifications-api.md):
+``GET /api/next/lists/activity?list=<id>``, ``POST /api/next/lists/seen
+{listId}``, ``GET /api/next/lists/unread``.
+
+End-to-end lists (``e2ee`` flag; :mod:`aird.next.lists.e2ee`): ``search``
+leaves them out (the device searches them), ``preview`` answers 409 ``e2e``
+(the page opens the list in the app instead), and the old Android app
+(``AirdAndroid`` without ``e2ee/1``) gets ``"e2e": "required-app-update"`` on
+their records. The claim and migration routes are in
+:mod:`aird.next.lists.e2ee_handlers`.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from collections.abc import Callable
 from typing import Any
 
 from aird.next.core.http import ApiError, NextJsonHandler
-from aird.next.lists import FLAG, PLUGIN, live, records, store
+from aird.next.lists import FLAG, PLUGIN, e2ee, live, records, store
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +65,7 @@ class _ListsHandler(NextJsonHandler):
     plugin = PLUGIN
     max_body_bytes = 2 * 1024 * 1024
 
-    def run(self, work: Callable[[store.Ctx], Any], *, publish: bool = False) -> None:
+    def run(self, work: Callable[[store.Ctx], Any], *, publish: bool = False, records_of: tuple[str, str] | None = None) -> None:
         conn = _conn()
         try:
             ctx = store.Ctx(conn=conn, main=self.db_conn, username=self.username)
@@ -66,6 +78,8 @@ class _ListsHandler(NextJsonHandler):
                     live.announce(ctx)
                 except Exception:
                     logger.exception("lists: live update failed")
+            if records_of is not None and e2ee.on() and e2ee.old_android(self.request.headers.get("User-Agent")):
+                reply = _for_old_android(conn, reply, *records_of)
             self.send_json(reply)
         finally:
             conn.close()
@@ -77,10 +91,30 @@ class _ListsHandler(NextJsonHandler):
         return body, type_, account
 
 
+def _for_old_android(conn: sqlite3.Connection, reply: Any, type_: str, account: str) -> Any:
+    """The old Android app can't open sealed values: end-to-end records say ``"e2e": "required-app-update"``."""
+    if type_ == records.TYPE_ITEM:
+        if e2ee.is_e2e(conn, account):
+            return e2ee.mark_old_android(reply, set(), all_records=True)
+        return reply
+    if type_ == records.TYPE_LIST:
+        found: set[str] = set()
+        for group in (reply.get("list"), (reply.get("records") or {}).get("list") if isinstance(reply.get("records"), dict) else None):
+            for record in group or []:
+                if isinstance(record, dict) and record.get("e2e") is True:
+                    found.add(str(record.get("id") or ""))
+        for name in ("created", "updated"):
+            for record in (reply.get(name) or {}).values() if isinstance(reply.get(name), dict) else []:
+                if isinstance(record, dict) and record.get("e2e") is True:
+                    found.add(str(record.get("id") or ""))
+        return e2ee.mark_old_android(reply, found)
+    return reply
+
+
 class GetHandler(_ListsHandler):
     def post(self) -> None:
         body, type_, account = self._args()
-        self.run(lambda ctx: store.get(ctx, type_, account, body.get("ids"), body.get("properties")))
+        self.run(lambda ctx: store.get(ctx, type_, account, body.get("ids"), body.get("properties")), records_of=(type_, account))
 
 
 class QueryHandler(_ListsHandler):
@@ -95,7 +129,8 @@ class QueryHandler(_ListsHandler):
                 limit=_int(body.get("limit"), 500),
                 with_records=bool(body.get("withRecords")),
                 properties=body.get("properties"),
-            )
+            ),
+            records_of=(type_, account),
         )
 
 
@@ -119,6 +154,7 @@ class SetHandler(_ListsHandler):
                 ctx, type_, account, body.get("create"), body.get("update"), body.get("destroy"), body.get("sentAt")
             ),
             publish=True,
+            records_of=(type_, account),
         )
 
 
@@ -130,7 +166,15 @@ class NudgeHandler(_ListsHandler):
         if not isinstance(ids, list) or not ids:
             raise ApiError(400, "bad_request", "ids")
         wanted = [str(list_id) for list_id in ids[:50]]
-        self.run(lambda ctx: {"nudged": live.nudge(ctx, wanted)})
+
+        def nudged(ctx: store.Ctx) -> dict[str, list[str]]:
+            sent = live.nudge(ctx, wanted)
+            # Shared into a chat (or changed elsewhere): who holds an end-to-end list's key follows.
+            for list_id in e2ee.e2e_ids(ctx.conn, sent):
+                e2ee.changed(ctx.conn, list_id)
+            return {"nudged": sent}
+
+        self.run(nudged)
 
 
 class SearchHandler(_ListsHandler):
@@ -174,6 +218,9 @@ class PreviewHandler(_ListsHandler):
             conn.close()
         if not found:
             raise ApiError(404, "not_found", "list")
+        if found.get("e2e"):
+            # Sealed: only the app (with the keys) can show it; preview.render_page sends people there.
+            raise ApiError(409, "e2e", str(found.get("open_path") or f"/lists?id={list_id}"))
         self.send_json(
             {
                 "title": str(found.get("title") or ""),
@@ -201,8 +248,69 @@ def _int(value: Any, default: int) -> int:
         return default
 
 
+_LIST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _readable(ctx: store.Ctx, list_id: str) -> None:
+    if not _LIST_ID_RE.match(list_id or ""):
+        raise store.StoreError(400, "bad_request", "list")
+    row = records.list_row(ctx.conn, list_id)
+    if row is None or not records.may_view(ctx.conn, row, ctx.username):
+        raise store.StoreError(404, "not_found")
+
+
+class ActivityHandler(_ListsHandler):
+    """``GET /api/next/lists/activity?list=<id>``: who changed what, and what is new for you."""
+
+    def get(self) -> None:
+        from aird.plugins.collab import list_activity
+
+        list_id = self.get_query_argument("list", "")
+
+        def work(ctx: store.Ctx) -> Any:
+            _readable(ctx, list_id)
+            return list_activity.activity(ctx.conn, list_id, ctx.username)
+
+        self.run(work)
+
+
+class SeenHandler(_ListsHandler):
+    """``POST /api/next/lists/seen {listId}``: you have looked at the list now."""
+
+    def post(self) -> None:
+        from aird.next.notifications import live as notify_live
+        from aird.next.notifications import store as notifications
+        from aird.plugins.collab import list_activity
+
+        list_id = str(self.json_body().get("listId") or "")
+
+        def work(ctx: store.Ctx) -> Any:
+            _readable(ctx, list_id)
+            seen = list_activity.mark_seen(ctx.conn, list_id, ctx.username)
+            notifications.mark_read(ctx.conn, ctx.username, group=f"list:{list_id}")
+            notify_live.lists_changed(ctx.username)
+            return {"seenAt": seen, "unread": {"total": list_activity.unread(ctx.conn, ctx.username)["total"]}}
+
+        self.run(work)
+
+
+class UnreadHandler(_ListsHandler):
+    """``GET /api/next/lists/unread``: ``{total, lists: [{id, count}]}``."""
+
+    def get(self) -> None:
+        from aird.plugins.collab import list_activity
+
+        self.run(lambda ctx: list_activity.unread(ctx.conn, ctx.username))
+
+
 def routes() -> list[tuple[str, type]]:
+    from aird.next.lists import e2ee_handlers
+
     return [
+        *e2ee_handlers.routes(),
+        (r"/api/next/lists/activity", ActivityHandler),
+        (r"/api/next/lists/seen", SeenHandler),
+        (r"/api/next/lists/unread", UnreadHandler),
         (r"/api/next/lists/get", GetHandler),
         (r"/api/next/lists/query", QueryHandler),
         (r"/api/next/lists/changes", ChangesHandler),

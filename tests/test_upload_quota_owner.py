@@ -218,14 +218,24 @@ def test_deleting_a_folder_gives_its_space_back_to_the_login(conn, tmp_path):
     assert used(conn) == 13
 
 
-def test_with_quotas_off_a_delete_walks_nothing(conn, tmp_path):
+def test_with_quotas_off_a_delete_still_gives_the_space_back(conn, tmp_path):
+    """Usage is counted whether or not quotas are on, so deletes are credited too."""
     from aird.handlers.file_op_handlers import _bulk_delete_one
 
+    conn.execute("UPDATE users SET used_bytes = 20 WHERE username = 'ana'")
     folder = _tree(tmp_path)
     with patch(
         "aird.handlers.file_op_handlers.is_feature_enabled",
         side_effect=lambda name, default=False: name != "storage_quotas",
-    ), patch("aird.handlers.file_op_handlers.compute_folder_size") as walk:
+    ):
         assert _bulk_delete_one(str(folder), "trip", conn, lambda: "ana", "127.0.0.1", _services(conn), str(tmp_path)) is None
-    walk.assert_not_called()
-    assert used(conn) == 0
+    assert used(conn) == 13
+
+
+def test_with_quotas_off_an_upload_is_counted_but_never_refused(conn):
+    from aird.db.quota import reserve_user_bytes
+
+    conn.execute("UPDATE users SET used_bytes = 0, quota_bytes = 10 WHERE username = 'ana'")
+    assert reserve_user_bytes(conn, "ana", 50, enforce=False) is True
+    assert used(conn) == 50
+    assert reserve_user_bytes(conn, "ana", 1) is False

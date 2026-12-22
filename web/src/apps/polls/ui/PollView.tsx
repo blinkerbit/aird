@@ -2,7 +2,8 @@
 // your vote. A vote shows at once (single choice: one click; multiple choice:
 // picks are sent a moment after the last click) and can be taken back while
 // the poll is open. Votes are anonymous; everyone who can open the poll sees
-// the counts.
+// the counts. References in the question show as chips; a mention of you in
+// it is read when the poll is opened.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from '@kit/button';
 import { Chip } from '@kit/chip';
@@ -10,12 +11,17 @@ import { confirmDialog } from '@kit/dialog';
 import type { MenuEntry } from '@kit/menu';
 import { MenuButton } from '@kit/menu';
 import { EmptyState, Skeleton } from '@kit/states';
+import { RefText } from '@kit/ref';
 import { toast } from '@kit/toast';
+import { copyReference } from '@lib/refs';
 import { navigate, t } from '@shell';
 import { fullWhen, whenLabel } from '../data/format';
 import type { PollRecord, Tally } from '../data/model';
-import { isClosed, ms, pick, tally } from '../data/model';
-import { deletePoll, updatePoll, usePollRecord, vote } from '../data/store';
+import { isClosed, ms, pick, soloPeople, tally } from '../data/model';
+import { readPollMention, usePollMentions } from '../data/mentions';
+import { deletePoll, isSealedPoll, updatePoll, usePollRecord, vote } from '../data/store';
+import { PollBadge, PollLocked } from '../e2ee/ui';
+import { ChatChips } from './chats';
 import { ChatShare } from './ChatShare';
 
 /** Multiple choice: picks go out this long after the last click. */
@@ -26,7 +32,7 @@ const MAX_WAIT_MS = 2_000_000_000;
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
 
 /** Now, again when `at` passes (a poll closing while it is open on screen). */
-function useNow(at: number | null): number {
+export function useNow(at: number | null): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (at === null || at <= now) return;
@@ -72,7 +78,7 @@ function OptionRow({ row, closed, multi, onPick }: Readonly<{ row: Tally; closed
   );
 }
 
-function Ballot({ poll, closed }: Readonly<{ poll: PollRecord; closed: boolean }>) {
+export function Ballot({ poll, closed }: Readonly<{ poll: PollRecord; closed: boolean }>) {
   // Picks clicked and not yet shown by the engine (multiple choice waits a moment before sending).
   const [draft, setDraft] = useState<readonly string[] | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -146,7 +152,14 @@ function Ballot({ poll, closed }: Readonly<{ poll: PollRecord; closed: boolean }
 function pollMenu(poll: PollRecord, closed: boolean, share: () => void): MenuEntry[] {
   const link = `${globalThis.location.origin}/polls?id=${encodeURIComponent(poll.id)}`;
   const entries: MenuEntry[] = [{ id: 'link', label: t('polls.menu.copyLink'), icon: 'link', run: () => copy(link, t('polls.copied.link')) }];
-  if (poll.slug) entries.push({ id: 'slug', label: t('polls.menu.copyMention'), icon: 'at-sign', run: () => copy(`$$${poll.slug}`, t('polls.copied.mention')) });
+  if (poll.slug) {
+    const mention = () =>
+      void copyReference({ kind: 'poll', name: poll.slug.toLowerCase() }, poll.question).then(
+        () => toast({ message: t('polls.copied.mention'), tone: 'success' }),
+        () => undefined,
+      );
+    entries.push({ id: 'slug', label: t('polls.menu.copyMention'), icon: 'at-sign', run: mention });
+  }
   if (poll.canShare) entries.push({ id: 'chat', label: t('polls.menu.chat'), icon: 'message', run: share });
   if (!poll.canEdit) return entries;
   const remove = async () => {
@@ -165,10 +178,11 @@ function pollMenu(poll: PollRecord, closed: boolean, share: () => void): MenuEnt
   ];
 }
 
-function Facts({ poll, closed, now }: Readonly<{ poll: PollRecord; closed: boolean; now: number }>) {
+export function Facts({ poll, closed, now }: Readonly<{ poll: PollRecord; closed: boolean; now: number }>) {
   return (
     <div class="polls-facts">
       <Chip size="sm" icon={poll.visibility === 'public' ? 'globe' : 'lock'} label={poll.visibility === 'public' ? t('polls.public') : t('polls.private')} />
+      <ChatChips chats={poll.chats} />
       <Chip size="sm" icon="vote" label={poll.multi ? t('polls.multi') : t('polls.single')} />
       {closed ? <Chip size="sm" icon="lock" label={t('polls.closed')} /> : null}
       {!closed && poll.closesAt ? <Chip size="sm" icon="clock" label={t('polls.closes', { when: whenLabel(poll.closesAt, now) })} title={fullWhen(poll.closesAt)} /> : null}
@@ -188,6 +202,12 @@ export function PollView({ id, onEdit }: Readonly<PollViewProps>) {
   const poll = usePollRecord(id);
   const now = useNow(ms(poll?.closesAt));
   const [sharing, setSharing] = useState(false);
+  // A mention of you in the question: read now, the dot stays while the poll is open.
+  const mentions = usePollMentions();
+  const [mentioned, setMentioned] = useState(false);
+  useEffect(() => {
+    if (readPollMention(id)) setMentioned(true);
+  }, [id, mentions]);
 
   if (poll === null) {
     return (
@@ -211,6 +231,8 @@ export function PollView({ id, onEdit }: Readonly<PollViewProps>) {
     );
   }
   const closed = isClosed(poll, now);
+  // The chats show as chips; this line names the people invited one by one.
+  const solo = soloPeople(poll);
   return (
     <article class="polls-view" aria-labelledby={`poll-${poll.id}`}>
       <header class="polls-view-head">
@@ -227,13 +249,16 @@ export function PollView({ id, onEdit }: Readonly<PollViewProps>) {
         </div>
       </header>
       <h2 id={`poll-${poll.id}`} class="polls-question">
-        {poll.question}
+        <RefText text={poll.question} />
+        {mentioned ? <span class="polls-mention-dot" role="img" aria-label={t('polls.mention.poll')} title={t('polls.mention.poll')} /> : null}
+        <PollBadge poll={poll} onMakePrivate={() => updatePoll(poll.id, { visibility: 'private' }).done.then(() => undefined)} />
       </h2>
+      <PollLocked locked={isSealedPoll(poll.id) && poll.question === t('polls.e2ee.lockedQuestion')} />
       <p class="polls-by">{poll.mine ? t('polls.byYou') : t('polls.by', { name: poll.organizer })}</p>
       <Facts poll={poll} closed={closed} now={now} />
       <Ballot key={poll.id} poll={poll} closed={closed} />
-      {poll.people.length ? <p class="polls-people">{t('polls.sharedWith', { names: poll.people.join(', ') })}</p> : null}
-      <ChatShare open={sharing} pollId={poll.id} onClose={() => setSharing(false)} />
+      {solo.length ? <p class="polls-people">{t('polls.sharedWith', { names: solo.join(', ') })}</p> : null}
+      <ChatShare open={sharing} pollId={poll.id} question={poll.question} onClose={() => setSharing(false)} />
     </article>
   );
 }

@@ -52,7 +52,7 @@
         "chat.conversation", "chat.message",
         "files.path", "share.link",
         "lists.list", "lists.item", "polls.poll", "meet.room",
-        "booking.page", "booking.booking", "tags.tag", "person"
+        "booking.page", "booking.booking", "tags.tag", "person", "group"
       ]
     },
     "EntityRef": {

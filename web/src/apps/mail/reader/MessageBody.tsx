@@ -8,13 +8,15 @@ import { Skeleton, ErrorState } from '@kit/states';
 import { Icon } from '@kit/icons';
 import { confirmDialog } from '@kit/dialog';
 import { toast } from '@kit/toast';
-import { t, getSetting, navigate, theme } from '@shell';
+import { t, getSetting, navigate, theme, useMe } from '@shell';
 import { THEMES } from '@kit/tokens';
 import type { MailLinkCheck } from '@contracts/wire.generated';
 import { loadBody, type Body, type InlinePart } from '../data/bodies';
+import { myAddresses } from '../data/identities';
 import { cleanHtml, inlineCid, type Cleaned } from './sanitize';
 import { MessageFrame, type FrameLook } from './frame';
 import { remoteImagesChoice, signImages, trustSender } from './images';
+import { useFrameRefs, type RefMarks } from './refs';
 import { deceptiveLink, hostOf } from './links';
 import { composeValue } from '../state/compose-route';
 import { mailView } from '../state/context';
@@ -142,6 +144,17 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
   const [inline, setInline] = useState<ReadonlyMap<string, string> | null>(null);
   const [proxied, setProxied] = useState<ReadonlyMap<string, string | null> | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const frameRefs = useFrameRefs();
+  const me = useMe();
+  const addresses = myAddresses();
+  const addressKey = [...addresses].sort((a, b) => a.localeCompare(b)).join(',');
+  // References become chips, and mentions of me stand out (not in junk or phishing: there they stay plain links).
+  const marks = useMemo<RefMarks | null>(() => {
+    if (junk || phishing) return null;
+    const mine = new Set(addresses);
+    if (me?.mail.primary) mine.add(me.mail.primary.toLowerCase());
+    return { origins: [location.origin], username: me?.user.username ?? '', addresses: mine };
+  }, [junk, phishing, addressKey, me?.mail.primary, me?.user.username]);
 
   useEffect(() => {
     let live = true;
@@ -212,17 +225,27 @@ export function MessageBody(props: Readonly<MessageBodyProps>) {
         </p>
       ) : null}
       {body.truncated ? <p class="mail-truncated">{t('mail.reader.truncated')}</p> : null}
-      <MessageFrame
-        html={cleaned.html}
-        css={plain ? '' : cleaned.css}
-        title={props.title}
-        look={{ ...settings, mono, ...props.look }}
-        quoteLabel={t('mail.reader.showQuoted')}
-        stillLabel={t('mail.reader.stillPicture')}
-        onHover={props.onHover}
-        onDocument={props.onDocument}
-        onLink={(url, text) => openLink(url, text, junk, phishing)}
-      />
+      <div class="mail-frame-wrap" ref={frameRefs.wrapper}>
+        <MessageFrame
+          html={cleaned.html}
+          css={plain ? '' : cleaned.css}
+          title={props.title}
+          look={{ ...settings, mono, ...props.look }}
+          quoteLabel={t('mail.reader.showQuoted')}
+          stillLabel={t('mail.reader.stillPicture')}
+          refs={marks}
+          onHover={props.onHover}
+          onRefHover={frameRefs.onRefHover}
+          onDocument={props.onDocument}
+          onLink={(url, text, anchor, keyboard) => {
+            // A reference opens its peek; one that turns out to have none opens as a link would have.
+            const asLink = () => {
+              if (!openLink(url, text, junk, phishing)) globalThis.open(url, '_blank', 'noopener,noreferrer');
+            };
+            return frameRefs.onLink(anchor, keyboard, asLink) || openLink(url, text, junk, phishing);
+          }}
+        />
+      </div>
     </div>
   );
 }

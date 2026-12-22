@@ -36,8 +36,9 @@ def _now_iso() -> str:
 
 
 def is_e2e_meta(meta: dict | None) -> bool:
+    """Whether a message's metadata holds a sealed body: version 1 (the old keys) or 2 (docs/e2ee-format.md §6.2)."""
     e2e = (meta or {}).get("e2e")
-    return isinstance(e2e, dict) and e2e.get("v") == 1 and bool(e2e.get("ct")) and bool(e2e.get("iv"))
+    return isinstance(e2e, dict) and e2e.get("v") in (1, 2) and bool(e2e.get("ct")) and bool(e2e.get("iv"))
 
 
 def is_e2e_message(msg: dict | None) -> bool:
@@ -85,6 +86,15 @@ def parse_e2e_payload(raw, *, max_ct_chars: int | None = None) -> dict:
     if raw.get("v") != 1 or not _b64_ok(iv, min_len=8, max_len=64) or not _b64_ok(ct, min_len=8, max_len=limit):
         raise ValueError("Invalid encrypted payload")
     return {"v": 1, "iv": str(iv), "ct": str(ct)}
+
+
+def parse_message_e2e(raw) -> dict:
+    """A message's sealed body: version 2 (end-to-end chats, chat/e2ee.py) or version 1."""
+    if isinstance(raw, dict) and raw.get("v") == 2:
+        from aird.plugins.chat.e2ee import parse_v2
+
+        return parse_v2(raw)
+    return parse_e2e_payload(raw)
 
 
 def parse_wrap(raw) -> dict:
@@ -151,7 +161,7 @@ def get_identity_keys(conn: sqlite3.Connection, usernames: list[str]) -> dict[st
 
 
 def metadata_from_e2e_request(body: dict) -> dict:
-    e2e = parse_e2e_payload(body.get("e2e"))
+    e2e = parse_message_e2e(body.get("e2e"))
     mentions = body.get("mentions") if isinstance(body.get("mentions"), list) else []
     clean: list[str] = []
     for raw in mentions[:50]:

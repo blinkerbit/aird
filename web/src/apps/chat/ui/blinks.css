@@ -1,0 +1,202 @@
+/* Blinks in Chat: the "new blinks" line above the list and the header's
+   ring (ui/blinks.tsx). Theme tokens only; no movement for reduced motion. */
+/* The "new blinks" line: one slim, tinted row (like Lists' "since you last
+   looked" line) that folds in while there is something to watch. */
+.chat-blinks-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  animation: chat-blinks-in var(--motion-medium) var(--ease-enter);
+  transition:
+    grid-template-rows var(--motion-medium) var(--ease-exit),
+    opacity var(--motion-medium) var(--ease-exit);
+}
+.chat-blinks-fold[data-closing] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.chat-blinks-fold-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+@keyframes chat-blinks-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.chat-blinks-line {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0.75rem 0.25rem;
+  padding: 0.125rem;
+  border-radius: var(--radius-field);
+  background: color-mix(in oklab, var(--color-primary) 6%, var(--color-base-100));
+  font-size: 0.8125rem;
+}
+.chat-blinks-new,
+.chat-blinks-own {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.375rem;
+  border-radius: calc(var(--radius-field) - 2px);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+.chat-blinks-new {
+  flex: 1;
+}
+.chat-blinks-own {
+  flex: none;
+  gap: 0.375rem;
+  color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+}
+.chat-blinks-own-alone {
+  flex: 1;
+}
+.chat-blinks-new:hover,
+.chat-blinks-own:hover {
+  background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+}
+.chat-blinks-new:active,
+.chat-blinks-own:active {
+  background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+  transform: scale(0.985);
+}
+.chat-blinks-new:focus-visible,
+.chat-blinks-own:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.chat-blinks-stack {
+  display: inline-flex;
+  flex: none;
+  padding-inline-start: 3px;
+}
+/* A thinner ring than the list's 40px avatars: it's a 20px face. */
+.chat-blinks-line .kit-avatar-ring {
+  box-shadow:
+    0 0 0 1.5px var(--color-base-100),
+    0 0 0 3px var(--kit-ring-color, var(--color-primary));
+}
+.chat-blinks-stack > .kit-avatar + .kit-avatar {
+  margin-inline-start: -0.125rem;
+}
+.chat-blinks-more {
+  width: 20px;
+  height: 20px;
+  font-size: 0.625rem;
+  box-shadow: 0 0 0 1.5px var(--color-base-100);
+}
+.chat-blinks-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-blinks-new .chat-blinks-text {
+  font-weight: 500;
+}
+.chat-blinks-go {
+  flex: none;
+  opacity: 0.55;
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+.chat-blinks-new:hover .chat-blinks-go {
+  opacity: 0.9;
+  transform: translateX(2px);
+}
+.chat-blinks-views {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1875rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.chat-thread-ring {
+  margin-inline-end: -0.25rem;
+}
+/* Everyone whose blinks you have watched: still one press away, greyed out. */
+.chat-blinks-seen {
+  display: flex;
+  gap: 0.125rem;
+  margin: 0 0.75rem 0.25rem;
+  padding: 0.125rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chat-blinks-seen::-webkit-scrollbar {
+  display: none;
+}
+.chat-blinks-seen-one {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 9rem;
+  padding: 0.1875rem 0.5rem 0.1875rem 0.3125rem;
+  border-radius: 9999px;
+  cursor: pointer;
+  color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
+  font-size: 0.75rem;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+.chat-blinks-seen-one .kit-avatar {
+  filter: grayscale(1);
+  opacity: 0.6;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.chat-blinks-seen-one:hover {
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  color: var(--color-base-content);
+}
+.chat-blinks-seen-one:hover .kit-avatar,
+.chat-blinks-seen-one:focus-visible .kit-avatar {
+  opacity: 0.95;
+}
+.chat-blinks-seen-one:active {
+  background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  transform: scale(0.97);
+}
+.chat-blinks-seen-one:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.chat-blinks-seen-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-blinks-seen-one,
+  .chat-blinks-seen-one:active {
+    transform: none;
+    transition: none;
+  }
+  .chat-blinks-fold {
+    animation: none;
+    transition: none;
+  }
+  .chat-blinks-new,
+  .chat-blinks-new:active,
+  .chat-blinks-own,
+  .chat-blinks-own:active,
+  .chat-blinks-go,
+  .chat-blinks-new:hover .chat-blinks-go {
+    transform: none;
+    transition: none;
+  }
+}

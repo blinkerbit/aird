@@ -29,17 +29,18 @@ def tag_ids_for_resource(
 ) -> list[int]:
     if conn is None or not owner_username or not resource_key:
         return []
-    try:
-        rows = conn.execute(
-            """
+    sql = """
             SELECT l.tag_id
             FROM user_tag_links l
             JOIN user_tags ut ON ut.id = l.tag_id
             WHERE ut.owner_username = ? AND l.kind = ? AND l.resource_key = ?
-            ORDER BY l.tag_id
-            """,
-            (owner_username, kind, resource_key),
-        ).fetchall()
+            """
+    try:
+        try:
+            # Automatic tags (aird.next.tags.auto) aren't chosen in tag fields.
+            rows = conn.execute(sql + " AND ut.system_key IS NULL ORDER BY l.tag_id", (owner_username, kind, resource_key)).fetchall()
+        except sqlite3.OperationalError:
+            rows = conn.execute(sql + " ORDER BY l.tag_id", (owner_username, kind, resource_key)).fetchall()
         return [int(r[0]) for r in rows]
     except sqlite3.Error:
         return []
@@ -58,21 +59,32 @@ def replace_artifact_tag_links(
     kind = str(kind or "").strip().lower()
     try:
         with conn:
-            conn.execute(
-                """
-                DELETE FROM user_tag_links
-                WHERE kind = ? AND resource_key = ?
-                  AND tag_id IN (SELECT id FROM user_tags WHERE owner_username = ?)
-                """,
-                (kind, resource_key, owner_username),
-            )
+            # A tag field never holds automatic tags: they stay on (aird.next.tags.auto).
+            try:
+                conn.execute(
+                    """
+                    DELETE FROM user_tag_links
+                    WHERE kind = ? AND resource_key = ?
+                      AND tag_id IN (SELECT id FROM user_tags WHERE owner_username = ? AND system_key IS NULL)
+                    """,
+                    (kind, resource_key, owner_username),
+                )
+            except sqlite3.OperationalError:
+                conn.execute(
+                    """
+                    DELETE FROM user_tag_links
+                    WHERE kind = ? AND resource_key = ?
+                      AND tag_id IN (SELECT id FROM user_tags WHERE owner_username = ?)
+                    """,
+                    (kind, resource_key, owner_username),
+                )
             seen: set[int] = set()
             for raw in tag_ids:
                 try:
                     tid = int(raw)
                 except (TypeError, ValueError):
                     continue
-                if tid in seen:
+                if tid in seen or user_tags_db._is_system(conn, tid):
                     continue
                 seen.add(tid)
                 add_link(
@@ -87,7 +99,10 @@ def replace_artifact_tag_links(
 
 
 def get_user_tag_by_name(conn: sqlite3.Connection, owner_username: str, name: str) -> dict | None:
-    if not owner_username or not name:
+    from aird.next.tags import e2ee as tags_e2ee
+
+    if not owner_username or not name or tags_e2ee.is_sealed(name.strip()):
+        # End to end: a sealed name is never looked up by name (the device opens it; docs/e2ee-built-G.md "Tags").
         return None
     try:
         row = conn.execute(
@@ -369,6 +384,8 @@ def tags_for_resource_display(
                 "name": name,
                 "color": str(tag.get("color") or ""),
                 "display_name": user_tags_db.format_tag_display(name, owner, viewer),
+                # End to end: where a sealed name opens for *viewer*, or readable fallback words.
+                **user_tags_db.sealed_name_fields(conn, int(tag["id"]), owner, name, viewer),
             }
         )
     return out

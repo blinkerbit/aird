@@ -105,7 +105,8 @@ const PDF_MAX_BYTES = 200 * 1024 * 1024;
 interface PdfDoc {
   readonly numPages: number;
   getPage(number: number): Promise<PdfPage>;
-  destroy(): Promise<void>;
+  /** pdf.js 6 closes a document through its loading task: the document itself has no destroy(). */
+  readonly loadingTask: { destroy(): Promise<void> };
 }
 interface PdfViewport {
   readonly width: number;
@@ -163,6 +164,14 @@ function PdfPageView({ doc, number, width }: Readonly<{ doc: PdfDoc; number: num
 }
 
 export function PdfView({ entry }: Readonly<{ entry: FileEntry }>) {
+  return <PdfFrom url={rawUrl(entry.path)} entry={entry} />;
+}
+
+/**
+ * A PDF read from `url` (the file's own, or a reference's shared copy), drawn
+ * page by page; `pages` stops after that many (1 for a reference's peek).
+ */
+export function PdfFrom({ url, entry, pages }: Readonly<{ url: string; entry: FileEntry; pages?: number }>) {
   const [doc, setDoc] = useState<PdfDoc | null>(null);
   const [state, setState] = useState<{ loaded: number; error: string }>({ loaded: 0, error: '' });
   const [width, setWidth] = useState(0);
@@ -172,7 +181,7 @@ export function PdfView({ entry }: Readonly<{ entry: FileEntry }>) {
     const abort = new AbortController();
     let opened: PdfDoc | null = null;
     getEngine()
-      .http.get<Blob>(rawUrl(entry.path), { expect: 'blob', signal: abort.signal, timeoutMs: 0, onProgress: (loaded) => setState({ loaded, error: '' }) })
+      .http.get<Blob>(url, { expect: 'blob', signal: abort.signal, timeoutMs: 0, onProgress: (loaded) => setState({ loaded, error: '' }) })
       .then((blob) => blob.arrayBuffer())
       .then(openPdf)
       .then((next) => {
@@ -184,9 +193,9 @@ export function PdfView({ entry }: Readonly<{ entry: FileEntry }>) {
       });
     return () => {
       abort.abort();
-      void opened?.destroy();
+      void opened?.loadingTask.destroy().catch(() => undefined);
     };
-  }, [entry.path, entry.modified]);
+  }, [url, entry.modified]);
   useEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
@@ -200,7 +209,7 @@ export function PdfView({ entry }: Readonly<{ entry: FileEntry }>) {
   return (
     <div ref={box} class="files-pdf" tabIndex={0}>
       {doc && width > 0 ? (
-        Array.from({ length: doc.numPages }, (_, index) => <PdfPageView key={index} doc={doc} number={index + 1} width={width} />)
+        Array.from({ length: Math.min(doc.numPages, pages ?? doc.numPages) }, (_, index) => <PdfPageView key={index} doc={doc} number={index + 1} width={width} />)
       ) : (
         <Spinner label={state.loaded ? t('files.text.loadingSize', { size: formatSize(state.loaded) }) : t('files.text.loading')} />
       )}

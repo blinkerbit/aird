@@ -13,6 +13,7 @@ export const IS_CHOICES = [
   { value: 'draft', label: 'mail.query.is.draft', icon: 'square-pen' },
   { value: 'important', label: 'mail.query.is.important', icon: 'flag' },
   { value: 'muted', label: 'mail.query.is.muted', icon: 'bell-off' },
+  { value: 'mentioned', label: 'mail.query.is.mentioned', icon: 'at-sign' },
 ] as const;
 
 export const MAIL_FIELDS: readonly FieldDef[] = [

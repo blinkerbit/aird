@@ -73,6 +73,37 @@ describe('ConversationList', () => {
     expect(screen.getByText('In call')).toBeTruthy();
   });
 
+  it("shows a reference in a preview by its item's title, not its random name", async () => {
+    const { setupFakeRefs } = await import('@kit/ref/testing');
+    const refs = setupFakeRefs({ items: [{ kind: 'list', name: '58a8jk-f089', state: 'ok', canOpen: true, title: 'Q1 plan' }] });
+    try {
+      conversations.value = [conv('c1', { peer_username: 'ben', peer_display_name: 'Ben', last_preview: 'See the plan $$58a8jk-f089 before Friday' })];
+      render(<ConversationList activeId="" secureId="" call={IDLE} />);
+      const preview = document.querySelector('.chat-row-preview')!;
+      await waitFor(() => expect(preview.textContent).toBe('See the plan Q1 plan before Friday'));
+      expect(preview.textContent).not.toContain('58a8jk');
+    } finally {
+      refs.cleanup();
+    }
+  });
+
+  it('has no old chat key button once end-to-end encryption is on here', async () => {
+    const { keysState } = await import('../e2ee/state');
+    const shell = await import('@shell');
+    const { unmount } = render(<ConversationList activeId="" secureId="" call={IDLE} />);
+    expect(screen.getByRole('button', { name: 'Chat key backup' })).toBeTruthy();
+    unmount();
+    vi.spyOn(shell, 'useMe').mockReturnValue({ user: { username: 'ana' }, flags: { e2ee: true }, plugins: {} } as never);
+    keysState.value = 'on';
+    try {
+      render(<ConversationList activeId="" secureId="" call={IDLE} />);
+      expect(screen.queryByRole('button', { name: 'Chat key backup' })).toBeNull();
+    } finally {
+      keysState.value = 'disabled';
+      vi.mocked(shell.useMe).mockRestore();
+    }
+  });
+
   it('filters by name or member, and says when nothing matches', () => {
     render(<ConversationList activeId="" secureId="" call={IDLE} />);
     const filter = screen.getByRole('searchbox', { name: 'Filter conversations' });

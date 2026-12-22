@@ -1,19 +1,25 @@
 // A new list, or an existing list's settings: name, description, kind, who can
-// open it, whether others may edit or pass it on, its group and tags. People
-// it is shared with see only the group (theirs) and the list's details.
-import { useMemo, useState } from 'preact/hooks';
-import type { SearchHit } from '@contracts/search';
-import { Button } from '@kit/button';
-import { Dialog } from '@kit/dialog';
+// open it (the chats it's shared in, people invited one by one, and groups
+// whose members get it now and later, with exceptions), whether
+// others may edit or pass it on, its group and tags. People it is shared with
+// see only the group (theirs) and the list's details.
+import { useId, useState } from 'preact/hooks';
+import { Button, IconButton } from '@kit/button';
+import { confirmDialog, Dialog } from '@kit/dialog';
 import { Check, RadioGroup, Select, TextArea, TextField } from '@kit/field';
-import { Picker } from '@kit/picker';
+import { Icon } from '@kit/icons';
+import { toast } from '@kit/toast';
 import { navigate, t } from '@shell';
 import { UserTagField, useUserTags } from '@shell/parts/tags';
-import type { GroupRecord, ListRecord } from '../data/model';
-import { accountsProvider, personHit } from '../data/people';
+import { removeChat, setChatFollow } from '../data/chats';
+import type { GroupRecord, ListChat, ListRecord } from '../data/model';
+import { chatsOf, soloPeople } from '../data/model';
 import type { ListPatch } from '../data/store';
 import { createList, refusal, updateList } from '../data/store';
+import { chatName } from '../e2ee/chat';
 import { Meetings } from './Meetings';
+import type { PeopleValue } from './PeopleField';
+import { groupsPatch, PeopleField, peopleParts, peopleValue } from './PeopleField';
 
 export interface ListDialogProps {
   readonly open: boolean;
@@ -41,14 +47,14 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
   const [notes, setNotes] = useState(list?.notes ?? '');
   const [kind, setKind] = useState<'todo' | 'bullet'>(list?.kind ?? 'todo');
   const [visibility, setVisibility] = useState<'public' | 'private'>(list?.visibility ?? 'private');
-  const [people, setPeople] = useState<readonly SearchHit[]>(() => (list?.participants ?? []).map((name) => personHit(name)));
+  const [chats, setChats] = useState<readonly ListChat[]>(() => chatsOf(list ?? {}));
+  // Only the people invited one by one: the server keeps the chats' people whatever is sent.
+  const [people, setPeople] = useState<PeopleValue>(() => peopleValue(soloPeople(list?.participants ?? [], chatsOf(list ?? {})), list?.groups ?? [], list?.except ?? []));
   const [readOnly, setReadOnly] = useState(list?.readOnly ?? false);
   const [forward, setForward] = useState(list?.allowForward ?? false);
   const [group, setGroup] = useState(list ? list.groupId ?? '' : groupId ?? '');
   const [error, setError] = useState<string | null>(null);
   const tags = useUserTags(list?.tagIds ?? []);
-  // One array for as long as the people stay the same: a new one restarts the Picker's search.
-  const providers = useMemo(() => [accountsProvider(() => [me, ...people.map((hit) => hit.ref.id)])], [me, people]);
   const mine = groups.filter((entry) => entry.mine);
 
   const save = async () => {
@@ -62,7 +68,10 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
       patch.notes = notes;
       patch.kind = kind;
       patch.visibility = visibility;
-      patch.participants = visibility === 'private' ? people.map((hit) => hit.ref.id) : [];
+      // A public list: nobody one by one, no groups.
+      const shared = visibility === 'private' ? people : peopleValue([]);
+      patch.participants = peopleParts(shared).usernames;
+      Object.assign(patch, groupsPatch(shared, list?.groups ?? [], list?.except ?? []));
       patch.readOnly = readOnly;
       patch.allowForward = forward;
       if (tags.send) patch.tagIds = await tags.ids();
@@ -115,9 +124,7 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
               { value: 'public', label: t('lists.settings.public'), description: t('lists.settings.publicHint') },
             ]}
           />
-          {visibility === 'private' ? (
-            <Picker label={t('lists.settings.people')} hint={t('lists.settings.peopleHint')} placeholder={t('lists.people.placeholder')} providers={providers} multiple minChars={2} value={people} onChange={setPeople} />
-          ) : null}
+          {visibility === 'private' ? <SharedWith listId={list?.id ?? null} chats={chats} onChats={setChats} people={people} onPeople={setPeople} me={me} /> : null}
           <Check label={t('lists.settings.readOnly')} description={t('lists.settings.readOnlyHint')} checked={readOnly} onChange={setReadOnly} variant="switch" />
           <Check label={t('lists.settings.forward')} description={t('lists.settings.forwardHint')} checked={forward} onChange={setForward} variant="switch" />
           <UserTagField tags={tags} hint={t('lists.settings.tagsHint')} />
@@ -149,5 +156,131 @@ function ListForm({ list, groups, groupId, me, onClose }: Readonly<ListDialogPro
         </Button>
       </div>
     </form>
+  );
+}
+
+type ChatsUpdate = (update: (rows: readonly ListChat[]) => readonly ListChat[]) => void;
+
+interface SharedWithProps {
+  /** null: a new list (no chats yet). */
+  readonly listId: string | null;
+  readonly chats: readonly ListChat[];
+  readonly onChats: ChatsUpdate;
+  readonly people: PeopleValue;
+  readonly onPeople: (people: PeopleValue) => void;
+  readonly me: string;
+}
+
+/** A private list's people: the chats it's shared in, then the people and groups added here. */
+function SharedWith({ listId, chats, onChats, people, onPeople, me }: Readonly<SharedWithProps>) {
+  const viaChats = listId !== null && chats.length > 0;
+  return (
+    <>
+      {viaChats ? <ChatRows listId={listId} chats={chats} update={onChats} /> : null}
+      <PeopleField
+        label={viaChats ? t('lists.settings.peopleOwn') : t('lists.settings.people')}
+        hint={t('lists.settings.peopleHint')}
+        placeholder={t('lists.people.placeholder')}
+        me={me}
+        value={people}
+        onChange={onPeople}
+      />
+    </>
+  );
+}
+
+/** The chats a list is shared in, one row each, above the people invited one by one. */
+function ChatRows({ listId, chats, update }: Readonly<{ listId: string; chats: readonly ListChat[]; update: ChatsUpdate }>) {
+  const id = useId();
+  return (
+    <section class="lists-chats" aria-labelledby={id}>
+      <p id={id} class="lists-chats-label">
+        {t('lists.chats.label')}
+      </p>
+      <ul class="lists-chats-rows">
+        {chats.map((chat) => (
+          <ChatRow key={chat.conversationId} listId={listId} chat={chat} update={update} />
+        ))}
+      </ul>
+      <p class="lists-chats-hint">{t('lists.chats.hint')}</p>
+    </section>
+  );
+}
+
+/**
+ * One chat: its name and size, "Include people who join later" for a group,
+ * and × to take its access away. Both act at once (not on Save); the switch
+ * shows its new state straight away and goes back if the server refuses.
+ * A chat the viewer isn't in is only counted.
+ */
+function ChatRow({ listId, chat, update }: Readonly<{ listId: string; chat: ListChat; update: ChatsUpdate }>) {
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const icon = chat.kind === 'group' ? 'users' : 'message';
+  if (!chat.mine) {
+    return (
+      <li class="lists-chat" data-mine="false">
+        <Icon name={icon} size={18} />
+        <span class="lists-chat-text">
+          <span class="lists-chat-title">{t('lists.chats.notIn', { count: chat.members || chat.people.length })}</span>
+        </span>
+      </li>
+    );
+  }
+  const name = chatName(chat.conversationId, chat.title, chat.sealedTitle) || t('lists.chat.untitled');
+  const replace = (patch: Partial<ListChat>) => update((rows) => rows.map((row) => (row.conversationId === chat.conversationId ? { ...row, ...patch } : row)));
+  const setFollow = (follow: boolean) => {
+    const before = chat.follow;
+    replace({ follow });
+    setBusy(true);
+    void setChatFollow(chat.conversationId, listId, follow).then(
+      () => setBusy(false),
+      () => {
+        replace({ follow: before });
+        setBusy(false);
+        toast({ message: t('lists.chats.failed'), tone: 'error' });
+      },
+    );
+  };
+  const remove = async () => {
+    const ok = await confirmDialog({
+      title: t('lists.chats.removeTitle', { name }),
+      body: t('lists.chats.removeBody'),
+      confirmLabel: t('lists.chats.removeConfirm'),
+      danger: true,
+    });
+    if (!ok) return;
+    setRemoving(true);
+    try {
+      await removeChat(chat.conversationId, listId);
+    } catch {
+      setRemoving(false);
+      toast({ message: t('lists.chats.failed'), tone: 'error' });
+      return;
+    }
+    update((rows) => rows.filter((row) => row.conversationId !== chat.conversationId));
+    toast({ message: t('lists.chats.removed', { name }), tone: 'success' });
+  };
+  return (
+    <li class="lists-chat">
+      <Icon name={icon} size={18} />
+      <span class="lists-chat-text">
+        <span class="lists-chat-title">{name}</span>
+        <span class="lists-chat-sub">{chat.kind === 'group' ? t('lists.chats.group', { count: chat.members }) : t('lists.chats.dm')}</span>
+      </span>
+      {chat.canChange ? <IconButton icon="x" label={t('lists.chats.remove', { name })} size="sm" variant="ghost" busy={removing} onClick={() => void remove()} /> : null}
+      {chat.kind === 'group' && chat.canChange ? (
+        <Check
+          class="lists-chat-follow"
+          variant="switch"
+          size="sm"
+          label={t('lists.chats.follow')}
+          description={t('lists.chats.followHint')}
+          checked={chat.follow}
+          disabled={busy}
+          onChange={setFollow}
+        />
+      ) : null}
+    </li>
   );
 }

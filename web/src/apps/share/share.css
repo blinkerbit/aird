@@ -135,6 +135,76 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Tight rows for the lists of what you share and sent: one line while the pane is wide. */
+.share-list-pane {
+  container-type: inline-size;
+}
+.share-chips-mine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+.share-chips-group {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.share-dense .share-row-main {
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+}
+.share-dense .share-row-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.share-dense .share-row-title {
+  font-size: 0.9375rem;
+}
+.share-dense .share-row-sub {
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  overflow: hidden;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.share-row-where {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-default, inherit);
+  text-overflow: ellipsis;
+}
+.share-kind-tag {
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  font-size: 0.6875rem;
+  line-height: 1.25rem;
+}
+@container (min-width: 36rem) {
+  .share-dense .share-row-text {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+  }
+  .share-dense .share-row-sub {
+    justify-content: flex-end;
+  }
+}
+.share-mine-summary {
+  margin: 0;
+  padding: 0 0.25rem;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+.share-row-size {
+  font-variant-numeric: tabular-nums;
+}
 .share-row-sub {
   display: flex;
   flex-wrap: wrap;

@@ -21,7 +21,13 @@ class _LockedCursor:
     __slots__ = ("_cursor",)
 
     def __init__(self, cursor: sqlite3.Cursor) -> None:
-        self._cursor = cursor
+        object.__setattr__(self, "_cursor", cursor)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # Callers set ``cursor.row_factory`` (and ``arraysize``) on the cursor
+        # they get; pass that through instead of failing on ``__slots__``.
+        with db_sync():
+            setattr(self._cursor, name, value)
 
     def __getattr__(self, name: str) -> Any:
         attr = getattr(self._cursor, name)

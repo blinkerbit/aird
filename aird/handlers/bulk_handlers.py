@@ -20,6 +20,7 @@ from aird.core.bulk.ticket import (
 from aird.core.bulk.tcp_server import get_bulk_tcp_port
 from aird.core.bulk.ws_bridge import WsBulkSession
 from aird.core.security import is_valid_websocket_origin
+from aird.core.user_storage import VAULT_CLIENT, is_vault_rel, vault_refused_body
 from aird.handlers.base_handler import (
     BaseHandler,
     ManagedWebSocketMixin,
@@ -115,6 +116,12 @@ class BulkTicketHandler(BaseHandler):
         except json.JSONDecodeError:
             raise tornado.web.HTTPError(400, "Invalid JSON")
         op, size, username = _parse_bulk_ticket_body(self, data)
+        target = str(data.get("upload_dir" if op == "PUT" else "relpath", "") or "")
+        if is_vault_rel(target):
+            # Bulk transfers (aird-cli, the old app) carry plain files; Encrypted storage takes only what the browser encrypts.
+            self.set_status(403)
+            self.write(vault_refused_body(VAULT_CLIENT, "bulk"))
+            return
         if op == "PUT":
             claims = _bulk_put_claims(self, data, username, size)
         else:

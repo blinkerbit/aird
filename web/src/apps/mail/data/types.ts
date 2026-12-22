@@ -182,3 +182,36 @@ export const SYSTEM_KEYWORDS: ReadonlySet<string> = new SystemKeywords([
 ]);
 
 export const has = (flags: Flags | undefined, key: string): boolean => flags?.[key] === true;
+
+/**
+ * Automatic tags Aird's server puts on mail delivered to your own mailbox
+ * ("$aird-newsletter", aird/next/mail/autotags.py): yours only, shown as
+ * quiet ✦ chips (left off when Profile → Tags hides automatic tags).
+ */
+export const AUTO_KEYWORD_PREFIX = '$aird-';
+export const AUTO_MAIL_KEYS = ['newsletter', 'invite', 'mentions-me'] as const;
+export type AutoMailKey = (typeof AUTO_MAIL_KEYS)[number];
+
+/** The automatic tag a keyword is ("$aird-invite" → "invite"), or null. */
+export function autoKeyOf(keyword: string): AutoMailKey | null {
+  const lower = keyword.toLowerCase();
+  if (!lower.startsWith(AUTO_KEYWORD_PREFIX)) return null;
+  const key = lower.slice(AUTO_KEYWORD_PREFIX.length);
+  return (AUTO_MAIL_KEYS as readonly string[]).includes(key) ? (key as AutoMailKey) : null;
+}
+
+export const autoKeyword = (key: AutoMailKey): string => `${AUTO_KEYWORD_PREFIX}${key}`;
+
+/** The header Aird writes for @mentions (addresses still in To or Cc when it was sent). */
+export const MENTIONS_PROP = 'header:X-Aird-Mentions:asAddresses';
+
+/** It @mentions one of these addresses (lower case): the header, or the server's mark for it. */
+export function mentionsMe(email: Pick<Email, 'keywords'>, me: ReadonlySet<string>): boolean {
+  if (has(email.keywords, autoKeyword('mentions-me'))) return true;
+  const named = (email as unknown as Record<string, unknown>)[MENTIONS_PROP];
+  if (!Array.isArray(named)) return false;
+  return named.some((address: unknown) => {
+    const value = (address as { email?: unknown } | null)?.email;
+    return typeof value === 'string' && me.has(value.trim().toLowerCase());
+  });
+}

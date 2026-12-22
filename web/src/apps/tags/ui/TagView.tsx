@@ -1,7 +1,8 @@
-// One tag: who is on it and everything it is on (files and folders, polls,
-// lists, meetings). Its owner can untag things here, with Undo; people on a
-// tag see the owner's things they can open.
-import { useEffect } from 'preact/hooks';
+// One tag: who is on it (people and groups) and everything it is on (files
+// and folders, polls, lists, meetings). Its owner can untag things here, with
+// Undo; people on a tag see the owner's things they can open. Automatic tags
+// open as AutoView.
+import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { IconName } from '@contracts/ui';
 import type { TagColor } from '@contracts/wire.generated';
@@ -12,8 +13,11 @@ import { MenuButton } from '@kit/menu';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toast } from '@kit/toast';
 import { navigate, t } from '@shell';
-import type { FileItem, ItemKind, Items, LinkedItem, MyTag } from '../data/api';
+import type { FileItem, GroupInfo, ItemKind, Items, LinkedItem, MyTag } from '../data/api';
 import { getItems, retag, untag, useLoad } from '../data/api';
+import { groupLabel } from '../data/people';
+import { AutoView } from './AutoView';
+import { TagLock } from './e2ee';
 import type { TagActions } from './menu';
 import { tagMenu } from './menu';
 
@@ -138,7 +142,38 @@ function Section({ title, children }: Readonly<{ title: string; children: Compon
   );
 }
 
-function Head({ name, color, sub, mine, actions }: Readonly<{ name: string; color: TagColor; sub: string; mine: MyTag | null; actions: TagActions }>) {
+/** One group on the tag: "@@Family · 5 people"; its members may open the names. */
+function GroupChip({ group }: Readonly<{ group: GroupInfo }>) {
+  const [open, setOpen] = useState(false);
+  let label = groupLabel(group.name, group.members);
+  if (group.state === 'gone') label = t('tags.groups.gone');
+  const note = group.state === 'paused' ? t('tags.groups.paused') : '';
+  return (
+    <li class="tags-group" data-state={group.state}>
+      <Chip size="sm" icon="users" label={label} {...(group.people ? { onClick: () => setOpen((was) => !was), selected: open } : {})} {...(note ? { title: note } : {})} />
+      {note ? <span class="tags-group-note">{note}</span> : null}
+      {open && group.people ? <span class="tags-group-people">{group.people.join(', ')}</span> : null}
+    </li>
+  );
+}
+
+function Groups({ mine }: Readonly<{ mine: MyTag | null }>) {
+  const groups = mine?.groups ?? [];
+  if (!groups.length) return null;
+  const except = mine?.except ?? [];
+  return (
+    <div class="tags-groups">
+      <ul class="tags-group-list" aria-label={t('tags.groups.label')}>
+        {groups.map((group) => (
+          <GroupChip key={group.id} group={group} />
+        ))}
+      </ul>
+      {except.length ? <p class="tags-view-sub">{t('tags.groups.except', { names: except.join(', ') })}</p> : null}
+    </div>
+  );
+}
+
+function Head({ name, color, sub, mine, tag, actions }: Readonly<{ name: string; color: TagColor; sub: string; mine: MyTag | null; tag: Items['tag']; actions: TagActions }>) {
   return (
     <header class="tags-view-head">
       <Button variant="ghost" size="sm" icon="arrow-left" class="tags-back" onClick={() => navigate('/tags')}>
@@ -147,6 +182,8 @@ function Head({ name, color, sub, mine, actions }: Readonly<{ name: string; colo
       <div class="tags-view-title">
         <Chip size="md" icon="tag" color={color} label={name} />
         <p class="tags-view-sub">{sub}</p>
+        <TagLock tag={tag} mine={mine} />
+        <Groups mine={mine} />
       </div>
       {mine ? (
         <div class="tags-view-tools">
@@ -163,7 +200,8 @@ function Head({ name, color, sub, mine, actions }: Readonly<{ name: string; colo
 function peopleLine(mine: MyTag | null, items: Items): string {
   if (!items.tag.mine) return t('tags.view.from', { owner: items.tag.owner });
   const people = mine?.people ?? items.tag.people ?? [];
-  return people.length ? t('tags.view.people', { names: people.join(', ') }) : t('tags.view.onlyYou');
+  if (people.length) return t('tags.view.people', { names: people.join(', ') });
+  return mine?.groups?.length ? t('tags.view.groups') : t('tags.view.onlyYou');
 }
 
 /** Untag one thing (the owner only), with Undo; null for people on someone else's tag. */
@@ -233,9 +271,10 @@ export function TagView({ id, mine, version, onChanged, onEdit, onDelete }: Read
       </div>
     );
   }
+  if (data.tag.auto) return <AutoView data={data} reload={items.reload} onChanged={onChanged} />;
   return (
     <article class="tags-view" aria-busy={items.loading ? 'true' : undefined}>
-      <Head name={mine?.name ?? data.tag.name} color={mine?.color ?? data.tag.color} sub={peopleLine(mine, data)} mine={data.tag.mine ? mine : null} actions={{ onEdit, onDelete }} />
+      <Head name={mine?.name ?? data.tag.name} color={mine?.color ?? data.tag.color} sub={peopleLine(mine, data)} mine={data.tag.mine ? mine : null} tag={data.tag} actions={{ onEdit, onDelete }} />
       <Body data={data} untagOne={untagOne} />
     </article>
   );

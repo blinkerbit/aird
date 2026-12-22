@@ -51,6 +51,7 @@ from aird.core.browse_paths import (
     resolve_share_rel,
 )
 from aird.core.share_root import filesystem_root_for_share
+from aird.core.user_storage import VAULT_REFUSED, is_vault_rel, vault_refused_body
 from aird.db.shares import list_files_for_tag_share, share_covers_relative_path
 from aird import constants as constants_module
 from aird.cloud import CloudProviderError
@@ -176,7 +177,19 @@ def _resolve_final_paths_static(valid_paths, remote_items, sid):
     return (final_paths, None)
 
 
+def _vault_in_paths(paths) -> bool:
+    """Whether any requested share path is in Encrypted storage (shared from there by guest links only)."""
+    for entry in paths or []:
+        path_str, is_cloud = _normalize_path_entry(entry)
+        if not is_cloud and path_str and is_vault_rel(path_str):
+            return True
+    return False
+
+
 def _resolve_share_paths(paths, share_type, sid, root_dir=None, mounts=None):
+    if _vault_in_paths(paths):
+        # Plain links serve files as they are on disk; Encrypted storage has its own links (/v/<id>).
+        return (None, (403, vault_refused_body(VAULT_REFUSED, "share")))
     valid_paths, dynamic_folders, remote_items = _collect_paths_from_request(
         paths, share_type, root_dir, mounts
     )
@@ -339,12 +352,17 @@ def _append_share_path_files(
     mounts=None,
 ) -> None:
     """Append file paths for a single share path entry to *collected*."""
+    if is_vault_rel(rel_path):
+        return
     full_path, confine = resolve_rel(root, rel_path, mounts or [])
     if not full_path or not confine or not is_within_root(full_path, confine):
         return
     if os.path.isdir(full_path):
         for sub in get_all_files_recursive(full_path, rel_path):
-            collected.append(str(sub).replace("\\", "/"))
+            sub_rel = str(sub).replace("\\", "/")
+            # A folder shared whole (the top, where the home is the root) never lists Encrypted storage.
+            if not is_vault_rel(sub_rel):
+                collected.append(sub_rel)
     elif os.path.isfile(full_path):
         collected.append(str(rel_path).replace("\\", "/"))
     elif include_missing_files:
@@ -475,6 +493,8 @@ def _validate_update_local_path_entry(
 ) -> tuple[int, dict] | None:
     if is_cloud_relative_path(share_id, path_str):
         return None
+    if is_vault_rel(path_str):
+        return (403, vault_refused_body(VAULT_REFUSED, "share"))
     ap, confine = resolve_rel(root_dir, path_str, mounts)
     if not ap or not confine or not is_within_root(ap, confine):
         return (400, {"error": f"Invalid path: {path_str}"})
@@ -1061,6 +1081,10 @@ def _resolve_shared_file_abspath(handler, share, path):
     if norm.startswith("..") or os.path.isabs(norm):
         handler.set_status(403)
         handler.write("Access denied: Invalid path")
+        return None
+    if is_vault_rel(norm):
+        handler.set_status(403)
+        handler.write(vault_refused_body(VAULT_REFUSED, "share"))
         return None
     if norm != rel and not _is_path_in_share(share, norm, handler.db_conn):
         handler.set_status(403)

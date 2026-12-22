@@ -1,5 +1,6 @@
-// Every tag you can open: yours, the ones others put you on, and the admin's
-// (path rules), with a search box. A right click on one of yours opens its menu.
+// Every tag you can open: yours, the ones others put you on, the admin's
+// (path rules) and the automatic ones (✦) that are on something, with a search
+// box. A right click on one of yours opens its menu.
 import { useState } from 'preact/hooks';
 import type { ComponentChildren, TargetedMouseEvent } from 'preact';
 import type { TagColor } from '@contracts/wire.generated';
@@ -10,8 +11,9 @@ import { useContextMenu } from '@kit/menu';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { toneClass } from '@kit/tokens';
 import { t } from '@shell';
-import type { Loaded, MyTag, Overview } from '../data/api';
+import type { AutoRule, Loaded, MyTag, Overview } from '../data/api';
 import { total } from '../data/api';
+import { autoName } from './auto';
 import type { TagActions } from './menu';
 import { tagMenu } from './menu';
 
@@ -28,11 +30,11 @@ export interface RailProps extends TagActions {
 
 const matches = (name: string, text: string) => name.toLocaleLowerCase().includes(text.trim().toLocaleLowerCase());
 
-function Row({ href, color, name, sub, current, icon, onContextMenu }: Readonly<{ href: string; color: TagColor; name: string; sub: string; current: boolean; icon?: 'users' | 'shield'; onContextMenu?: (event: TargetedMouseEvent<HTMLAnchorElement>) => void }>) {
+function Row({ href, color, name, sub, current, icon, auto, onContextMenu }: Readonly<{ href: string; color: TagColor; name: string; sub: string; current: boolean; icon?: 'users' | 'shield'; auto?: boolean; onContextMenu?: (event: TargetedMouseEvent<HTMLAnchorElement>) => void }>) {
   return (
     <li>
       <a href={href} class="tags-rail-row" aria-current={current ? 'page' : undefined} onContextMenu={onContextMenu}>
-        <span class={`tags-dot ${toneClass(color)}`} aria-hidden="true" />
+        <span class={`tags-dot ${toneClass(color)}${auto ? ' tags-dot-auto' : ''}`} aria-hidden="true" />
         <span class="min-w-0 flex-1">
           <span class="tags-rail-title">{name}</span>
           <span class="tags-rail-sub">{sub}</span>
@@ -45,7 +47,13 @@ function Row({ href, color, name, sub, current, icon, onContextMenu }: Readonly<
 
 function mineSub(tag: MyTag): string {
   const items = t('tags.rail.items', { count: total(tag.counts) });
-  return tag.people.length ? `${items} · ${t('tags.rail.sharedWith', { count: tag.people.length })}` : items;
+  if (tag.people.length) return `${items} · ${t('tags.rail.sharedWith', { count: tag.people.length })}`;
+  return tag.groups?.length ? `${items} · ${t('tags.rail.groups', { count: tag.groups.length })}` : items;
+}
+
+/** Automatic tags worth listing: on, and on something. */
+export function shownAuto(data: Overview): readonly (AutoRule & { readonly tagId: number })[] {
+  return (data.auto ?? []).filter((rule): rule is AutoRule & { readonly tagId: number } => rule.on && rule.count > 0 && rule.tagId !== null);
 }
 
 function Group({ title, children }: Readonly<{ title: string; children: ComponentChildren }>) {
@@ -61,7 +69,8 @@ function Lists({ data, text, selected, actions }: Readonly<{ data: Overview; tex
   const mine = data.tags.filter((tag) => matches(tag.name, text));
   const shared = data.shared.filter((tag) => matches(tag.name, text) || matches(tag.owner, text));
   const abac = data.abac.filter((tag) => matches(tag.name, text));
-  if (!mine.length && !shared.length && !abac.length) {
+  const auto = shownAuto(data).filter((rule) => matches(autoName(rule.key), text) || matches(rule.key, text));
+  if (!mine.length && !shared.length && !abac.length && !auto.length) {
     return <p class="tags-quiet">{t('tags.rail.noMatch', { text: text.trim() })}</p>;
   }
   return (
@@ -87,6 +96,13 @@ function Lists({ data, text, selected, actions }: Readonly<{ data: Overview; tex
           ))}
         </Group>
       ) : null}
+      {auto.length ? (
+        <Group title={t('tags.rail.auto')}>
+          {auto.map((rule) => (
+            <Row key={rule.key} href={`/tags?tag=${rule.tagId}`} color={rule.color} name={autoName(rule.key)} sub={t('tags.rail.items', { count: rule.count })} current={selected.tag === rule.tagId} auto />
+          ))}
+        </Group>
+      ) : null}
     </>
   );
 }
@@ -103,7 +119,7 @@ export function Rail({ overview, selected, onNew, onEdit, onDelete }: Readonly<R
       </nav>
     );
   }
-  const nothing = !data.tags.length && !data.shared.length && !data.abac.length;
+  const nothing = !data.tags.length && !data.shared.length && !data.abac.length && !shownAuto(data).length;
   const actions = {
     onEdit,
     onDelete,

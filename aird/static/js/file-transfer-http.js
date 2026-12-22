@@ -10,8 +10,26 @@
   const PARALLEL_MIN_BYTES = 32 * 1024 * 1024;
   const STREAM_PARALLEL_CONCURRENCY = 4;
 
+  // Encrypted storage (web/src/apps/files/vault): the page encrypts each slice
+  // as it is sent (options.cipher) and decrypts each Range part as it arrives
+  // (options.decipher). Smaller parts and fewer lanes keep that in memory.
+  const CIPHER_MAX_CHUNK = 8 * 1024 * 1024;
+  const CIPHER_MAX_LANES = 4;
+
   function config() {
     return global.__BROWSE_CONFIG || {};
+  }
+
+  /** What an upload sends: the file, or options.cipher ({size, slice(start, endExclusive)}). */
+  function uploadSource(file, options) {
+    return options?.cipher || file;
+  }
+
+  /** Download parts of plaintext offsets, a whole number of the cipher's segments each. */
+  function decipherChunkBytes(decipher, strategy) {
+    const seg = Math.max(1, Number(decipher.segment) || 65536);
+    const want = Math.min(CIPHER_MAX_CHUNK, rangeChunkBytes(strategy));
+    return Math.max(seg, Math.floor(want / seg) * seg);
   }
 
   function transferStrategy(options) {
@@ -297,7 +315,7 @@
       return { TT, ttId: options.ttId };
     }
     const ttId = TT
-      ? TT.addTransfer(filename, totalSize, 'upload', { onCancel: boundCancel })
+      ? TT.addTransfer(options.displayName || filename, totalSize, 'upload', { onCancel: boundCancel })
       : null;
     return { TT, ttId };
   }
@@ -447,7 +465,8 @@
   async function sendRangeUploadChunk(file, uploadId, start, chunkSize, totalSize, xsrf, cancelScope, onChunkProgress, TT, ttId, concurrencyHints) {
     cancelScope.throwIfAborted();
     const end = Math.min(start + chunkSize - 1, totalSize - 1);
-    const chunk = file.slice(start, end + 1);
+    const chunk = await file.slice(start, end + 1);
+    cancelScope.throwIfAborted();
     const putRes = await putRangeChunkWithRetry(
       uploadId, start, end, totalSize, chunk, xsrf, cancelScope, onChunkProgress, concurrencyHints
     );
@@ -466,12 +485,14 @@
     return { finished: false, bytes: end - start + 1 };
   }
 
-  async function downloadRangeChunk(url, start, chunkSize, total, cancelScope, parts, TT, ttId) {
+  async function downloadRangeChunk(url, start, chunkSize, total, cancelScope, parts, TT, ttId, readPart) {
     cancelScope.throwIfAborted();
     const end = Math.min(start + chunkSize - 1, total - 1);
     let buf;
     try {
-      buf = await fetchRangePartWithRetry(url, start, end, cancelScope);
+      buf = readPart
+        ? await readPart(start, end)
+        : await fetchRangePartWithRetry(url, start, end, cancelScope);
     } catch (err) {
       if (isCancelError(err)) throw cancelError();
       ttFail(TT, ttId, err.message);
@@ -487,7 +508,8 @@
     const filename = options.filename ?? (file.name || 'upload');
     const onProgress = options.onProgress || function () {};
     const cancelScope = options.signal;
-    const totalSize = file.size;
+    const source = uploadSource(file, options);
+    const totalSize = source.size;
     const xsrf = getXSRFToken();
     const BG = global.AirdTransferBackground;
     const { TT, ttId } = trackUpload(filename, totalSize, options);
@@ -497,6 +519,7 @@
       if (BG?.syncFromDocument) BG.syncFromDocument();
       if (BG) await BG.acquireWakeLock();
       try {
+        const body = options.cipher ? await source.slice(0, totalSize) : file;
         return await new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest();
           cancelScope.trackXhr(xhr);
@@ -547,7 +570,7 @@
           xhr.setRequestHeader('X-Upload-Filename', encodeURIComponent(filename));
           if (xsrf) xhr.setRequestHeader('X-XSRFToken', xsrf);
           xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-          xhr.send(file);
+          xhr.send(body);
         });
       } finally {
         if (BG) BG.releaseWakeLock();
@@ -573,7 +596,8 @@
     const filename = options.filename ?? (file.name || 'upload');
     const onProgress = options.onProgress || function () {};
     const cancelScope = options.signal;
-    const totalSize = file.size;
+    const source = uploadSource(file, options);
+    const totalSize = source.size;
     const xsrf = getXSRFToken();
     const BG = global.AirdTransferBackground;
     const { TT, ttId } = trackUpload(filename, totalSize, options);
@@ -589,10 +613,12 @@
         uploadDir, filename, totalSize, xsrf, TT, ttId
       );
       uploadId = session.uploadId;
-      const maxConcurrency = rangeUploadConcurrency(strategy);
-      const chunkSize = effectiveChunkBytes(
-        totalSize, session.chunkBytes, maxConcurrency
-      );
+      const maxConcurrency = options.cipher
+        ? Math.min(CIPHER_MAX_LANES, rangeUploadConcurrency(strategy))
+        : rangeUploadConcurrency(strategy);
+      const chunkSize = options.cipher
+        ? Math.min(CIPHER_MAX_CHUNK, effectiveChunkBytes(totalSize, session.chunkBytes, maxConcurrency))
+        : effectiveChunkBytes(totalSize, session.chunkBytes, maxConcurrency);
       const totalChunks = Math.ceil(totalSize / chunkSize);
 
       const chunkDone = new Uint8Array(totalChunks);
@@ -633,7 +659,7 @@
         alreadyDone: (idx) => Boolean(chunkDone[idx]),
         isComplete: (active, queue) => active === 0 && queue.size === 0 && remaining === 0,
         send: (idx, reportLoaded) => sendRangeUploadChunk(
-          file, uploadId, idx * chunkSize, chunkSize, totalSize, xsrf, cancelScope,
+          source, uploadId, idx * chunkSize, chunkSize, totalSize, xsrf, cancelScope,
           reportLoaded, TT, ttId, concurrencyHints,
         ),
         isTerminalSuccess: (result) => Boolean(result.finished),
@@ -797,11 +823,12 @@
   async function uploadFile(file, options) {
     options = wrapCancelOptions(options || {});
     const strategy = transferStrategy(options);
+    const size = uploadSource(file, options).size;
     // Parallel HTTP for ≥32 MiB — Chromium single-XHR and the WS ack-window
     // both stall around ~30 MB/s. POST remains the small-file path.
-    const useRanged = file.size >= PARALLEL_MIN_BYTES && (
+    const useRanged = size >= PARALLEL_MIN_BYTES && (
       strategy.uploadTransport === 'stream'
-      || file.size >= largeThreshold(strategy)
+      || size >= largeThreshold(strategy)
     );
     if (useRanged) {
       return rangedUpload(file, options);
@@ -883,14 +910,21 @@
   async function rangedDownload(path, options) {
     options = wrapCancelOptions(options);
     const strategy = transferStrategy(options);
-    const url = filesUrl(path);
+    // options.decipher ({url, plainSize, segment, filename, read(start, end, fetchCipher)}):
+    // parts are plaintext offsets, each read (fetched and decrypted) by the page.
+    const decipher = options.decipher || null;
+    const url = decipher ? decipher.url : filesUrl(path);
     const cancelScope = options.signal;
-    const chunkSize = rangeChunkBytes(strategy);
-    const concurrency = rangeDownloadConcurrency(strategy);
-    const fname = path.split('/').pop() || path;
+    const chunkSize = decipher ? decipherChunkBytes(decipher, strategy) : rangeChunkBytes(strategy);
+    const concurrency = decipher
+      ? Math.min(CIPHER_MAX_LANES, rangeDownloadConcurrency(strategy))
+      : rangeDownloadConcurrency(strategy);
+    const fname = decipher?.filename || path.split('/').pop() || path;
     const { TT, ttId } = trackDownload(fname, options);
+    const fetchCipher = async (start, end) => new Uint8Array(await fetchRangePartWithRetry(url, start, end, cancelScope));
+    const readPart = decipher ? (start, end) => decipher.read(start, end, fetchCipher) : null;
 
-    const total = await fetchFileSize(url, cancelScope);
+    const total = decipher ? decipher.plainSize : await fetchFileSize(url, cancelScope);
     if (TT && ttId) TT.updateProgress(ttId, 0, total);
 
     const parts = options.writable ? null : new Array(Math.ceil(total / chunkSize));
@@ -919,7 +953,9 @@
         try {
           const end = Math.min(start + chunkSize - 1, total - 1);
           if (options.writable) {
-            const buf = await fetchRangePartWithRetry(url, start, end, cancelScope);
+            const buf = readPart
+              ? await readPart(start, end)
+              : await fetchRangePartWithRetry(url, start, end, cancelScope);
             writeChain = writeChain.then(() => options.writable.write({
               type: 'write',
               position: start,
@@ -929,7 +965,7 @@
             loaded += buf.byteLength;
           } else {
             loaded += await downloadRangeChunk(
-              url, start, chunkSize, total, cancelScope, parts, TT, ttId
+              url, start, chunkSize, total, cancelScope, parts, TT, ttId, readPart
             );
           }
           reportDlProgress();
@@ -969,8 +1005,8 @@
     options = wrapCancelOptions(options || {});
     const url = filesUrl(path);
     const strategy = transferStrategy(options);
-    const fname = path.split('/').pop() || path;
-    if (strategy.downloadTransport === 'stream') {
+    const fname = options.decipher?.filename || path.split('/').pop() || path;
+    if (strategy.downloadTransport === 'stream' && !options.decipher) {
       return { native: true, url, filename: fname, path };
     }
     if (
@@ -984,6 +1020,10 @@
       } catch (err) {
         if (err?.name === 'AbortError') throw new Error('cancelled');
       }
+    }
+    if (options.decipher) {
+      // Encrypted storage: always in parts, so each is decrypted as it arrives.
+      return rangedDownload(path, options);
     }
     let total = 0;
     try {

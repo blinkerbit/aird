@@ -113,14 +113,32 @@ def _handler_db_conn(handler):
     return settings.get("db_conn")
 
 
+def _vault_paths_allowed(handler, norm: str, client_refused, shape) -> bool:
+    """Whether *handler* may resolve Encrypted storage path *norm* (see resolve_handler_rel)."""
+    if getattr(handler, "vault_paths", False) is not True or shape(norm) is None:
+        return False
+    request = getattr(handler, "request", None)
+    headers = getattr(request, "headers", None)
+    agent = headers.get("User-Agent") if headers is not None else None
+    return not client_refused(agent)
+
+
 def resolve_handler_rel(handler, rel: str) -> tuple[str | None, str | None]:
     """Resolve a browse-relative path for the current user (mounts + personal data).
 
     Paths may start with ``@owner/`` to browse another user's tree when a tag
     grants read or write access to that path.
+
+    Encrypted storage (``.aird-vault/…``, flag ``e2ee``) holds only ciphertext,
+    so it resolves only for handlers that work on the ciphertext as it is and
+    say so with ``vault_paths = True`` (listing, download, mkdir, delete,
+    rename, move), only for the paths it keeps (``vault_shape``), and never for
+    aird-cli or the Android app before ``e2ee/1``. Everything else that reads a
+    file through here (edit, thumbnails, mail attach, …) gets nothing back, as
+    for a path that isn't there. Never through someone else's tags.
     """
     from aird.core.browse_paths import mounts_for_username, normalize_rel, resolve_for_user, resolve_rel, split_first
-    from aird.core.user_storage import user_data_dir_for_username
+    from aird.core.user_storage import is_vault_rel, user_data_dir_for_username, vault_client_refused, vault_shape
     from aird.services.user_tag_access import ACCESS_NONE, file_tag_access
 
     from aird.core.security import collapse_rel
@@ -130,9 +148,13 @@ def resolve_handler_rel(handler, rel: str) -> tuple[str | None, str | None]:
     username = get_username_string_for_db(handler) or ""
     conn = _handler_db_conn(handler)
     norm = normalize_rel(rel)
+    if is_vault_rel(norm) and not _vault_paths_allowed(handler, norm, vault_client_refused, vault_shape):
+        return None, None
     first, rest = split_first(norm) if norm else ("", "")
     if first.startswith("@") and len(first) > 1 and conn is not None:
         owner = first[1:].strip()
+        if is_vault_rel(rest):
+            return None, None
         if owner and file_tag_access(
             conn, viewer=username, owner_username=owner, rel_path=rest
         ) != ACCESS_NONE:
@@ -1191,12 +1213,23 @@ class BaseHandler(tornado.web.RequestHandler):
         return self._csp_nonce
 
     def _permissions_policy(self) -> str:
-        """Allow mic/camera on this origin when voice and video calls are on."""
+        """Allow mic/camera on this origin when voice and video calls are on.
+
+        With end-to-end encryption on, the camera alone is allowed too: approving
+        a device and reading a printed recovery kit scan a QR code.
+        """
         try:
             from aird.plugins.calls import is_calls_enabled
 
             if is_calls_enabled():
                 return "camera=(self), microphone=(self), geolocation=(), payment=()"
+        except Exception:
+            pass
+        try:
+            from aird.next import keys
+
+            if keys.enabled():
+                return "camera=(self), microphone=(), geolocation=(), payment=()"
         except Exception:
             pass
         return "camera=(), microphone=(), geolocation=(), payment=()"

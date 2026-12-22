@@ -29,6 +29,22 @@ export async function listShares(signal?: AbortSignal): Promise<ShareLists> {
   };
 }
 
+export interface ShareSizes {
+  /** Bytes each of your shares holds, by share id (tag shares have none). */
+  readonly sizes: Readonly<Record<string, number>>;
+  /** Everything you share, each file counted once. */
+  readonly total: number;
+}
+
+export async function loadShareSizes(signal?: AbortSignal): Promise<ShareSizes> {
+  const reply = await http().get<unknown>('/api/share/mine/sizes', signal ? { signal } : {});
+  const raw = isRaw(reply) && isRaw(reply['sizes']) ? reply['sizes'] : {};
+  const sizes: Record<string, number> = {};
+  for (const [id, bytes] of Object.entries(raw)) if (typeof bytes === 'number' && bytes >= 0) sizes[id] = bytes;
+  const total = isRaw(reply) && typeof reply['totalBytes'] === 'number' ? reply['totalBytes'] : 0;
+  return { sizes, total };
+}
+
 /** At most this many folders are listed to learn what a selection holds. */
 const MOST_FOLDERS = 8;
 
@@ -164,6 +180,19 @@ export async function loadReceivedMail(signal?: AbortSignal): Promise<ReceivedIt
   // Reading the mailbox can take a while.
   const reply = await http().get<unknown>('/api/share/received', { query: { from: 'mail' }, timeoutMs: 90_000, ...(signal ? { signal } : {}) });
   return items(isRaw(reply) ? reply['items'] : []);
+}
+
+/** Files you sent that sit in your space: chat attachments, or (`mail`) attachments you emailed. */
+export async function loadMineFiles(from?: 'mail', signal?: AbortSignal): Promise<ReceivedItem[]> {
+  const reply = await http().get<unknown>('/api/share/mine/files', { ...(from ? { query: { from }, timeoutMs: 90_000 } : {}), ...(signal ? { signal } : {}) });
+  return items(isRaw(reply) ? reply['items'] : []);
+}
+
+/** Deletes a file you sent in a chat from your space; `deleted` says whether its whole message went. */
+export async function deleteMineFile(key: string): Promise<{ deleted: 'message' | 'file'; freedBytes: number }> {
+  const reply = await http().post<unknown>('/api/share/mine/files/delete', { key });
+  const raw = isRaw(reply) ? reply : {};
+  return { deleted: raw['deleted'] === 'file' ? 'file' : 'message', freedBytes: typeof raw['freedBytes'] === 'number' ? raw['freedBytes'] : 0 };
 }
 
 export async function setReceivedTags(key: string, tagIds: readonly number[]): Promise<number[]> {

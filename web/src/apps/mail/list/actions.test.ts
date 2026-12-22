@@ -10,6 +10,7 @@ import type { ListPlan } from '../data/list';
 import type { MailboxSet } from '../data/mailboxes';
 import type { Done } from '../data/mutate';
 import { listSelection, mailView } from '../state/context';
+import { ELSEWHERE } from '../state/elsewhere';
 import { readRoute } from '../state/route';
 import { emptiable, together } from './emptying';
 import { ROW_MENU } from './ListPane';
@@ -22,10 +23,11 @@ afterEach(() => {
 });
 
 describe('row menu', () => {
-  it('offers only real Mail actions, including the ones a row needs', () => {
-    const ids = new Set<string>(MAIL_ACTIONS.map((action) => action.id));
+  it('offers only real Mail actions (and the other sections’ ones Mail offers), including the ones a row needs', () => {
+    const ids = new Set<string>([...MAIL_ACTIONS.map((action) => action.id), ...ELSEWHERE]);
     const entries = ROW_MENU.filter((id): id is string => id !== null);
     expect(entries.filter((id) => !ids.has(id))).toEqual([]);
+    expect(entries).toContain('lists.addTo');
     expect(entries).toEqual(
       expect.arrayContaining([
         'mail.editDraft',

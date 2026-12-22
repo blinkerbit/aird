@@ -33,6 +33,31 @@ items:
         (pages/meet.js:16-31).
       - GET /api/meet: newest first, at most 200, only meetings you may view
         (plugins/meet/handlers.py:83).
+  - id: meet.hub.sections
+    title: In a call now, Upcoming, Ready, Past
+    from: meetings redesign (docs/meetings-plan.md)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the list › puts meetings in sections, upcoming soonest first, and leaves out empty
+      ones; tests/test_meetings_rules.py › test_the_list_holds_what_you_organise_are_invited_to_or_opened
+    detail: |-
+      - The list holds meetings you organise, are invited to, or have opened, minus the ones you
+        removed (aird/plugins/collab/meet_db.py list_meets_for_user).
+      - Sections by the server's state; Upcoming is soonest first; empty sections are left out.
+  - id: meet.hub.clear-past
+    title: Clear past meetings
+    from: meetings redesign (docs/meetings-plan.md)
+    sources:
+      - A
+    status: done
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › the list › clears past meetings after asking, says what went, and reloads;
+      tests/test_meetings_rules.py › test_clear_past_deletes_mine_and_hides_theirs
+    detail: |-
+      - POST /api/meet/clear-past deletes your own past meetings and hides other people's; their
+        calendar events stay.
   - id: meet.hub.empty-states
     title: Empty and error states
     from: Meet hub
@@ -44,12 +69,8 @@ items:
       web/src/apps/meet/MeetScreen.test.tsx › the list › says when the list could not load, and
       tries again
     detail: |-
-      - No meetings: "No meetings yet. Start one — the link stays live for 48 hours."
-        (pages/meet.js:18).
-      - The detail pane starts with "Start a meeting — link stays live for 48 hours." and shows
-        "Create or select a meeting." after a delete (templates/meet/index.html:28;
-        pages/meet.js:44).
-      - If loading fails, the error text shows in the detail pane (pages/meet.js:64).
+      - No meetings: an empty list that offers to start one.
+      - If loading fails, the error text shows with a way to try again.
   - id: meet.hub.select
     title: Open a meeting
     from: Meet hub
@@ -108,17 +129,20 @@ items:
       - The server keeps a-z, 0-9 and "-", at most 40 characters, and always adds a random 4-hex
         suffix (plugins/collab/slugs.py:19-36).
   - id: meet.create.expiry
-    title: 48-hour link
-    from: Meet hub
+    title: How long a link works
+    from: meetings redesign (docs/meetings-plan.md)
     sources:
       - A
     status: done
     test: >-
-      web/src/apps/meet/data/format.test.ts › live state › is live until the organiser ends it or
-      its 48 hours pass
+      web/src/apps/meet/data/format.test.ts › where a meeting is › describes each state in one line;
+      tests/test_meetings_rules.py › test_meet_now_lives_a_day_after_its_last_call;
+      tests/test_meetings_rules.py › test_a_scheduled_meeting_is_upcoming_then_ready_then_past
     detail: |-
-      - The dialog notes "The join link stays live for 48 hours." (collab-ui.js:306).
-      - A meeting expires 48 h after it is created (plugins/collab/meet_db.py:14).
+      - Meet now: until it has gone unused for 24 hours; every call keeps it alive.
+      - Scheduled and booked: until 6 hours after the event (or its last occurrence) ends; a
+        series with no end works while its event exists (no_expiry).
+      - A dead link never reopens: the token answers 410 "Meeting expired" or "Meeting ended".
   - id: meet.create.visibility
     title: Who can open the link
     from: Meet hub
@@ -157,18 +181,22 @@ items:
       - A tag picker in the dialog. People with read access to a tag can view the meeting; write
         access lets them join (collab-ui.js:297-324; plugins/meet/handlers.py:61, 258).
   - id: meet.create.calendar
-    title: Calendar event
-    from: server API
+    title: Schedule, with a calendar event
+    from: meetings redesign (docs/meetings-plan.md)
     sources:
       - A
     status: done
-    test: tests/test_collab_plugins.py › test_recurring_meeting_is_copied_to_every_calendar
-    note: Server-side and unchanged; the new dialog posts the same fields.
+    test: >-
+      web/src/apps/meet/MeetScreen.test.tsx › scheduling a meeting › schedules it with Aird guests and typed email addresses, and
+      says the guests were invited; tests/test_meetings_rules.py › test_schedule_makes_the_event_or_nothing;
+      tests/test_meetings_rules.py › test_sync_follows_the_event_or_deletes_the_meeting
     detail: |-
-      - Creating, editing and ending a meeting syncs a 1-hour calendar event "Join: <link>" for the
-        organiser and for participants who have a mailbox (plugins/collab/meet_db.py:215;
-        mail/bridge.py:33-75).
-      - The event is removed when the meeting ends.
+      - Schedule makes the event in the organiser's calendar (aird/plugins/meet/calendar_link.py),
+        with the link as its meeting link, and invites guests when asked. 424 calendar_failed keeps
+        nothing.
+      - The meeting follows its event (moves, repeats, deletion) through POST /api/meet/sync and a
+        10-minute check on worker 0. A meeting is deleted only when its event was seen and is gone.
+      - Meet now rooms no longer get one-hour calendar copies; older copies are removed at start-up.
   - id: meet.detail.summary
     title: Meeting summary
     from: Meet hub
@@ -235,32 +263,32 @@ items:
         /api/meet/<id> (collab-ui.js:505-509).
       - Anyone else gets 400 "Could not update meeting" (plugins/meet/handlers.py:174).
   - id: meet.detail.end
-    title: End a meeting
+    title: End call for everyone
     from: Meet hub
     sources:
       - A
     status: done
     test: >-
-      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › ends a live meeting
-      after asking
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › ends the call for everyone after asking, keeping the
+      meeting; tests/test_meetings_rules.py › test_end_call_for_everyone_keeps_the_link
     detail: |-
-      - Organiser only, while live. DELETE /api/meet/<id> sets ended_at, and the detail reloads
-        (collab-ui.js:511-514; plugins/meet/handlers.py:221).
-      - The calendar event is removed.
+      - Organiser only, while a call runs. DELETE /api/meet/<id> closes the LiveKit room and sends
+        call_closed (ended); the link keeps working.
   - id: meet.detail.delete
-    title: Delete a meeting
+    title: Delete, or remove from my list
     from: Meet hub
     sources:
       - A
     status: done
     test: >-
-      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › deletes after a
-      warning, then goes back to the list
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › deletes after a warning, then goes back to the list;
+      web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › asks whether to tell the guests before deleting a
+      meeting its calendar event holds; web/src/apps/meet/MeetScreen.test.tsx › an open meeting (/meet?id=…) › removes someone
+      else’s meeting from my list; tests/test_meetings_rules.py › test_others_can_only_hide
     detail: |-
-      - Organiser only. Confirm "Delete this meeting? This cannot be undone." (collab-ui.js:384-388,
-        516-518).
-      - DELETE /api/meet/<id>/remove deletes the meeting and its chat; the URL goes back to /meet
-        (plugins/meet/handlers.py:244; pages/meet.js:41-44).
+      - Organiser: DELETE /api/meet/<id>/remove?notify=0|1 ends a running call, deletes the chat
+        and, for a meeting that isn't past, its calendar event.
+      - Everyone else: POST /api/meet/<id>/hide; opening the link again brings it back.
   - id: meet.detail.chat
     title: Meeting chat
     from: Meet hub
@@ -339,17 +367,14 @@ items:
     test: >-
       web/src/apps/meet/data/join.test.ts › joinMeet › asks for a session and hands it to the call
       engine, with video; web/src/apps/meet/JoinScreen.test.tsx › /meet/<name> › explains a refused
-      join: calls not set up (503)
+      join: calls not set up (503); tests/test_meetings_rules.py ›
+      test_the_token_says_why_a_link_is_dead_and_gives_the_limits
     detail: |-
-      - Shown only while live. POST /api/meet/<id>/token {} returns {url, token, room,
-        conversation_id}; the token lasts 6 h (pages/meet-join.js:8-15;
-        plugins/meet/handlers.py:272).
+      - Shown while the link works. POST /api/meet/<id>/token {} returns {url, token, room,
+        conversation_id, limits}; the token lasts 6 h.
       - It joins at once in video mode: no lobby and no device check.
-      - Errors: 503 "LiveKit not configured", 403, or 410 ("Not found", "Write access required to
-        join", "Meeting expired or ended").
-      - The token call also reopens an ended meeting (clears ended_at and extends an expired
-        deadline by 48 h), but the page offers Join only while live
-        (plugins/collab/meet_db.py:224-255).
+      - Errors: 503 "LiveKit not configured", 403, or 410 "Meeting expired" / "Meeting ended". A
+        dead link no longer reopens.
   - id: meet.join.signed-in-only
     title: Signed-in people only
     from: server API
@@ -514,3 +539,19 @@ items:
     detail: |-
       - The Join click has no error handling; a 403, 410 or 503 from the token call leaves the page
         unchanged with no message (pages/meet-join.js:8-15).
+  - id: meet.room.limits
+    title: Call limits
+    from: meetings redesign (docs/meetings-plan.md)
+    sources:
+      - A
+    status: done
+    test: >-
+      tests/js/chat-calls-limits.test.js › the alone watch › asks after an hour alone and leaves two
+      minutes later; tests/test_call_limits.py › test_a_call_gets_a_warning_then_closes_at_24_hours;
+      tests/test_call_limits.py › test_a_person_alone_for_65_minutes_is_closed
+    detail: |-
+      - Every call (meetings and chat calls): 24 hours at most, with call_limit 10 minutes before,
+        then call_closed (max_length). It can be started again.
+      - "Are you still there?" after an hour alone; Stay posts /api/calls/still-here, no answer in 2
+        minutes leaves. The server closes a call with one person for 65 minutes (alone).
+      - The check runs every minute on worker 0 (aird/plugins/calls/limits.py).

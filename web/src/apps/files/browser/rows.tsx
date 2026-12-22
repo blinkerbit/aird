@@ -8,6 +8,8 @@ import { Chip } from '@kit/chip';
 import { Icon } from '@kit/icons';
 import { RowCheck, type RowState } from '@kit/list';
 import { t } from '@lib/i18n';
+import { AutoChipFor, showAutoTags } from '../autotags';
+import { autoName, shownAutoTags } from '../data/autotags';
 import { favoriteSet } from '../data/favorites';
 import { fullDate, listDate, sizeText } from '../data/format';
 import { shownTags } from '../data/tags';
@@ -54,13 +56,20 @@ function Marks({ entry }: Readonly<{ entry: FileEntry }>) {
   );
 }
 
-/** The entry's tags (its own and those on a folder above), as chips; a click filters by that tag. */
+/**
+ * The entry's tags (its own and those on a folder above), as chips; a click
+ * filters by that tag. Then the automatic ones (✦, outlined): hovering says
+ * why, a click shows them with Remove and Put back.
+ */
 function Tags({ entry, folder, onTag, max }: Readonly<{ entry: FileEntry; folder: Folder | null; onTag: (tag: string) => void; max: number }>) {
   const tags = shownTags(entry, folder).toSorted((a, b) => a.name.localeCompare(b.name));
-  if (!tags.length) return null;
+  const auto = shownAutoTags(entry);
+  if (!tags.length && !auto.length) return null;
   const shown = tags.slice(0, max);
-  const more = tags.length - shown.length;
-  const names = tags.map((tag) => tag.name);
+  const autoShown = auto.slice(0, Math.max(0, max - shown.length));
+  const more = tags.length - shown.length + auto.length - autoShown.length;
+  const names = [...tags.map((tag) => tag.name), ...auto.map((tag) => `✦ ${autoName(tag.key)}`)];
+  const shownCount = shown.length + autoShown.length;
   return (
     <span class="files-tags">
       <span class="sr-only">{t('files.row.tags', { tags: names.join(', ') })}</span>
@@ -78,8 +87,21 @@ function Tags({ entry, folder, onTag, max }: Readonly<{ entry: FileEntry; folder
           <Chip label={tag.name} color={tag.color} size="sm" />
         </span>
       ))}
+      {autoShown.map((tag) => (
+        <span
+          key={`auto:${tag.key}`}
+          class="files-tag files-tag-auto"
+          aria-hidden="true"
+          onClick={(event) => {
+            stop(event);
+            void showAutoTags(entry);
+          }}
+        >
+          <AutoChipFor tag={tag} />
+        </span>
+      ))}
       {more > 0 ? (
-        <span class="files-tag-more" aria-hidden="true" title={names.slice(max).join(', ')}>
+        <span class="files-tag-more" aria-hidden="true" title={names.slice(shownCount).join(', ')}>
           {t('files.row.moreTags', { count: more })}
         </span>
       ) : null}
@@ -129,7 +151,7 @@ export function EntryRow({ entry, state, folder, where, onMenu, onTag, dropTarge
   const size = sizeText(entry);
   const date = entry.modified ? listDate(entry.modified) : '';
   return (
-    <div class={dropTarget ? 'files-row files-drop-target' : 'files-row'} data-dir={entry.isDir ? '' : undefined}>
+    <div class={['files-row', phone ? 'files-row-phone' : '', dropTarget ? 'files-drop-target' : ''].filter(Boolean).join(' ')} data-dir={entry.isDir ? '' : undefined}>
       <RowCheck checked={state.selected} onToggle={state.toggle} />
       <EntryIcon entry={entry} size={phone ? 36 : 28} thumb={64} class="files-row-icon" />
       <span class="files-row-main">

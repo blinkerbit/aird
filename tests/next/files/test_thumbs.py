@@ -32,7 +32,12 @@ def _webp_size(data: bytes) -> tuple[int, int]:
 
 
 def test_the_package_adds_the_route():
-    assert [pattern for pattern, _ in files_routes()] == [r"/api/file-thumbs"]
+    assert [pattern for pattern, _ in files_routes()] == [
+        r"/api/file-thumbs",
+        r"/api/next/files/find",
+        r"/api/next/files/stat",
+        r"/api/next/files/relink",
+    ]
 
 
 @pytest.mark.parametrize(("asked", "size"), [("1", 64), ("64", 64), ("65", 128), ("256", 256), ("300", 512), ("9999", 512)])

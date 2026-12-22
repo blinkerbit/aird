@@ -17,7 +17,7 @@ export function hitOf(hit: Hit): SearchHit {
   return {
     ref: { kind: 'polls.poll', id: hit.id, title: hit.question, url: `/polls?id=${encodeURIComponent(hit.id)}` },
     title: hit.question || '—',
-    subtitle: hit.slug ? `$$${hit.slug} · ${hit.organizer}` : hit.organizer,
+    subtitle: hit.slug ? `%%${hit.slug} · ${hit.organizer}` : hit.organizer,
     icon: 'vote',
     ...(Number.isFinite(at) ? { at } : {}),
     score: 0.5,

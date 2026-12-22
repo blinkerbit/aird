@@ -1,5 +1,6 @@
 """JSON for the new /share and /p2p screens.
 
+``GET  /api/share/mine/sizes``       {sizes: {share id: bytes}, totalBytes}: what your shares hold
 ``GET  /api/share/received``         files others sent you (chat, shares, tags)
 ``GET  /api/share/received?from=mail`` the ones from email (reads Stalwart; slower)
 ``PUT  /api/share/received/tags``    {key, tagIds}: your tags on one of them
@@ -101,6 +102,102 @@ def tag_items(conn: Any, owner: str) -> list[dict[str, Any]]:
     return items
 
 
+class MineSizesHandler(_ShareHandler):
+    """How much each of your shares holds (folders are measured, so it is read off the IO loop)."""
+
+    async def get(self) -> None:
+        owner = self.username
+
+        def work() -> dict[str, Any]:
+            from aird.next.share.sizes import share_sizes
+
+            conn = _connect()
+            try:
+                return share_sizes(conn, owner)
+            finally:
+                conn.close()
+
+        self.send_json(await asyncio.to_thread(work))
+
+
+class MineFilesHandler(_ShareHandler):
+    """Files you sent that sit in your space: chat attachments, or (?from=mail) attachments you emailed."""
+
+    async def get(self) -> None:
+        owner = self.username
+        from_mail = self.get_query_argument("from", "") == "mail"
+
+        def work() -> list[dict[str, Any]]:
+            conn = _connect()
+            try:
+                if from_mail:
+                    return received.sent_mail_items(conn, owner)
+                return received.sent_chat_items(conn, owner) if self.chat_on() else []
+            finally:
+                conn.close()
+
+        try:
+            items = await asyncio.to_thread(work)
+        except Exception:
+            if not from_mail:
+                raise
+            logger.debug("mine: mail files unavailable", exc_info=True)
+            raise ApiError(502, "mail_unavailable") from None
+        items.sort(key=lambda item: item["when"], reverse=True)
+        self.send_json({"items": items[: received.CAP], "truncated": len(items) > received.CAP})
+
+
+class MineFileDeleteHandler(_ShareHandler):
+    """Delete a file you sent in a chat from your space (``{key: "sent-chat:<message>:<index>"}``).
+
+    A message that carried only that file is deleted for everyone in the chat, as deleting it there
+    does; one with several files loses just that file. The space is given back to your usage.
+    """
+
+    def post(self) -> None:
+        from aird.plugins.chat import db as chat_db
+        from aird.plugins.chat.files import attachment_entries
+        from aird.plugins.chat.notify import dispatch_message_deleted, dispatch_message_edited
+
+        key = self.json_body().get("key")
+        parts = key.split(":") if isinstance(key, str) else []
+        if len(parts) != 3 or parts[0] != "sent-chat" or not parts[1] or not parts[2].isdigit():
+            raise ApiError(400, "bad_request", "key")
+        if not self.chat_on():
+            raise ApiError(403, "forbidden", "chat")
+        owner, message_id, index = self.username, parts[1], int(parts[2])
+        message = chat_db.get_message(owner, message_id)
+        if message is None or str(message.get("sender_username") or "") != owner:
+            raise ApiError(404, "not_found")
+        conversation_id = str(message["conversation_id"])
+        if not chat_db.user_in_conversation(owner, conversation_id):
+            raise ApiError(403, "forbidden")
+        atts = attachment_entries(message.get("metadata") or {})
+        if index >= len(atts):
+            raise ApiError(404, "not_found")
+        att = atts[index]
+        rel = str(att.get("owner_rel") or "").replace("\\", "/").lstrip("/")
+        if str(att.get("owner_username") or owner) != owner or not rel.startswith(".aird-chats/"):
+            raise ApiError(400, "bad_request", "not_in_your_space")
+        freed = int(att.get("size_bytes") or 0)
+        if len(atts) == 1:
+            if chat_db.delete_message(actor=owner, conversation_id=conversation_id, message_id=message_id) is None:
+                raise ApiError(404, "not_found")
+            dispatch_message_deleted(owner, conversation_id, message_id)
+            outcome = "message"
+        else:
+            updated = chat_db.remove_attachment(actor=owner, conversation_id=conversation_id, message_id=message_id, index=index)
+            if updated is None:
+                raise ApiError(404, "not_found")
+            dispatch_message_edited(owner, updated)
+            outcome = "file"
+        if freed > 0:
+            from aird.db.quota import update_user_used_bytes
+
+            update_user_used_bytes(self.db_conn, owner, -freed)
+        self.send_json({"key": key, "deleted": outcome, "freedBytes": freed})
+
+
 class ReceivedHandler(_ShareHandler):
     async def get(self) -> None:
         owner = self.username
@@ -188,6 +285,9 @@ class P2PAccessHandler(NextJsonHandler):
 
 def routes() -> list[tuple[str, type]]:
     return [
+        (r"/api/share/mine/sizes", MineSizesHandler),
+        (r"/api/share/mine/files", MineFilesHandler),
+        (r"/api/share/mine/files/delete", MineFileDeleteHandler),
         (r"/api/share/received", ReceivedHandler),
         (r"/api/share/received/tags", ReceivedTagsHandler),
         (r"/api/share/received/hide", ReceivedHideHandler),

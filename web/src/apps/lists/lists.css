@@ -190,6 +190,9 @@
     gap: 0.5rem;
     padding: 0.75rem 1rem 2rem;
   }
+  .lists-view-wrap {
+    position: relative;
+  }
   .lists-view-head {
     display: flex;
     align-items: flex-start;
@@ -473,6 +476,15 @@
     text-align: start;
     transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
   }
+  /* "Add a line", and ⓘ (the signs guide) at the end of the row. */
+  .lists-add-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .lists-add-row > .lists-add {
+    flex: 1 1 auto;
+  }
   .lists-add:hover {
     background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
     color: var(--color-base-content);
@@ -490,6 +502,390 @@
     margin: 0.5rem -1rem 0;
     border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
     background: var(--color-base-100);
+  }
+
+  /* ── Who changed what ──────────────────────────────────────────────── */
+  /* A colour per person, from their username (data/who.ts personColour): the
+     same on their avatar, their rows' edge, wash and tick, so the eye matches
+     people to changes. Mid tones that read on light and dark surfaces; text
+     in a person's colour is mixed toward the base content colour by the
+     theme's tone share, as the kit does for tags. */
+  :root,
+  [data-theme] {
+    --lists-person-0: var(--color-blue-500);
+    --lists-person-1: var(--color-orange-500);
+    --lists-person-2: var(--color-green-500);
+    --lists-person-3: var(--color-violet-500);
+    --lists-person-4: var(--color-pink-500);
+    --lists-person-5: var(--color-teal-500);
+    --lists-person-6: var(--color-amber-500);
+    --lists-person-7: var(--color-indigo-500);
+  }
+  .lists-person-0 { --lists-person: var(--lists-person-0); }
+  .lists-person-1 { --lists-person: var(--lists-person-1); }
+  .lists-person-2 { --lists-person: var(--lists-person-2); }
+  .lists-person-3 { --lists-person: var(--lists-person-3); }
+  .lists-person-4 { --lists-person: var(--lists-person-4); }
+  .lists-person-5 { --lists-person: var(--lists-person-5); }
+  .lists-person-6 { --lists-person: var(--lists-person-6); }
+  .lists-person-7 { --lists-person: var(--lists-person-7); }
+  .lists-person-0, .lists-person-1, .lists-person-2, .lists-person-3,
+  .lists-person-4, .lists-person-5, .lists-person-6, .lists-person-7 {
+    --lists-person-soft: color-mix(in oklab, var(--lists-person) 16%, var(--color-base-100));
+    --lists-person-strong: color-mix(in oklab, var(--lists-person) 30%, var(--color-base-100));
+    --lists-person-fg: color-mix(in oklab, var(--lists-person) var(--fg-share-tone), var(--color-base-content));
+  }
+  .lists-avatar {
+    background: var(--lists-person-strong, var(--color-base-300));
+    color: var(--lists-person-fg, var(--color-base-content));
+    box-shadow: 0 0 0 1.5px var(--lists-person, transparent);
+  }
+
+  /* The "since you last looked" line, and its fold. */
+  .lists-fold-away {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition: grid-template-rows var(--motion-medium) var(--ease-exit), opacity var(--motion-medium) var(--ease-exit);
+  }
+  .lists-fold-away > * {
+    overflow: hidden;
+  }
+  .lists-fold-away[data-closing] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  .lists-since {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.625rem;
+    padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+    border-radius: var(--radius-field);
+    background: color-mix(in oklab, var(--color-primary) 6%, var(--color-base-100));
+    font-size: 0.8125rem;
+  }
+  .lists-since-text {
+    min-width: 0;
+    flex: 1;
+  }
+  .lists-since-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem;
+  }
+  .lists-stack {
+    display: inline-flex;
+    flex: none;
+  }
+  .lists-stack > .kit-avatar {
+    box-shadow: 0 0 0 2px var(--color-base-100);
+  }
+  .lists-stack > .kit-avatar + .kit-avatar {
+    margin-inline-start: -0.375rem;
+  }
+  .lists-stack-more {
+    width: 20px;
+    height: 20px;
+    font-size: 0.625rem;
+  }
+
+  /* Changed rows: an edge in the changer's colour, their avatar at the end. */
+  .lists-item[data-change]::before,
+  .lists-item[data-live]::before {
+    position: absolute;
+    top: 0.25rem;
+    bottom: 0.25rem;
+    inset-inline-start: calc(var(--depth, 0) * 1.5rem - 3px);
+    width: 3px;
+    border-radius: 2px;
+    background: var(--lists-person);
+    content: '';
+    pointer-events: none;
+  }
+  /* A tick by someone else is filled in their colour until you've seen it. */
+  .lists-item[data-change='checked'] .lists-box:checked {
+    --input-color: var(--lists-person);
+    color: var(--color-base-100);
+  }
+  .lists-who {
+    display: inline-flex;
+    height: 1.5rem;
+    flex: none;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.1875rem;
+    padding: 0 0.25rem;
+    border-radius: 999px;
+    color: inherit;
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-who:hover,
+  .lists-who[aria-expanded='true'] {
+    background: var(--lists-person-soft);
+  }
+  .lists-who:active {
+    background: var(--lists-person-strong);
+  }
+  .lists-who:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+  .lists-who-chip {
+    height: 1.125rem;
+    padding: 0 0.375rem;
+    border-radius: 999px;
+    background: var(--lists-person-soft);
+    color: var(--lists-person-fg);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.125rem;
+  }
+  .lists-who-name {
+    color: var(--lists-person-fg);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    animation: lists-name-in var(--motion-medium) var(--ease-enter);
+  }
+  @keyframes lists-name-in {
+    from {
+      opacity: 0;
+      transform: translateX(6px);
+    }
+  }
+  .lists-history {
+    max-width: 20rem;
+  }
+  .lists-history p + p {
+    margin-top: 0.25rem;
+  }
+  .lists-history s {
+    opacity: 0.8;
+  }
+
+  /* A live change: one wash of the changer's colour (two names, so a new one starts over). */
+  .lists-item[data-wash='a'] {
+    animation: lists-wash-a 1.2s var(--ease-standard);
+  }
+  .lists-item[data-wash='b'] {
+    animation: lists-wash-b 1.2s var(--ease-standard);
+  }
+  @keyframes lists-wash-a {
+    from {
+      background-color: var(--lists-person-strong);
+    }
+  }
+  @keyframes lists-wash-b {
+    from {
+      background-color: var(--lists-person-strong);
+    }
+  }
+  /* Without motion the wash appears and goes, with no fade. */
+  @media (prefers-reduced-motion: reduce) {
+    .lists-item[data-wash] {
+      animation: none;
+      background-color: var(--lists-person-soft);
+    }
+  }
+  :root[data-simple] .lists-item[data-wash] {
+    animation: none;
+    background-color: var(--lists-person-soft);
+  }
+
+  /* Removed items: one folded row per person, where they were. */
+  .lists-ghost {
+    position: relative;
+    padding: 0.125rem 0.25rem 0.125rem calc(var(--depth, 0) * 1.5rem);
+  }
+  .lists-ghost::before {
+    position: absolute;
+    top: 0.375rem;
+    bottom: 0.375rem;
+    inset-inline-start: calc(var(--depth, 0) * 1.5rem - 3px);
+    width: 3px;
+    border-radius: 2px;
+    background: var(--lists-person);
+    content: '';
+    opacity: 0.6;
+  }
+  .lists-ghost-head {
+    display: flex;
+    min-height: 1.875rem;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0 0.5rem;
+    border-radius: var(--radius-field);
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+    text-align: start;
+    transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-ghost-head:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+    color: var(--color-base-content);
+  }
+  .lists-ghost-head:active {
+    background: color-mix(in oklab, var(--color-base-content) 11%, var(--color-base-100));
+  }
+  .lists-ghost-head:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+  .lists-ghost-items {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 0 0.25rem 1.75rem;
+  }
+  .lists-ghost-item {
+    display: flex;
+    min-height: 1.75rem;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .lists-ghost-text {
+    min-width: 0;
+    flex: 1;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+    text-decoration-color: color-mix(in oklab, var(--color-base-content) 40%, transparent);
+  }
+
+  /* Show only changes: the rows between fold into a break. */
+  .lists-gap {
+    padding: 0.125rem 0.25rem;
+  }
+  .lists-gap-button {
+    display: block;
+    width: 100%;
+    padding: 0.25rem 0.5rem;
+    border: 1px dashed color-mix(in oklab, var(--color-base-content) 16%, transparent);
+    border-radius: var(--radius-field);
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+    text-align: start;
+    transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-gap-button:hover {
+    background: color-mix(in oklab, var(--color-base-content) 5%, var(--color-base-100));
+    color: var(--color-base-content);
+  }
+  .lists-gap-button:active {
+    background: color-mix(in oklab, var(--color-base-content) 10%, var(--color-base-100));
+  }
+  .lists-gap-button:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+
+  /* The Activity panel. */
+  .lists-view-wrap {
+    display: flex;
+    min-height: 100%;
+    align-items: stretch;
+  }
+  .lists-view-wrap > .lists-view {
+    flex: 1;
+    min-width: 0;
+  }
+  .lists-activity-panel {
+    flex: none;
+    width: 19rem;
+    align-self: flex-start;
+    position: sticky;
+    top: 0;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-inline-start: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    background: var(--color-base-100);
+  }
+  .lists-activity-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+  .lists-activity-title {
+    font-weight: 600;
+    font-size: 0.9375rem;
+  }
+  .lists-activity-body {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.5rem;
+  }
+  /* Phone: a sheet over the open list, inside the lists pane (not the whole app). */
+  .lists-activity-sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: auto;
+    max-height: none;
+    border-inline-start: 0;
+  }
+
+  .lists-activity {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .lists-activity-entry {
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: 0.625rem;
+    padding: 0.5rem;
+    border-radius: var(--radius-field);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    text-align: start;
+  }
+  button.lists-activity-entry {
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+  button.lists-activity-entry:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+  }
+  button.lists-activity-entry:active {
+    background: color-mix(in oklab, var(--color-base-content) 11%, var(--color-base-100));
+  }
+  button.lists-activity-entry:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+  .lists-activity-text {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .lists-activity-who {
+    color: var(--lists-person-fg);
+    font-weight: 600;
+  }
+
+  /* The rail: lists with changes you haven't seen. */
+  .lists-rail-row[data-unread] .lists-rail-title {
+    font-weight: 700;
+  }
+  .lists-rail-pill {
+    display: inline-grid;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+    place-items: center;
+    padding: 0 0.375rem;
+    border-radius: 999px;
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
   }
 
   /* ── Details, settings, meetings ───────────────────────────────────── */
@@ -654,6 +1050,327 @@
   .lists-pv .lists-bullet,
   .lists-pv .lists-para {
     height: 1.5rem;
+  }
+
+  /* ── Settings: the chats a list is shared in (ListDialog) ──────────── */
+  .lists-chats {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+  .lists-chats-label {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .lists-chats-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .lists-chat {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.625rem;
+    row-gap: 0.375rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 0.25rem 0.375rem 0.625rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: var(--radius-field);
+    transition:
+      background-color var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-chat:hover,
+  .lists-chat:focus-within {
+    border-color: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+    background: color-mix(in oklab, var(--color-base-content) 4%, transparent);
+  }
+  .lists-chat > .kit-icon {
+    color: var(--fg-muted);
+  }
+  .lists-chat-text {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+  .lists-chat-title {
+    overflow: hidden;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lists-chat[data-mine='false'] .lists-chat-title {
+    font-weight: 400;
+    color: var(--fg-muted);
+  }
+  .lists-chat-sub,
+  .lists-chats-hint {
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .lists-chat-follow {
+    grid-column: 2 / -1;
+    padding-inline-end: 0.375rem;
+  }
+  .lists-chat-follow .toggle:hover:not(:disabled) {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 18%, transparent);
+  }
+  .lists-chat-follow .toggle:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+  .lists-chat-follow .toggle:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  /* ── References: chips in lines, mention dots, peeks, groups, Add to list ── */
+  .lists-text[data-chips] {
+    /* Still focusable (Tab, a click on the shown text): it comes back once it has the caret. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    opacity: 0;
+  }
+  .lists-text-shown {
+    white-space: pre-wrap;
+    border-radius: var(--radius-field);
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-text-shown[data-editable] {
+    cursor: text;
+  }
+  .lists-text-shown[data-editable]:hover {
+    background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+  }
+  .lists-text-shown[data-editable]:active {
+    background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  }
+  .lists-item[data-done] .lists-text-shown {
+    color: var(--fg-muted);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in oklab, var(--color-base-content) 40%, transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lists-mention-dot,
+    .lists-group-choice {
+      animation: none;
+    }
+  }
+  .lists-mention-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: none;
+    align-self: center;
+    border-radius: 50%;
+    background: var(--color-accent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-accent) 22%, transparent);
+    animation: lists-mention-in var(--motion-slow) var(--ease-standard);
+  }
+  .lists-item .lists-mention-dot {
+    margin-top: 0.6875rem;
+    align-self: flex-start;
+  }
+  @keyframes lists-mention-in {
+    from {
+      transform: scale(0.2);
+      opacity: 0;
+    }
+  }
+  .lists-notes-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .lists-ref-text {
+    min-height: 4.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    border-radius: var(--radius-field);
+    white-space: pre-wrap;
+    transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-ref-text[data-editable] {
+    cursor: text;
+  }
+  .lists-ref-text[data-editable]:hover {
+    border-color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+    background: color-mix(in oklab, var(--color-base-content) 3%, transparent);
+  }
+  .lists-ref-text[data-editable]:active {
+    background: color-mix(in oklab, var(--color-primary) 8%, transparent);
+  }
+  .lists-ref-text:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .lists-ref-peek {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .lists-ref-progress {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .lists-ref-bar {
+    position: relative;
+    height: 0.375rem;
+    min-width: 5rem;
+    flex: 1;
+    overflow: hidden;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+  .lists-ref-bar-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--color-success);
+    transform: scaleX(var(--done, 0));
+    transform-origin: left center;
+    transition: transform var(--motion-slow) var(--ease-standard);
+  }
+  .lists-ref-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+  .lists-ref-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.125rem 0.25rem 0.125rem calc(0.25rem + var(--depth, 0) * 1rem);
+    border-radius: var(--radius-field);
+    font-size: 0.875rem;
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+  .lists-ref-line:hover {
+    background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+  }
+  .lists-ref-line[data-done] .lists-ref-line-text {
+    color: var(--fg-muted);
+    text-decoration: line-through;
+  }
+  .lists-ref-box {
+    margin-top: 0.1875rem;
+    transition: transform var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+  }
+  .lists-ref-box:hover:not(:disabled) {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 20%, transparent);
+  }
+  .lists-ref-box:active:not(:disabled) {
+    transform: scale(0.88);
+  }
+  .lists-ref-box:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  .lists-ref-bullet {
+    width: 0.375rem;
+    height: 0.375rem;
+    flex: none;
+    margin: 0.5rem 0.25rem 0;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.6;
+  }
+  .lists-ref-line-text {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .lists-ref-more,
+  .lists-ref-in {
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .lists-ref-in {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .lists-ref-in[data-tone='error'] {
+    color: var(--color-error);
+  }
+  .lists-ref-notes {
+    max-height: 6rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+  }
+  .lists-ref-view {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .lists-group-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-primary) 30%, transparent);
+    border-radius: var(--radius-box);
+    background: color-mix(in oklab, var(--color-primary) 6%, var(--color-base-100));
+    animation: lists-mention-in var(--motion-fast) var(--ease-standard);
+  }
+  .lists-group-choice-text {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .lists-group-choice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .lists-add-to {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .lists-add-to-lists {
+    display: flex;
+    max-height: 14rem;
+    flex-direction: column;
+    gap: 0.125rem;
+    overflow-y: auto;
+  }
+  .lists-add-to-row {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4375rem 0.625rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-field);
+    text-align: start;
+    transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+  }
+  .lists-add-to-row:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  }
+  .lists-add-to-row:active {
+    transform: scale(0.985);
+    background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+  .lists-add-to-row:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+  .lists-add-to-row[aria-pressed='true'] {
+    border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+    background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+    color: var(--color-primary);
+    font-weight: 600;
   }
 }
 }

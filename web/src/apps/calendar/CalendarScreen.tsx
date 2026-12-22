@@ -273,7 +273,8 @@ const WAIT: TargetResult = { kind: 'wait' };
 
 function findTarget(set: AccountEvents | undefined, eventId: string, recurrenceId: string | null, now: number, expansion: Expansion): TargetResult {
   if (!set) return MISSING;
-  const event = set.events.find((item) => item.id === eventId);
+  // A reference's "Linked from" names the event by its uid (the same for every guest's copy).
+  const event = set.events.find((item) => item.id === eventId) ?? set.events.find((item) => item.uid === eventId);
   if (!event) return set.status === 'ready' ? MISSING : WAIT;
   const occurrence = occurrenceOf(set.account, event, recurrenceId, now, expansion.zone, expansion.tone, expansion.mine);
   return occurrence ? { kind: 'found', occurrence } : MISSING;

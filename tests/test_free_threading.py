@@ -42,6 +42,35 @@ def test_thread_safe_connection_serializes_writes():
     assert row == 40
 
 
+def test_locked_cursor_takes_row_factory():
+    # Sections set row_factory on a cursor of the shared connection; the
+    # wrapped cursor must pass that through (it used to raise AttributeError).
+    conn = wrap_connection(sqlite3.connect(":memory:", check_same_thread=False))
+    conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+    conn.execute("INSERT INTO t (v) VALUES ('x')")
+    cursor = conn.cursor()
+    cursor.row_factory = sqlite3.Row
+    assert cursor.execute("SELECT v FROM t").fetchone()["v"] == "x"
+    cursor.row_factory = None
+    assert cursor.execute("SELECT v FROM t").fetchone() == ("x",)
+
+
+def test_next_schemas_set_up_on_the_wrapped_connection(tmp_path):
+    # Notifications and blinks add columns on the worker's shared (wrapped)
+    # connection at start; that used to fail and leave their routes off.
+    from aird.next.blinks import db as blinks_db
+    from aird.next.notifications import store as notifications_store
+
+    conn = wrap_connection(sqlite3.connect(str(tmp_path / "t.db"), check_same_thread=False))
+    for _ in range(2):  # twice: the second run finds the columns already there
+        notifications_store.ensure_schema(conn)
+        blinks_db.ensure_schema(conn)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(notifications)").fetchall()}
+    assert "sealed_json" in cols
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(next_blinks)").fetchall()}
+    assert "e2e_epoch" in cols
+
+
 def test_db_sync_is_reentrant():
     depth = []
 

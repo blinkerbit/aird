@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 from datetime import datetime, timezone
 
+from aird.plugins.collab import chat_access
 from aird.plugins.collab.acl import VISIBILITY_PUBLIC, can_access, normalize_visibility
 from aird.services.user_tag_access import ACCESS_READ, ACCESS_WRITE, poll_tag_access
 from aird.plugins.collab.slugs import assign_slug
@@ -94,6 +95,13 @@ def _user_may_view(conn: sqlite3.Connection, row: sqlite3.Row, username: str) ->
         participants=_participants(conn, row["id"]),
     ):
         return True
+    if chat_access.live_grant(conn, "poll", str(row["id"]), username):
+        return True
+    # One of my groups (a chat group, an access tag, an organization group) is on the poll's people.
+    from aird.next.tags import groups as tag_groups
+
+    if tag_groups.people_group_grants(conn, "poll", str(row["id"]), username):
+        return True
     level = poll_tag_access(conn, username, row["organizer"], row["id"])
     return level in (ACCESS_READ, ACCESS_WRITE)
 
@@ -111,6 +119,13 @@ def _user_may_vote(conn: sqlite3.Connection, row: sqlite3.Row, username: str) ->
             return True
         if username in _participants(conn, row["id"]):
             return True
+    if chat_access.live_grant(conn, "poll", str(row["id"]), username):
+        return True
+    # A group on the poll's people (a chat group, an access tag, an organization group) votes like people invited.
+    from aird.next.tags import groups as tag_groups
+
+    if tag_groups.people_group_grants(conn, "poll", str(row["id"]), username):
+        return True
     return poll_tag_access(conn, username, row["organizer"], row["id"]) == ACCESS_WRITE
 
 
@@ -191,7 +206,19 @@ def poll_detail(conn: sqlite3.Connection, poll_id: str, username: str) -> dict |
     poll["participants"] = sorted(_participants(conn, poll_id))
     poll["total_votes"] = sum(counts.values())
     poll["active"] = is_active("poll", poll)
+    if _e2e(conn, poll_id):
+        # The old routes serve the old Android app, which can't open the sealed question.
+        from aird.next.polls import e2ee
+
+        poll["e2e"] = e2ee.shared.REQUIRED_APP_UPDATE
     return poll
+
+
+def _e2e(conn: sqlite3.Connection, poll_id: str) -> bool:
+    """Whether the poll is end-to-end (aird.next.polls.e2ee; never with the ``e2ee`` flag off)."""
+    from aird.next.polls import e2ee
+
+    return e2ee.is_e2e(conn, poll_id)
 
 
 def update_poll(
@@ -217,6 +244,9 @@ def update_poll(
     if not is_org and (
         visibility is not None or participants is not None or slug is not None
     ):
+        return None
+    if _e2e(conn, poll_id):
+        # An end-to-end poll is changed from the new app only (it seals the question and options).
         return None
     now = _now()
     new_question = row["question"] if question is None else question.strip()
@@ -266,6 +296,8 @@ def update_poll(
         if vis == "private":
             names = {username}
             source = participants if participants is not None else _participants(conn, poll_id)
+            # People a chat gave access to stay: they come and go with that chat, not with this edit.
+            source = sorted(set(source) | chat_access.kept_people(conn, "poll", poll_id))
             for p in source:
                 if p and str(p).strip() and str(p).strip() != username:
                     names.add(str(p).strip())
@@ -280,6 +312,10 @@ def update_poll(
     if is_org and slug is not None:
         assign_slug(conn, "polls", poll_id, new_question, slug)
     conn.commit()
+    if is_org and (visibility is not None or participants is not None):
+        from aird.next.polls import e2ee
+
+        e2ee.changed(conn, poll_id)
     return poll_detail(conn, poll_id, username)
 
 
@@ -343,7 +379,23 @@ def delete_poll(conn: sqlite3.Connection, poll_id: str, username: str) -> bool:
         pass
     conn.execute("DELETE FROM polls WHERE id = ?", (poll_id,))
     conn.commit()
+    _forget_refs(conn, poll_id)
+    from aird.next.polls import e2ee
+
+    e2ee.forget(conn, poll_id)
     return True
+
+
+def _forget_refs(conn: sqlite3.Connection, poll_id: str) -> None:
+    """A deleted poll: unread mentions in its question are taken back; its references and groups go."""
+    try:
+        from aird.next.polls import refs as poll_refs
+
+        poll_refs.removed(conn, poll_id)
+    except Exception:  # noqa: BLE001 - the delete stands either way
+        import logging
+
+        logging.getLogger(__name__).warning("polls: could not forget the references of %s", poll_id, exc_info=True)
 
 
 def _poll_row(row: sqlite3.Row) -> dict:

@@ -451,6 +451,195 @@
   }
 }
 
+/* Admin → Security → Admin recovery (pages/recovery.tsx). Every control shows
+   hover, keyboard focus and a pressed state. */
+.admin-screen {
+  .admin-recovery-fingerprint {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.9375rem;
+    letter-spacing: 0.04em;
+  }
+  .admin-recovery-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .admin-recovery-limits {
+    margin: 0.375rem 0 0;
+  }
+  .admin-recovery-rules {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .admin-recovery-part {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+
+    & > .admin-subtitle,
+    & > .settings-hint {
+      margin: 0;
+    }
+  }
+  .admin-recovery-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    min-height: 1.75rem;
+    align-items: center;
+
+    & .kit-chip-remove {
+      transition: background-color var(--motion-instant) var(--ease-standard), opacity var(--motion-instant) var(--ease-standard);
+    }
+    & .kit-chip-remove:active {
+      background: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+      opacity: 1;
+    }
+  }
+  .admin-recovery-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+
+    & > .kit-field {
+      flex: 1 1 12rem;
+      max-width: 20rem;
+    }
+  }
+  .admin-recovery-count {
+    margin: 0 0 0 auto;
+  }
+  /* Each account and each choice is a row that answers the pointer and the keyboard. */
+  .admin-recovery-checks > .kit-check,
+  .admin-recovery-pick > .kit-check {
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--radius-field);
+    transition: background-color var(--motion-instant) var(--ease-standard);
+
+    &:hover {
+      background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+    }
+    &:active {
+      background: color-mix(in oklab, var(--color-base-content) 11%, transparent);
+    }
+    &:has(input:focus-visible) {
+      outline: 2px solid var(--color-primary);
+      outline-offset: -2px;
+    }
+    &:has(input:checked) {
+      background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+    }
+  }
+  .admin-recovery-checks {
+    max-height: 18rem;
+  }
+  .admin-recovery-patterns {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    & > li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.25rem 0.25rem 0.25rem 0.625rem;
+      border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+      border-radius: var(--radius-field);
+      transition: border-color var(--motion-instant) var(--ease-standard);
+
+      &:hover {
+        border-color: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+      }
+      & > code {
+        flex: 1 1 12rem;
+        overflow-wrap: anywhere;
+        font-size: 0.8125rem;
+      }
+      &.is-bad {
+        border-color: var(--color-error);
+        background: color-mix(in oklab, var(--color-error) 8%, transparent);
+      }
+    }
+  }
+  .admin-recovery-bad {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin: 0;
+    font-size: 0.75rem;
+  }
+  .admin-recovery-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+
+    & > .admin-subtitle {
+      margin: 0;
+    }
+  }
+  .admin-recovery-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+
+    &.is-protected {
+      color: var(--fg-success);
+    }
+    &.is-waiting {
+      color: var(--fg-warning);
+    }
+    &.is-off {
+      color: var(--fg-muted);
+    }
+  }
+  .admin-recovery-recover {
+    display: block;
+  }
+  .admin-recovery-step {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-width: 36rem;
+
+    & > .admin-subtitle,
+    & > .settings-hint,
+    & > .admin-warning {
+      margin: 0;
+    }
+  }
+  .admin-recovery-pick {
+    gap: 0.125rem;
+  }
+  .admin-recovery-devices {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .admin-recovery-device {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-box);
+
+    & p {
+      margin: 0;
+    }
+  }
+  .admin-recovery-device-name {
+    font-weight: 600;
+  }
+}
+
 /* Sections sit side by side and grow into the free width. A list, a table, or a
    row of short fields takes the whole line so it can spread across the pane. */
 .admin-screen .settings-page {

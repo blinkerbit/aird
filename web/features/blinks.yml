@@ -1,0 +1,65 @@
+# Features owned by "blinks".
+# status: todo | doing | done | dropped (dropped needs a reason in note).
+# test: the test file or e2e title that proves the item works.
+section: blinks
+items:
+  - id: blinks.api
+    title: Blinks API
+    from: docs/blinks-notifications-lists-plan.md, 1. Blinks
+    sources:
+      - plan
+    status: done
+    test: "tests/next/blinks/test_api.py"
+    detail: |-
+      - /api/next/blinks: rings, list, text, media, view, viewers, delete, mute, muted, audience,
+        media/<id> and thumb/<id> (docs/blinks-notifications-api.md, Blinks).
+      - Flag "blinks" and plugin "blinks", on for everyone by default.
+      - Audience fixed when posted: people I chat with (accepted DMs), only people or a tag,
+        hide from; no "everyone". Strangers get 404 for the blink and its files.
+      - 24 hours, then a job (every 300 s) deletes the blink, its files, its viewers and gives
+        the quota back.
+  - id: blinks.page
+    title: Blinks page
+    from: plan 1. Blinks
+    sources:
+      - plan
+    status: done
+    test: "web/src/apps/blinks/BlinksScreen.test.tsx"
+    detail: |-
+      - /blinks: "Your blinks" with Seen by n, then everyone's rings (unseen, seen, muted).
+      - ?new=1 opens the composer, ?by=<username> that person's blinks.
+  - id: blinks.viewer
+    title: Viewer
+    from: plan 1. Blinks
+    sources:
+      - plan
+    status: done
+    test: "web/src/apps/blinks/ui/Viewer.test.tsx"
+    detail: |-
+      - Full screen, progress segments, tap right/left or arrow keys, hold or Space to pause,
+        swipe down or Escape to close; photo and text 5 s, video its length, first video muted.
+      - Reply box and five quick reactions send "Replied to your blink: …" to the direct chat
+        (chat.blink-reply).
+      - Your own blink: Seen by n with names and times, Delete. Menu: Mute or Unmute.
+  - id: blinks.composer
+    title: Composer
+    from: plan 1. Blinks
+    sources:
+      - plan
+    status: done
+    test: "web/src/apps/blinks/ui/Composer.test.tsx"
+    detail: |-
+      - Text card (8 colours, 3 fonts, 300 characters), photo (15 MB), video (60 MB, 60 s,
+        picked or recorded; poster frame made in the browser), caption (200).
+      - Audience: People I chat with, Only…, Hide from…; the last choice is the default.
+  - id: blinks.chat
+    title: Rings in Chat
+    from: plan 1. Blinks
+    sources:
+      - plan
+    status: done
+    test: "web/src/apps/chat/ui/blinks.test.tsx"
+    detail: |-
+      - A ring strip above the chat list: yours first with "+", unseen (coloured), seen (grey),
+        muted last; long-press or right-click a ring to mute.
+      - Rings on chat-list avatars and the direct chat's header avatar open that person's blinks.

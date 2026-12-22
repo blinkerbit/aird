@@ -390,8 +390,9 @@ class ProfileAvatarStyleHandler(BaseHandler):
             self.write({"error": "Unknown request"})
             return
         if not avatar_path(ROOT_DIR, username).is_file():
-            # The initials are what people see now; tell Authentik and mail.
+            # The initials are what people see now; tell Authentik, mail and open pages.
             _publish_portrait(self, account, only_if_empty=False)
+            _announce_avatar(self, username)
         portrait = _current_portrait(username)
         self.write(
             {
@@ -400,6 +401,26 @@ class ProfileAvatarStyleHandler(BaseHandler):
                 "photo": avatar_path(ROOT_DIR, username).is_file(),
             }
         )
+
+
+def _announce_avatar(handler, username: str) -> None:
+    """What people see for *username* changed: pages and phones showing it load the new picture."""
+    from aird.constants import ROOT_DIR
+    from aird.core.avatar import avatar_path, generated_avatar_path
+    from aird.plugins.chat import db as chat_db, is_chat_enabled
+
+    try:
+        if not is_chat_enabled():
+            return
+        from aird.plugins.chat.notify import dispatch_avatar
+
+        path = avatar_path(ROOT_DIR, username)
+        if not path.is_file():
+            path = generated_avatar_path(ROOT_DIR, username)
+        dispatch_avatar(username, chat_db.resolve_user_id(handler.db_conn, username), file_etag(path).strip('"'))
+    except Exception:
+        # The picture is saved either way; open pages show it after their next load.
+        logger.warning("A changed picture was not announced", exc_info=True)
 
 
 def _account_for_avatar(conn, username: str) -> dict | None:
@@ -440,5 +461,6 @@ class ProfileAvatarHandler(BaseHandler):
             self.write({"error": err})
             return
         _publish_portrait(self, user, only_if_empty=False)
+        _announce_avatar(self, username)
         portrait = _current_portrait(username)
         self.write({"ok": True, "url": portrait[0] if portrait else ""})

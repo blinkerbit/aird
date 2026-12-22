@@ -1,9 +1,9 @@
 """Aird Meet rooms for booked meetings.
 
 A booking whose location is Aird Meet gets a private, scheduled room owned by
-the host (``meet_db.create_meet`` with ``starts_at``/``ends_at``): it stays
-valid until 48 hours after the booked end, however far ahead the booking is,
-and it moves with a reschedule. Its slug is random, never the guest's name.
+the host (``meet_db.create_meet`` with ``starts_at``/``ends_at``, kind
+``booking``): it works until 6 hours after the booked end, however far ahead
+the booking is, and it moves with a reschedule. Its slug is random, never the guest's name.
 """
 
 from __future__ import annotations
@@ -70,6 +70,7 @@ class MeetRooms:
                 slug=f"booked-{secrets.token_hex(5)}",
                 starts_at=start,
                 ends_at=end,
+                kind="booking",
             )
         finally:
             conn.close()

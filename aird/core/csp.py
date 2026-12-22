@@ -3,6 +3,16 @@
 from __future__ import annotations
 
 
+def _e2ee_on() -> bool:
+    """End-to-end encryption is switched on (the ``e2ee`` flag)."""
+    try:
+        from aird.next import keys
+
+        return bool(keys.enabled())
+    except Exception:
+        return False
+
+
 def connect_src() -> str:
     wide = False
     try:
@@ -39,13 +49,21 @@ def connect_src() -> str:
             gifs = f" {MEDIA_ORIGINS}"
     except Exception:
         pass
+    # End-to-end: the page reads files it decrypted itself back from blob: URLs
+    # (saving a chat file into Encrypted storage, docs/e2ee-built-F.md).
+    local = " blob:" if _e2ee_on() else ""
     if wide:
-        return f"'self' https: http://127.0.0.1:* http://localhost:*{livekit}"
-    return f"'self'{livekit}{gifs}"
+        return f"'self'{local} https: http://127.0.0.1:* http://localhost:*{livekit}"
+    return f"'self'{local}{livekit}{gifs}"
 
 
 def script_src(nonce: str) -> str:
-    """Same-origin scripts, plus call effects that compile WebAssembly and a blob worklet."""
+    """Same-origin scripts, plus call effects that compile WebAssembly and a blob worklet.
+
+    End-to-end encryption compiles WebAssembly too (Argon2id for passphrase
+    unlock, docs/e2ee-format.md), in its worker or, when the worker can't load,
+    in the page: WebAssembly only, no blob: scripts.
+    """
     extra = ""
     try:
         from aird.plugins.calls import is_calls_enabled
@@ -54,6 +72,8 @@ def script_src(nonce: str) -> str:
             extra = " blob: 'wasm-unsafe-eval'"
     except Exception:
         pass
+    if not extra and _e2ee_on():
+        extra = " 'wasm-unsafe-eval'"
     return f"'self' 'nonce-{nonce}'{extra}"
 
 

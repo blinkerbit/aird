@@ -327,11 +327,14 @@ def get_files_in_directory(path="."):
     entries = list(os.scandir(path))
     skip_child_counts = len(entries) > 80
     from aird.constants import AIRD_META_FOLDER, CHAT_SHARE_FOLDER, CHAT_STORE_FOLDER
+    from aird.core.user_storage import USER_VAULT_DIRNAME, vault_enabled
 
+    # Encrypted storage (flag e2ee) opens only in its own area of Files, never as a plain folder.
+    vault = USER_VAULT_DIRNAME if vault_enabled() else None
     for entry in entries:
         if is_upload_staging_filename(entry.name):
             continue
-        if entry.name in (CHAT_SHARE_FOLDER, CHAT_STORE_FOLDER, AIRD_META_FOLDER):
+        if entry.name in (CHAT_SHARE_FOLDER, CHAT_STORE_FOLDER, AIRD_META_FOLDER, ".aird-blinks", vault):
             continue
         stat = entry.stat()
         is_dir = entry.is_dir()

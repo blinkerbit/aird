@@ -8,6 +8,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { cssToken } from '@kit/tokens';
 import { motionMs, reducedMotion } from '@kit/motion';
+import { isMarked, markRefs, type RefMarks } from './refs';
 
 export interface FrameLook {
   /** Recolour for a dark theme. */
@@ -39,8 +40,12 @@ export interface FrameProps {
   readonly quoteLabel: string;
   /** Spoken label of a paused picture ("Animated picture, paused. Press to play."). */
   readonly stillLabel?: string;
-  /** A link was clicked: return true when handled (the default opens it in a new tab). */
-  readonly onLink?: (url: string, text: string) => boolean;
+  /** A link was clicked (`keyboard`: with Enter): return true when handled (the default opens it in a new tab). */
+  readonly onLink?: (url: string, text: string, anchor: HTMLAnchorElement, keyboard: boolean) => boolean;
+  /** Mark reference links and mentions (reader/refs) for this reader. */
+  readonly refs?: RefMarks | null;
+  /** The pointer is over a reference link (null: over none), for its peek. */
+  readonly onRefHover?: (anchor: HTMLAnchorElement | null) => void;
   /** The pointer is over a link (null: left it), for the status line. */
   readonly onHover?: (url: string | null, text: string) => void;
   /** The frame document is ready (for read aloud and print). */
@@ -104,6 +109,7 @@ function baseCss(look: FrameLook): string {
   const text = (themed && cssToken('--color-base-content')) || 'CanvasText';
   const link = (themed && cssToken('--color-primary')) || 'LinkText';
   const base = cssToken('--color-base-100') || 'Canvas';
+  const mark = cssToken('--color-warning') || 'Mark';
   const font = forcedFont(look);
   return `
 html { color-scheme: light; ${look.textSize !== 100 ? `font-size: ${look.textSize}%;` : ''} }
@@ -124,6 +130,13 @@ details.aird-quote > summary { display: inline-flex; align-items: center; paddin
 details.aird-quote > summary::-webkit-details-marker { display: none; }
 details.aird-quote > summary:hover { background: color-mix(in oklab, ${text} 18%, transparent); }
 details.aird-quote > summary:focus-visible { outline: 2px solid ${link}; outline-offset: 2px; }
+a.aird-ref, a.aird-mention { display: inline-block; padding: 0 0.5em; border-radius: 999px; border: 1px solid color-mix(in oklab, ${link} 30%, transparent) !important; background: color-mix(in oklab, ${link} 12%, transparent) !important; color: ${link} !important; text-decoration: none !important; font-weight: 500; line-height: 1.45; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+a.aird-ref:hover, a.aird-mention:hover { background: color-mix(in oklab, ${link} 24%, transparent) !important; border-color: color-mix(in oklab, ${link} 55%, transparent) !important; }
+a.aird-ref:active, a.aird-mention:active { background: color-mix(in oklab, ${link} 34%, transparent) !important; }
+a.aird-ref:focus-visible, a.aird-mention:focus-visible { outline: 2px solid ${link}; outline-offset: 1px; }
+a.aird-ref-link { border-style: dashed !important; }
+a.aird-mention-me { background: color-mix(in oklab, ${mark} 32%, transparent) !important; border-color: color-mix(in oklab, ${mark} 70%, transparent) !important; color: ${text} !important; font-weight: 600; }
+a.aird-mention-me:hover { background: color-mix(in oklab, ${mark} 46%, transparent) !important; }
 ::highlight(aird-speaking) { background: color-mix(in oklab, ${link} 30%, transparent); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 ${look.myColours ? myColoursCss(text, link, base) : ''}
@@ -267,9 +280,10 @@ function plainLayout(doc: Document): void {
   }
 }
 
-export function buildDocument(props: Pick<FrameProps, 'html' | 'css' | 'look' | 'quoteLabel'>, origin: string): string {
+export function buildDocument(props: Pick<FrameProps, 'html' | 'css' | 'look' | 'quoteLabel' | 'refs'>, origin: string): string {
   // Parsed into an inert document (nothing loads or runs) to fold the quoted history.
   const doc = new DOMParser().parseFromString(`<!doctype html><html><body>${props.html}</body></html>`, 'text/html');
+  if (props.refs) markRefs(doc, props.refs);
   foldQuotes(doc, props.quoteLabel);
   if (props.look.readerView) plainLayout(doc);
   const csp = frameCsp(origin).replace(/"/g, '');
@@ -313,7 +327,8 @@ export function recolour(doc: Document, win: Window): void {
   const limit = Math.min(all.length, 6000);
   for (let index = 0; index < limit; index += 1) {
     const el = all[index];
-    if (!el || el.tagName === 'IMG' || el.tagName === 'CANVAS') continue;
+    // Reference pills keep the theme's colours (their own CSS reads in both).
+    if (!el || el.tagName === 'IMG' || el.tagName === 'CANVAS' || el.classList.contains('aird-ref') || el.classList.contains('aird-mention')) continue;
     const style = win.getComputedStyle(el);
     darkBackground(el, style.backgroundColor);
     el.removeAttribute('bgcolor');
@@ -462,13 +477,18 @@ export function MessageFrame(props: Readonly<FrameProps>) {
         if (!anchor) return;
         const href = anchor.getAttribute('href') ?? '';
         if (href.startsWith('#')) return;
-        if (latest.current.onLink?.(anchor.href, anchor.textContent ?? '')) event.preventDefault();
+        // A click from the keyboard (Enter on a focused link) has no click count.
+        if (latest.current.onLink?.(anchor.href, anchor.textContent ?? '', anchor, event.detail === 0)) event.preventDefault();
       });
       doc.addEventListener('mouseover', (event) => {
         const anchor = anchorOf(event.target);
         latest.current.onHover?.(anchor?.href ?? null, anchor?.textContent ?? '');
+        latest.current.onRefHover?.(isMarked(anchor) ? anchor : null);
       });
-      doc.addEventListener('mouseleave', () => latest.current.onHover?.(null, ''));
+      doc.addEventListener('mouseleave', () => {
+        latest.current.onHover?.(null, '');
+        latest.current.onRefHover?.(null);
+      });
       doc.addEventListener('pointermove', (event) => forwardPointer(el, event));
       // Keys pressed in the message still reach Aird's shortcuts (j, k, e, r…).
       doc.addEventListener('keydown', (event) => {

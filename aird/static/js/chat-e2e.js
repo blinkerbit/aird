@@ -264,6 +264,8 @@ import { apiFetch } from './core/http.js';
     const wraps = state.wraps || {};
     const keys = state.keys || {};
     const local = asBytes(await loadConvRaw(convId));
+    // End to end (docs/e2ee-built-D.md): its keys live in lib/e2ee; this key only opens old messages.
+    if (state.e2ee === 'e2e') return local ? importAesCached(convId, local) : null;
     let raw = null;
     if (state.conv_key) {
       try { raw = unb64(state.conv_key); } catch (_) { raw = null; }
@@ -367,9 +369,24 @@ import { apiFetch } from './core/http.js';
     }
   }
 
+  // Once every chat of this person is end to end, the new app moves the old keys
+  // into the chats' keyrings, deletes this store and leaves this mark
+  // (web/src/apps/chat/e2ee/old-store.ts). Starting here then would make the
+  // store again and publish a new key on every page load; the app starts the
+  // engine itself (initE2E) when a plain chat needs it again.
+  const OLD_STORE_GONE = 'aird.next.aird.chat.e2ee.oldStoreGone';
+
+  function storeGoneFor(user) {
+    try {
+      return global.localStorage?.getItem(OLD_STORE_GONE) === JSON.stringify(user);
+    } catch {
+      return false;
+    }
+  }
+
   function bootBackground() {
     const user = global.__AIRD_CHAT_USER__;
-    if (!user || !global.crypto?.subtle) return;
+    if (!user || !global.crypto?.subtle || storeGoneFor(user)) return;
     const start = async () => {
       try {
         await global.AirdChatE2E.init(user, defaultApi);
@@ -481,7 +498,15 @@ import { apiFetch } from './core/http.js';
     return `aird-chat-e2e-key-${safe}.json`;
   }
 
+  // With end-to-end encryption on, the recovery kit replaces the key file (no passphrase-less export).
+  function exportBlocked() {
+    return global.__AIRD_E2EE_ON__ === true;
+  }
+
   async function exportBackup() {
+    if (exportBlocked()) {
+      throw new Error('End-to-end encryption is on: your recovery kit replaces this key file.');
+    }
     const user = username;
     if (!user) throw new Error('Not signed in');
     const stored = identity?.privateJwk
@@ -574,6 +599,11 @@ import { apiFetch } from './core/http.js';
     warmKey: aesFor,
     requestKeyShare,
     hasConvKey: (convId) => convCache.has(convId),
+    // The stored 32-byte key (a copy), or null: epoch 0 of the chat's end-to-end space (format §6.4).
+    async rawKey(convId) {
+      const raw = asBytes(await loadConvRaw(convId));
+      return raw ? new Uint8Array(raw) : null;
+    },
     encrypt,
     decrypt,
     sanitizeHtml,

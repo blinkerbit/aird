@@ -19,7 +19,14 @@ import { createReconnectingSocket, sameOriginWsUrl } from './core/ws.js';
    * still report OPEN; anything sent then is lost. No pong this long → reconnect.
    */
   const PONG_WAIT_MS = 10000;
+  /**
+   * Others see this person online while an Aird page is on screen. A page in
+   * the background says so at once (the server waits a minute before showing
+   * them away); one hidden this long opens any new socket as away.
+   */
+  const AWAY_AFTER_MS = 60000;
   const listeners = new Set();
+  let hiddenSince = 0;
   let pingTimer = null;
   let probeTimer = null;
   let pongTimer = null;
@@ -46,10 +53,11 @@ import { createReconnectingSocket, sameOriginWsUrl } from './core/ws.js';
 
   const live = createReconnectingSocket({
     delayMs: 250,
-    url: () => sameOriginWsUrl('/ws/chat'),
+    url: () => sameOriginWsUrl(awayLong() ? '/ws/chat?available=0' : '/ws/chat'),
     onOpen() {
       lastPongAt = Date.now();
       startPing();
+      if (!pageVisible()) sayAvailable();
       emit({ type: 'chat_ws_open' });
     },
     onJson(payload) {
@@ -82,6 +90,14 @@ import { createReconnectingSocket, sameOriginWsUrl } from './core/ws.js';
 
   function pageVisible() {
     return global.document?.visibilityState !== 'hidden';
+  }
+
+  function awayLong() {
+    return !pageVisible() && hiddenSince > 0 && Date.now() - hiddenSince >= AWAY_AFTER_MS;
+  }
+
+  function sayAvailable() {
+    if (live.isOpen()) live.send({ type: 'chat_available', online: pageVisible() });
   }
 
   function ping() {
@@ -178,11 +194,19 @@ import { createReconnectingSocket, sameOriginWsUrl } from './core/ws.js';
   }
 
   function onVisibility() {
-    if (global.document.visibilityState === 'hidden') return;
+    if (!pageVisible()) {
+      if (!hiddenSince) hiddenSince = Date.now();
+      sayAvailable();
+      return;
+    }
+    hiddenSince = 0;
+    sayAvailable();
     wake('visible');
   }
 
   global.AirdChatWS = { connect, reconnect, wake, whenOpen, send, subscribe, isOpen };
+
+  if (!pageVisible()) hiddenSince = Date.now();
 
   if (global.document.readyState === 'loading') {
     global.document.addEventListener('DOMContentLoaded', connect);

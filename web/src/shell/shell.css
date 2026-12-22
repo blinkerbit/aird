@@ -188,6 +188,13 @@
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
+  /* The notifications bell: its count in the nav badges' colour; pressed while its panel is open. */
+  .shell-bell .kit-badge {
+    border-color: transparent;
+    background: var(--color-error);
+    color: var(--color-error-content);
+    font-weight: 600;
+  }
   .shell-syncing :where(svg) {
     animation: shell-spin 1.2s linear infinite;
   }

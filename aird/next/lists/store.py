@@ -33,7 +33,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from aird.next.lists import records, states
+from aird.next.lists import e2ee, records, states
+from aird.next.lists import refs as line_refs
 from aird.next.lists.records import ME, TYPE_GROUP, TYPE_ITEM, TYPE_LIST
 from aird.plugins.collab import lists_db, list_sync
 
@@ -59,10 +60,22 @@ CREATE TABLE IF NOT EXISTS next_list_edits (
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
 
-ITEM_STRUCTURE = frozenset({"depth", "order", "collapsed", "labels", "kind", "members"})
+ITEM_STRUCTURE = frozenset({"depth", "order", "collapsed", "labels", "kind", "members", "groups", "except"})
 ITEM_CONTENT = frozenset({"text", "done", "notes", "dueAt", "remindAt"})
 ITEM_FIELDS = ITEM_STRUCTURE | ITEM_CONTENT | {"editedAt"}
-LIST_FIELDS = frozenset({"title", "notes", "visibility", "participants", "readOnly", "allowForward", "groupId", "tagIds", "kind"})
+#: Only when creating: ``quiet`` (Undo of a delete, a copy) keeps the line's references but notifies nobody.
+ITEM_CREATE_ONLY = frozenset({"quiet"})
+#: Only with the ``e2ee`` flag, for end-to-end lists: what the device worked out from the sealed text
+#: (``mentions``: usernames named now; ``refs``: reference tokens) and its sealed pushes
+#: (``push``: the change alert; ``remindPush``: the reminder text). See :mod:`aird.next.lists.e2ee`.
+ITEM_E2EE_ONLY = frozenset({"mentions", "refs", "push", "remindPush"})
+LIST_FIELDS = frozenset({"title", "notes", "visibility", "participants", "readOnly", "allowForward", "groupId", "tagIds", "kind", "groups", "except"})
+#: Only when creating: ``copyOf`` (a list id you may open) copies its lines, keeping their references, notifying nobody.
+LIST_CREATE_ONLY = frozenset({"copyOf"})
+#: Only with the ``e2ee`` flag, when creating: ``id``, an id claimed for an end-to-end list (POST /api/next/lists/e2ee/claim).
+LIST_CREATE_E2EE = frozenset({"id"})
+#: Only when updating, and for anyone who may pass the list on: ``addPeople`` gives them access ("Give people here access?").
+LIST_UPDATE_ONLY = frozenset({"addPeople"})
 GROUP_FIELDS = frozenset({"name", "sortOrder", "participants"})
 
 
@@ -93,6 +106,12 @@ class Ctx:
     also_tell: set[str] = field(default_factory=set)
     #: Server clock minus the device's clock, in ms (from the request's ``sentAt``).
     skew_ms: int = 0
+    #: Lists whose chips show something new (progress, title, deleted): their people's chips look again.
+    refs_changed: set[str] = field(default_factory=set)
+    #: People to tell about deleted lists' chips (worked out before the lists went).
+    refs_people: set[str] = field(default_factory=set)
+    #: Lists whose people may have changed: their key spaces look again (``keys.members_changed``).
+    members_touched: set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------------- reading
@@ -222,6 +241,9 @@ def search(ctx: Ctx, text: str, limit: int = 20) -> list[dict[str, Any]]:
     limit = max(1, min(50, limit))
     hits: list[dict[str, Any]] = []
     readable = {str(row["id"]): row for row in records.visible_list_rows(ctx.conn, ctx.username)}
+    # End-to-end lists are searched on the device (web/src/lib/e2ee/search); their text is sealed here.
+    for sealed_id in e2ee.e2e_ids(ctx.conn, list(readable)):
+        readable.pop(sealed_id, None)
     for list_id, row in readable.items():
         if needle in str(row["title"] or "").casefold() or needle in str(row["notes"] or "").casefold():
             hits.append({"kind": "list", "listId": list_id, "itemId": None, "title": str(row["title"] or ""), "listTitle": str(row["title"] or ""), "updatedAt": str(row["updated_at"] or "")})
@@ -285,6 +307,9 @@ def set_(ctx: Ctx, type_: str, account: str, create: Any, update: Any, destroy: 
         _set_lists(ctx, create, update, [str(x) for x in destroy], result)
     else:
         _set_groups(ctx, create, update, [str(x) for x in destroy], result)
+    for touched_id in sorted(ctx.members_touched):
+        # Who may hold the list's key changed: grants, removed members' wraps, rotation, ready.
+        e2ee.changed(ctx.conn, touched_id)
     try:
         after, new_state = _current(ctx, type_, account)
     except StoreError:
@@ -392,10 +417,19 @@ def _labels(value: Any) -> list[str] | None:
         return None
     out: list[str] = []
     for tag in value[:50]:
-        name = str(tag or "").strip().lstrip("#")[:64]
+        if e2ee.sealed_ok(tag):
+            # An end-to-end line's labels: one sealed value (canon JSON of the labels), kept whole.
+            name = str(tag)
+        else:
+            name = str(tag or "").strip().lstrip("#")[:64]
         if name and name not in out:
             out.append(name)
     return out
+
+
+def _text(value: Any) -> str:
+    """A line's text as stored: clipped to :data:`TEXT_MAX`, except a sealed value, kept whole."""
+    return value if e2ee.sealed_ok(value) else str(value or "")[:TEXT_MAX]
 
 
 def _stamp(value: Any) -> tuple[bool, str | None]:
@@ -451,7 +485,14 @@ def _clock(conn: sqlite3.Connection, list_id: str) -> list_sync.HybridClock:
 def _check_item_patch(patch: Mapping[str, Any]) -> list[str]:
     """Properties of *patch* that are not valid."""
     bad: list[str] = []
+    sealing = e2ee.on()
     for name, value in patch.items():
+        if sealing and name in ITEM_E2EE_ONLY:
+            if name in ("mentions", "refs") and not (isinstance(value, list) and len(value) <= 200):
+                bad.append(name)
+            elif name in ("push", "remindPush") and value is not None and not isinstance(value, dict):
+                bad.append(name)
+            continue
         if name not in ITEM_FIELDS:
             bad.append(name)
         elif name == "text" and not isinstance(value, str):
@@ -471,6 +512,8 @@ def _check_item_patch(patch: Mapping[str, Any]) -> list[str]:
         elif name in ("dueAt", "remindAt") and not _stamp(value)[0]:
             bad.append(name)
         elif name == "members" and not isinstance(value, list):
+            bad.append(name)
+        elif name in ("groups", "except") and not (isinstance(value, list) and all(isinstance(entry, str) for entry in value)):
             bad.append(name)
     return bad
 
@@ -498,11 +541,23 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
     conn = ctx.conn
     row = _readable_list(ctx, list_id)
     full = records.may_edit_items(conn, row, ctx.username)
+    # An end-to-end list: text, notes and labels come sealed; what the server worked out from them comes from the device.
+    sealed = e2ee.is_e2e(conn, list_id)
+    if sealed:
+        _require_lines(ctx, list_id, create, update)
     known = {str(item["id"]) for item in records.item_rows(conn, list_id)}
     clock = _clock(conn, list_id)
     actor = ACTOR_PREFIX + ctx.username
     calendar: set[str] = set()
     changed = False
+
+    def labels_setter(item_id: str, when: int) -> Callable[[list[str]], None]:
+        def set_labels(labels: list[str]) -> None:
+            _op(clock, list_id, item_id, "SET_TAGS", {"tags": labels}, actor, conn)
+            _note_edits(conn, item_id, ["labels"], when)
+            conn.commit()
+
+        return set_labels
 
     for creation_id, raw in create.items():
         props = raw if isinstance(raw, dict) else {}
@@ -513,7 +568,9 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         if not ID_RE.match(item_id):
             result.not_created[creation_id] = _err("invalidProperties", "id", ["id"])
             continue
-        bad = _check_item_patch({key: value for key, value in props.items() if key not in ("id", "listId")})
+        bad = _check_item_patch({key: value for key, value in props.items() if key not in ("id", "listId") and key not in ITEM_CREATE_ONLY})
+        if "quiet" in props and not isinstance(props["quiet"], bool):
+            bad.append("quiet")
         if bad:
             result.not_created[creation_id] = _err("invalidProperties", ", ".join(bad), bad)
             continue
@@ -524,7 +581,7 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         if elsewhere is None:
             kind = _item_kind(props.get("kind")) or "checkbox"
             payload = {
-                "content": str(props.get("text") or "")[:TEXT_MAX],
+                "content": _text(props.get("text")),
                 "type": kind,
                 "depth": _depth(props.get("depth")) or 0,
                 "isChecked": bool(props.get("done")) and kind == "checkbox",
@@ -544,7 +601,17 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
                 _apply_item_details(ctx, list_id, item_id, details)
             if isinstance(props.get("members"), list) and props["members"]:
                 _set_members(ctx, list_id, item_id, props["members"])
+            if props.get("groups") or props.get("except"):
+                # A group the writer may not add is left off; the line is made all the same.
+                _set_item_groups(ctx, item_id, props)
+            if sealed:
+                _sealed_line_saved(ctx, row, item_id, props, quiet=bool(props.get("quiet")))
+            elif line_refs.line_saved(
+                ctx, row, item_id, quiet=bool(props.get("quiet")), full=full, set_labels=labels_setter(item_id, _edit_time(ctx, props.get("editedAt")))
+            ):
+                ctx.members_touched.add(list_id)
             calendar.add(item_id)
+            ctx.refs_changed.add(list_id)
         # Already there (a retry after a lost answer): report it as made.
         result.created[creation_id] = {"id": item_id}
         changed = True
@@ -571,8 +638,14 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         if older:
             # Someone changed these after this edit was made: theirs stays.
             patch = {name: value for name, value in patch.items() if name not in older}
+        if "groups" in patch or "except" in patch:
+            refused = _set_item_groups(ctx, item_id, patch)
+            if refused:
+                result.not_updated[item_id] = refused
+                continue
+        prior = conn.execute("SELECT text, notes, done, kind FROM list_items WHERE id = ?", (item_id,)).fetchone()
         if "text" in patch:
-            text = str(patch["text"])[:TEXT_MAX]
+            text = _text(patch["text"])
             _op(clock, list_id, item_id, "UPDATE_CONTENT", {"content": text}, actor, conn)
             calendar.add(item_id)
         move: dict[str, Any] = {}
@@ -594,6 +667,24 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         _apply_item_details(ctx, list_id, item_id, patch)
         if "members" in patch:
             _set_members(ctx, list_id, item_id, patch["members"])
+        if sealed:
+            _sealed_line_saved(ctx, row, item_id, patch)
+        elif prior is not None and ("text" in patch or "notes" in patch):
+            if line_refs.line_saved(
+                ctx,
+                row,
+                item_id,
+                before_text=str(prior["text"] or ""),
+                before_notes=str(prior["notes"] or ""),
+                full=full,
+                set_labels=labels_setter(item_id, when),
+            ):
+                calendar.add(item_id)
+                ctx.members_touched.add(list_id)
+        if prior is not None and ("done" in patch or "kind" in patch):
+            after = conn.execute("SELECT done, kind FROM list_items WHERE id = ?", (item_id,)).fetchone()
+            if after is not None and (bool(after["done"]) != bool(prior["done"]) or str(after["kind"] or "") != str(prior["kind"] or "")):
+                ctx.refs_changed.add(list_id)
         result.updated[item_id] = None
         changed = True
 
@@ -608,6 +699,8 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
         refs = lists_db._drop_collab_rows(conn, item_id=item_id)
         _op(clock, list_id, item_id, "DELETE", {}, actor, conn)
         conn.execute("DELETE FROM next_list_edits WHERE item_id = ?", (item_id,))
+        if sealed:
+            e2ee.drop_pushes(conn, e2ee.KIND, [item_id])
         conn.commit()
         gone.append((item_id, refs))
         known.discard(item_id)
@@ -618,10 +711,90 @@ def _set_items(ctx: Ctx, list_id: str, create: dict[str, Any], update: dict[str,
     for item_id, refs in gone:
         lists_db._purge_collab_calendars(conn, refs)
         lists_db._drop_list_calendar(conn, item_id)
+    if gone:
+        # Their mentions are taken back; "Linked from" entries and groups go.
+        line_refs.removed(conn, item_ids=[item_id for item_id, _refs in gone])
+        ctx.refs_changed.add(list_id)
     for item_id in calendar:
         lists_db._sync_list_calendar(conn, ctx.username, item_id)
     if changed:
         ctx.touched.add(list_id)
+
+
+def _require_lines(ctx: Ctx, list_id: str, create: Mapping[str, Any], update: Mapping[str, Any]) -> None:
+    """An end-to-end list takes only sealed text, notes and labels: 422 ``plain_rejected`` for the whole call otherwise."""
+    for props in [*create.values(), *update.values()]:
+        if not isinstance(props, Mapping):
+            continue
+        values = {name: props[name] for name in ("text", "notes", "labels") if name in props}
+        try:
+            e2ee.require(ctx.conn, list_id, values)
+        except e2ee.Refused as refused:
+            raise StoreError(413 if refused.code == "too_large" else 422, refused.code, ",".join(refused.fields)) from None
+
+
+def _sealed_line_saved(ctx: Ctx, row: sqlite3.Row, item_id: str, props: Mapping[str, Any], *, quiet: bool = False) -> None:
+    """What :func:`line_refs.line_saved` works out from text, for a sealed line: from the device's lists.
+
+    ``refs`` (the references the line uses), ``mentions`` (who it names now:
+    only new names are told, "Ana mentioned you in a list"), and the sealed
+    pushes: ``remindPush`` (its reminder text, null to drop it) and ``push``
+    (the change alert, kept per list). People a mention adds come as
+    ``members`` / ``groups`` with the same write.
+    """
+    conn = ctx.conn
+    list_id = str(row["id"])
+    if "refs" in props:
+        # "Linked from" shows the list's (sealed) title: the device opens it as list:<id> / title.
+        e2ee.refs_saved(conn, place_kind=line_refs.LINE, place_id=item_id, place_title=str(row["title"] or ""), author=ctx.username, tokens=props["refs"])
+    space = e2ee.space(list_id)
+    if "mentions" in props:
+        e2ee.mentions_saved(
+            conn,
+            author=ctx.username,
+            place_kind=line_refs.LINE,
+            place_id=item_id,
+            url=line_refs.line_url(list_id, item_id),
+            names=props["mentions"],
+            # Undo of a delete or a copy keeps who it names but tells nobody.
+            may_view=(lambda _name: False) if quiet else (lambda name: line_refs.places.may_view(conn, name, line_refs.LINE, item_id)),
+            kind_title="a list",
+            # The line's own push ("Groceries: Buy cake for @ben") is what the mention shows.
+            sealed=props.get("push"),
+            space=space,
+        )
+    if "remindPush" in props:
+        if props["remindPush"] is None:
+            e2ee.drop_push(conn, e2ee.KIND, item_id, "remind")
+        else:
+            e2ee.keep_push(conn, e2ee.KIND, item_id, "remind", props["remindPush"], owner=list_id, actor=ctx.username, space=space)
+    if props.get("push") is not None:
+        e2ee.keep_push(conn, e2ee.KIND, list_id, "alert", props["push"], owner=list_id, actor=ctx.username, space=space)
+    conn.commit()
+
+
+def _set_item_groups(ctx: Ctx, item_id: str, props: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Groups on a line's people (``groups``: group ids, ``except``: names). Returns the SetError when refused."""
+    from aird.next.tags import groups as tag_groups
+
+    conn = ctx.conn
+    current = line_refs._line_groups(conn, item_id)
+    wanted = props.get("groups", current)
+    before = set()
+    for group_id in set(current) | set(wanted if isinstance(wanted, list) else []):
+        before |= tag_groups.members(conn, group_id, via=ctx.username)
+    try:
+        line_refs.set_groups(conn, "line", item_id, ctx.username, wanted, _kept_except(conn, "line", item_id, props))
+        conn.commit()
+    except tag_groups.GroupError as refused:
+        conn.rollback()
+        field_name = "except" if refused.field == "except" else "groups"
+        return _err("invalidProperties", refused.group_id or field_name, [field_name])
+    ctx.also_tell |= before
+    owner = conn.execute("SELECT list_id FROM list_items WHERE id = ?", (item_id,)).fetchone()
+    if owner is not None:
+        ctx.members_touched.add(str(owner[0]))
+    return None
 
 
 def _set_members(ctx: Ctx, list_id: str, item_id: str, raw: Any) -> None:
@@ -631,6 +804,7 @@ def _set_members(ctx: Ctx, list_id: str, item_id: str, raw: Any) -> None:
     before = [str(row["username"]) for row in ctx.conn.execute("SELECT username FROM list_item_members WHERE item_id = ?", (item_id,))]
     lists_db.set_item_members(ctx.conn, list_id, item_id, ctx.username, names)
     ctx.also_tell |= _changed_names(before, names)
+    ctx.members_touched.add(list_id)
 
 
 # ---- lists
@@ -639,9 +813,19 @@ def _set_members(ctx: Ctx, list_id: str, item_id: str, raw: Any) -> None:
 def _check_list_props(props: Mapping[str, Any], *, creating: bool) -> list[str]:
     bad: list[str] = []
     for name, value in props.items():
-        if name not in LIST_FIELDS:
+        if creating and name in LIST_CREATE_E2EE and e2ee.on():
+            if not (isinstance(value, str) and ID_RE.match(value)):
+                bad.append(name)
+            continue
+        if name not in LIST_FIELDS and not (creating and name in LIST_CREATE_ONLY) and not (not creating and name in LIST_UPDATE_ONLY):
             bad.append(name)
-        elif name == "title" and not (isinstance(value, str) and value.strip() and len(value) <= 200):
+        elif name == "addPeople" and not (isinstance(value, list) and all(isinstance(entry, str) for entry in value)):
+            bad.append(name)
+        elif name == "copyOf" and not (isinstance(value, str) and ID_RE.match(value)):
+            bad.append(name)
+        elif name in ("groups", "except") and not (isinstance(value, list) and all(isinstance(entry, str) for entry in value)):
+            bad.append(name)
+        elif name == "title" and not (isinstance(value, str) and value.strip() and (len(value) <= 200 or e2ee.sealed_ok(value))):
             bad.append(name)
         elif name == "notes" and not isinstance(value, str):
             bad.append(name)
@@ -707,15 +891,26 @@ def _set_lists(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destroy
             if participants is None:
                 result.not_created[creation_id] = _err("invalidProperties", "participants", ["participants"])
                 continue
+        claimed = str(props.get("id") or "")
+        if claimed:
+            refused = _check_sealed_create(ctx, claimed, props)
+            if refused:
+                result.not_created[creation_id] = refused
+                continue
+        elif props.get("copyOf") and e2ee.is_e2e(conn, str(props["copyOf"])):
+            # The server can't read an end-to-end list's lines: the device copies them (sealed for the new list).
+            result.not_created[creation_id] = _err("invalidProperties", "e2e", ["copyOf"])
+            continue
         made = lists_db.create_list(
             conn,
             organizer=ctx.username,
-            title=str(props["title"]).strip(),
+            title=str(props["title"]) if claimed else str(props["title"]).strip(),
             kind=str(props.get("kind") or "todo"),
-            visibility=str(props.get("visibility") or "public"),
+            visibility="private" if claimed else str(props.get("visibility") or "public"),
             items=[],
             participants=participants,
             notes=str(props.get("notes") or ""),
+            list_id=claimed or None,
         )
         list_id = str(made.get("id") or "")
         if not list_id:
@@ -729,8 +924,17 @@ def _set_lists(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destroy
             )
         if "tagIds" in props:
             _set_tags(ctx, list_id, props["tagIds"])
+        if props.get("groups") or props.get("except"):
+            # A group the owner may not add is left off; the list is made all the same.
+            _set_list_groups(ctx, list_id, props)
+        if props.get("copyOf"):
+            _copy_lines(ctx, str(props["copyOf"]), list_id)
+        if claimed:
+            e2ee.drop_claim(conn, e2ee.KIND, list_id)
+            conn.commit()
         result.created[creation_id] = {"id": list_id}
         ctx.touched.add(list_id)
+        ctx.members_touched.add(list_id)
 
     for list_id, raw in update.items():
         patch = raw if isinstance(raw, dict) else {}
@@ -744,14 +948,39 @@ def _set_lists(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destroy
             result.not_updated[list_id] = _err("invalidProperties", ", ".join(bad), bad)
             continue
         mine = str(row["organizer"]) == ctx.username
-        owner_fields = set(patch) - {"groupId"}
+        owner_fields = set(patch) - {"groupId", "addPeople"}
         if owner_fields and not mine:
             result.not_updated[list_id] = _err("forbidden", "Only the list's owner can change that.")
             continue
+        if e2ee.is_e2e(conn, list_id):
+            refused = _check_sealed_update(ctx, list_id, patch)
+            if refused:
+                result.not_updated[list_id] = refused
+                continue
+        if owner_fields & {"participants", "visibility", "groups", "except"} or {"addPeople", "groupId"} & set(patch):
+            ctx.members_touched.add(list_id)
         if "groupId" in patch and not lists_db.set_list_group(conn, list_id, ctx.username, str(patch["groupId"] or "")):
             result.not_updated[list_id] = _err("invalidProperties", "groupId", ["groupId"])
             continue
-        if owner_fields - {"tagIds"}:
+        if "addPeople" in patch:
+            # Names that aren't (active) accounts are left out, not refused: the people where a reference was written.
+            names = [name for entry in patch["addPeople"][:100] for name in (_usernames(ctx, [entry]) or [])]
+            added = lists_db.add_people(conn, list_id, ctx.username, names)
+            if added is None:
+                result.not_updated[list_id] = _err("forbidden", "Only people who may pass this list on can add people.")
+                continue
+            ctx.also_tell |= set(added)
+            ctx.refs_changed.add(list_id)
+            ctx.refs_people |= set(added)
+            ctx.index_changed = ctx.index_changed or bool(added)
+        if "groups" in patch or "except" in patch:
+            refused = _set_list_groups(ctx, list_id, patch)
+            if refused:
+                result.not_updated[list_id] = refused
+                continue
+        if "title" in patch and str(patch["title"]).strip() != str(row["title"] or ""):
+            ctx.refs_changed.add(list_id)
+        if owner_fields - {"tagIds", "groups", "except"}:
             participants = None
             if "participants" in patch:
                 participants = _usernames(ctx, patch["participants"])
@@ -799,12 +1028,129 @@ def _set_lists(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destroy
                 conn.executemany("DELETE FROM next_list_edits WHERE item_id = ?", [(item_id,) for item_id in item_ids])
             states.forget_scope(conn, f"items:{list_id}")
             ctx.also_tell |= audience
+            ctx.refs_changed.add(list_id)
+            ctx.refs_people |= audience
         elif not lists_db.leave_shared_list(conn, list_id, ctx.username):
             result.not_destroyed[list_id] = _err("forbidden")
             continue
+        else:
+            ctx.members_touched.add(list_id)
         result.destroyed.append(list_id)
         ctx.touched.add(list_id)
         ctx.index_changed = True
+
+
+def _check_sealed_create(ctx: Ctx, list_id: str, props: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A new end-to-end list (``id`` claimed by the writer, epoch 1 already made): its SetError when refused.
+
+    The claim must be the writer's and its space end-to-end; the title and
+    description must be sealed; it is private and copies nothing on the server.
+    """
+    conn = ctx.conn
+    if e2ee.claimed_by(conn, e2ee.KIND, list_id) != ctx.username or records.list_row(conn, list_id) is not None:
+        return _err("invalidProperties", "claim", ["id"])
+    if not e2ee.is_e2e(conn, list_id):
+        return _err("invalidProperties", "not_e2e", ["id"])
+    if props.get("visibility") == "public":
+        return _err("invalidProperties", "e2e", ["visibility"])
+    if props.get("copyOf"):
+        return _err("invalidProperties", "e2e", ["copyOf"])
+    for name in ("title", "notes"):
+        value = props.get(name)
+        if value not in (None, "") and not e2ee.sealed_ok(value):
+            return _err("invalidProperties", "plain_rejected", [name])
+    return None
+
+
+def _check_sealed_update(ctx: Ctx, list_id: str, patch: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Changes to an end-to-end list: sealed title and description; never public (it would need the plain text)."""
+    if patch.get("visibility") == "public":
+        return _err("invalidProperties", "e2e", ["visibility"])
+    try:
+        e2ee.require(ctx.conn, list_id, {name: patch[name] for name in ("title", "notes") if name in patch})
+    except e2ee.Refused as refused:
+        return _err("invalidProperties", refused.code, refused.fields)
+    return None
+
+
+def _set_list_groups(ctx: Ctx, list_id: str, props: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Groups on a list's people (``groups``: group ids, ``except``: names). Returns the SetError when refused."""
+    from aird.next.tags import groups as tag_groups
+
+    conn = ctx.conn
+    current = [str(row[0]) for row in conn.execute(
+        "SELECT group_id FROM collab_people_groups WHERE kind = 'list' AND item_id = ?", (list_id,)
+    ).fetchall()] if _has_people_groups(conn) else []
+    wanted = props.get("groups", current)
+    before: set[str] = set()
+    for group_id in set(current) | set(wanted if isinstance(wanted, list) else []):
+        before |= tag_groups.members(conn, group_id, via=ctx.username)
+    try:
+        line_refs.set_groups(conn, "list", list_id, ctx.username, wanted, _kept_except(conn, "list", list_id, props))
+        conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (lists_db._now(), list_id))
+        conn.commit()
+    except tag_groups.GroupError as refused:
+        conn.rollback()
+        field_name = "except" if refused.field == "except" else "groups"
+        return _err("invalidProperties", refused.group_id or field_name, [field_name])
+    ctx.also_tell |= before
+    ctx.index_changed = True
+    return None
+
+
+def _kept_except(conn: sqlite3.Connection, kind: str, item_id: str, props: Mapping[str, Any]) -> Any:
+    """The exceptions to save: those given, else (when the groups are all taken off, which forgets them) those there were."""
+    from aird.next.tags import groups as tag_groups
+
+    if "except" in props:
+        return props["except"]
+    if props.get("groups") == []:
+        return tag_groups.people_except(conn, kind, item_id)
+    return None
+
+
+def _has_people_groups(conn: sqlite3.Connection) -> bool:
+    try:
+        conn.execute("SELECT 1 FROM collab_people_groups LIMIT 1").fetchall()
+    except sqlite3.OperationalError:
+        return False
+    return True
+
+
+def _copy_lines(ctx: Ctx, source_id: str, list_id: str) -> None:
+    """A duplicated list: the lines of *source_id* (which the writer may open) in the new list.
+
+    Text, kind, indent, order, folding, labels, notes and ticks are copied;
+    people, due and reminder times and meetings are not. References stay,
+    and nobody is notified again.
+    """
+    conn = ctx.conn
+    source = records.list_row(conn, source_id)
+    if not records.may_view(conn, source, ctx.username):
+        return
+    target = records.list_row(conn, list_id)
+    if target is None:
+        return
+    clock = _clock(conn, list_id)
+    actor = ACTOR_PREFIX + ctx.username
+    made: list[str] = []
+    for item in records.items(conn, source_id)[:2000]:
+        new_id = lists_db._new_id()
+        payload = {
+            "content": str(item["text"] or "")[:TEXT_MAX],
+            "type": item["kind"],
+            "depth": int(item["depth"] or 0),
+            "isChecked": bool(item["done"]) and item["kind"] == "checkbox",
+            "isCollapsed": bool(item["collapsed"]),
+            "tags": list(item["labels"] or []),
+            "order": str(item["order"]),
+        }
+        if _op(clock, list_id, new_id, "INSERT", payload, actor, conn).get("ok"):
+            made.append(new_id)
+            if item["notes"]:
+                conn.execute("UPDATE list_items SET notes = ? WHERE id = ?", (str(item["notes"]), new_id))
+    conn.commit()
+    line_refs.copy_line_refs(ctx, target, made)
 
 
 def _changed_names(before: list[str], after: list[str]) -> set[str]:
@@ -815,6 +1161,11 @@ def _changed_names(before: list[str], after: list[str]) -> set[str]:
 
 
 # ---- groups
+
+
+def _group_list_ids(conn: sqlite3.Connection, group_id: str) -> set[str]:
+    """Lists filed in *group_id* (its people open them all)."""
+    return {str(row[0]) for row in conn.execute("SELECT list_id FROM list_group_items WHERE group_id = ?", (group_id,))}
 
 
 def _check_group_props(props: Mapping[str, Any], *, creating: bool) -> list[str]:
@@ -882,6 +1233,7 @@ def _set_groups(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destro
             before = lists_db._group_participants(conn, group_id)
             lists_db.set_group_participants(conn, group_id, ctx.username, names)
             ctx.also_tell |= _changed_names(before, names)
+            ctx.members_touched |= _group_list_ids(conn, group_id)
         result.updated[group_id] = None
         ctx.touched_groups.add(group_id)
 
@@ -891,6 +1243,7 @@ def _set_groups(ctx: Ctx, create: dict[str, Any], update: dict[str, Any], destro
             result.not_destroyed[group_id] = _err("notFound")
             continue
         ctx.also_tell |= set(lists_db._group_participants(conn, group_id))
+        ctx.members_touched |= _group_list_ids(conn, group_id)
         if not lists_db.delete_group(conn, ctx.username, group_id):
             result.not_destroyed[group_id] = _err("forbidden")
             continue

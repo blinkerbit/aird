@@ -25,6 +25,17 @@ from aird.core.security import (  # noqa: F401
     join_path,
 )
 from aird.core.image_preview import inline_preview_payload
+from aird.core.user_storage import (
+    USER_VAULT_DIRNAME,
+    VAULT_CLIENT,
+    VAULT_PATH,
+    VAULT_REFUSED,
+    is_vault_rel,
+    vault_client_refused,
+    vault_enabled,
+    vault_refused_body,
+    vault_shape,
+)
 from aird.core.mmap_handler import MMapFileHandler
 from aird.config import CLOUD_MANAGER
 import aird.constants as constants_module
@@ -71,7 +82,29 @@ def _download_socket(handler):
     return getattr(stream, "socket", None) if stream else None
 
 
+def _is_vault_object(abspath: str) -> bool:
+    """An Encrypted storage object on disk (ciphertext, which never compresses); False with the flag off."""
+    return abspath.endswith(".e2e") and USER_VAULT_DIRNAME in abspath.split(os.sep) and vault_enabled()
+
+
+def _vault_page_refused(handler, path: str) -> bool:
+    """Encrypted storage at ``/files/<path>``: refuse old clients and paths it doesn't keep, answering for it."""
+    if not is_vault_rel(path):
+        return False
+    if vault_client_refused(handler.request.headers.get("User-Agent")):
+        handler.set_status(403)
+        handler.write(vault_refused_body(VAULT_CLIENT, "files"))
+        return True
+    if vault_shape(path) is None:
+        handler.set_status(400)
+        handler.write(vault_refused_body(VAULT_PATH, "files"))
+        return True
+    return False
+
+
 def _download_wants_compression(handler, abspath, mime_type, file_size, byte_range):
+    if _is_vault_object(abspath):
+        return None
     encoding = negotiate_encoding(
         handler.request.headers.get("Accept-Encoding"),
         constants_module.COMPRESSION_CONFIG.get("algorithms"),
@@ -312,6 +345,9 @@ class RootHandler(BaseHandler):
 
 
 class MainHandler(BaseHandler):
+    #: Lists and serves (Range downloads) Encrypted storage's ciphertext too (see resolve_handler_rel).
+    vault_paths = True
+
     def shell_eligible(self) -> bool:
         """Folders and file views may get the new web app; downloads and raw files never."""
         if self.get_query_argument("download", None) is not None:
@@ -319,12 +355,18 @@ class MainHandler(BaseHandler):
         if self.get_query_argument("mode", "view") != "view" or self.request.headers.get("Range"):
             return False
         path = self.path_args[0] if self.path_args else ""
+        if is_vault_rel(path):
+            # Encrypted storage's screens (/files/.aird-vault/<folder>/<file>) name things the
+            # browser decrypts; most aren't paths on disk.
+            return not vault_client_refused(self.request.headers.get("User-Agent"))
         abspath, confine = resolve_handler_rel(self, path)
         if not abspath or not confine or not is_within_root(abspath, confine):
             return False
         return os.path.isdir(abspath) or os.path.isfile(abspath)
 
     async def _handle_file_path(self, path: str) -> None:
+        if _vault_page_refused(self, path):
+            return
         abspath, confine = resolve_handler_rel(self, path)
         if not abspath or not confine:
             self.set_status(403)
@@ -390,6 +432,11 @@ class MainHandler(BaseHandler):
             await _serve_download(handler, abspath, filename)
             return True
 
+        if is_vault_rel(rel_path) or _is_vault_object(abspath):
+            # Showing a file in the page (and the RAW preview) needs its content: the browser decrypts.
+            handler.set_status(403)
+            handler.write(vault_refused_body(VAULT_REFUSED, "raw"))
+            return True
         decision = handler.check_access(
             "file.read", resource_path=rel_path, resource_size=file_size
         )

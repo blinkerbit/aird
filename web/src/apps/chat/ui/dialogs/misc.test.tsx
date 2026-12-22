@@ -15,6 +15,7 @@ import { ChatDialogHost, closeChatDialogs, openChatSearch, openGroupCall, openIm
 import { viewerStep } from './ImageViewer';
 import { reloadPage } from './page';
 import { excerpt } from './SearchDialog';
+import { fitScale, keepInside, maxScale, wheelFactor, zoomTo } from './viewer-zoom';
 
 vi.mock('../../data/api', () => ({
   chatApi: { conversations: vi.fn(), search: vi.fn() },
@@ -366,6 +367,74 @@ describe('image viewer', () => {
     act(() => openImageViewer(images, 0));
     fireEvent.error(await screen.findByRole('img', { name: 'a.png' }));
     expect(await screen.findByText("This image couldn't be loaded.")).toBeTruthy();
+  });
+
+  describe('a tall picture in a small room', () => {
+    let restore: (() => void) | null = null;
+
+    beforeEach(() => {
+      const saved = ['clientWidth', 'clientHeight'].map((name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const);
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 400 });
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+      restore = () => {
+        for (const [name, descriptor] of saved) {
+          if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+          else Reflect.deleteProperty(HTMLElement.prototype, name);
+        }
+      };
+    });
+
+    afterEach(() => restore?.());
+
+    async function loaded(): Promise<HTMLImageElement> {
+      act(() => openImageViewer([{ url: '/files/tall.jpg', name: 'tall.jpg' }], 0));
+      const img = await screen.findByRole<HTMLImageElement>('img', { name: 'tall.jpg' });
+      Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 1080 });
+      Object.defineProperty(img, 'naturalHeight', { configurable: true, value: 2400 });
+      fireEvent.load(img);
+      await waitFor(() => expect(img.style.height).toBe('600px'));
+      return img;
+    }
+
+    it('shows the whole picture, fitted to the screen', async () => {
+      const img = await loaded();
+      expect(img.style.width).toBe('270px');
+      expect(screen.getByText('25%')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Zoom out' }).hasAttribute('disabled')).toBe(true);
+    });
+
+    it('zooms in and out with the buttons and keys, and fits again', async () => {
+      const img = await loaded();
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+      await waitFor(() => expect(img.style.height).toBe('900px'));
+      expect(screen.getByText('38%')).toBeTruthy();
+      fireEvent.keyDown(document, { key: '+' });
+      await waitFor(() => expect(img.style.height).toBe('1350px'));
+      fireEvent.keyDown(document, { key: '-' });
+      await waitFor(() => expect(img.style.height).toBe('900px'));
+      fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
+      await waitFor(() => expect(img.style.height).toBe('600px'));
+      fireEvent.keyDown(document, { key: '+' });
+      fireEvent.keyDown(document, { key: '0' });
+      await waitFor(() => expect(img.style.height).toBe('600px'));
+    });
+  });
+
+  it('works out fit, zoom about a point, and the edges', () => {
+    const tall = { w: 1080, h: 2400 };
+    const room = { w: 400, h: 600 };
+    expect(fitScale(tall, room)).toBe(0.25);
+    expect(fitScale({ w: 100, h: 100 }, room)).toBe(1);
+    expect(maxScale(tall, 0.25)).toBe(5);
+    expect(zoomTo(null, 0.2, { x: 0, y: 0 }, tall, room)).toBeNull();
+    // The point under the pointer stays put: 100 px right of the middle, at 2x the fit.
+    const view = zoomTo(null, 0.5, { x: 100, y: 0 }, tall, room);
+    expect(view).toEqual({ scale: 0.5, x: -70, y: 0 });
+    // It can't be dragged past its edges.
+    expect(keepInside({ scale: 0.5, x: 500, y: -900 }, tall, room)).toEqual({ scale: 0.5, x: 70, y: -300 });
+    expect(zoomTo(null, 100, { x: 0, y: 0 }, tall, room)?.scale).toBe(5);
+    expect(wheelFactor({ deltaY: -100, deltaMode: 0, ctrlKey: false })).toBeGreaterThan(1);
+    expect(wheelFactor({ deltaY: 3, deltaMode: 1, ctrlKey: false })).toBeLessThan(1);
   });
 
   it('maps keys to steps, mirrored for right-to-left text', () => {

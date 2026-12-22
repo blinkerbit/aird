@@ -8,8 +8,10 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from aird.plugins.collab.acl import can_access, normalize_visibility
+from aird.next.tags import groups as tag_groups
 from aird.services.user_tag_access import ACCESS_READ, ACCESS_WRITE, list_tag_access
 from aird.plugins.collab.slugs import assign_slug
+from aird.plugins.collab import chat_access, list_activity
 from aird.plugins.collab.list_sync import OPS_SCHEMA, block_type, mid_order
 from aird.plugins.collab.status import is_active
 
@@ -120,7 +122,30 @@ def parse_stamp(value) -> str | None:
     return when.astimezone(timezone.utc).isoformat()
 
 
+def _sealed(value) -> bool:
+    """A sealed value (an end-to-end list's field, docs/e2ee-format.md §6.1): stored whole, never clipped or read."""
+    from aird.next.lists import e2ee
+
+    return e2ee.sealed_ok(value)
+
+
+def _e2e(conn: sqlite3.Connection, list_id: str) -> bool:
+    """Whether the list is end-to-end (never with the ``e2ee`` flag off)."""
+    from aird.next.lists import e2ee
+
+    return e2ee.is_e2e(conn, list_id)
+
+
+def _plain_refused(conn: sqlite3.Connection, list_id: str, values: dict) -> bool:
+    """A plain value for an end-to-end list (the old routes answer None, as for no access)."""
+    from aird.next.lists import e2ee
+
+    return e2ee.plain_refused(conn, list_id, values)
+
+
 def _note(value) -> str:
+    if _sealed(value):
+        return str(value)
     return str(value or "").strip()[:4000]
 
 
@@ -192,7 +217,7 @@ def _group_list_titles(conn: sqlite3.Connection, group_id: str) -> list[str]:
         (row["owner_username"], group_id),
     ):
         title = str(item["title"] or "").strip()
-        if title:
+        if title and not _sealed(title):
             titles.append(title)
     return titles
 
@@ -204,12 +229,20 @@ def invite_text(
     group_id: str = "",
     join: str = "",
 ) -> str:
-    """Text the guest receives: the contained lines, then the links."""
+    """Text the guest receives: the contained lines, then the links.
+
+    An end-to-end list sends no lines and no titles (they are sealed): only
+    "You're invited — open Aird" and the links.
+    """
     lines: list[str] = []
     lid = _named(list_id)
     iid = _named(item_id)
     gid = _named(group_id)
-    if gid and not lid:
+    if lid and _e2e(conn, lid):
+        from aird.next.lists import e2ee
+
+        lines.append(e2ee.INVITE_TEXT)
+    elif gid and not lid:
         titles = _group_list_titles(conn, gid)
         if titles:
             lines.append("Lists:")
@@ -244,10 +277,12 @@ def _scoped_items(items: list[dict], item_id: str) -> list[dict]:
 
 
 def list_preview(conn: sqlite3.Connection, list_id: str, username: str, item_id: str = "") -> dict | None:
-    """Current list, for someone who can already open it."""
+    """Current list, for someone who can already open it (an end-to-end list's lines are sealed: none are shown)."""
     detail = list_detail(conn, list_id, username)
     if not detail:
         return None
+    if _e2e(conn, list_id):
+        return {"title": "", "open_path": f"/lists?id={list_id}", "items": [], "more": 0, "e2e": True}
     rows = _scoped_items(detail.get("items") or [], item_id)
     base = int(rows[0].get("depth") or 0) if rows else 0
     shown = []
@@ -279,6 +314,8 @@ def item_kind(value, fallback: str = "checkbox") -> str:
 
 
 def clip_item_text(kind: str, value) -> str:
+    if _sealed(value):
+        return str(value)
     body = str(value or "").strip()
     return body[:8000]
 
@@ -448,7 +485,8 @@ def _is_item_member_of_list(conn: sqlite3.Connection, list_id: str, username: st
         ).fetchone()
     except sqlite3.OperationalError:
         return False
-    return row is not None
+    # Or one of my groups is on one of its lines' people.
+    return row is not None or tag_groups.line_grants_in_list(conn, list_id, name)
 
 
 def _is_item_member(conn: sqlite3.Connection, item_id: str, username: str) -> bool:
@@ -462,7 +500,8 @@ def _is_item_member(conn: sqlite3.Connection, item_id: str, username: str) -> bo
         ).fetchone()
     except sqlite3.OperationalError:
         return False
-    return row is not None
+    # Or one of my groups is on the line's people.
+    return row is not None or tag_groups.people_group_grants(conn, "line", item_id, name)
 
 
 def _members_by_item(conn: sqlite3.Connection, list_id: str) -> dict[str, list[str]]:
@@ -607,6 +646,11 @@ def _user_may_view(conn: sqlite3.Connection, row: sqlite3.Row, username: str) ->
         return True
     if _group_grants_list(conn, row["id"], username):
         return True
+    if chat_access.live_grant(conn, "list", str(row["id"]), username):
+        return True
+    # One of my groups (a chat group, an access tag, an organization group) is on the list's people.
+    if tag_groups.people_group_grants(conn, "list", str(row["id"]), username):
+        return True
     level = list_tag_access(conn, username, row["organizer"], row["id"])
     return level in (ACCESS_READ, ACCESS_WRITE)
 
@@ -621,6 +665,41 @@ def user_may_share(conn: sqlite3.Connection, list_id: str, username: str) -> boo
     if "allow_forward" not in row.keys():
         return False
     return bool(row["allow_forward"])
+
+
+def add_people(conn: sqlite3.Connection, list_id: str, username: str, names: list[str]) -> list[str] | None:
+    """Give *names* access to a list the way sharing does ("Give people here access?").
+
+    Anyone who may pass the list on (its owner, or anyone when the owner allows
+    it) may add people; nobody is taken off. Returns who was added, or None when
+    *username* may not share it.
+    """
+    row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
+    if not row or not user_may_share(conn, list_id, username):
+        return None
+    organizer = str(row["organizer"] or "")
+    have = {name.casefold() for name in _participants(conn, list_id)}
+    added: list[str] = []
+    for raw in names or []:
+        name = _named(raw)
+        if not name or name.casefold() in have or _same_name(name, organizer):
+            continue
+        have.add(name.casefold())
+        added.append(name)
+    if not added:
+        return []
+    conn.execute("INSERT OR IGNORE INTO list_participants (list_id, username) VALUES (?,?)", (list_id, organizer))
+    for name in added:
+        conn.execute("INSERT OR IGNORE INTO list_participants (list_id, username) VALUES (?,?)", (list_id, name))
+        try:
+            conn.execute("DELETE FROM list_share_exclusions WHERE list_id = ? AND lower(username) = lower(?)", (list_id, name))
+        except sqlite3.OperationalError:
+            pass
+    conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
+    conn.commit()
+    list_activity.tell_shared(conn, list_id, username, set(added))
+    _members_changed(conn, list_id)
+    return added
 
 
 def _is_read_only(row: sqlite3.Row) -> bool:
@@ -642,6 +721,12 @@ def _user_may_edit_items(conn: sqlite3.Connection, row: sqlite3.Row, username: s
         participants=_participants(conn, row["id"]),
     ):
         return True
+    # A group chat that includes people who join later: its members edit like people invited.
+    if chat_access.live_grant(conn, "list", str(row["id"]), username):
+        return True
+    # A group on the list's people (a chat group, an access tag, an organization group): its members edit like people invited.
+    if tag_groups.people_group_grants(conn, "list", str(row["id"]), username):
+        return True
     return list_tag_access(conn, username, row["organizer"], row["id"]) == ACCESS_WRITE
 
 
@@ -662,7 +747,18 @@ def list_lists_for_user(conn: sqlite3.Connection, username: str) -> list[dict]:
     for row in rows:
         if _user_may_view(conn, row, username):
             out.append(_list_row(row))
+    _mark_sealed(conn, out)
     return out
+
+
+def _mark_sealed(conn: sqlite3.Connection, rows: list[dict]) -> None:
+    """The old routes serve the old Android app: end-to-end lists say ``"e2e": "required-app-update"``."""
+    from aird.next.lists import e2ee
+
+    sealed = e2ee.e2e_ids(conn, [str(row.get("id") or "") for row in rows])
+    for row in rows:
+        if str(row.get("id") or "") in sealed:
+            row["e2e"] = e2ee.REQUIRED_APP_UPDATE
 
 
 def get_list(conn: sqlite3.Connection, list_id: str) -> dict | None:
@@ -711,6 +807,7 @@ def list_detail(conn: sqlite3.Connection, list_id: str, username: str) -> dict |
     data["group_id"] = _filed_group_id(conn, list_id, username)
     data["may_share"] = user_may_share(conn, list_id, username)
     data["can_edit"] = _user_may_edit_items(conn, row, username)
+    _mark_sealed(conn, [data])
     return data
 
 
@@ -725,8 +822,10 @@ def create_list(
     participants: list[str] | None = None,
     slug: str | None = None,
     notes: str = "",
+    list_id: str | None = None,
 ) -> dict:
-    list_id = _new_id()
+    """A new list. *list_id*: an id claimed for an end-to-end list (its fields come sealed; see aird.next.lists.e2ee)."""
+    list_id = list_id or _new_id()
     now = _now()
     k = "bullet" if str(kind).strip().lower() == "bullet" else "todo"
     vis = normalize_visibility(visibility)
@@ -786,10 +885,12 @@ def create_list(
                 "INSERT OR IGNORE INTO list_participants (list_id, username) VALUES (?,?)",
                 (list_id, p),
             )
-    assign_slug(conn, "collab_lists", list_id, title.strip(), slug)
+    assign_slug(conn, "collab_lists", list_id, title if _sealed(title) else title.strip(), slug)
     conn.commit()
     for row in conn.execute("SELECT id FROM list_items WHERE list_id = ?", (list_id,)).fetchall():
         _sync_list_calendar(conn, organizer, row[0])
+    if vis == "private" and participants:
+        list_activity.tell_shared(conn, list_id, organizer, {str(p).strip() for p in participants if p})
     return get_list(conn, list_id) or {}
 
 
@@ -810,8 +911,13 @@ def update_list(
     row = conn.execute("SELECT * FROM collab_lists WHERE id = ?", (list_id,)).fetchone()
     if not row or row["organizer"] != username:
         return None
-    new_title = row["title"] if title is None else title.strip()
+    new_title = row["title"] if title is None else (title if _sealed(title) else title.strip())
     if not new_title:
+        return None
+    if _e2e(conn, list_id) and (
+        _plain_refused(conn, list_id, {"title": title, "notes": notes}) or normalize_visibility(visibility or "private") == "public"
+    ):
+        # An end-to-end list takes sealed text only and never goes public.
         return None
     k = row["kind"]
     if kind is not None:
@@ -829,14 +935,33 @@ def update_list(
         "UPDATE collab_lists SET title = ?, kind = ?, visibility = ?, notes = ?, allow_forward = ?, read_only = ?, updated_at = ? WHERE id = ?",
         (new_title, k, vis, list_notes, forwarded, locked, now, list_id),
     )
+    if new_title != row["title"]:
+        list_activity.record_list(conn, list_id, username, "rename", before=str(row["title"] or ""), after=new_title)
+    added: set[str] = set()
     if participants is not None:
         before = set(shared_with_usernames(conn, list_id))
+        # People a chat gave access to stay: they come and go with that chat (its × and its
+        # switch), not with this edit, so saving the people never hides a chat's members either.
+        participants = sorted(set(participants) | chat_access.kept_people(conn, "list", list_id))
+        from_chats = before - _participants(conn, list_id)
         kept = _replace_participants(conn, list_id, username, participants)
-        _sync_share_exclusions(conn, list_id, username, before, kept)
+        _sync_share_exclusions(conn, list_id, username, before - from_chats, kept)
+        added = {str(name) for name in kept or []} - before
     if slug is not None:
         assign_slug(conn, "collab_lists", list_id, new_title, slug)
     conn.commit()
+    if added:
+        list_activity.tell_shared(conn, list_id, username, added)
+    if participants is not None or visibility is not None:
+        _members_changed(conn, list_id)
     return list_detail(conn, list_id, username)
+
+
+def _members_changed(conn: sqlite3.Connection, list_id: str) -> None:
+    """Who may open the list changed: its key space looks again (nothing with the ``e2ee`` flag off)."""
+    from aird.next.lists import e2ee
+
+    e2ee.changed(conn, list_id)
 
 
 def add_item(
@@ -858,6 +983,8 @@ def add_item(
     body = clip_item_text(row_kind, text)
     if not body:
         return None
+    if _plain_refused(conn, list_id, {"text": text, "notes": notes, "labels": labels}):
+        return None
     now = _now()
     order = conn.execute(
         "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM list_items WHERE list_id = ?",
@@ -876,6 +1003,7 @@ def add_item(
         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (item_id, list_id, body, 0, order, json.dumps(labels or []), _note(notes), due, remind, now, now, row_kind, 0, order_key, 0, 1),
     )
+    list_activity.record_item(conn, list_id, item_id, username, None)
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (now, list_id))
     conn.commit()
     _sync_list_calendar(conn, username, item_id)
@@ -896,13 +1024,28 @@ def delete_item(
     ).fetchone()
     if not item or not _user_may_edit_item(conn, row, item_id, username):
         return None
+    before = list_activity.snapshot(conn, item_id)
     refs = _drop_collab_rows(conn, item_id=item_id)
     conn.execute("DELETE FROM list_items WHERE id = ? AND list_id = ?", (item_id, list_id))
+    list_activity.record_item(conn, list_id, item_id, username, before)
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
     conn.commit()
     _purge_collab_calendars(conn, refs)
     _drop_list_calendar(conn, item_id)
+    forget_refs(conn, item_ids=[item_id])
     return list_detail(conn, list_id, username)
+
+
+def forget_refs(conn: sqlite3.Connection, *, list_id: str = "", item_ids=()) -> None:
+    """Lines or a list were deleted: unread mentions in them are taken back; their references and groups go."""
+    try:
+        from aird.next.lists import refs as list_refs
+
+        list_refs.removed(conn, list_id=list_id, item_ids=list(item_ids))
+    except Exception:  # noqa: BLE001 - the delete stands either way
+        import logging
+
+        logging.getLogger(__name__).warning("lists: could not forget the references of %s", list_id or item_ids, exc_info=True)
 
 
 def patch_item(
@@ -930,6 +1073,9 @@ def patch_item(
     ).fetchone()
     if not item or not _user_may_edit_item(conn, row, item_id, username):
         return None
+    if _plain_refused(conn, list_id, {"text": text, "notes": notes, "labels": labels}):
+        return None
+    before = list_activity.snapshot(conn, item_id)
     now = _now()
     current_kind = item_kind(item["kind"]) if "kind" in item.keys() else "checkbox"
     if kind is not None:
@@ -948,13 +1094,13 @@ def patch_item(
             "UPDATE list_items SET done = ?, updated_at = ? WHERE id = ?",
             (1 if done else 0, now, item_id),
         )
-    if text is not None and str(text).strip():
+    if text is not None and (_sealed(text) or str(text).strip()):
         conn.execute(
             "UPDATE list_items SET text = ?, updated_at = ? WHERE id = ?",
             (clip_item_text(current_kind, text), now, item_id),
         )
     if labels is not None:
-        clean = [str(x).strip() for x in labels if str(x).strip()]
+        clean = [str(x) if _sealed(x) else str(x).strip() for x in labels if str(x).strip()]
         conn.execute(
             "UPDATE list_items SET labels_json = ?, updated_at = ? WHERE id = ?",
             (json.dumps(clean), now, item_id),
@@ -986,6 +1132,7 @@ def patch_item(
         conn.execute("UPDATE list_items SET reminded_at = ? WHERE id = ?", (now, item_id))
     elif time_changed or done is False:
         conn.execute("UPDATE list_items SET reminded_at = NULL WHERE id = ?", (item_id,))
+    list_activity.record_item(conn, list_id, item_id, username, before)
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (now, list_id))
     conn.commit()
     _sync_list_calendar(conn, username, item_id)
@@ -994,6 +1141,13 @@ def patch_item(
 
 def _sync_list_calendar(conn, actor: str, item_id: str) -> None:
     try:
+        row = conn.execute("SELECT list_id FROM list_items WHERE id = ?", (item_id,)).fetchone()
+        if row is not None and _e2e(conn, str(row[0])):
+            # Calendar apps get only the time and "Aird list item" (the text is sealed).
+            from aird.next.lists import e2ee
+
+            e2ee.sync_calendar(conn, actor, item_id)
+            return
         from aird.mail.bridge import on_list_item
 
         on_list_item(conn, actor, item_id)
@@ -1211,6 +1365,7 @@ def leave_shared_list(conn: sqlite3.Connection, list_id: str, username: str) -> 
     except sqlite3.OperationalError:
         pass
     conn.commit()
+    _members_changed(conn, list_id)
     return True
 
 
@@ -1246,6 +1401,10 @@ def delete_list(conn: sqlite3.Connection, list_id: str, username: str) -> bool:
     _purge_collab_calendars(conn, refs)
     for item_id in item_ids:
         _drop_list_calendar(conn, item_id)
+    forget_refs(conn, list_id=list_id, item_ids=item_ids)
+    from aird.next.lists import e2ee
+
+    e2ee.forget(conn, list_id)
     return True
 
 
@@ -1384,6 +1543,8 @@ def reorder_items(conn: sqlite3.Connection, list_id: str, username: str, ids: li
             "UPDATE list_items SET sort_order = ?, order_key = ? WHERE id = ? AND list_id = ?",
             (index, f"{index:08d}#0000", str(item_id), list_id),
         )
+    if ids:
+        list_activity.record_list(conn, list_id, username, "move")
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
     conn.commit()
     return list_detail(conn, list_id, username)
@@ -1515,9 +1676,21 @@ def set_item_members(
             "INSERT INTO list_item_members (item_id, list_id, username) VALUES (?,?,?)",
             (item_id, list_id, name),
         )
+    text_row = conn.execute("SELECT text FROM list_items WHERE id = ?", (item_id,)).fetchone()
+    list_activity.record_list(conn, list_id, username, "members", item_id=item_id, text=str(text_row[0] or "") if text_row else "")
     conn.execute("UPDATE collab_lists SET updated_at = ? WHERE id = ?", (_now(), list_id))
     conn.commit()
+    _members_changed(conn, list_id)
     return list_detail(conn, list_id, username)
+
+
+def _out_title(conn: sqlite3.Connection, list_id: str, title: str, fallback: str = "Event") -> str:
+    """An event's title as it leaves Aird (calendar copies, invites): "Aird list item" for an end-to-end list."""
+    if _sealed(title) or (list_id and _e2e(conn, list_id)):
+        from aird.next.lists import e2ee
+
+        return e2ee.CALENDAR_TITLE
+    return str(title or fallback)
 
 
 def _copy_event_to_calendars(conn: sqlite3.Connection, event_id: str, people: list[str]) -> None:
@@ -1541,7 +1714,7 @@ def _copy_event_to_calendars(conn: sqlite3.Connection, event_id: str, people: li
             username=name,
             source="list-event",
             source_id=event_id,
-            title=str(row["title"] or "Event"),
+            title=_out_title(conn, str(row["list_id"] or ""), str(row["title"] or "")),
             starts_at=str(row["starts_at"]),
             ends_at=str(row["ends_at"]),
             description=description,
@@ -1586,6 +1759,7 @@ def _place_meet_on_calendars(
             list_id = str(parent["list_id"] or "")
             item_id = str(parent["item_id"] or "")
             group_id = str(parent["group_id"] or "") if "group_id" in parent.keys() else ""
+    title = _out_title(conn, list_id, title)
     description = invite_text(conn, list_id, item_id, group_id, link) if (list_id or group_id) else (f"Join: {link}" if link else title)
     for name in people:
         if not _named(name):
@@ -1604,24 +1778,44 @@ def _place_meet_on_calendars(
         )
 
 
-def _hold_meet_open(conn, meet_id: str, start: str, end: str, rule: str) -> None:
-    """Keep the room open through the last occurrence, not only the next 48 hours."""
-    if not meet_id:
-        return
+def _meet_window(start: str, end: str) -> tuple[datetime, datetime]:
+    """A list event's times for its room; a missing or zero length counts as half an hour."""
     try:
         begin = datetime.fromisoformat(start)
+    except (TypeError, ValueError):
+        begin = datetime.now(timezone.utc)
+    if begin.tzinfo is None:
+        begin = begin.replace(tzinfo=timezone.utc)
+    try:
         finish = datetime.fromisoformat(end)
-    except ValueError:
+    except (TypeError, ValueError):
+        finish = begin
+    if finish.tzinfo is None:
+        finish = finish.replace(tzinfo=timezone.utc)
+    return begin, finish if finish > begin else begin + timedelta(minutes=30)
+
+
+def _hold_meet_open(conn, meet_id: str, start: str, end: str, rule: str) -> None:
+    """Keep the room working until 6 hours after the last occurrence (docs/meetings-plan.md).
+
+    A series with no end keeps its room while the list event exists.
+    """
+    if not meet_id:
         return
+    begin, finish = _meet_window(start, end)
+    from aird.plugins.collab import meet_db
     from aird.plugins.collab.recurrence import series_deadline
 
-    deadline = series_deadline(begin, finish, rule)
-    floor = datetime.now(timezone.utc) + timedelta(hours=48)
-    if deadline < floor:
-        deadline = floor
+    text = (rule or "").upper()
+    open_ended = bool(text) and "UNTIL=" not in text and "COUNT=" not in text
+    last = None
+    if not open_ended:
+        # series_deadline is a day after the last end (after UNTIL, a start, for UNTIL rules).
+        last = series_deadline(begin, finish, rule) - timedelta(days=1)
+        if "UNTIL=" in text:
+            last += finish - begin
     try:
-        conn.execute("UPDATE meets SET expires_at = ? WHERE id = ?", (deadline.isoformat(), meet_id))
-        conn.commit()
+        meet_db.set_window(conn, meet_id, starts_at=begin, ends_at=finish, last_end=last, no_expiry=open_ended)
     except sqlite3.Error:
         return
 
@@ -1653,7 +1847,10 @@ def schedule_event(
             return None
     elif not _user_may_edit_items(conn, row, username):
         return None
-    label = str(title or "").strip()[:200]
+    # An end-to-end list's event titles come sealed (field ``event:title``).
+    if _plain_refused(conn, list_id, {"title": title}):
+        return None
+    label = str(title) if _sealed(title) else str(title or "").strip()[:200]
     if not label:
         raise ValueError("Title required")
     start = parse_stamp(starts_at)
@@ -1669,19 +1866,26 @@ def schedule_event(
     if not _has_name(username, people):
         people.append(username)
     meet_id = ""
+    # An end-to-end list's meeting is made as an end-to-end draft (no title): the
+    # device seals the title in meet:<id> and PATCHes it (docs/e2ee-built-G.md).
+    sealed_meet = meet and _e2e(conn, list_id)
     if meet:
         from aird.plugins.collab.meet_db import create_meet
 
         created = create_meet(
             conn,
             organizer=username,
-            title=label,
+            title=_out_title(conn, list_id, label),
             visibility="private",
             participants=[name for name in people if not _same_name(name, username)],
+            starts_at=_meet_window(start, end)[0],
+            ends_at=_meet_window(start, end)[1],
+            kind="scheduled",
+            **({"e2e": True} if sealed_meet else {}),
         )
         meet_id = str(created.get("id") or "")
         _hold_meet_open(conn, meet_id, start, end, rule)
-        _place_meet_on_calendars(conn, created, people, label, start, end, rule, list_id, target or "")
+        _place_meet_on_calendars(conn, created, people, _out_title(conn, list_id, label), start, end, rule, list_id, target or "")
     event_id = _new_id()
     conn.execute(
         "INSERT INTO list_events (id, list_id, item_id, organizer, title, starts_at, ends_at, meet_id, rrule, created_at, group_id) "
@@ -1691,7 +1895,19 @@ def schedule_event(
     conn.commit()
     if not meet:
         _copy_event_to_calendars(conn, event_id, people)
-    return _event_public(conn, event_id)
+    out = _event_public(conn, event_id)
+    if sealed_meet and meet_id and out is not None:
+        out["meet_draft"] = True
+        try:
+            from aird.plugins.meet import e2ee as meet_e2ee
+
+            meet_e2ee.changed(conn, meet_id)  # its people: who may hold meet:<id>
+            out["meet_e2e_ready"] = bool(meet_e2ee.ready(conn, meet_id))
+        except Exception:  # noqa: BLE001 - the device makes the space when it seals
+            import logging
+
+            logging.getLogger(__name__).debug("lists: meet space of %s not synced", meet_id, exc_info=True)
+    return out
 
 
 def schedule_group_event(
@@ -1735,6 +1951,9 @@ def schedule_group_event(
             title=label,
             visibility="private",
             participants=[name for name in people if not _same_name(name, username)],
+            starts_at=_meet_window(start, end)[0],
+            ends_at=_meet_window(start, end)[1],
+            kind="scheduled",
         )
         meet_id = str(created.get("id") or "")
         _hold_meet_open(conn, meet_id, start, end, rule)
@@ -1822,7 +2041,7 @@ def set_event_attendees(
                 conn,
                 {"id": meet["id"], "slug": meet["slug"]},
                 clean,
-                str(event["title"] or "Event"),
+                _out_title(conn, str(event["list_id"] or ""), str(event["title"] or "")),
                 str(event["starts_at"]),
                 str(event["ends_at"]),
                 rule,
@@ -1855,7 +2074,7 @@ def send_event_invites(
                     conn,
                     {"id": meet["id"], "slug": meet["slug"]},
                     people,
-                    str(event["title"] or "Event"),
+                    _out_title(conn, str(event["list_id"] or ""), str(event["title"] or "")),
                     str(event["starts_at"]),
                     str(event["ends_at"]),
                     str(event["rrule"] or "") if "rrule" in event.keys() else "",
@@ -1866,7 +2085,8 @@ def send_event_invites(
         "username": organizer,
         "source": source,
         "source_id": source_id,
-        "title": str(event["title"] or "Event"),
+        # An end-to-end list's invite carries no title (docs/e2ee-built-E.md): "Aird list item".
+        "title": _out_title(conn, str(event["list_id"] or ""), str(event["title"] or "")),
         "starts_at": str(event["starts_at"] or ""),
         "ends_at": str(event["ends_at"] or ""),
         "description": "",

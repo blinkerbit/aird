@@ -73,6 +73,13 @@ const STATUS_CODES: Readonly<Record<number, EngineErrorCode>> = {
   504: 'unavailable',
 };
 
+/**
+ * 401s that are not a lapsed sign-in: /api/keys/* refuses a device signature
+ * (bad_device_sig) or a removed device (device_removed) with 401, and lib/e2ee
+ * handles both itself. They must not pause the outbox like 'auth_expired'.
+ */
+const DEVICE_401: ReadonlySet<string> = new Set(['bad_device_sig', 'device_removed']);
+
 const BODY_CODES: Readonly<Record<string, EngineErrorCode>> = {
   auth_required: 'auth_expired',
   xsrf_stale: 'xsrf_stale',
@@ -147,6 +154,13 @@ async function readErrorBody(response: Response): Promise<Record<string, unknown
   }
 }
 
+/** The engine code for a status and the body's own `error` code. */
+function codeFor(status: number, reason: string | undefined): EngineErrorCode {
+  if (reason !== undefined && status === 401 && DEVICE_401.has(reason)) return 'forbidden';
+  const fromBody = reason === undefined ? undefined : BODY_CODES[reason];
+  return fromBody ?? STATUS_CODES[status] ?? (status >= 500 ? 'internal' : 'bad_request');
+}
+
 /** The EngineError a non-2xx response means. */
 export async function errorFromResponse(response: Response): Promise<EngineError> {
   const status = response.status;
@@ -163,9 +177,9 @@ export async function errorFromResponse(response: Response): Promise<EngineError
   }
   const jmapType = typeof body?.type === 'string' && body.type.startsWith(JMAP_ERROR) ? body.type : undefined;
   if (jmapType) return jmapRequestError(body, jmapType, { status, retryAfter, detail });
-  const fromBody = typeof body?.error === 'string' ? BODY_CODES[body.error] : undefined;
-  const code = fromBody ?? STATUS_CODES[status] ?? (status >= 500 ? 'internal' : 'bad_request');
-  return new EngineError({ code, status, retryAfter, message: detail ?? (typeof body?.error === 'string' ? body.error : `HTTP ${status}`) });
+  const reason = typeof body?.error === 'string' ? body.error : undefined;
+  const code = codeFor(status, reason);
+  return new EngineError({ code, status, retryAfter, ...(reason === undefined ? {} : { reason }), message: detail ?? reason ?? `HTTP ${status}` });
 }
 
 async function readBlob(response: Response, onProgress: RequestOptions['onProgress']): Promise<Blob> {

@@ -9,7 +9,9 @@ import { Image } from '@tiptap/extension-image';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { TableCell, TableHeader, TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
+import { triggerAt, type RefTrigger } from '@lib/refs/parse';
 import { inlineOfficeStyles, pastedImages, pastedLists } from './paste';
+import { chipsIn, REF_NODE, RefNode, type ChipAttrs } from './ref-node';
 
 export interface EditorOptions {
   readonly element: HTMLElement;
@@ -36,6 +38,16 @@ export type TableAction = 'addRowBefore' | 'addRowAfter' | 'deleteRow' | 'addCol
 /** "@ana" typed just before the cursor: what's typed, where it starts and ends, and where it is on screen. */
 export interface MentionQuery {
   readonly query: string;
+  readonly from: number;
+  readonly to: number;
+  readonly left: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** A reference being typed at the cursor ("$$gro"): the trigger, its range in the document, and where it is on screen. */
+export interface RefQuery {
+  readonly trigger: RefTrigger;
   readonly from: number;
   readonly to: number;
   readonly left: number;
@@ -79,6 +91,16 @@ export interface MailEditor {
   mentionAt(): MentionQuery | null;
   /** Replace from…to with this HTML (a mention). */
   insertAt(from: number, to: number, html: string): void;
+  /** A reference being typed just before the cursor (every sign), or null. */
+  refAt(): RefQuery | null;
+  /** Replace from…to (a typed "$$gro") with a chip and a space, as one step (Undo brings the typing back). */
+  insertRef(from: number, to: number, attrs: ChipAttrs): void;
+  /** A chip at the cursor (the picker, a drop). */
+  insertRefHere(attrs: ChipAttrs): void;
+  /** Every chip in what was written. */
+  chips(): ChipAttrs[];
+  /** Where the cursor is on screen. */
+  caretRect(): { readonly left: number; readonly top: number; readonly bottom: number } | null;
   undo(): void;
   redo(): void;
   /** Re-render toolbar state on selection changes. */
@@ -134,6 +156,7 @@ export function createEditor(options: EditorOptions): MailEditor {
       TableKit.configure({ table: { resizable: false, HTMLAttributes: { style: 'border-collapse:collapse' } }, tableCell: false, tableHeader: false }),
       StyledCell,
       StyledHeader,
+      RefNode,
       Placeholder.configure({ placeholder: options.placeholder }),
     ],
     editorProps: {
@@ -326,6 +349,45 @@ export function createEditor(options: EditorOptions): MailEditor {
     },
     insertAt: (from, to, html) => {
       chain().insertContentAt({ from, to }, html).run();
+    },
+    refAt: () => {
+      const { selection } = editor.state;
+      if (!selection.empty) return null;
+      const { $from } = selection;
+      // One character per inline node (a chip, a picture, a line break), as positions count them.
+      const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\uFFFC');
+      const trigger = triggerAt(before, before.length);
+      if (!trigger) return null;
+      const from = $from.start() + trigger.start;
+      try {
+        const at = editor.view.coordsAtPos(from);
+        return { trigger, from, to: $from.pos, left: at.left, top: at.top, bottom: at.bottom };
+      } catch {
+        return null;
+      }
+    },
+    insertRef: (from, to, attrs) => {
+      const after = editor.state.doc.textBetween(to, Math.min(to + 1, editor.state.doc.content.size), undefined, '\uFFFC');
+      chain()
+        .insertContentAt({ from, to }, [{ type: REF_NODE, attrs: { ...attrs } }, ...(after === ' ' ? [] : [{ type: 'text', text: ' ' }])])
+        .run();
+    },
+    insertRefHere: (attrs) => {
+      const { from } = editor.state.selection;
+      const before = from > 1 ? editor.state.doc.textBetween(from - 1, from, undefined, '\uFFFC') : '';
+      const lead = before && !/\s/.test(before) ? [{ type: 'text', text: ' ' }] : [];
+      chain()
+        .insertContent([...lead, { type: REF_NODE, attrs: { ...attrs } }, { type: 'text', text: ' ' }])
+        .run();
+    },
+    chips: () => chipsIn(editor.state.doc),
+    caretRect: () => {
+      try {
+        const at = editor.view.coordsAtPos(editor.state.selection.from);
+        return { left: at.left, top: at.top, bottom: at.bottom };
+      } catch {
+        return null;
+      }
     },
     undo: () => {
       chain().undo().run();

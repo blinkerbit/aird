@@ -1,4 +1,9 @@
-"""Short names such as grocery-nov7 for mentions."""
+"""Short names such as grocery-nov7 for mentions.
+
+An end-to-end list or poll (its title sealed, docs/e2ee-format.md §6.1) gets a
+random name such as ``k7f3qz-1a2b`` instead: a name made from the title would
+give the title away.
+"""
 
 from __future__ import annotations
 
@@ -16,8 +21,27 @@ def slugify(title: str, when: datetime | None = None) -> str:
     return f"{base}-{moment.strftime('%b').lower()}{moment.day}"
 
 
+_RANDOM_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
+
+
+def random_slug() -> str:
+    """Six random letters and digits (no look-alikes), for items whose title is sealed."""
+    return "".join(secrets.choice(_RANDOM_ALPHABET) for _ in range(6))
+
+
+def _sealed(title: str) -> bool:
+    try:
+        from aird.next import keys
+
+        return keys.is_sealed(title)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def clean_slug(raw: str | None, fallback_title: str) -> str:
     text = re.sub(r"[^a-z0-9]+", "-", str(raw or "").lower()).strip("-")[:40]
+    if not text and _sealed(fallback_title):
+        return random_slug()
     return text or slugify(fallback_title)
 
 

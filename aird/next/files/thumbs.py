@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from aird.constants.media import IMAGE_RAW_EXTENSIONS
+from aird.core.user_storage import VAULT_REFUSED, is_vault_rel, vault_refused_body
 from aird.next.core.http import ApiError, NextJsonHandler
 
 #: Thumbnail sizes (longest side, px). The grid asks for 256, rows for 64.
@@ -112,6 +113,9 @@ class FileThumbHandler(NextJsonHandler):
         size = thumb_size(self.get_query_argument("size", "256"))
         if not rel:
             raise ApiError(400, "bad_request", "path")
+        if is_vault_rel(rel):
+            # Encrypted storage keeps its own thumbnails, made and encrypted in the browser.
+            raise ApiError(403, VAULT_REFUSED, vault_refused_body(VAULT_REFUSED)["detail"], extra={"feature": "thumbs"})
         abspath, confine = resolve_handler_rel(self, rel)
         if not abspath or not confine or not is_within_root(abspath, confine):
             raise ApiError(403, "forbidden")

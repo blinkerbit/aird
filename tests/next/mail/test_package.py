@@ -52,6 +52,8 @@ def test_reply_definitions_are_enforced():
     served = {pattern.removesuffix("$") for pattern, *_ in mail.routes()}
     covered = {p.pattern.strip("^$") for p, _ in SUCCESS_SCHEMAS}
     # The gateway passes JMAP through; downloads and images are bytes; /act answers 204.
+    # /api/mail/e2ee/* follows the E2EE contract (docs/e2ee-android.md, like /api/keys/*), not
+    # wire.schema.json, and tests/next/mail/test_e2ee_routes.py checks its replies.
     own_shapes = served - {r"/api/mail/jmap", r"/api/mail/upload/([A-Za-z0-9_-]{1,255})/?", "/api/mail/act"} - {
-        p for p in served if p.startswith(("/api/mail/download/", "/api/mail/img/("))}
+        p for p in served if p.startswith(("/api/mail/download/", "/api/mail/img/(", "/api/mail/e2ee"))}
     assert own_shapes <= covered, own_shapes - covered

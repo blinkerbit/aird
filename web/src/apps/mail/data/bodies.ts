@@ -2,6 +2,7 @@
 // (HTML or text, up to 1 MB) is fetched when a message opens, kept for the
 // rest of the visit, and shared by the reader, reply quoting and printing.
 import { getEngine } from '@engine';
+import { encryptedBody } from '../e2ee/hooks';
 import type { EmailBodyPart, EmailBodyValue } from './types';
 import { BODY_ARGS } from './props';
 
@@ -149,6 +150,9 @@ async function fetchBody(account: string, id: string): Promise<Body> {
   ]);
   const email = ((result?.list as readonly Record<string, unknown>[] | undefined) ?? [])[0];
   if (!email) throw new Error('gone');
+  // Encrypted mail (e2ee flag on): opened on this device instead (e2ee/open).
+  const sealed = await encryptedBody(account, id, (email.attachments ?? []) as readonly EmailBodyPart[]);
+  if (sealed) return sealed;
   const values = (email.bodyValues ?? {}) as Readonly<Record<string, EmailBodyValue>>;
   const body = assembleBody((email.htmlBody ?? []) as readonly EmailBodyPart[], (email.textBody ?? []) as readonly EmailBodyPart[], values);
   // Attachments marked inline with a cid are images in the body too.

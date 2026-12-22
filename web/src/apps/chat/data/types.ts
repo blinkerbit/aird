@@ -30,6 +30,8 @@ export interface Conversation {
   /** The last message's encrypted body, for a preview decrypted here. */
   readonly last_e2e: unknown;
   readonly avatar_url: string;
+  /** 'e2e' when the conversation is end to end (its space chat:<id>, docs/e2ee-built-D.md). */
+  readonly e2ee?: 'e2e';
   /** The signed-in person (Android reads it). */
   readonly _me?: string;
   readonly online?: boolean;
@@ -160,14 +162,71 @@ export interface SearchResult extends Message {
   readonly snippet?: string;
 }
 
+/**
+ * Who can open a list or poll linked to a chat, as the chat sees it
+ * (docs/chat-list-access-api.md): the chat's people when it was shared, the
+ * group as it is now, particular people (not through this chat), or anyone
+ * signed in with the link.
+ */
+export type RefAccess = 'chat' | 'chat-live' | 'people' | 'public';
+
 export interface ChatRef {
   readonly kind: string;
   readonly id: string;
   readonly title?: string;
   readonly active?: boolean;
   readonly slug?: string;
+  /** The old sign ('#groceries' for a list): what old apps insert. */
   readonly token?: string;
+  /** The reference ('$$groceries', '%%lunch', '//standup'). */
+  readonly ref_token?: string;
   readonly visibility?: string;
   readonly live?: boolean;
   readonly may_share?: boolean;
+  /** Lists and polls only (not meetings). */
+  readonly access?: RefAccess;
+  /** The group carries the access (true only with access 'chat-live'). */
+  readonly follow?: boolean;
+  /** The conversation is a group: the follow switch applies only there. */
+  readonly group?: boolean;
+  /** The viewer may change follow, or make a public item chat-only. */
+  readonly canChange?: boolean;
+  /** Accepted people in this conversation. */
+  readonly members?: number;
+  /** A list's or poll's counts now ({done, total}, {total_votes, options}): cards show them over their posted snapshot. */
+  readonly counts?: Readonly<Record<string, number | boolean>>;
+}
+
+/** An email, event or file pinned to the shelf (by its reference name), as the viewer sees it. */
+export interface ChatPin {
+  readonly kind: 'mail' | 'event' | 'file';
+  /** The reference name (also the id to unpin with). */
+  readonly id: string;
+  readonly name: string;
+  readonly ref_token: string;
+  readonly title: string;
+  readonly state: 'ok' | 'gone' | 'hidden';
+  readonly canOpen: boolean;
+  readonly owner?: string;
+  readonly mine?: boolean;
+  readonly url?: string;
+  readonly shareId?: string;
+  readonly pinned_by?: string;
+}
+
+/** GET or PATCH …/refs/<kind>/<id>/access. */
+export interface RefAccessState {
+  readonly kind: string;
+  readonly id: string;
+  readonly access: RefAccess;
+  readonly follow: boolean;
+  readonly group: boolean;
+  readonly canChange: boolean;
+  /** Accepted people in the conversation. */
+  readonly members: number;
+}
+
+export interface RefAccessChange {
+  readonly follow?: boolean;
+  readonly chatOnly?: true;
 }

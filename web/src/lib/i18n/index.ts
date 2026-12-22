@@ -23,6 +23,23 @@ export interface LanguageOptions {
 }
 
 const FALLBACK = 'en';
+/**
+ * Namespaces left out of the default load, because few people need them and
+ * the shell waits for every catalog before its first paint. Their section
+ * calls loadStrings() before showing anything (keys: only for people with the
+ * 'e2ee' flag, see apps/keys/AlwaysOn).
+ */
+const LAZY: ReadonlySet<string> = new Set(['keys']);
+/**
+ * Guest pages' namespaces (public-<id>) are never in the app's default load:
+ * guest pages name theirs (LanguageOptions.spaces). The share section shows
+ * its guest page's P2P screen inside the app, so 'public-share' still loads.
+ */
+const IN_APP_PUBLIC: ReadonlySet<string> = new Set(['public-share']);
+const isLazy = (space: string) => LAZY.has(space) || (space.startsWith('public-') && !IN_APP_PUBLIC.has(space));
+/** Lazy namespaces asked for so far; a later setLanguage() loads them too. */
+const wanted = new Set<string>();
+let lastOptions: LanguageOptions = {};
 const active = signal<Loaded>({});
 const fallback = signal<Loaded>({});
 let language = FALLBACK;
@@ -33,7 +50,7 @@ async function load(lang: string, spaces: readonly string[] | undefined): Promis
   const loaders = Object.hasOwn(catalogs, lang) ? (catalogs[lang] ?? {}) : {};
   const have = fetched.get(lang) ?? new Map<string, Catalog>();
   fetched.set(lang, have);
-  const names = Object.keys(loaders).filter((space) => !spaces || spaces.includes(space));
+  const names = Object.keys(loaders).filter((space) => (spaces ? spaces.includes(space) : !isLazy(space) || wanted.has(space)));
   await Promise.all(
     names.map(async (space) => {
       const loader = loaders[space];
@@ -50,10 +67,32 @@ async function load(lang: string, spaces: readonly string[] | undefined): Promis
 export async function setLanguage(lang: string, options: LanguageOptions = {}): Promise<void> {
   const known = Object.hasOwn(catalogs, lang) ? lang : FALLBACK;
   language = known;
+  lastOptions = options;
   const [base, chosen] = await Promise.all([load(FALLBACK, options.spaces), known === FALLBACK ? null : load(known, options.spaces)]);
   if (language !== known) return; // a later call won
   fallback.value = base;
   active.value = chosen ?? base;
+}
+
+/**
+ * Load lazy namespaces (see LAZY) for the current language and English, then
+ * re-render. Resolves at once when they are already loaded.
+ */
+export async function loadStrings(...spaces: readonly string[]): Promise<void> {
+  const missing = spaces.filter((space) => !wanted.has(space) || !active.value[space]);
+  if (!missing.length) return;
+  for (const space of missing) wanted.add(space);
+  if (lastOptions.spaces) return; // a guest page named its namespaces itself
+  const known = language;
+  const [base, chosen] = await Promise.all([load(FALLBACK, missing), known === FALLBACK ? null : load(known, missing)]);
+  if (language !== known) return; // setLanguage() ran meanwhile and loaded them
+  fallback.value = { ...fallback.value, ...base };
+  active.value = { ...active.value, ...(chosen ?? base) };
+}
+
+/** Every namespace left out of the default load (tests load them all). */
+export function lazySpaces(): string[] {
+  return Object.keys(catalogs[FALLBACK] ?? {}).filter(isLazy);
 }
 
 export function currentLanguage(): string {

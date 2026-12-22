@@ -11,6 +11,7 @@
 import type * as CallsEngine from '@legacy/chat-calls.js';
 import type { LegacyCallSnapshot, LegacyCallsContext } from '@legacy/chat-calls.js';
 import { registerBusy } from '../../busy';
+import { callE2EEHooks } from '../../calls/hooks';
 
 export type CallMode = 'audio' | 'video';
 export type CallPhase = LegacyCallSnapshot['phase'];
@@ -65,7 +66,8 @@ export async function initCallsEngine(context: CallsContext, options: { readonly
   if (!callsEnabled() && options.always !== true) return;
   document.documentElement.dataset['callIncoming'] = 'external';
   const engine = await load();
-  engine.initCalls(context);
+  // End-to-end call media (lib/calls, builder H): used only when a token answer says `e2ee`.
+  engine.initCalls({ callE2EE: callE2EEHooks, ...context });
   // A reload would drop the call: the shell's automatic ones wait for it to end.
   if (!inited) registerBusy(() => callState().phase !== 'idle');
   inited = true;

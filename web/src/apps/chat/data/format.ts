@@ -76,6 +76,19 @@ export function bodyText(body: string): string {
   return tidyLines(html ? chatPlain(raw) : raw.replace(/ /g, ' ')).trim();
 }
 
+const CODE = /<code>([\s\S]*?)<\/code>/gi;
+
+/**
+ * A body's text for reading references and mentions: like bodyText, but inline
+ * code stays marked as `code` so nothing in it counts (the server reads plain
+ * bodies the same way, aird/plugins/chat/mentions.py token_text).
+ */
+export function refText(body: string): string {
+  const raw = String(body || '');
+  if (!isFormatted(raw)) return bodyText(raw);
+  return bodyText(raw.replace(CODE, (_whole, inner: string) => `\`${inner.replace(/`/g, "'")}\``));
+}
+
 const WORD = /\w/;
 
 function isWord(ch: string | undefined): boolean {

@@ -362,6 +362,26 @@ export interface Draft {
   readonly priority: 'high' | 'normal' | 'low';
   /** Our own Message-ID (without < >), so a draft saved offline can be found again; else the server makes one. */
   readonly messageId?: string;
+  /**
+   * People @mentioned who are still in To or Cc (never Bcc), as the
+   * X-Aird-Mentions header: Aird marks the mail for them ("Ravi mentioned you").
+   * Only the message as sent carries it; drafts don't.
+   */
+  readonly mentions?: readonly string[];
+}
+
+/** The header Aird's mail server side reads for @mentions (aird/next/mail/autotags.py). */
+export const MENTIONS_HEADER = 'header:X-Aird-Mentions:asAddresses';
+
+/** The mentioned addresses still in To or Cc, each once (Bcc never: the others would see it). */
+export function mentionedInTo(mentions: readonly string[], to: readonly Recipient[], cc: readonly Recipient[]): string[] {
+  const visible = new Set([...to, ...cc].map((recipient) => recipient.email.trim().toLowerCase()));
+  const out = new Map<string, string>();
+  for (const address of mentions) {
+    const key = address.trim().toLowerCase();
+    if (key && visible.has(key) && !out.has(key)) out.set(key, address.trim());
+  }
+  return [...out.values()];
 }
 
 /** The Email/set create object for a draft (multipart/alternative when there's HTML). */
@@ -389,6 +409,8 @@ export function emailObject(draft: Draft, mailboxId: string, keywords: Readonly<
   if (draft.inReplyTo.length) object.inReplyTo = draft.inReplyTo;
   if (draft.references.length) object.references = draft.references;
   if (draft.receipt) object['header:Disposition-Notification-To:asAddresses'] = [draft.from];
+  const mentioned = mentionedInTo(draft.mentions ?? [], draft.to, draft.cc);
+  if (mentioned.length) object[MENTIONS_HEADER] = mentioned.map((email) => ({ name: null, email }));
   if (draft.priority !== 'normal') {
     object['header:Importance:asText'] = draft.priority === 'high' ? 'High' : 'Low';
     object['header:X-Priority:asText'] = draft.priority === 'high' ? '1' : '5';

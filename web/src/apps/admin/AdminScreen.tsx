@@ -21,6 +21,7 @@ import { OverviewPage } from './pages/overview';
 import { PathsPage } from './pages/paths';
 import { PluginsPage } from './pages/plugins';
 import { PoliciesPage } from './pages/policies';
+import { SecurityPage } from './pages/security';
 import { SharesPage } from './pages/shares';
 import { TagsPage } from './pages/tags';
 import { UsersPage } from './pages/users';
@@ -56,6 +57,8 @@ export const ADMIN_PAGES: readonly PageDef[] = [
   { id: 'tags', icon: 'tags', Page: TagsPage },
   { id: 'policies', icon: 'scale', Page: PoliciesPage },
   { id: 'user-attributes', icon: 'id-card', Page: AttributesPage },
+  // End-to-end encryption (./pages/security), while its flag is on.
+  { id: 'security', icon: 'shield', Page: SecurityPage, when: (data) => data.flags.some((flag) => flag.name === 'e2ee' && flag.on) },
   { id: 'ldap', icon: 'server', Page: LdapPage, when: (data) => data.ldap },
 ];
 

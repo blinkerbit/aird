@@ -1,7 +1,7 @@
 // Changing the calendar, against the engine and a fake JMAP server: new events
 // (quick form, the slot's menu, double click, drag), the full editor, the event
 // card and its menu, moving and resizing with Undo, edit rights, custom
-// repeats, guests and contact groups, and answering invitations.
+// repeats, Aird Meet links, guests and contact groups, and answering invitations.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import type { ComponentType } from 'preact';
 import { useState } from 'preact/hooks';
@@ -11,6 +11,7 @@ import { stopEngine } from '@engine';
 import { FakeJmap, startTestEngine } from '@engine/testing';
 import { toasts } from '@kit/toast';
 import { canEdit, canMove } from './context';
+import { airdMeetSlug, meetMissing, meetOrigin } from './meet';
 import type { CalendarInfo } from './context';
 import type { GuestDraft } from './draft';
 import { callsOf, nav, person, renderScreen, RIGHTS, seedCalendar, warmUp } from './fixtures';
@@ -459,6 +460,176 @@ describe('custom repeats', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'After a number of times' }));
     await waitFor(() => expect(rules[0]).toMatchObject({ frequency: 'daily', count: 10 }));
     expect(screen.getByText('Every day, 10 times')).toBeTruthy();
+  });
+});
+
+describe('Aird Meet', () => {
+  /** ana's meeting room, as POST /api/meet answers for a calendar event. */
+  const ROOM = { id: 'm1', slug: 'kickoff-dec16-x1', join_path: '/meet/kickoff-dec16-x1', kind: 'scheduled', state: 'upcoming' };
+  const roomLink = () => `${location.origin}/meet/kickoff-dec16-x1`;
+
+  /** The Meet server: rooms made and syncs asked for. */
+  function meetServer(server: FakeJmap, room: () => unknown = () => ROOM) {
+    const made: unknown[] = [];
+    const syncs: unknown[] = [];
+    server.route('POST', '/api/meet', ({ body }) => {
+      made.push(body);
+      return room();
+    });
+    server.route('POST', '/api/meet/sync', ({ body }) => {
+      syncs.push(body);
+      return { ok: true, meeting: null };
+    });
+    return { made, syncs };
+  }
+
+  /** An HTTP refusal, FakeJmap's way. */
+  const refuse = (status: number, reply: object): never => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- FakeJmap's way to answer with an error
+    throw new Response(JSON.stringify(reply), { status, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  /** Design review with an Aird Meet link in it. */
+  const withRoom = (server: FakeJmap) => server.patch('CalendarEvent', 'e1', { virtualLocations: { v1: { '@type': 'VirtualLocation', uri: roomLink() } } });
+
+  beforeEach(() => {
+    meetMissing.value = false;
+  });
+
+  it('adds an Aird Meet link to a new event, and ties the meeting to the event once it is saved', async () => {
+    let meet!: ReturnType<typeof meetServer>;
+    const { server } = await show(WEEK, (fake) => {
+      meet = meetServer(fake);
+    });
+    await block('Design review');
+    fireEvent.click(screen.getAllByRole('button', { name: 'New event' })[0]!);
+    const editor = await screen.findByRole('dialog', { name: 'New event' });
+    fireEvent.input(within(editor).getByLabelText('Title'), { target: { value: 'Kickoff' } });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Add Aird Meet' }));
+    await waitFor(() => expect(within(editor).getByLabelText<HTMLInputElement>('Meeting link').value).toBe(roomLink()));
+    // The room is for the event's time; the button goes once the link is one.
+    expect(meet.made).toEqual([{ title: 'Kickoff', visibility: 'public', starts_at: '2026-12-16T09:00:00.000Z', ends_at: '2026-12-16T10:00:00.000Z', for_calendar: true }]);
+    expect(within(editor).queryByRole('button', { name: 'Add Aird Meet' })).toBeNull();
+    expect(within(editor).getByText('Aird Meet link added. Guests can join from the event.')).toBeTruthy();
+    expect(meet.syncs).toEqual([]);
+
+    fireEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(eventTitled(server, 'Kickoff')).toBeTruthy());
+    const saved = eventTitled(server, 'Kickoff') as CalendarEvent & Record<string, unknown>;
+    expect(Object.values(saved.virtualLocations ?? {}).map((place) => place.uri)).toEqual([roomLink()]);
+    await waitFor(() => expect(meet.syncs).toEqual([{ slug: 'kickoff-dec16-x1', uid: saved.uid }]));
+  });
+
+  it('names the room "Meeting" when the event has no title yet, and says when it could not be made', async () => {
+    let meet!: ReturnType<typeof meetServer>;
+    let fail = true;
+    await show(WEEK, (fake) => {
+      meet = meetServer(fake, () => {
+        return fail ? refuse(500, { error: 'Database locked' }) : ROOM;
+      });
+    });
+    await block('Design review');
+    fireEvent.click(screen.getAllByRole('button', { name: 'New event' })[0]!);
+    const editor = await screen.findByRole('dialog', { name: 'New event' });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Add Aird Meet' }));
+    await waitFor(() => expect(toasts.value.at(-1)).toMatchObject({ tone: 'error', message: expect.stringMatching(/^Couldn't add an Aird Meet link\./) as unknown }));
+    expect(within(editor).getByLabelText<HTMLInputElement>('Meeting link').value).toBe('');
+    // Still offered: it may work next time.
+    fail = false;
+    fireEvent.click(await within(editor).findByRole('button', { name: 'Add Aird Meet' }));
+    await waitFor(() => expect(within(editor).getByLabelText<HTMLInputElement>('Meeting link').value).toBe(roomLink()));
+    expect(meet.made.map((body) => (body as { title: string }).title)).toEqual(['Meeting', 'Meeting']);
+  });
+
+  it('stops offering it when Meet is not there for this person (403)', async () => {
+    await show(WEEK, (fake) => {
+      meetServer(fake, () => refuse(403, { error: 'Forbidden' }));
+    });
+    await block('Design review');
+    fireEvent.click(screen.getAllByRole('button', { name: 'New event' })[0]!);
+    const editor = await screen.findByRole('dialog', { name: 'New event' });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Add Aird Meet' }));
+    expect(await screen.findByText("Aird Meet isn't available for your account.")).toBeTruthy();
+    await waitFor(() => expect(within(editor).queryByRole('button', { name: 'Add Aird Meet' })).toBeNull());
+    expect(meetMissing.value).toBe(true);
+  });
+
+  it('is not offered for an event whose link already is one, and saving it lines the meeting up with the event', async () => {
+    let meet!: ReturnType<typeof meetServer>;
+    const { server } = await show({ account: 'a1', event: 'e1' }, (fake) => {
+      meet = meetServer(fake);
+      withRoom(fake);
+    });
+    const card = await screen.findByRole('article', { name: 'Design review' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    const editor = await screen.findByRole('dialog', { name: 'Edit event' });
+    expect(within(editor).getByLabelText<HTMLInputElement>('Meeting link').value).toBe(roomLink());
+    expect(within(editor).queryByRole('button', { name: 'Add Aird Meet' })).toBeNull();
+    fireEvent.input(within(editor).getByLabelText('Title'), { target: { value: 'Design review (moved)' } });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(server.get('CalendarEvent', 'e1')?.title).toBe('Design review (moved)'));
+    await waitFor(() => expect(meet.syncs).toEqual([{ slug: 'kickoff-dec16-x1', uid: 'e1@test' }]));
+    expect(meet.made).toEqual([]);
+  });
+
+  it('logs a failed sync and shows nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await show({ account: 'a1', event: 'e1' }, (fake) => {
+      withRoom(fake);
+      fake.route('POST', '/api/meet/sync', () => refuse(500, { error: 'Database locked' }));
+    });
+    const card = await screen.findByRole('article', { name: 'Design review' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    const editor = await screen.findByRole('dialog', { name: 'Edit event' });
+    fireEvent.input(within(editor).getByLabelText('Title'), { target: { value: 'Renamed' } });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('Aird Meet'), expect.anything()));
+    expect(toasts.value.filter((item) => item.tone === 'error')).toEqual([]);
+  });
+
+  it('lines the meeting up with the event once a delete of it is sent, so the meeting goes too', async () => {
+    let meet!: ReturnType<typeof meetServer>;
+    const { server } = await show({ account: 'a1', event: 'e1' }, (fake) => {
+      meet = meetServer(fake);
+      withRoom(fake);
+    });
+    const card = await screen.findByRole('article', { name: 'Design review' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Event deleted.')).toBeTruthy();
+    // Not while Undo can still cancel it.
+    expect(meet.syncs).toEqual([]);
+    // Sent once Undo's chance has passed (up to 8 s).
+    await waitFor(() => expect(server.get('CalendarEvent', 'e1')).toBeUndefined(), { timeout: 12_000 });
+    await waitFor(() => expect(meet.syncs).toEqual([{ slug: 'kickoff-dec16-x1', uid: 'e1@test' }]));
+  });
+
+  it('asks nothing of Meet when a delete is undone', async () => {
+    let meet!: ReturnType<typeof meetServer>;
+    await show(WEEK, (fake) => {
+      meet = meetServer(fake);
+      withRoom(fake);
+    });
+    fireEvent.click(await block('Design review'));
+    const card = await screen.findByRole('article', { name: 'Design review' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Event deleted.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Undone.')).toBeTruthy();
+    await block('Design review');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(meet.syncs).toEqual([]);
+  });
+
+  it('reads Aird Meet links: this site and the shared address, /meet/<name> only', () => {
+    expect(airdMeetSlug(`${location.origin}/meet/team-sync-x1`)).toBe('team-sync-x1');
+    expect(airdMeetSlug(`  ${location.origin}/meet/a%20b/ `)).toBe('a b');
+    expect(airdMeetSlug(`${location.origin}/meet`)).toBeNull();
+    expect(airdMeetSlug(`${location.origin}/meet/x/y`)).toBeNull();
+    expect(airdMeetSlug('https://meet.google.com/abc-defg-hij')).toBeNull();
+    expect(airdMeetSlug('not a link')).toBeNull();
+    expect(airdMeetSlug('')).toBeNull();
+    expect(meetOrigin({ hostname: 'ana.provider.test', origin: 'https://ana.provider.test' })).toBe('https://example.net');
+    expect(meetOrigin({ hostname: 'aird.example.com', origin: 'https://aird.example.com' })).toBe('https://aird.example.com');
   });
 });
 

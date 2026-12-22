@@ -4,7 +4,7 @@
 // photo (there are no admins in chat).
 import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { Avatar } from '@kit/avatar';
+import { Avatar, pictureAddress } from '@kit/avatar';
 import { Button } from '@kit/button';
 import { confirmDialog, Dialog } from '@kit/dialog';
 import { Check, TextField } from '@kit/field';
@@ -15,6 +15,7 @@ import { t } from '@lib/i18n';
 import { chatApi } from '../../data/api';
 import { activeId, conversation, dockId, patchConversation, removeConversation } from '../../data/store';
 import type { Conversation } from '../../data/types';
+import { e2eeFlag, isE2EChat, photoUrl, titleText } from '../../e2ee/state';
 import type { DialogBaseProps } from './base';
 import { openImageViewer } from './host';
 import { MemberSection } from './members';
@@ -78,7 +79,11 @@ function GroupPhoto({ c }: Readonly<{ c: Conversation }>): JSX.Element {
     }
     setError(null);
     setUploading(true);
-    chatApi.setAvatar(c.id, file).then(
+    // An end-to-end group's photo is cleaned and sealed here first.
+    const sending = e2eeFlag() && isE2EChat(c)
+      ? import('../../e2ee/files').then(({ sealPhoto }) => sealPhoto(c.id, file)).then(({ object, epoch }) => chatApi.setAvatar(c.id, object, epoch))
+      : chatApi.setAvatar(c.id, file);
+    sending.then(
       ({ conversation: saved }) => {
         setUploading(false);
         patchConversation(c.id, { avatar_url: saved.avatar_url });
@@ -99,7 +104,7 @@ function GroupPhoto({ c }: Readonly<{ c: Conversation }>): JSX.Element {
           type="button"
           class="chat-settings-avatar"
           aria-label={t('chat.dialog.viewPhoto')}
-          onClick={() => openImageViewer([{ url: c.avatar_url, name }], 0)}
+          onClick={() => openImageViewer([{ url: photoUrl(c.avatar_url), name }], 0)}
         >
           {avatar}
         </button>
@@ -131,7 +136,7 @@ function GroupPhoto({ c }: Readonly<{ c: Conversation }>): JSX.Element {
 }
 
 function GroupName({ c }: Readonly<{ c: Conversation }>): JSX.Element {
-  const [name, setName] = useState(c.title);
+  const [name, setName] = useState(titleText(c.title));
   const [error, setError] = useState<string | null>(null);
   const next = name.trim();
 
@@ -141,9 +146,11 @@ function GroupName({ c }: Readonly<{ c: Conversation }>): JSX.Element {
       throw new Error(t('chat.dialog.nameRequired'));
     }
     try {
-      const { conversation: saved } = await chatApi.rename(c.id, next);
-      patchConversation(c.id, { title: saved.title || next });
-      setName(saved.title || next);
+      // An end-to-end group's name is sealed here (the server keeps only that).
+      const sealed = e2eeFlag() && isE2EChat(c) ? await import('../../e2ee/messages').then(({ sealTitle }) => sealTitle(c.id, next)) : next;
+      const { conversation: saved } = await chatApi.rename(c.id, sealed);
+      patchConversation(c.id, { title: saved.title || sealed });
+      setName(titleText(saved.title || sealed) || next);
       setError(null);
     } catch (failure) {
       setError(errorText(failure));
@@ -259,7 +266,7 @@ function DirectSettings({ c, onGone }: Readonly<{ c: Conversation; onGone: () =>
           type="button"
           class="chat-settings-avatar"
           aria-label={t('chat.dialog.viewProfilePhoto')}
-          onClick={() => openImageViewer([{ url: `/api/avatar/${encodeURIComponent(c.peer_username)}`, name }], 0)}
+          onClick={() => openImageViewer([{ url: pictureAddress(`/api/avatar/${encodeURIComponent(c.peer_username)}`), name }], 0)}
         >
           <Avatar person={personOf(c.peer_username, name)} size={72} label="" presence={state} />
         </button>

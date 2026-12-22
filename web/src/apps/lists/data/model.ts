@@ -23,6 +23,45 @@ export interface TagView {
   readonly color: string;
 }
 
+/**
+ * A chat that gives people access to a list (docs/chat-list-access-api.md):
+ * the people in it when it was shared, or, with `follow`, whoever is in the
+ * group now.
+ */
+export interface ListChat {
+  readonly conversationId: string;
+  /** The chat's name as the viewer sees it; '' when the viewer isn't in it. */
+  readonly title: string;
+  /** An end-to-end group's name, sealed in `chat:<id>` (title is then "a group"); '' otherwise. */
+  readonly sealedTitle: string;
+  readonly kind: 'group' | 'dm';
+  /** Accepted members; 0 when the viewer isn't in the chat. */
+  readonly members: number;
+  /** The group carries the access: people who join get it, people who leave lose it. */
+  readonly follow: boolean;
+  /** The people this chat added to the list ([] with follow on). */
+  readonly people: readonly string[];
+  /** The viewer may turn follow on or off. */
+  readonly canChange: boolean;
+  /** The viewer is in this chat. */
+  readonly mine: boolean;
+}
+
+/**
+ * A group on a list's or line's people ("@@Family · 5 people"): a group chat,
+ * an access tag or an organization group, whose members get access now and
+ * later. `people` (the names) only for the group's own members; `state`
+ * 'paused' when whoever added it has left it, 'gone' when it was deleted.
+ */
+export interface PeopleGroup {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly members: number;
+  readonly state: 'ok' | 'paused' | 'gone';
+  readonly people?: readonly string[];
+}
+
 export interface ListRecord {
   readonly id: string;
   readonly title: string;
@@ -36,7 +75,10 @@ export interface ListRecord {
   readonly canEdit: boolean;
   readonly mayShare: boolean;
   readonly groupId: string | null;
+  /** Everyone it is shared with (not the organizer): people invited one by one and the people chats added. */
   readonly participants: readonly string[];
+  /** Chats that give access (absent from records saved before chats did). */
+  readonly chats?: readonly ListChat[];
   readonly shareCount: number;
   readonly itemShareCount: number;
   readonly progress: { readonly done: number; readonly total: number };
@@ -49,6 +91,9 @@ export interface ListRecord {
   readonly slug: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** Groups on the list's people, and names excepted from them (absent from records saved before groups). */
+  readonly groups?: readonly PeopleGroup[];
+  readonly except?: readonly string[];
 }
 
 export interface GroupRecord {
@@ -75,6 +120,9 @@ export interface ItemRecord {
   readonly dueAt: string | null;
   readonly remindAt: string | null;
   readonly members: readonly string[];
+  /** Groups on the line's people (no names: a line reads the same for everyone) and names excepted from them. */
+  readonly groups: readonly PeopleGroup[];
+  readonly except: readonly string[];
   readonly eventCount: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -82,9 +130,62 @@ export interface ItemRecord {
 
 export type ItemPatch = Partial<Pick<ItemRecord, 'kind' | 'text' | 'done' | 'depth' | 'order' | 'collapsed' | 'labels' | 'notes' | 'dueAt' | 'remindAt' | 'members'>>;
 
+/** What a change may send for a line: its fields, and what isn't shown as sent. */
+export type ItemSend = ItemPatch & {
+  /** Group ids on the line's people (the record carries the groups: see PeopleGroup). */
+  readonly groups?: readonly string[];
+  readonly except?: readonly string[];
+  /** Only when creating: keep the line's references but notify nobody (Undo of a delete, a copy). */
+  readonly quiet?: boolean;
+};
+
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []);
 const stamp = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+
+const isRaw = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A list's chats, tolerant of missing or odd fields. */
+export function chatsOf(list: { readonly chats?: unknown }): ListChat[] {
+  if (!Array.isArray(list.chats)) return [];
+  return list.chats.filter(isRaw).flatMap((raw) => {
+    const conversationId = text(raw['conversationId']);
+    if (!conversationId) return [];
+    const members = typeof raw['members'] === 'number' && Number.isFinite(raw['members']) ? Math.max(0, Math.trunc(raw['members'])) : 0;
+    return [
+      {
+        conversationId,
+        title: text(raw['title']),
+        sealedTitle: text(raw['sealedTitle']),
+        kind: raw['kind'] === 'group' ? 'group' : 'dm',
+        members,
+        follow: raw['follow'] === true,
+        people: strings(raw['people']),
+        canChange: raw['canChange'] === true,
+        mine: raw['mine'] !== false,
+      },
+    ];
+  });
+}
+
+/** Groups on a people field, tolerant of missing or odd fields. */
+export function groupsOf(raw: unknown): PeopleGroup[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isRaw).flatMap((entry) => {
+    const id = text(entry['id']);
+    if (!id) return [];
+    const state = entry['state'] === 'paused' || entry['state'] === 'gone' ? entry['state'] : 'ok';
+    const members = typeof entry['members'] === 'number' && Number.isFinite(entry['members']) ? Math.max(0, Math.trunc(entry['members'])) : 0;
+    const people = Array.isArray(entry['people']) ? strings(entry['people']) : undefined;
+    return [{ id, kind: text(entry['kind']), name: text(entry['name']), members, state, ...(people ? { people } : {}) }];
+  });
+}
+
+/** The people invited one by one: everyone it's shared with but the people chats added. */
+export function soloPeople(participants: readonly string[], chats: readonly ListChat[]): string[] {
+  const viaChat = new Set(chats.flatMap((chat) => chat.people.map((name) => name.toLowerCase())));
+  return participants.filter((name) => !viaChat.has(name.toLowerCase()));
+}
 
 /** An item as the editor uses it, from whatever the engine holds (a pending create may lack fields). */
 export function toItem(raw: Readonly<Record<string, unknown>>, listId: string): ItemRecord {
@@ -104,6 +205,8 @@ export function toItem(raw: Readonly<Record<string, unknown>>, listId: string): 
     dueAt: kind === 'checkbox' ? stamp(raw['dueAt']) : null,
     remindAt: kind === 'checkbox' ? stamp(raw['remindAt']) : null,
     members: strings(raw['members']),
+    groups: groupsOf(raw['groups']),
+    except: strings(raw['except']),
     eventCount: typeof raw['eventCount'] === 'number' ? raw['eventCount'] : 0,
     createdAt: text(raw['createdAt']),
     updatedAt: text(raw['updatedAt']),

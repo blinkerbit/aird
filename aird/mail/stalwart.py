@@ -95,6 +95,36 @@ def user_account_body(local: str, domain_id: str, password: str) -> dict:
     }
 
 
+#: Description of the public key Aird registers for "Encrypt my stored mail".
+AT_REST_KEY_DESCRIPTION = "Aird: encrypt my stored mail"
+
+
+class PublicKeyRejected(StalwartError):
+    """Stalwart refused a public key (``x:PublicKey/set`` notCreated): unusable, wrong kind, malformed."""
+
+
+def encryption_at_rest_body(public_key_id: str | None, *, encrypt_on_append: bool = True) -> dict:
+    """``Account.encryptionAtRest`` (Stalwart 1.2): ``Disabled``, or ``Enabled`` with a PublicKey id.
+
+    Subjects always stay readable at rest (``noConfidentiality`` is the only
+    protection Stalwart offers at rest). Spam training on plain copies stays
+    off. ``encryptOnAppend`` also encrypts what clients store over IMAP APPEND
+    and JMAP ``Email/import``/``Email/set``; JMAP drafts (``$draft``) are never
+    encrypted, so Aird's drafts and sending keep working. Encryption applies to
+    mail stored after the change only, in both directions (Stalwart docs,
+    "Encryption at rest").
+    """
+    if not public_key_id:
+        return {"@type": "Disabled"}
+    return {
+        "@type": "Enabled",
+        "publicKey": public_key_id,
+        "headerProtection": "noConfidentiality",
+        "encryptOnAppend": bool(encrypt_on_append),
+        "allowSpamTraining": False,
+    }
+
+
 def public_http_allowed_endpoints() -> dict:
     """Public HTTPS for mail clients and Authentik sign-in. Management API stays closed."""
     private_net = (
@@ -412,6 +442,75 @@ class Stalwart:
         )
         if result.get("notDestroyed") or password_id not in (result.get("destroyed") or []):
             raise StalwartError("app password was not removed")
+
+    # -- Encryption at rest ("Encrypt my stored mail", aird.next.mail.e2ee) -------------
+
+    def create_public_key(self, account_id: str, armored: str, description: str = AT_REST_KEY_DESCRIPTION) -> str:
+        """Register an OpenPGP public key on *account_id*; its PublicKey id.
+
+        Raises :class:`PublicKeyRejected` with Stalwart's reason when the key is
+        refused (private material, no encryption subkey, an unsupported
+        algorithm, expired or revoked).
+        """
+        if not account_id or not armored:
+            raise StalwartError("mailbox or key was missing")
+        created = self.call(
+            "x:PublicKey/set",
+            {"accountId": account_id, "create": {"k1": {"description": description, "key": armored}}},
+        )
+        refused = (created.get("notCreated") or {}).get("k1")
+        if refused:
+            reason = ""
+            if isinstance(refused, dict):
+                reason = str(refused.get("description") or refused.get("type") or "")
+            raise PublicKeyRejected(reason or "the mail server refused the key")
+        key_id = str(((created.get("created") or {}).get("k1") or {}).get("id") or "")
+        if not key_id:
+            raise StalwartError("public key was not saved")
+        return key_id
+
+    def public_key(self, account_id: str, key_id: str) -> dict | None:
+        """What Stalwart read from a registered key: keyType, fingerprints, warnings, capabilities."""
+        if not account_id or not key_id:
+            return None
+        got = self.call("x:PublicKey/get", {"accountId": account_id, "ids": [key_id]})
+        for item in got.get("list") or []:
+            if isinstance(item, dict) and str(item.get("id") or "") == key_id:
+                return {
+                    "id": key_id,
+                    "keyType": str(item.get("keyType") or ""),
+                    "fingerprints": _strings(item.get("fingerprints")),
+                    "warnings": _names(item.get("warnings")),
+                    "capabilities": _names(item.get("capabilities")),
+                }
+        return None
+
+    def destroy_public_key(self, account_id: str, key_id: str) -> None:
+        if not account_id or not key_id:
+            return
+        result = self.call("x:PublicKey/set", {"accountId": account_id, "destroy": [key_id]})
+        if result.get("notDestroyed") and key_id in (result.get("notDestroyed") or {}):
+            raise StalwartError("public key was not removed")
+
+    def set_encryption_at_rest(self, account_id: str, public_key_id: str | None, *, encrypt_on_append: bool = True) -> None:
+        """Turn encryption at rest on for *account_id* with that PublicKey, or off with None."""
+        if not account_id:
+            raise StalwartError("mailbox was not found")
+        body = encryption_at_rest_body(public_key_id, encrypt_on_append=encrypt_on_append)
+        result = self.call("x:Account/set", {"update": {account_id: {"encryptionAtRest": body}}})
+        refused = (result.get("notUpdated") or {}).get(account_id)
+        if refused or account_id not in (result.get("updated") or {}):
+            reason = str(refused.get("description") or refused.get("type") or "") if isinstance(refused, dict) else ""
+            raise StalwartError(reason or "encryption at rest was not changed")
+
+    def encryption_at_rest(self, account_id: str) -> dict:
+        """The account's ``encryptionAtRest`` as Stalwart has it now."""
+        got = self.call("x:Account/get", {"ids": [account_id], "properties": ["encryptionAtRest"]})
+        for item in got.get("list") or []:
+            if isinstance(item, dict) and str(item.get("id") or account_id) == account_id:
+                value = item.get("encryptionAtRest")
+                return value if isinstance(value, dict) else {"@type": "Disabled"}
+        raise StalwartError("mailbox was not found")
 
     def destroy_account(self, account_id: str) -> None:
         if not account_id:
@@ -735,6 +834,32 @@ class Stalwart:
     def _query_ids(self, method: str, arguments: dict) -> list[str]:
         result = self.call(method, arguments)
         return [str(item) for item in (result.get("ids") or [])]
+
+
+def _strings(value) -> list[str]:
+    """Every string in *value* (a list, a JMAP set or objects), keys of sets included."""
+    out: list[str] = []
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if item is True:
+                out.append(str(key))
+            else:
+                out.extend(_strings(item))
+    elif isinstance(value, list):
+        for item in value:
+            out.extend(_strings(item))
+    return out
+
+
+def _names(value) -> list[str]:
+    """A JMAP set (``{"a": true}``) or list as sorted strings."""
+    if isinstance(value, dict):
+        return sorted(str(k) for k, v in value.items() if v)
+    if isinstance(value, list):
+        return sorted(str(v) for v in value if v)
+    return []
 
 
 def _created_id(responses: list[tuple[str, dict, str]], key: str) -> str:

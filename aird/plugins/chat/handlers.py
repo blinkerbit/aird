@@ -7,6 +7,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import secrets
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -40,8 +41,11 @@ from aird.plugins.chat.files import (
     save_copy_to_data,
     store_upload,
 )
+from aird.plugins.chat import autotags as chat_autotags
+from aird.plugins.chat import e2ee as chat_e2ee
 from aird.plugins.chat.notify import (
     dispatch_message,
+    dispatch_mentions_edited,
     dispatch_message_deleted,
     dispatch_message_edited,
     dispatch_pin,
@@ -79,6 +83,16 @@ _ERR_MESSAGE_NOT_FOUND = "Message not found"
 _CACHE_PRIVATE_60 = "private, max-age=60"
 _CACHE_NO_STORE = "no-store, no-cache, must-revalidate"
 _ERR_FORBIDDEN = "Forbidden"
+
+
+def _refuse_plain(handler: BaseHandler, exc: chat_e2ee.PlainRejected) -> None:
+    """422: something readable for an end-to-end chat (docs/e2ee-built-D.md)."""
+    handler.set_status(exc.status)
+    handler.write(exc.answer())
+
+
+def _old_app(handler: BaseHandler) -> bool:
+    return chat_e2ee.handler_old_android(handler)
 
 
 def _reject_user_not_found(handler: BaseHandler, *, status: int = 403) -> None:
@@ -338,11 +352,32 @@ def _quota_check(handler: BaseHandler, username: str, extra: int) -> bool:
 
 
 def _quota_bump(handler: BaseHandler, username: str, extra: int) -> None:
-    if extra <= 0 or not is_feature_enabled("storage_quotas", False):
+    """Count a chat attachment against the person who sent it (it is stored in their own space), even in a group."""
+    if extra <= 0:
         return
     svc = handler.get_service("quota_service")
     if svc:
         svc.update_used_bytes(handler.db_conn, username, extra)
+
+
+def _stored_bytes(message: dict) -> dict[str, int]:
+    """Bytes a message's chat-stored files hold, by the person whose space they sit in."""
+    from aird.plugins.chat.files import attachment_entries
+
+    sender = str(message.get("sender_username") or "")
+    out: dict[str, int] = {}
+    for att in attachment_entries(message.get("metadata") or {}):
+        rel = str(att.get("owner_rel") or "").replace("\\", "/").lstrip("/")
+        owner = str(att.get("owner_username") or sender)
+        if owner and rel.startswith(".aird-chats/"):
+            out[owner] = out.get(owner, 0) + int(att.get("size_bytes") or 0)
+    return out
+
+
+def _give_back(handler: BaseHandler, username: str, nbytes: int) -> None:
+    svc = handler.get_service("quota_service")
+    if svc and nbytes > 0:
+        svc.update_used_bytes(handler.db_conn, username, -nbytes)
 
 
 def _parse_chat_attach_e2e(handler: BaseHandler) -> tuple[dict | None, str | None]:
@@ -407,6 +442,10 @@ def _chat_attachment_from_source_path(
     peers: list[str],
     name: str,
 ) -> tuple[dict | None, tuple[int, str] | None]:
+    from aird.core.user_storage import VAULT_REFUSED, is_vault_rel
+
+    if is_vault_rel(source_path):
+        return None, (403, VAULT_REFUSED)  # Encrypted storage: the server can't read it to attach
     source_abs = os.path.join(sender_root, source_path.replace("/", os.sep))
     original_name = os.path.basename(source_path.rstrip("/"))
     if (
@@ -583,6 +622,9 @@ def _save_copy_attachment(
         return None
     _quota_bump(handler, name, size)
     chat_db.set_saved_rel(name, message_id, saved_rel, index=idx)
+    chat_autotags.saved(
+        name, str(msg.get("conversation_id") or ""), message_id, saved_rel, str(att.get("original_name") or "")
+    )
     return {"saved_rel": saved_rel, "size_bytes": size}
 
 
@@ -695,29 +737,39 @@ def _patch_conversation_message(
         handler.set_status(400)
         handler.write({"error": str(exc)})
         return None, False
-    if e2e_meta:
+    try:
+        if e2e_meta:
+            edited = chat_db.edit_message(
+                actor=name,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                body="",
+                e2e=e2e_meta["e2e"],
+                mentions=e2e_meta.get("mentions"),
+            )
+            return edited, False
+        text = sanitize_chat_html(body.get("body") or "")
+        if not text:
+            handler.set_status(400)
+            handler.write({"error": "Empty message"})
+            return None, False
+        current = chat_db.get_message(name, message_id)
+        # Unchanged only when the body is the same, formatting included (bold added is an edit).
+        if current is not None and (current.get("body") or "") == text:
+            return current, True
         edited = chat_db.edit_message(
-            actor=name,
-            conversation_id=conversation_id,
-            message_id=message_id,
-            body="",
-            e2e=e2e_meta["e2e"],
-            mentions=e2e_meta.get("mentions"),
+            actor=name, conversation_id=conversation_id, message_id=message_id, body=text
         )
         return edited, False
-    text = sanitize_chat_html(body.get("body") or "")
-    if not text:
-        handler.set_status(400)
-        handler.write({"error": "Empty message"})
+    except chat_e2ee.PlainRejected as exc:
+        _refuse_plain(handler, exc)
         return None, False
-    current = chat_db.get_message(name, message_id)
-    # Unchanged only when the body is the same, formatting included (bold added is an edit).
-    if current is not None and (current.get("body") or "") == text:
-        return current, True
-    edited = chat_db.edit_message(
-        actor=name, conversation_id=conversation_id, message_id=message_id, body=text
-    )
-    return edited, False
+    except ValueError as exc:
+        if not chat_e2ee.on():
+            raise
+        handler.set_status(400)
+        handler.write({"error": str(exc)})
+        return None, False
 
 
 _FORWARD_MAX_TARGETS = 20
@@ -773,14 +825,21 @@ def _forward_one_target(
         meta, encrypted = _forward_target_meta(src, conversation_id, e2e_payload)
     except ValueError as exc:
         return None, str(exc)
-    msg = chat_db.insert_message(
-        handler.db_conn,
-        username=name,
-        conversation_id=dest_id,
-        msg_type=src.get("msg_type") or "text",
-        body="" if encrypted else (src.get("body") or ""),
-        metadata=meta,
-    )
+    try:
+        msg = chat_db.insert_message(
+            handler.db_conn,
+            username=name,
+            conversation_id=dest_id,
+            msg_type=src.get("msg_type") or "text",
+            body="" if encrypted else (src.get("body") or ""),
+            metadata=meta,
+        )
+    except chat_e2ee.PlainRejected:
+        return None, "plain_rejected"
+    except ValueError as exc:
+        if not chat_e2ee.on():
+            raise
+        return None, str(exc)
     dispatch_message(msg, sender_id=uid, sender_username=name)
     return msg, ""
 
@@ -851,6 +910,7 @@ class ChatConversationsHandler(BaseHandler, XSRFTokenMixin):
         convs = chat_db.list_conversations(self.db_conn, name)
         for c in convs:
             c["_me"] = name
+        chat_e2ee.mark_conversations(self.db_conn, convs, old_app=_old_app(self))
         self.write({"conversations": _decorate_online(convs)})
 
     @tornado.web.authenticated
@@ -877,6 +937,9 @@ class ChatConversationsHandler(BaseHandler, XSRFTokenMixin):
             logger.debug("chat request announce failed", exc_info=True)
         convos = chat_db.list_conversations(self.db_conn, name)
         match = next((c for c in convos if c["id"] == conv_id), None)
+        if match is not None:
+            # An existing direct chat may be end to end already (Blinks' replies start here).
+            chat_e2ee.mark_conversations(self.db_conn, [match], old_app=_old_app(self))
         self.write({"conversation": match or {"id": conv_id}})
 
 
@@ -925,6 +988,9 @@ class ChatConversationHandler(BaseHandler, XSRFTokenMixin):
                 conversation_id=conversation_id,
                 title=str(body.get("title") or ""),
             )
+        except chat_e2ee.PlainRejected as exc:
+            _refuse_plain(self, exc)
+            return
         except ValueError as exc:
             self.set_status(404 if str(exc) == "Conversation not found" else 400)
             self.write({"error": str(exc)})
@@ -933,6 +999,8 @@ class ChatConversationHandler(BaseHandler, XSRFTokenMixin):
             dispatch_group_profile(name, conversation_id, conv)
         except Exception:
             logger.debug("chat group rename dispatch failed", exc_info=True)
+        if isinstance(conv, dict):
+            chat_e2ee.mark_conversations(self.db_conn, [conv], old_app=_old_app(self))
         self.write({"conversation": conv})
 
 
@@ -950,7 +1018,8 @@ class ChatGroupAvatarHandler(BaseHandler, XSRFTokenMixin):
         from aird.constants import ROOT_DIR
         from aird.core.avatar import etag_matches, file_etag, group_avatar_file
 
-        path = group_avatar_file(ROOT_DIR, conversation_id)
+        sealed = self.get_argument("e2e", "") == "1"
+        path = chat_e2ee.photo_file(ROOT_DIR, conversation_id) if sealed else group_avatar_file(ROOT_DIR, conversation_id)
         if path is None:
             self.set_status(404)
             self.finish()
@@ -963,7 +1032,7 @@ class ChatGroupAvatarHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(304)
             self.finish()
             return
-        self.set_header("Content-Type", "image/jpeg")
+        self.set_header("Content-Type", "application/octet-stream" if sealed else "image/jpeg")
         self.write(path.read_bytes())
 
     @tornado.web.authenticated
@@ -994,7 +1063,18 @@ class ChatGroupAvatarHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(400)
             self.write({"error": str(exc)})
             return
-        err = save_jpeg(dest, body)
+        if chat_e2ee.strict_e2e(self.db_conn, conversation_id):
+            # End-to-end groups: the device uploads the photo sealed (docs/e2ee-built-D.md).
+            try:
+                epoch = int(self.get_argument("e2e_epoch", "0") or 0)
+            except ValueError:
+                epoch = 0
+            err = chat_e2ee.save_photo(ROOT_DIR, conversation_id, body, epoch) if epoch else "plain_rejected"
+            if err == "plain_rejected":
+                _refuse_plain(self, chat_e2ee.PlainRejected(chat_e2ee.space_of(conversation_id), [chat_e2ee.AVATAR_FIELD]))
+                return
+        else:
+            err = save_jpeg(dest, body)
         if err:
             self.set_status(400)
             self.write({"error": err})
@@ -1032,11 +1112,13 @@ class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
             )
             self.write({"ids": ids, "complete": complete})
             return
+        old_app = _old_app(self)
         wanted = [part for part in (self.get_argument("ids", "") or "").split(",") if part]
         if wanted:
             self.write({
-                "messages": chat_db.list_messages_by_ids(
-                    name, conversation_id, wanted, central=self.db_conn
+                "messages": chat_e2ee.mark_messages(
+                    chat_db.list_messages_by_ids(name, conversation_id, wanted, central=self.db_conn),
+                    old_app=old_app,
                 )
             })
             return
@@ -1048,6 +1130,7 @@ class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
             limit=int(self.get_argument("limit", "50")),
             central=self.db_conn,
         )
+        chat_e2ee.mark_messages(messages, old_app=old_app)
         pins = chat_db.list_pins(name, conversation_id)
         receipts = chat_db.list_receipts(name, conversation_id)
         self.write({"messages": messages, "pins": pins, "receipts": receipts})
@@ -1092,33 +1175,45 @@ class ChatConversationMessagesHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(400)
             self.write({"error": str(exc)})
             return
-        if e2e_meta:
-            msg = chat_db.insert_message(
-                self.db_conn,
-                username=name,
-                conversation_id=conversation_id,
-                msg_type="text",
-                body="",
-                metadata=e2e_meta,
-                reply_to_id=reply_to,
-                client_id=client_id,
-            )
-        else:
-            text = sanitize_chat_html(body.get("body") or "")
-            if not text:
-                self.set_status(400)
-                self.write({"error": "Empty message"})
-                return
-            msg = chat_db.insert_message(
-                self.db_conn,
-                username=name,
-                conversation_id=conversation_id,
-                msg_type="text",
-                body=text,
-                reply_to_id=reply_to,
-                client_id=client_id,
-            )
-        dispatch_message(msg, sender_id=uid, sender_username=name)
+        try:
+            if e2e_meta:
+                msg = chat_db.insert_message(
+                    self.db_conn,
+                    username=name,
+                    conversation_id=conversation_id,
+                    msg_type="text",
+                    body="",
+                    metadata=e2e_meta,
+                    reply_to_id=reply_to,
+                    client_id=client_id,
+                )
+            else:
+                text = sanitize_chat_html(body.get("body") or "")
+                if not text:
+                    self.set_status(400)
+                    self.write({"error": "Empty message"})
+                    return
+                msg = chat_db.insert_message(
+                    self.db_conn,
+                    username=name,
+                    conversation_id=conversation_id,
+                    msg_type="text",
+                    body=text,
+                    reply_to_id=reply_to,
+                    client_id=client_id,
+                )
+        except chat_e2ee.PlainRejected as exc:
+            _refuse_plain(self, exc)
+            return
+        except ValueError as exc:
+            if not chat_e2ee.on():
+                raise
+            self.set_status(400)
+            self.write({"error": str(exc)})
+            return
+        dispatch_message(
+            msg, sender_id=uid, sender_username=name, push=chat_e2ee.sealed_push(conversation_id, body.get("push"))
+        )
         self.write({"message": msg})
 
 
@@ -1140,6 +1235,7 @@ class ChatMessageHandler(BaseHandler, XSRFTokenMixin):
             body = self.parse_json_body()
         except tornado.web.HTTPError:
             return
+        before = chat_db.get_message(name, message_id)
         msg, unchanged = _patch_conversation_message(
             self,
             name=name,
@@ -1156,6 +1252,8 @@ class ChatMessageHandler(BaseHandler, XSRFTokenMixin):
             self.write({"message": msg})
             return
         dispatch_message_edited(name, msg)
+        # People newly mentioned are told; a name taken out within a minute takes its notification back.
+        dispatch_mentions_edited(name, before, msg, push=chat_e2ee.sealed_push(conversation_id, body.get("push")))
         self.write({"message": msg})
 
     @tornado.web.authenticated
@@ -1169,6 +1267,9 @@ class ChatMessageHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(403)
             self.write({"error": _ERR_FORBIDDEN})
             return
+        # The stored copies are unlinked with the message, so their space goes back to whoever sent them.
+        current = chat_db.get_message(name, message_id)
+        freed = _stored_bytes(current) if current else {}
         deleted = chat_db.delete_message(
             actor=name, conversation_id=conversation_id, message_id=message_id
         )
@@ -1176,6 +1277,8 @@ class ChatMessageHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(404)
             self.write({"error": "Message not found or not deletable"})
             return
+        for owner, nbytes in freed.items():
+            _give_back(self, owner, nbytes)
         dispatch_message_deleted(name, conversation_id, message_id)
         self.write({"deleted": True, "message_id": message_id})
 
@@ -1242,6 +1345,46 @@ def _insert_chat_attachment_message(
         reply_to_id=reply_to,
         client_id=client_id,
     )
+
+
+_E2E_OBJECT_NAME = re.compile(r"^[A-Za-z0-9_-]{16,64}\.e2e$")
+
+
+def _e2e_upload_problems(handler: BaseHandler, *, name: str, conversation_id: str) -> list[str]:
+    """For an end-to-end chat: every upload and path must be an encrypted object with a random name.
+
+    Paths may only be this chat's own upload folder (big files sent in parts);
+    files from Files would leave a readable copy shared with the chat.
+    """
+    bad: list[str] = []
+    for item in handler.request.files.get("file") or []:
+        filename = os.path.basename(str(item.get("filename") or ""))
+        if not _E2E_OBJECT_NAME.match(filename):
+            bad.append("attachments.name")
+        tmp = item.get("tmp_path")
+        if tmp:
+            if not chat_e2ee.is_object_file(tmp):
+                bad.append("attachments")
+        else:
+            head = bytes(item.get("body") or b"")[: chat_e2ee.HEADER_BYTES]
+            if len(head) < chat_e2ee.HEADER_BYTES or not head.startswith(chat_e2ee.MAGIC):
+                bad.append("attachments")
+    own_folder = f"{CHAT_STORE_FOLDER}/c/{conversation_id}/"
+    for raw in handler.get_arguments("source_path"):
+        path = (raw or "").strip().lstrip("/")
+        if not path:
+            continue
+        if not path.startswith(own_folder) or not _E2E_OBJECT_NAME.match(os.path.basename(path)):
+            bad.append("source_path")
+            continue
+        try:
+            abs_path = owner_abs_path(name, path)
+        except ValueError:
+            bad.append("source_path")
+            continue
+        if not chat_e2ee.is_object_file(abs_path):
+            bad.append("attachments")
+    return list(dict.fromkeys(bad))
 
 
 @tornado.web.stream_request_body
@@ -1340,6 +1483,12 @@ class ChatAttachHandler(BaseHandler, XSRFTokenMixin):
                 return
             if e2e_meta:
                 caption = ""
+            sealed_chat = chat_e2ee.strict_e2e(self.db_conn, conversation_id)
+            if sealed_chat:
+                problems = _e2e_upload_problems(self, name=name, conversation_id=conversation_id)
+                if problems:
+                    _refuse_plain(self, chat_e2ee.PlainRejected(chat_e2ee.space_of(conversation_id), problems))
+                    return
             atts = _collect_chat_attachments(
                 self,
                 name=name,
@@ -1350,6 +1499,11 @@ class ChatAttachHandler(BaseHandler, XSRFTokenMixin):
             )
             if atts is None:
                 return
+            if sealed_chat:
+                # Encrypted objects: what they are is in the sealed message.
+                for att in atts:
+                    att["e2e"] = 1
+                    att["media_kind"] = "file"
             msg = _insert_chat_attachment_message(
                 self,
                 name=name,
@@ -1360,6 +1514,9 @@ class ChatAttachHandler(BaseHandler, XSRFTokenMixin):
                 atts=atts,
                 client_id=client_id,
             )
+        except chat_e2ee.PlainRejected as exc:
+            _refuse_plain(self, exc)
+            return
         except (OSError, ValueError) as exc:
             logger.exception("chat attach failed")
             self.set_status(400)
@@ -1367,7 +1524,16 @@ class ChatAttachHandler(BaseHandler, XSRFTokenMixin):
             return
         finally:
             _cleanup_tmp_paths([path for path in tmps if path])
-        dispatch_message(msg, sender_id=uid, sender_username=name)
+        push = None
+        raw_push = (self.get_argument("push", "") or "").strip()
+        if raw_push:
+            try:
+                push = chat_e2ee.sealed_push(conversation_id, json.loads(raw_push))
+            except ValueError:
+                push = None
+        dispatch_message(msg, sender_id=uid, sender_username=name, push=push)
+        # Files sent from your Files get "Chat attachment" (and "Voice note").
+        chat_autotags.sent(name, msg)
         self.write({"message": msg})
 
 
@@ -1506,7 +1672,51 @@ async def _serve_zip_entries(handler: BaseHandler, entries: list[tuple[str, str]
             pass
 
 
+_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+async def _serve_e2e_object(handler: BaseHandler, abs_path: str) -> None:
+    """An encrypted attachment (format §7.1), whole or one ``Range`` (the device reads segments, format §7.2)."""
+    size = os.path.getsize(abs_path)
+    _lock_down_file_response(handler)
+    handler.set_header("Content-Type", "application/octet-stream")
+    handler.set_header("Cache-Control", _CACHE_PRIVATE_60)
+    handler.set_header("Accept-Ranges", "bytes")
+    found = _RANGE_RE.match((handler.request.headers.get("Range") or "").strip())
+    if not found or (not found.group(1) and not found.group(2)):
+        handler.set_header("Content-Length", str(size))
+        await _stream_file_chunks(handler, abs_path)
+        return
+    if found.group(1):
+        start = int(found.group(1))
+        end = int(found.group(2)) if found.group(2) else size - 1
+    else:
+        start = max(0, size - int(found.group(2)))
+        end = size - 1
+    end = min(end, size - 1)
+    if start > end or start >= size:
+        handler.set_status(416)
+        handler.set_header("Content-Range", f"bytes */{size}")
+        return
+    handler.set_status(206)
+    handler.set_header("Content-Range", f"bytes {start}-{end}/{size}")
+    handler.set_header("Content-Length", str(end - start + 1))
+    left = end - start + 1
+    async with aiofiles.open(abs_path, "rb") as fh:
+        await fh.seek(start)
+        while left > 0:
+            chunk = await fh.read(min(CHUNK_SIZE, left))
+            if not chunk:
+                break
+            left -= len(chunk)
+            handler.write(chunk)
+            await handler.flush()
+
+
 async def _serve_chat_file_download(handler: BaseHandler, abs_path: str, att: dict) -> None:
+    if att.get("e2e"):
+        await _serve_e2e_object(handler, abs_path)
+        return
     filename = att.get("original_name") or os.path.basename(abs_path)
     _lock_down_file_response(handler)
     handler.set_header("Content-Type", "application/octet-stream")
@@ -1519,6 +1729,9 @@ async def _serve_chat_file_download(handler: BaseHandler, abs_path: str, att: di
 async def _serve_chat_file_attachment(
     handler: BaseHandler, abs_path: str, att: dict
 ) -> None:
+    if att.get("e2e"):
+        await _serve_e2e_object(handler, abs_path)
+        return
     filename = att.get("original_name") or os.path.basename(abs_path)
     _lock_down_file_response(handler)
     mime = _inline_image_mime(str(filename), abs_path, str(att.get("media_kind") or ""))
@@ -1655,6 +1868,12 @@ class ChatSaveCopyHandler(BaseHandler, XSRFTokenMixin):
             idx = int(self.get_argument("i", "0") or 0)
         except (TypeError, ValueError):
             idx = 0
+        att = _att_at(msg, idx)
+        if att is not None and att.get("e2e"):
+            # The server would only copy ciphertext: the device saves its own copy (docs/e2ee-built-D.md).
+            self.set_status(409)
+            self.write({"error": "e2e_attachment"})
+            return
         result = _save_copy_attachment(
             self, name=name, message_id=message_id, msg=msg, idx=idx
         )
@@ -1685,6 +1904,9 @@ class ChatReactionHandler(BaseHandler, XSRFTokenMixin):
                 message_id=message_id,
                 emoji=str(body.get("emoji") or ""),
             )
+        except chat_e2ee.PlainRejected as exc:
+            _refuse_plain(self, exc)
+            return
         except ValueError as exc:
             self.set_status(400)
             self.write({"error": str(exc)})
@@ -2049,6 +2271,15 @@ class ChatE2EIdentityHandler(BaseHandler, XSRFTokenMixin):
             return
         name = _username(self)
         self.set_header("Cache-Control", _CACHE_NO_STORE)
+        if chat_e2ee.on():
+            from aird.next import keys
+
+            if keys.is_on(self.db_conn, name):
+                # Encryption is on for them: their chats use the keys of lib/e2ee, and the
+                # old key is no longer kept here, so a new browser's own old key is fine.
+                # No backup to compare means chat-e2e.js doesn't warn that they differ.
+                self.write({"backup": None})
+                return
         self.write({"backup": public_identity_backup(load_identity_backup(name))})
 
     @tornado.web.authenticated
@@ -2069,6 +2300,14 @@ class ChatE2EIdentityHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(400)
             self.write({"error": str(exc)})
             return
+        if chat_e2ee.on() and backup.get("privateJwk"):
+            from aird.next import keys
+
+            if keys.is_on(self.db_conn, name):
+                # Encryption is on for them: their recovery kit replaces the key the server kept.
+                from aird.plugins.chat.e2ee_http import drop_private_identity
+
+                drop_private_identity(name)
         self.write({"ok": True, "backup": public_identity_backup(backup), "public_jwk": jwk})
 
 
@@ -2092,6 +2331,14 @@ class ChatConversationE2EHandler(BaseHandler, XSRFTokenMixin):
             self.set_header("Cache-Control", _CACHE_NO_STORE)
             self.write({"wraps": {}, "keys": {}})
             return
+        if chat_e2ee.on():
+            # Whose mailbox holds it, for the chat space's members (chat/e2ee.py).
+            chat_e2ee.anchor(self.db_conn, conversation_id, [name])
+            if chat_e2ee.is_e2e(self.db_conn, conversation_id):
+                # End to end: keys live on the devices; the server makes, finds and serves none.
+                self.set_header("Cache-Control", _CACHE_NO_STORE)
+                self.write({"wraps": {}, "keys": {}, "conv_key": "", "e2ee": "e2e"})
+                return
         accepted = [m["username"] for m in members if int(m.get("accepted", 1))]
         wraps = chat_db.get_e2e_wraps(name, conversation_id)
         stored = adopt_conv_key(name, conversation_id, accepted)
@@ -2178,6 +2425,11 @@ class ChatConversationE2EHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(403)
             self.write({"error": _ERR_FORBIDDEN})
             return
+        if chat_e2ee.is_e2e(self.db_conn, conversation_id):
+            # No conversation keys are kept for an end-to-end chat.
+            self.set_status(409)
+            self.write({"error": "e2e"})
+            return
         wraps_in, accepted, members, conv_key = self._parse_e2e_wraps(name, conversation_id)
         if wraps_in is None:
             return
@@ -2251,7 +2503,23 @@ class ChatConversationCardsHandler(BaseHandler, XSRFTokenMixin):
                 return
             title = str(body.get("title") or "").strip()
             snapshot = body.get("snapshot") if isinstance(body.get("snapshot"), dict) else None
-            if not title:
+            sealed_chat = chat_e2ee.strict_e2e(self.db_conn, conversation_id)
+            e2e_card = None
+            if sealed_chat:
+                # The title and snapshot words are in the sealed message (format §6.2 card).
+                try:
+                    e2e_card = chat_e2ee.parse_v2(body.get("e2e"))
+                except ValueError:
+                    _refuse_plain(self, chat_e2ee.PlainRejected(chat_e2ee.space_of(conversation_id), ["e2e"]))
+                    return
+                title = ""
+            if sealed_chat and snapshot is None and kind in ("poll", "list"):
+                # The counts are kept (numbers only, chat_cards.e2e_card), so the card starts right, not at 0/0.
+                if kind == "poll":
+                    snapshot = polls_db.poll_snapshot(conn, artifact_id, name)
+                else:
+                    snapshot = lists_db.list_snapshot(conn, artifact_id, name)
+            if not title and not sealed_chat:
                 if kind == "poll":
                     detail = polls_db.poll_detail(conn, artifact_id, name)
                     title = (detail or {}).get("question") or "Poll"
@@ -2271,11 +2539,16 @@ class ChatConversationCardsHandler(BaseHandler, XSRFTokenMixin):
                 conversation_id=conversation_id,
                 kind=kind,
                 artifact_id=artifact_id,
-                title=title or kind.title(),
+                title=title or ("" if sealed_chat else kind.title()),
                 snapshot=snapshot,
                 reply_to_id=str(body.get("reply_to_id") or "") or None,
                 collab=conn,
+                e2e=e2e_card,
+                push=chat_e2ee.sealed_push(conversation_id, body.get("push")),
             )
+        except chat_e2ee.PlainRejected as exc:
+            _refuse_plain(self, exc)
+            return
         finally:
             conn.close()
         self.write({"message": msg})

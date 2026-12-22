@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 
 from aird.db.users import get_user_by_username
-from aird.plugins.chat.files import attachment_entries, attachment_meta, delete_upload_if_owned
+from aird.plugins.chat.files import attachment_entries, attachment_meta, delete_conversation_store, delete_upload_if_owned
 from aird.plugins.chat.mailbox import (
     LEGACY_NS,
     MAX_GROUP_MEMBERS,
@@ -22,9 +22,11 @@ from aird.plugins.chat.mailbox import (
 from aird.plugins.chat.e2e import (
     ENCRYPTED_PREVIEW,
     is_e2e_meta,
-    parse_e2e_payload,
+    parse_message_e2e,
     parse_wrap,
 )
+from aird.plugins.chat import e2ee as chat_e2ee
+from aird.plugins.chat import mentions as chat_mentions
 from aird.plugins.chat.klipy import sanitize_stored
 from aird.plugins.chat.sanitize import plain_preview
 
@@ -384,6 +386,7 @@ def create_dm_conversation(central: sqlite3.Connection, user_a_id: int, user_b_i
 
             _fanout_members(members, write)
         central.commit()
+        chat_e2ee.changed(conv_id, [name_a, name_b], conn=central)
         return conv_id
     except Exception:
         try:
@@ -443,6 +446,9 @@ def ensure_meet_conversation(
     if existing:
         members = list(existing["members"]) + members
     clean_title = (title or "").strip()[:80] or "Meeting"
+    if existing and chat_e2ee.is_e2e(central, conv_id):
+        # An end-to-end chat keeps its own (sealed) name.
+        clean_title = existing.get("title") or clean_title
 
     def write(box, _m):
         _write_conversation(
@@ -450,6 +456,7 @@ def ensure_meet_conversation(
         )
 
     _fanout_members(members, write)
+    chat_e2ee.changed(conv_id, [m["username"] for m in members], conn=central)
     return conv_id
 
 
@@ -511,6 +518,7 @@ def create_group_conversation(
         _write_conversation(box, conv_id=conv_id, kind="group", title=clean_title, now=now, members=members)
 
     _fanout_members(members, write)
+    chat_e2ee.changed(conv_id, [m["username"] for m in members], conn=central)
     return conv_id
 
 
@@ -532,6 +540,44 @@ def users_are_connected(actor: str, other: str) -> bool:
     if not me or not them:
         return False
     return int(me.get("accepted", 1)) == 1 and int(them.get("accepted", 1)) == 1
+
+
+def membership_changed(conversation_id: str, *, deleted: bool = False, names: Iterable[str] = ()) -> None:
+    """Someone joined, accepted, left or was removed, or the chat was deleted. Never raises.
+
+    Lists and polls a group carries, and ``@@`` groups of this chat, follow
+    the members now (aird.next.tags.groups.chat_changed); a deleted chat's
+    unread mentions are taken back and its references and shares go. With the
+    ``e2ee`` flag on, the chat's space follows too (chat/e2ee.py; *names* are
+    people whose mailboxes hold it).
+    """
+    if deleted:
+        chat_e2ee.deleted(conversation_id)
+    else:
+        chat_e2ee.changed(conversation_id, names)
+    try:
+        from aird.plugins.collab import chat_access
+
+        chat_access.forget_members()
+    except Exception:
+        logger.debug("chat: forgetting chat members failed", exc_info=True)
+    try:
+        from aird.next.tags import groups
+        from aird.plugins.collab.schema import collab_conn
+
+        conn = collab_conn()
+        if conn is not None:
+            try:
+                groups.chat_changed(conn, conversation_id)
+            finally:
+                conn.close()
+    except Exception:
+        logger.debug("chat: telling groups about %s failed", conversation_id, exc_info=True)
+    if deleted:
+        try:
+            chat_mentions.on_chat_deleted(conversation_id)
+        except Exception:
+            logger.debug("chat: cleaning up mentions of %s failed", conversation_id, exc_info=True)
 
 
 def add_member(central: sqlite3.Connection, *, actor: str, conversation_id: str, username: str) -> dict:
@@ -570,6 +616,7 @@ def add_member(central: sqlite3.Connection, *, actor: str, conversation_id: str,
         )
 
     _fanout_members(updated, write)
+    membership_changed(conversation_id, names=[actor, rec["username"]])
     return rec
 
 
@@ -592,6 +639,7 @@ def remove_member(*, actor: str, conversation_id: str, username: str) -> None:
         box.conn.execute(_SQL_TOUCH_CONVERSATION, (now, conversation_id))
 
     _fanout_members(conv["members"], write)
+    membership_changed(conversation_id, names=[m["username"] for m in remaining])
 
 
 def delete_conversation(
@@ -616,10 +664,28 @@ def delete_conversation(
         box.conn.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
 
     _fanout_members(conv["members"], write)
+    # Each member kept their own sent attachments under their space; remove them and give the space back.
+    for member in conv["members"]:
+        name = member.get("username")
+        if not name:
+            continue
+        try:
+            freed = delete_conversation_store(name, conversation_id)
+        except Exception:
+            logger.debug("chat store cleanup failed for %s", name, exc_info=True)
+            continue
+        if freed and central is not None:
+            try:
+                from aird.db.quota import update_user_used_bytes
+
+                update_user_used_bytes(central, name, -freed)
+            except Exception:
+                logger.debug("quota credit failed for %s", name, exc_info=True)
     if conv.get("kind") == "dm" and central is not None:
         central.execute(_DM_PAIR_SCHEMA)
         central.execute("DELETE FROM chat_dm_pairs WHERE conversation_id = ?", (conversation_id,))
         central.commit()
+    membership_changed(conversation_id, deleted=True)
 
 
 def respond_to_request(
@@ -642,6 +708,7 @@ def respond_to_request(
             )
 
         _fanout_members(conv["members"], write)
+        membership_changed(conversation_id, names=[actor])
         return get_conversation(actor, conversation_id) or conv
     if action == "decline":
         if int(me.get("accepted", 1)):
@@ -722,18 +789,53 @@ def _insert_message_fields(
     body: str | None,
     metadata: dict | None,
     member_names: list[str],
+    named: Any = None,
 ) -> tuple[str, dict, list[str], str]:
+    """(body, metadata, mentions, searchable text). *named* (chat.mentions.Named) is who the message mentions."""
     meta = dict(metadata or {})
     _keep_klipy(meta)
     if is_e2e_meta(meta):
-        meta["e2e"] = parse_e2e_payload(meta.get("e2e"))
+        meta["e2e"] = parse_message_e2e(meta.get("e2e"))
+        if named is not None:
+            chat_mentions.to_meta(meta, named)
+            return "", meta, list(named.people), ""
         mentions = _filter_mentions(meta.get("mentions") or [], set(member_names))
         meta["mentions"] = mentions
         return "", meta, mentions, ""
+    if named is not None:
+        chat_mentions.to_meta(meta, named)
+        if not named.people:
+            meta.pop("mentions", None)
+        return body or "", meta, list(named.people), body or ""
     mentions = extract_mentions(body or "", member_names)
     if mentions:
         meta["mentions"] = mentions
     return body or "", meta, mentions, body or ""
+
+
+def _message_mentions(
+    central: sqlite3.Connection | None,
+    *,
+    sender: str,
+    conv: dict,
+    body: str | None,
+    metadata: dict | None,
+    had_everyone: bool = False,
+) -> Any:
+    """Who a new or edited message mentions (people, @@groups, @everyone), for its chat. Never raises."""
+    meta = metadata or {}
+    try:
+        if is_e2e_meta(meta):
+            asked = chat_mentions.split(meta.get("mentions") or [])
+        else:
+            asked = chat_mentions.from_body(body or "")
+        if meta.get("forwarded_from"):
+            # Someone else's words: names count as before, but a forward never tells a whole group or everyone.
+            asked = chat_mentions.Asked(names=asked.names)
+        return chat_mentions.expand(central, sender=sender, conversation=conv, asked=asked, had_everyone=had_everyone)
+    except Exception:
+        logger.warning("chat: working out mentions failed", exc_info=True)
+        return chat_mentions.Named()
 
 
 def _shared_with_me_entry(
@@ -852,7 +954,8 @@ def _group_avatar_url(kind: str, conversation_id: str) -> str:
     from aird.constants import ROOT_DIR
     from aird.core.avatar import group_avatar_url
 
-    return group_avatar_url(ROOT_DIR, conversation_id)
+    # A sealed photo (end-to-end groups) replaces the plain one.
+    return chat_e2ee.photo_url(ROOT_DIR, conversation_id) or group_avatar_url(ROOT_DIR, conversation_id)
 
 
 def require_group_editor(username: str, conversation_id: str) -> dict:
@@ -869,9 +972,13 @@ def require_group_editor(username: str, conversation_id: str) -> dict:
 
 def rename_group(*, actor: str, conversation_id: str, title: str) -> dict:
     conv = require_group_editor(actor, conversation_id)
-    clean = str(title or "").strip()[:80]
+    raw = str(title or "").strip()
+    # A sealed name (end-to-end chats) is kept whole; it must be sealed there.
+    sealed = chat_e2ee.on() and chat_e2ee.is_sealed(raw)
+    clean = raw[: chat_e2ee.MAX_SEALED_TITLE] if sealed else raw[:80]
     if not clean:
         raise ValueError("Enter a group name")
+    chat_e2ee.check_sealed(None, conversation_id, chat_e2ee.TITLE_FIELD, clean, limit=chat_e2ee.MAX_SEALED_TITLE)
     now = _now_iso()
 
     def write(box, _m):
@@ -1158,6 +1265,8 @@ def insert_message(
     conv = get_conversation(username, conversation_id)
     if conv is None:
         raise ValueError(_ERR_CONVERSATION_NOT_FOUND)
+    # End-to-end chats store only sealed messages (raises chat_e2ee.PlainRejected).
+    chat_e2ee.check_message(central, conversation_id, msg_type=msg_type, body=body, metadata=metadata)
     members = conv["members"]
     now = _now_iso()
     from_client = None if message_id else client_message_id(username, conversation_id, client_id)
@@ -1165,8 +1274,9 @@ def insert_message(
     if from_client:
         metadata = {**(metadata or {}), "client_id": str(client_id).strip()}
     member_names = [m["username"] for m in members if m["username"] != username]
+    named = _message_mentions(central, sender=username, conv=conv, body=body, metadata=metadata)
     body, meta, mentions, fts_body = _insert_message_fields(
-        body=body, metadata=metadata, member_names=member_names
+        body=body, metadata=metadata, member_names=member_names, named=named
     )
     meta_json = json.dumps(meta)
     original = _meta_name(meta)
@@ -1236,17 +1346,26 @@ def edit_message(
     members = members_of(actor, conversation_id)
     now = _now_iso()
     meta = dict(current.get("metadata") or {})
-    member_names = [m["username"] for m in members if m["username"] != actor]
+    conv = get_conversation(actor, conversation_id) or {"id": conversation_id, "kind": "dm", "members": members}
+    # @everyone already in the message isn't new: the edit doesn't count it against the limit again.
+    had_everyone = bool(meta.get("mention_all"))
+    # End-to-end chats take only version 2 edits; plain ones never do.
+    chat_e2ee.check_edit(None, conversation_id, e2e)
+    # An old message sealed later by someone (e2ee_seal): the edit is the sender's own again.
+    meta.pop("sealedBy", None)
+    meta.pop("sealedAt", None)
     if e2e is not None:
-        meta["e2e"] = parse_e2e_payload(e2e)
+        meta["e2e"] = parse_message_e2e(e2e)
         body = ""
-        meta["mentions"] = _filter_mentions(mentions or [], set(member_names))
+        asked_meta = {"e2e": meta["e2e"], "mentions": mentions or [], "forwarded_from": meta.get("forwarded_from")}
+        named = _message_mentions(None, sender=actor, conv=conv, body="", metadata=asked_meta, had_everyone=had_everyone)
         fts_body = ""
     else:
-        mentions = extract_mentions(body, member_names)
-        meta["mentions"] = mentions
+        asked_meta = {"forwarded_from": meta.get("forwarded_from")}
+        named = _message_mentions(None, sender=actor, conv=conv, body=body, metadata=asked_meta, had_everyone=had_everyone)
         fts_body = body
         meta.pop("e2e", None)
+    chat_mentions.to_meta(meta, named)
     meta_json = json.dumps(meta)
 
     def write(box, _m):
@@ -1349,6 +1468,8 @@ def delete_message(*, actor: str, conversation_id: str, message_id: str) -> dict
         _fts_delete(box, message_id)
 
     _fanout_members(members, write)
+    # Unread mentions it sent are taken back; its references ("Linked from") and the shares only it kept go.
+    chat_mentions.on_deleted(conversation_id, message_id)
     for att in owned:
         try:
             delete_upload_if_owned(
@@ -1359,6 +1480,42 @@ def delete_message(*, actor: str, conversation_id: str, message_id: str) -> dict
         except (OSError, ValueError):
             logger.debug("chat upload unlink failed", exc_info=True)
     return {"id": message_id, "conversation_id": conversation_id}
+
+
+def remove_attachment(*, actor: str, conversation_id: str, message_id: str, index: int) -> dict | None:
+    """Take one file off a message that carries several, for every member, and unlink its stored copy.
+
+    Returns the updated message, or None when the message, the file or the right to remove it is missing.
+    A message with a single file is deleted whole instead (see delete_message).
+    """
+    current = get_message(actor, message_id)
+    if current is None or current["conversation_id"] != conversation_id:
+        return None
+    sender = str(current.get("sender_username") or "")
+    if sender != actor:
+        return None
+    meta = dict(current.get("metadata") or {})
+    atts = [dict(a) for a in attachment_entries(meta)]
+    if index < 0 or index >= len(atts) or len(atts) < 2:
+        return None
+    gone = atts.pop(index)
+    meta["attachments"] = atts
+    members = members_of(actor, conversation_id)
+    meta_json = json.dumps(meta)
+
+    def write(box, _m):
+        box.conn.execute(_SQL_SET_MESSAGE_METADATA, (meta_json, message_id))
+
+    _fanout_members(members, write)
+    try:
+        delete_upload_if_owned(
+            owner_username=gone.get("owner_username") or sender,
+            owner_rel=gone.get("owner_rel") or "",
+            conversation_id=conversation_id,
+        )
+    except (OSError, ValueError):
+        logger.debug("chat upload unlink failed", exc_info=True)
+    return get_message(actor, message_id)
 
 
 def mark_delivered(
@@ -1536,9 +1693,13 @@ def unread_summary(central: sqlite3.Connection | None, username: str) -> dict:
 
 
 def toggle_reaction(*, actor: str, conversation_id: str, message_id: str, emoji: str) -> list[dict]:
-    emoji = (emoji or "").strip()[:64]
+    emoji = (emoji or "").strip()
+    # A sealed reaction (end-to-end chats, field reaction:<messageId>) is kept whole.
+    if not (chat_e2ee.on() and chat_e2ee.is_sealed(emoji)):
+        emoji = emoji[:64]
     if not emoji:
         raise ValueError("emoji required")
+    chat_e2ee.check_sealed(None, conversation_id, "reaction", emoji, limit=chat_e2ee.MAX_SEALED_REACTION)
     current = get_message(actor, message_id)
     if current is None or current["conversation_id"] != conversation_id:
         raise ValueError("Message not found")
@@ -1710,6 +1871,44 @@ def list_shared_with_me(central: sqlite3.Connection, username: str) -> list[dict
         return out
 
 
+def conversation_labels(username: str) -> dict[str, dict]:
+    """``{conversation id: {kind, title, peer}}`` for *username*'s chats; a direct chat's peer is the other person."""
+    out: dict[str, dict] = {}
+    with mailbox(username) as box:
+        rows = box.conn.execute("SELECT id, kind, title FROM conversations").fetchall()
+        members: dict[str, list[str]] = {}
+        for cid, name in box.conn.execute("SELECT conversation_id, username FROM members").fetchall():
+            members.setdefault(cid, []).append(name)
+    for cid, kind, title in rows:
+        others = [m for m in members.get(cid, []) if m != username]
+        # A sealed name (end-to-end chats) only opens on a device: no words here.
+        out[cid] = {"kind": kind, "title": chat_e2ee.plain_title(title), "peer": others[0] if kind == "dm" and len(others) == 1 else "", "count": len(members.get(cid, []))}
+    return out
+
+
+def list_sent_by_me(central: sqlite3.Connection, username: str) -> list[dict]:
+    """Files *username* sent in chats that are stored in their own space (what counts against their usage)."""
+    maybe_migrate_user(central, username)
+    with mailbox(username) as box:
+        rows = box.conn.execute(
+            """
+            SELECT id, conversation_id, sender_username, metadata_json, created_at
+            FROM messages
+            WHERE msg_type IN ('file', 'gif') AND sender_username = ?
+            ORDER BY created_at DESC
+            """,
+            (username,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            meta = _loads(r[3])
+            for i, att in enumerate(attachment_entries(meta)):
+                if str(att.get("owner_username") or username) != username or not att.get("owner_rel"):
+                    continue
+                out.append(_shared_with_me_entry(r, att, index=i, meta=meta))
+        return out
+
+
 def list_shared_with_me_grouped(central: sqlite3.Connection, username: str) -> list[dict]:
     items = list_shared_with_me(central, username)
     groups: dict[str, dict] = {}
@@ -1829,6 +2028,22 @@ def get_e2e_wraps(username: str, conversation_id: str) -> dict[str, dict]:
             except (ValueError, TypeError):
                 continue
         return out
+
+
+def delete_e2e_wraps(*, actor: str, conversation_id: str) -> int:
+    """Drop the old (P-256) key wraps of a conversation from every member's mailbox; returns members written."""
+    conv = get_conversation(actor, conversation_id)
+    if conv is None:
+        raise ValueError(_ERR_CONVERSATION_NOT_FOUND)
+
+    def write(box, _m):
+        try:
+            box.conn.execute("DELETE FROM e2e_wraps WHERE conversation_id = ?", (conversation_id,))
+        except sqlite3.OperationalError:
+            pass
+
+    _fanout_members(conv["members"], write)
+    return len(conv["members"])
 
 
 def put_e2e_wraps(*, actor: str, conversation_id: str, wraps: dict) -> dict[str, dict]:

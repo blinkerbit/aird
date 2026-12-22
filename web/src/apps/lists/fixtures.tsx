@@ -25,7 +25,7 @@ interface Store {
 
 /** What a FakeJmap offers that the stand-in needs. */
 export interface RouteHost {
-  route(method: string, path: string, handler: (request: { readonly url: URL; readonly body: unknown }) => unknown): void;
+  route(method: string, path: string, handler: (request: { readonly url: URL; readonly body: unknown; readonly headers: Headers }) => unknown): void;
 }
 
 export interface SetCall {
@@ -365,4 +365,114 @@ export async function renderScreen(initial: Record<string, string>) {
       <Toaster />
     </>,
   );
+}
+
+// --------------------------------------------------------------------------- who changed what
+
+function refuse(status: number, error: string): Response {
+  return new Response(JSON.stringify({ error }), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+/**
+ * A stand-in for GET /api/next/lists/activity, POST /api/next/lists/seen and
+ * GET /api/next/lists/unread. A list without a reply answers 404, like a
+ * server without the feature.
+ */
+export class FakeActivity {
+  /** Activity replies by list id (change them to answer differently from then on). */
+  readonly replies = new Map<string, Record<string, unknown>>();
+  unread: Record<string, unknown> = { total: 0, lists: [] };
+  /** Every call, in order: 'activity:L1', 'seen:L1', 'unread'. */
+  readonly calls: string[] = [];
+
+  serve(server: RouteHost): void {
+    server.route('GET', '/api/next/lists/activity', ({ url }) => {
+      const id = url.searchParams.get('list') ?? '';
+      this.calls.push(`activity:${id}`);
+      const reply = this.replies.get(id);
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- FakeJmap answers with a thrown Response as is
+      if (!reply) throw refuse(404, 'not_found');
+      return reply;
+    });
+    server.route('POST', '/api/next/lists/seen', ({ body, headers }) => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- as above
+      if (!headers.get('X-XSRFToken')) throw refuse(403, 'xsrf_stale');
+      const id = typeof body === 'object' && body !== null ? String((body as Record<string, unknown>)['listId']) : '';
+      this.calls.push(`seen:${id}`);
+      return { seenAt: Date.now(), unread: { total: 0 } };
+    });
+    server.route('GET', '/api/next/lists/unread', () => {
+      this.calls.push('unread');
+      return this.unread;
+    });
+  }
+
+  count(call: string): number {
+    return this.calls.filter((entry) => entry === call).length;
+  }
+}
+
+/** The page's chat socket (chat-ws.js) as the live listeners see it: push() sends a frame to them. */
+export function fakeChatSocket() {
+  const listeners = new Set<(message: unknown) => void>();
+  const host = globalThis as { AirdChatWS?: unknown };
+  host.AirdChatWS = {
+    connect: () => undefined,
+    reconnect: () => undefined,
+    wake: () => undefined,
+    whenOpen: () => Promise.resolve(true),
+    send: () => true,
+    isOpen: () => true,
+    subscribe(listener: (message: unknown) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return {
+    push(frame: Record<string, unknown>) {
+      for (const listener of [...listeners]) listener(frame);
+    },
+    get listening() {
+      return listeners.size;
+    },
+    remove() {
+      delete host.AirdChatWS;
+      listeners.clear();
+    },
+  };
+}
+
+/** IntersectionObserver for tests: showAll() reports every watched element as on screen. */
+export class FakeObserver {
+  static readonly all: FakeObserver[] = [];
+  readonly targets = new Set<Element>();
+  readonly #callback: (entries: { target: Element; isIntersecting: boolean }[], observer: FakeObserver) => void;
+
+  constructor(callback: (entries: { target: Element; isIntersecting: boolean }[], observer: FakeObserver) => void) {
+    this.#callback = callback;
+    FakeObserver.all.push(this);
+  }
+
+  observe(target: Element): void {
+    this.targets.add(target);
+  }
+
+  unobserve(target: Element): void {
+    this.targets.delete(target);
+  }
+
+  disconnect(): void {
+    this.targets.clear();
+  }
+
+  takeRecords(): [] {
+    return [];
+  }
+
+  static showAll(): void {
+    for (const observer of FakeObserver.all) {
+      const entries = [...observer.targets].map((target) => ({ target, isIntersecting: true }));
+      if (entries.length) observer.#callback(entries, observer);
+    }
+  }
 }

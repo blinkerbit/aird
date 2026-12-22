@@ -1,8 +1,21 @@
 // The command bar (Ctrl/⌘ K): every action that applies now, every section,
 // and search across sections, in one list. Type to narrow; Enter runs.
+//
+// A reference sign or word at the start searches only that kind, with the
+// kind's own search (docs/references-plan.md, "More features" 6):
+//
+//   @ravi          people (and contacts)     $$gro / list:gro   lists
+//   @@design       groups                    $$gro/milk         lines of a list
+//   #holiday       tags                      %%  //  >>  !!  ~/ polls, meetings, mail, events, files
+//
+// The sign alone shows the ones used lately. Enter on one goes to it, as any
+// other hit does: its place in its section (Go to), or, when it can't be
+// opened (deleted, or someone else's), its /r/ page, which says so and offers
+// Ask for access.
 import { signal } from '@preact/signals';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { ActionDef } from '@contracts/actions';
+import { SIGNS, type RefKind, type RefOption } from '@contracts/refs';
 import type { SearchHit, SearchProvider } from '@contracts/search';
 import type { SectionManifest } from '@contracts/section';
 import { actionContext, actionsFor, loadSectionActions, runAction, shortcutLabels } from '@actions';
@@ -10,7 +23,14 @@ import { Dialog } from '@kit/dialog';
 import { Icon } from '@kit/icons';
 import { moveActive, OptionList, optionId } from '@kit/options';
 import type { OptionSection } from '@kit/options';
+import { kindName, kindsForTrigger, RefOptionRow, useRefSearch } from '@kit/ref';
+import { toast } from '@kit/toast';
 import { t } from '@lib/i18n';
+import { refPath } from '@lib/refs/api';
+import { noteUse } from '@lib/refs/frecency';
+import { kindOfWord } from '@lib/refs/parse';
+import { kindDef, kindDefNow, mintName } from '@lib/refs/registry';
+import { resolveNow } from '@lib/refs/resolve';
 import { parseQuery } from '@query';
 import { closeCommandBar, commandBar } from './command-state';
 import { mayUse, navigate, sections } from './state';
@@ -20,7 +40,52 @@ export { closeCommandBar, commandBar, openCommandBar } from './command-state';
 export type Command =
   | { readonly kind: 'action'; readonly key: string; readonly def: ActionDef; readonly label: string }
   | { readonly kind: 'go'; readonly key: string; readonly section: SectionManifest; readonly label: string }
-  | { readonly kind: 'hit'; readonly key: string; readonly hit: SearchHit };
+  | { readonly kind: 'hit'; readonly key: string; readonly hit: SearchHit }
+  | { readonly kind: 'ref'; readonly key: string; readonly option: RefOption };
+
+/** What a sign or word at the start asks for: one kind, and what to look for. */
+export interface RefFilter {
+  readonly kind: RefKind;
+  /** After the sign, spaces allowed ("$$weekly shop"). */
+  readonly query: string;
+  /** Lines: the list's name before the '/' ("$$groceries/milk"). */
+  readonly list?: string;
+}
+
+/** Longest first, so '@@' is a group before '@' is a person. Lines share '$$' with lists. */
+const SIGN_ORDER: readonly (readonly [string, RefKind])[] = (Object.entries(SIGNS) as [RefKind, string][])
+  .filter(([kind]) => kind !== 'line' && kind !== 'contact')
+  .map(([kind, sign]) => [sign, kind] as const)
+  .sort((a, b) => b[0].length - a[0].length);
+
+function withList(kind: RefKind, query: string): RefFilter {
+  const slash = query.indexOf('/');
+  if ((kind === 'list' || kind === 'line') && slash > 0) {
+    return { kind: 'line', list: query.slice(0, slash).trim(), query: query.slice(slash + 1).trim() };
+  }
+  return { kind, query: query.trim() };
+}
+
+/**
+ * The kind a sign ('$$gro') or word ('list:gro') at the start of the text
+ * asks for, or null for an ordinary search. A sign doubled up ('$$$', '###')
+ * is not a sign.
+ */
+export function refFilter(text: string): RefFilter | null {
+  const typed = text.trimStart();
+  const word = /^([a-z]+):(?!\/\/)/i.exec(typed);
+  if (word) {
+    const kind = kindOfWord(word[1] ?? '');
+    if (kind) return withList(kind, typed.slice(word[0].length));
+  }
+  for (const [sign, kind] of SIGN_ORDER) {
+    if (!typed.startsWith(sign)) continue;
+    const rest = typed.slice(sign.length);
+    if (rest.startsWith(sign.charAt(0))) return null;
+    return withList(kind, rest);
+  }
+  return null;
+}
 
 const MAX_ACTIONS = 8;
 const HITS_PER_PROVIDER = 5;
@@ -109,6 +174,7 @@ function useSearch(text: string, enabled: boolean): { found: readonly Found[]; b
 }
 
 function CommandView({ item }: Readonly<{ item: Command }>) {
+  if (item.kind === 'ref') return <RefOptionRow option={item.option} />;
   if (item.kind === 'hit') {
     return (
       <>
@@ -135,6 +201,26 @@ function CommandView({ item }: Readonly<{ item: Command }>) {
   );
 }
 
+/**
+ * Go to a reference picked in the bar: its place in its section when it can
+ * be opened now, else its /r/ page (deleted, someone else's: that page says
+ * so, and offers Ask for access).
+ */
+export async function openRef(option: RefOption): Promise<void> {
+  let name: string;
+  try {
+    name = await mintName(option);
+  } catch {
+    toast({ message: t('core.refs.failed'), tone: 'error' });
+    return;
+  }
+  noteUse(option, name);
+  const token = { kind: option.kind, name };
+  const [item] = await resolveNow([token]).catch(() => []);
+  const def = item?.state === 'ok' && item.canOpen ? (kindDefNow(option.kind) ?? (await kindDef(option.kind).catch(() => null))) : null;
+  navigate(item && def ? def.href(item) : refPath(token));
+}
+
 function run(item: Command): void {
   closeCommandBar();
   // After the bar has closed, so focus goes back first and a confirm dialog can open.
@@ -142,7 +228,30 @@ function run(item: Command): void {
     if (item.kind === 'action') void runAction(item.def);
     else if (item.kind === 'go' && item.section.nav) navigate(item.section.nav.path);
     else if (item.kind === 'hit' && item.hit.ref.url) navigate(item.hit.ref.url);
+    else if (item.kind === 'ref') void openRef(item.option);
   }, 0);
+}
+
+/** One kind's results for a sign at the start (empty without one). */
+function useRefResults(filter: RefFilter | null, open: boolean): { sections: OptionSection<Command>[]; busy: boolean; failed: boolean } {
+  const kinds = filter ? kindsForTrigger(filter) : [];
+  const found = useRefSearch(kinds, filter?.query ?? '', open && filter !== null, filter?.list);
+  if (!filter) return { sections: [], busy: false, failed: false };
+  const heading = kindName(filter.kind, kindDefNow(filter.kind));
+  // People and contacts read as one list, under one heading.
+  const headingOf = (key: string, index: number): string | null => {
+    if (index === 0) return heading;
+    return key === 'contact' ? null : kindName(key as RefKind, kindDefNow(key as RefKind));
+  };
+  return {
+    sections: found.sections.map((section, index) => ({
+      key: `r:${section.key}`,
+      heading: headingOf(section.key, index),
+      items: section.items.map((option): Command => ({ kind: 'ref', key: `r:${option.kind}:${option.accountId ?? ''}:${option.id}`, option })),
+    })),
+    busy: found.busy,
+    failed: found.failed,
+  };
 }
 
 export function CommandBar() {
@@ -162,10 +271,12 @@ export function CommandBar() {
   }, [open]);
 
   const typed = text.trim();
+  const filter = refFilter(text);
+  const refs = useRefResults(filter, open);
   const ctx = actionContext.value;
   const actions = ranked(
     actionsFor(ctx).map((def): Command => ({ kind: 'action', key: `a:${def.id}`, def, label: t(def.label) })),
-    (item) => (item.kind === 'hit' ? item.hit.title : item.label),
+    (item) => (item.kind === 'action' ? item.label : ''),
     typed,
   ).slice(0, MAX_ACTIONS);
   const places = ranked(
@@ -176,23 +287,29 @@ export function CommandBar() {
     (item) => (item.kind === 'go' ? `${item.label} ${t(item.section.title)}` : ''),
     typed,
   );
-  const { found, busy } = useSearch(text, open);
-  const sectionsShown: OptionSection<Command>[] = [
-    { key: 'actions', heading: t('core.command.actions'), items: actions },
-    { key: 'go', heading: t('core.command.goTo'), items: places },
-    ...found.map(({ provider, hits }) => ({
-      key: `p:${provider.id}`,
-      heading: t(provider.label),
-      items: hits.map((hit): Command => ({ kind: 'hit', key: `h:${provider.id}:${hit.ref.kind}:${hit.ref.accountId ?? ''}:${hit.ref.id}`, hit })),
-    })),
-  ];
+  const search = useSearch(text, open && filter === null);
+  const busy = filter ? refs.busy : search.busy;
+  // A sign at the start: only that kind.
+  const sectionsShown: OptionSection<Command>[] = filter
+    ? refs.sections
+    : [
+        { key: 'actions', heading: t('core.command.actions'), items: actions },
+        { key: 'go', heading: t('core.command.goTo'), items: places },
+        ...search.found.map(({ provider, hits }) => ({
+          key: `p:${provider.id}`,
+          heading: t(provider.label),
+          items: hits.map((hit): Command => ({ kind: 'hit', key: `h:${provider.id}:${hit.ref.kind}:${hit.ref.accountId ?? ''}:${hit.ref.id}`, hit })),
+        })),
+      ];
   const items = sectionsShown.flatMap((section) => section.items);
 
   useEffect(() => setActive(0), [typed, items.length]);
 
   let status = null;
   if (!items.length) {
-    status = <div class="kit-picker-empty">{t(busy ? 'core.state.searching' : 'core.picker.noMatches')}</div>;
+    let message = t(busy ? 'core.state.searching' : 'core.picker.noMatches');
+    if (filter && !busy && refs.failed) message = t('core.refs.failed');
+    status = <div class="kit-picker-empty">{message}</div>;
   }
 
   return (

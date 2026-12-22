@@ -8,7 +8,7 @@ import { toast } from '@kit/toast';
 import { parentPath } from '@lib/files';
 import { t } from '@lib/i18n';
 import { writeRaw } from '@lib/storage';
-import { navigate, pickFolder } from '@shell';
+import { navigate, pickFolder, useMe } from '@shell';
 import { askChoice, askNewFolder, askRename, editTags, showInfo } from './dialogs';
 import { favoriteSet, toggleFavorite } from './data/favorites';
 import { invalidate, loadFolder } from './data/folders';
@@ -106,6 +106,16 @@ async function copyLink(entry: FileEntry): Promise<void> {
 
 const mayDelete = (entries: readonly FileEntry[]) => entries.every((entry) => changeable(entry) && allowed(entry.isDir ? 'folder_delete' : 'file_delete'));
 
+/** Bytes handed over by another section (files.vault-save): a blob: URL, never a path on the server. */
+function isBytesRef(ref: ActionContext['selection'][number]): boolean {
+  return ref.kind === 'files.path' && typeof ref.url === 'string' && ref.url.startsWith('blob:');
+}
+
+/** Plain files of the person's own that they may delete (Move to Encrypted storage deletes the plain copy). */
+function mayMoveIn(entries: readonly FileEntry[]): boolean {
+  return entries.length > 0 && entries.every((entry) => !entry.isDir && isOwnPath(entry.path) && !entry.path.startsWith('.aird-vault/')) && mayDelete(entries);
+}
+
 /** The folder shown (nothing selected, no file open): where uploads and new folders go. */
 function inFolder(ctx: ActionContext): boolean {
   return ctx.section === 'files' && inFiles.value && place.value.file === null;
@@ -186,6 +196,33 @@ const actions: readonly ActionDef[] = [
     bulk: true,
     when: (ctx) => mayShare(ctx, 'share.create'),
     run: (ctx) => runShare('share.create', ctx),
+  },
+  {
+    // Encrypted storage (flag e2ee), for other sections: bytes they opened on this
+    // device (chat's end-to-end files) as files.path refs with a blob: url, saved encrypted.
+    id: 'files.vault-save',
+    label: 'files.action.vaultSave',
+    icon: 'lock',
+    group: 'files',
+    bulk: true,
+    when: (ctx) => useMe()?.flags['e2ee'] === true && ctx.selection.length > 0 && ctx.selection.every(isBytesRef),
+    run: async (ctx) => {
+      const { saveBytesFlow } = await import('./vault/flows');
+      await saveBytesFlow(ctx.selection);
+    },
+  },
+  {
+    // Encrypted storage (flag e2ee): encrypt on this device, then delete the plain copies.
+    id: 'files.vault-in',
+    label: 'files.action.vaultIn',
+    icon: 'lock',
+    group: 'files',
+    bulk: true,
+    when: (ctx) => inSection(ctx) && useMe()?.flags['e2ee'] === true && mayMoveIn(selectedEntries(ctx)),
+    run: async (ctx) => {
+      const { moveInFlow } = await import('./vault/flows');
+      await moveInFlow(selectedEntries(ctx));
+    },
   },
   {
     id: 'files.share-add',

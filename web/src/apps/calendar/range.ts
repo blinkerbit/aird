@@ -114,12 +114,14 @@ export interface Place {
 }
 
 export function readPlace(query: Readonly<Record<string, string>>): Place {
+  // A reference to one occurrence names it as event=<id>/<recurrenceId> (JMAP ids never hold '/').
+  const [event = '', inEvent = ''] = (query.event ?? '').split('/', 2);
   return {
     view: isView(query.view) ? query.view : null,
     date: query.date ? fromISODate(query.date) : null,
     account: query.account || null,
-    event: query.event || null,
-    occurrence: query.rid || null,
+    event: event || null,
+    occurrence: query.rid || inEvent || null,
   };
 }
 

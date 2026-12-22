@@ -13,10 +13,13 @@ import type { SearchHit, SearchProvider } from '@contracts/search';
 import { getEngine, isEngineError } from '@engine';
 import { Picker } from '@kit/picker';
 import { t } from '@lib/i18n';
+import { me } from '../state';
 
 export interface UserTag {
   readonly id: number;
   readonly name: string;
+  /** End to end: this device can't open its name (shown as "🔒 Tag", never matched by name). */
+  readonly locked?: true;
 }
 
 /** The longest tag name the server takes. */
@@ -27,12 +30,23 @@ type Raw = Readonly<Record<string, unknown>>;
 const isRaw = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value);
 const toTag = (raw: Raw): UserTag => ({ id: Number(raw['id']), name: typeof raw['name'] === 'string' ? raw['name'] : '' });
 const validTag = (tag: UserTag | null): tag is UserTag => tag !== null && Number.isInteger(tag.id) && tag.id > 0 && tag.name !== '';
+/** Where a sealed name opens (end to end; the server says so only then). */
+const whereOf = (raw: Raw) => ({
+  ...(typeof raw['nameSpace'] === 'string' ? { nameSpace: raw['nameSpace'] } : {}),
+  ...(typeof raw['nameField'] === 'string' ? { nameField: raw['nameField'] } : {}),
+});
+/** The e2ee flag: tag names may be sealed (parts/tags-e2ee.ts, loaded only then). */
+const e2eeFlag = (): boolean => me.value?.flags['e2ee'] === true;
 
-/** This person's own tags. */
+/** This person's own tags (end to end: their names opened on this device). */
 export async function myTags(signal?: AbortSignal): Promise<UserTag[]> {
   const reply = await getEngine().http.get<unknown>('/api/user-tags', signal ? { signal } : {});
   const tags = isRaw(reply) && Array.isArray(reply['tags']) ? (reply['tags'] as unknown[]).filter(isRaw) : [];
-  return tags.map(toTag).filter(validTag);
+  const plain = tags.map(toTag).filter(validTag);
+  if (!e2eeFlag()) return plain;
+  const { openNames } = await import('./tags-e2ee');
+  const where = new Map(tags.map((raw) => [Number(raw['id']), whereOf(raw)]));
+  return openNames(plain.map((tag) => ({ ...tag, ...where.get(tag.id) })));
 }
 
 /** A tag that could not be made (the name is too long, or the server refused). */
@@ -43,20 +57,42 @@ export class TagError extends Error {
   }
 }
 
+/**
+ * End to end: the person's tag whose opened name is `name`, else a new one
+ * with its name sealed. Never a readable duplicate of a sealed name: when some
+ * names can't be opened here, nothing is made (TagError). Null: this device
+ * can't seal, so the tag is made as before (and the server refuses a readable
+ * name where the person's space is end to end).
+ */
+async function ensureSealedTag(name: string): Promise<UserTag | null> {
+  const wanted = name.toLowerCase();
+  const mine = await myTags();
+  const found = mine.find((tag) => !tag.locked && tag.name.toLowerCase() === wanted);
+  if (found) return found;
+  if (mine.some((tag) => tag.locked)) throw new TagError(name);
+  const { createSealed } = await import('./tags-e2ee');
+  return createSealed(name, me.value?.user.username ?? '');
+}
+
 /** A new private tag; when one by that name exists already, that one. */
 export async function ensureTag(name: string): Promise<UserTag> {
+  if (e2eeFlag()) {
+    const sealed = await ensureSealedTag(name);
+    if (sealed) return sealed;
+  }
   let created: UserTag | null = null;
   try {
     const reply = await getEngine().http.post<unknown>('/api/user-tags', { name, access: 'none' });
     created = isRaw(reply) ? toTag(reply) : null;
   } catch (error) {
+    // Also 422 plain_rejected: the person's tag names are end to end and this device can't seal.
     if (isEngineError(error, 'bad_request')) throw new TagError(name);
     // 409: it exists already; look it up below.
     if (!isEngineError(error, 'conflict')) throw error;
   }
   if (validTag(created)) return created;
   const wanted = name.toLowerCase();
-  const found = (await myTags()).find((tag) => tag.name.toLowerCase() === wanted) ?? null;
+  const found = (await myTags()).find((tag) => !tag.locked && tag.name.toLowerCase() === wanted) ?? null;
   if (!validTag(found)) throw new TagError(name);
   return found;
 }
@@ -77,7 +113,7 @@ function tagsProvider(tags: Promise<readonly UserTag[]>): SearchProvider {
     search: async (_query, text, { limit }) => {
       const needle = text.trim().toLowerCase();
       return (await tags)
-        .filter((tag) => tag.name.toLowerCase().includes(needle))
+        .filter((tag) => !tag.locked && tag.name.toLowerCase().includes(needle))
         .slice(0, limit)
         .map(tagHit);
     },
@@ -140,7 +176,7 @@ export function useUserTags(initial: readonly number[]): UserTags {
       const name = text.trim();
       if (!name || name.length > TAG_MAX) return null;
       const wanted = name.toLowerCase();
-      return known?.some((tag) => tag.name.toLowerCase() === wanted) ? null : newTagHit(name);
+      return known?.some((tag) => !tag.locked && tag.name.toLowerCase() === wanted) ? null : newTagHit(name);
     },
     ids: async () => {
       const ids = await Promise.all(

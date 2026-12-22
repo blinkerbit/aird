@@ -11,6 +11,8 @@ const manifest: SectionManifest = {
   routes: [{ path: '/chat', load: () => import('./ChatScreen') }],
   actions: () => import('./actions').then((module) => module.chatActions()),
   alwaysOn: () => import('./always/AlwaysOn'),
+  // Moves this section's own plain data to end-to-end once the person turns encryption on.
+  e2eeMigrate: () => import('./e2ee/migrate'),
 };
 
 export default manifest;

@@ -2,7 +2,6 @@
 // pin bars, the messages, who's typing, and the composer.
 import { useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
-import { Avatar } from '@kit/avatar';
 import { Button, IconButton } from '@kit/button';
 import { useBreakpoint } from '@kit/layout';
 import { MenuButton, type MenuEntry } from '@kit/menu';
@@ -12,7 +11,7 @@ import { navigate, t } from '@shell';
 import { callsEnabled, setCallMinimized, startCall, type CallState } from '@lib/legacy/chat/calls';
 import { confirmDialog } from '@kit/dialog';
 import { chatApi } from '../data/api';
-import { linkMentionTokens } from '../data/collab';
+import { beforeSend, type RefAnswers } from '../data/access';
 import { editText, sendFiles, sendGif, sendText, sendTyping } from '../data/send';
 import { bodyText } from '../data/format';
 import {
@@ -31,12 +30,16 @@ import type { Conversation, Pin } from '../data/types';
 import { Composer, type ComposerTarget, type Draft } from './Composer';
 import { stageFiles, type ReplyTarget } from './composer-state';
 import { useFileDrop } from './composer/drop';
-import { CollabShelf } from './composer/Shelf';
+import { CollabShelf, pinPickerFor } from './composer/Shelf';
+import { HeaderFace, HeaderRing } from './blinks';
 import { personOf } from './ConversationList';
 import { openConversationSettings, openGroupCall, openKeyBackup } from './dialogs/host';
+import { forgetSelectedMessages, loadMessageActions } from './message-actions';
 import { MessageList, selectMode } from './MessageList';
+import { quoteRuns } from './rich-text';
 import { answerRequest, forgetConversation } from './requests';
 import { startSecure } from './secure-state';
+import { ChatBadge, ChatLocked } from '../e2ee/parts';
 
 function subtitle(c: Conversation, typing: readonly string[]): string {
   if (typing.length === 1) return t('chat.thread.typingOne', { name: memberName(c, typing[0] ?? '') });
@@ -87,7 +90,7 @@ function PinnedBar({ t: data, onJump }: Readonly<{ t: ThreadData; onJump: (id: s
     <div class="chat-pinbar">
       <button type="button" class="chat-pinbar-main" onClick={() => onJump(latest.message_id)}>
         <span class="chat-pinbar-label">{t('chat.thread.pinned', { count: pins.length })}</span>
-        <span class="chat-pinbar-text">{bodyText(latest.preview ?? '') || t('chat.thread.pinnedMessage')}</span>
+        <span class="chat-pinbar-text">{bodyText(latest.preview ?? '') ? quoteRuns(bodyText(latest.preview ?? '')) : t('chat.thread.pinnedMessage')}</span>
       </button>
       {pins.length > 1 ? <MenuButton entries={entries} label={t('chat.thread.allPins')} icon="chevron-down" variant="ghost" size="sm" /> : null}
     </div>
@@ -107,6 +110,7 @@ function headerMenu(c: Conversation): MenuEntry[] {
         toast({ message: data.muted ? t('chat.thread.mutedToast') : t('chat.thread.unmutedToast'), tone: 'success' });
       },
     },
+    ...(c.request ? [] : [{ id: 'pin-item', label: t('chat.shelf.pinMenu'), icon: 'pin' as const, run: () => (pinPickerFor.value = c.id) }]),
     { id: 'select', label: t('chat.thread.select'), icon: 'list-checks', run: () => (selectMode.value = { convId: c.id, ids: new Set() }) },
     { id: 'keys', label: t('chat.list.keyBackup'), icon: 'lock', run: () => openKeyBackup() },
     { kind: 'separator' },
@@ -181,11 +185,14 @@ function ThreadHeader({ c, data, call, onBack, onFull }: HeaderProps) {
   const narrow = useBreakpoint() !== 'desktop';
   const typing = typingNames(data);
   const online = c.kind === 'dm' ? presence.value.get(c.peer_username) : undefined;
+  // A direct chat's person may have blinks: their ring opens them.
+  const peer = c.kind === 'dm' && !c.request ? c.peer_username : '';
   return (
     <header class="chat-thread-head">
       {narrow || onBack ? <IconButton icon="arrow-left" label={t('chat.thread.back')} variant="ghost" size="sm" onClick={onBack ?? (() => navigate('/chat'))} /> : null}
+      <HeaderRing username={peer} person={personOf(c)} {...(online === undefined ? {} : { presence: online ? 'online' : 'offline' })} />
       <button type="button" class="chat-thread-who" onClick={() => void openConversationSettings(c.id)} aria-label={t('chat.thread.detailsOf', { name: conversationName(c) })}>
-        <Avatar person={personOf(c)} size={36} label="" {...(online === undefined ? {} : { presence: online ? 'online' : 'offline' })} />
+        <HeaderFace username={peer} person={personOf(c)} size={36} {...(online === undefined ? {} : { presence: online ? 'online' : 'offline' })} />
         <span class="chat-thread-names">
           <span class="chat-thread-title">{conversationName(c)}</span>
           <span class="chat-thread-sub" aria-live="polite">
@@ -193,6 +200,7 @@ function ThreadHeader({ c, data, call, onBack, onFull }: HeaderProps) {
           </span>
         </span>
       </button>
+      <ChatBadge c={c} compact />
       <div class="chat-thread-tools">
         <CallButtons c={c} call={call} />
         {c.kind === 'dm' && !c.request ? (
@@ -215,7 +223,8 @@ export function chatTarget(c: Conversation): ComposerTarget {
     restoreText: false,
     send: async (draft: Draft, signal: AbortSignal) => {
       const replyTo = draft.reply?.id ?? null;
-      if (draft.text) void linkMentionTokens(id, draft.text);
+      // Its lists, polls and meetings are linked to the chat (as before, not those answered "No"); what was answered "Yes" to is shared.
+      if (draft.body) void beforeSend(id, draft.body, draft.answers);
       if (draft.files.length || draft.paths.length) {
         await sendFiles(id, { files: draft.files, sourcePaths: draft.paths.map((p) => p.path), caption: draft.body, replyTo, voice: draft.voice, signal });
       } else {
@@ -223,7 +232,10 @@ export function chatTarget(c: Conversation): ComposerTarget {
       }
     },
     sendGif: (item, reply: ReplyTarget | null) => sendGif(id, item, reply?.id ?? null),
-    edit: (messageId: string, body: string) => editText(id, messageId, body),
+    edit: async (messageId: string, body: string, answers?: RefAnswers) => {
+      void beforeSend(id, body, answers);
+      await editText(id, messageId, body);
+    },
     typing: () => sendTyping(id),
   };
 }
@@ -243,9 +255,14 @@ export function Thread({ id, jumpTo, call, onBack, onFull }: ThreadProps) {
   const section = useRef<HTMLElement>(null);
   const dragging = useFileDrop(section, (files) => stageFiles(id, files));
   const c0 = conversation(id);
-  const target = useMemo(() => (c0 ? chatTarget(c0) : null), [id, c0?.kind, c0?.members, c0?.title, c0?.peer_display_name]);
+  // The name as shown, not only the stored title: a sealed group name opens after the first render.
+  const shownName = conversationName(c0);
+  const target = useMemo(() => (c0 ? chatTarget(c0) : null), [id, c0?.kind, c0?.members, c0?.title, c0?.peer_display_name, shownName]);
   useEffect(() => {
     void openThread(id);
+    // "Add to list" and the like in the message menu (each when its section is usable).
+    loadMessageActions();
+    return () => forgetSelectedMessages(id);
   }, [id]);
   useEffect(() => {
     jump.value = jumpTo;
@@ -275,6 +292,7 @@ export function Thread({ id, jumpTo, call, onBack, onFull }: ThreadProps) {
     <section ref={section} class="chat-thread" aria-label={conversationName(c)}>
       <ThreadHeader c={c} data={data} call={call} {...(onBack ? { onBack } : {})} {...(onFull ? { onFull } : {})} />
       <RequestBanner c={c} />
+      <ChatLocked c={c} />
       <PinnedBar t={data} onJump={(messageId) => (jump.value = messageId)} />
       {body}
       {dragging.value && !c.request ? (

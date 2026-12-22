@@ -57,6 +57,39 @@ def is_webdav_server_available() -> bool:
     return is_feature_enabled("webdav_server", False)
 
 
+def holds_encrypted_storage(folder: str) -> bool:
+    """Whether *folder* is in, or holds, someone's Encrypted storage (``.aird-vault``; flag ``e2ee``).
+
+    Encrypted storage is ciphertext only the browser can open, so WebDAV and SMB
+    never serve it: a share there would hand out files nobody can read and let
+    them be changed behind the folder lists. Looks two levels down, which covers
+    a person's home (``<home>/.aird-vault``) and the folder of all homes.
+    """
+    from aird.core.user_storage import USER_VAULT_DIRNAME, vault_enabled
+
+    if not vault_enabled():
+        return False
+    real = os.path.realpath(folder)
+    if USER_VAULT_DIRNAME in real.casefold().split(os.sep):
+        return True
+    level = [real]
+    for _depth in range(2):
+        below = []
+        for path in level:
+            try:
+                with os.scandir(path) as entries:
+                    for entry in entries:
+                        if not entry.is_dir(follow_symlinks=False):
+                            continue
+                        if entry.name.casefold() == USER_VAULT_DIRNAME:
+                            return True
+                        below.append(entry.path)
+            except OSError:
+                continue
+        level = below
+    return False
+
+
 class NetworkShareManager:
     """Start / stop pure-Python SMB and WebDAV servers in daemon threads."""
 
@@ -84,6 +117,11 @@ class NetworkShareManager:
         folder = share["folder_path"]
         if not os.path.isdir(folder):
             logger.error("Share folder does not exist: %s", folder)
+            return False
+        if holds_encrypted_storage(folder):
+            logger.error(
+                "Share %s not started: WebDAV and SMB can't open Encrypted storage (%s)", sid, folder
+            )
             return False
 
         protocol = share.get("protocol", "webdav").lower()

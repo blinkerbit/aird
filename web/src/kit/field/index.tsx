@@ -14,6 +14,8 @@ interface FieldFrameProps {
   hint?: string;
   error?: string | null;
   required?: boolean;
+  /** A small button at the end of the label's line (ⓘ for the signs guide); not part of the label. */
+  labelAction?: ComponentChildren;
   children: ComponentChildren;
   class?: string;
 }
@@ -31,17 +33,27 @@ export function describedBy(id: string, hint?: string, error?: string | null): s
   return hint ? hintId(id) : undefined;
 }
 
-export function FieldFrame({ id, label, hideLabel, hint, error, required, children, class: className }: Readonly<FieldFrameProps>) {
+export function FieldFrame({ id, label, hideLabel, hint, error, required, labelAction, children, class: className }: Readonly<FieldFrameProps>) {
+  const labelEl = (
+    <label for={id} class={cx('kit-field-label', hideLabel && 'sr-only')}>
+      {label}
+      {required ? (
+        <span class="text-fg-error" aria-hidden="true">
+          {' *'}
+        </span>
+      ) : null}
+    </label>
+  );
   return (
     <div class={cx('kit-field', error && 'kit-field-invalid', className)}>
-      <label for={id} class={cx('kit-field-label', hideLabel && 'sr-only')}>
-        {label}
-        {required ? (
-          <span class="text-fg-error" aria-hidden="true">
-            {' *'}
-          </span>
-        ) : null}
-      </label>
+      {labelAction && !hideLabel ? (
+        <div class="kit-field-label-row">
+          {labelEl}
+          {labelAction}
+        </div>
+      ) : (
+        labelEl
+      )}
       {children}
       {hint && !error ? (
         <p id={hintId(id)} class="kit-field-hint">
@@ -186,12 +198,14 @@ export interface TextAreaProps extends AreaBase {
   onValue: (value: string) => void;
   /** Grow with the text up to this many rows. */
   maxRows?: number;
+  /** A small button at the end of the label's line (ⓘ for the signs guide). */
+  labelAction?: ComponentChildren;
   class?: string;
   ref?: Ref<HTMLTextAreaElement>;
 }
 
 export function TextArea(props: Readonly<TextAreaProps>) {
-  const { label, hideLabel, hint, error, value, onValue, maxRows = 12, class: className, ref: outerRef, id: givenId, rows = 3, ...rest } = props;
+  const { label, hideLabel, hint, error, value, onValue, maxRows = 12, labelAction, class: className, ref: outerRef, id: givenId, rows = 3, ...rest } = props;
   const autoId = useId();
   const id = typeof givenId === 'string' ? givenId : autoId;
   const area = useRef<HTMLTextAreaElement | null>(null);
@@ -203,7 +217,7 @@ export function TextArea(props: Readonly<TextAreaProps>) {
     el.style.height = `${Math.min(el.scrollHeight, line * maxRows + 16)}px`;
   }, [value, maxRows]);
   return (
-    <FieldFrame id={id} label={label} hideLabel={hideLabel} hint={hint} error={error} class={className}>
+    <FieldFrame id={id} label={label} hideLabel={hideLabel} hint={hint} error={error} labelAction={labelAction} class={className}>
       <textarea
         {...rest}
         ref={mergeRefs(area, outerRef)}

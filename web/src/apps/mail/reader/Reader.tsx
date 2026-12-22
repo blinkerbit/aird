@@ -14,27 +14,30 @@ import { ErrorState, Skeleton, EmptyState } from '@kit/states';
 import { Tooltip } from '@kit/tooltip';
 import { toast } from '@kit/toast';
 import { cx } from '@kit/cx';
-import { colorFor, toneClass } from '@kit/tokens';
+import { toneClass } from '@kit/tokens';
 import { useBreakpoint } from '@kit/layout';
 import { getAction, runAction, actionContext, shortcutLabels } from '@actions';
 import type { ActionContext, ActionDef } from '@contracts/actions';
 import { t, getSetting, setSetting } from '@shell';
 import { DETAIL_PROPS } from '../data/props';
 import type { Body } from '../data/bodies';
-import { has, KEYWORD, SYSTEM_KEYWORDS, whereOf, type Email, type EmailAddress, type EmailBodyPart, type Thread } from '../data/types';
+import { autoKeyOf, has, KEYWORD, whereOf, type Email, type EmailAddress, type EmailBodyPart, type Thread } from '../data/types';
 import type { MailboxSet } from '../data/mailboxes';
 import { mailboxName } from '../data/mailboxes';
 import { applyUpdates } from '../data/mutate';
 import { useWatch } from '../data/watch';
 import { go, type MailRoute } from '../state/route';
-import { mailView, refsFor, rowKey } from '../state/context';
+import { mailView, rowKey } from '../state/context';
+import { elsewhereEntries, emailRef, useElsewhere } from '../state/elsewhere';
 import type { ComposeMode } from '../state/compose-route';
 import { popOutMessage } from '../state/windows';
 import { actPrefs, tagRefs } from '../state/prefs';
-import { addressLabel, fullTime, shortTime } from '../list/MailRow';
+import { addressLabel, fullTime, shortTime, userTags } from '../list/MailRow';
 import { darkTheme, MessageBody } from './MessageBody';
 import { Attachments } from './Attachments';
 import { visibleAttachments } from './attachments-data';
+import { isEncryptedMail } from '../e2ee/hooks';
+import { EncryptedReaderPart } from '../e2ee/ui';
 import { importance, listInfo, listName, looksForged, verifiedSender } from './headers';
 import { showImagesFor } from './images';
 import { printMessage, readAloud, speaking, stopReading } from './tools';
@@ -88,7 +91,7 @@ interface CardLook {
   readonly readerView: boolean;
 }
 
-interface MenuState {
+export interface MenuState {
   readonly plain: boolean;
   readonly setPlain: (on: boolean) => void;
   readonly frameDoc: { readonly current: Document | null };
@@ -126,9 +129,11 @@ async function turnInto(account: string, email: Email): Promise<void> {
   await turnIntoEvent(account, email);
 }
 
-/** The message's own menu: the ways to reply, how to view it, and the rarer actions. */
-function cardMenu(route: MailRoute, account: string, email: Email, view: MenuState, run: RunAction): MenuEntry[] {
+/** The message's own menu: the ways to reply, how to view it, and the rarer actions (other sections' ones too: "Add to list"). */
+export function cardMenu(route: MailRoute, account: string, email: Email, view: MenuState, run: RunAction): MenuEntry[] {
   const from = email.from?.[0];
+  // peek: the menu doesn't follow the selection; it acts on this message.
+  const here = { ...actionContext.peek(), selection: [emailRef(account, email.id, email.subject ?? null)] };
   const reply = (mode: ComposeMode) => () => compose(route, mode, account, email.id);
   const key = rowKey(account, email.id);
   const reading = speaking.value?.key === key;
@@ -157,6 +162,7 @@ function cardMenu(route: MailRoute, account: string, email: Email, view: MenuSta
     { id: 'aloud', label: reading ? t('mail.aloud.stop') : t('mail.action.readAloud'), icon: reading ? 'square-stop' : 'volume-2', run: () => readAloud(view.frameDoc.current, email, key) },
     translateEntry(view, run),
     { id: 'event', label: t('mail.turnInto.menu'), icon: 'calendar-plus', run: () => turnInto(account, email) },
+    ...elsewhereEntries(here),
     { id: 'original', label: t('mail.action.showOriginal'), icon: 'file-code', run: () => run('mail.showOriginal') },
     { id: 'eml', label: t('mail.action.download'), icon: 'download', run: () => run('mail.download') },
     { kind: 'separator' },
@@ -315,16 +321,16 @@ function CardTools({ route, account, email, menu, run }: ToolsProps) {
 
 /** The message's own tags (not the system ones such as read or starred). */
 function CardTags({ email }: Readonly<{ email: Email }>) {
-  const tags = tagRefs();
-  const keywords = Object.keys(email.keywords ?? {}).filter((keyword) => email.keywords?.[keyword] && !SYSTEM_KEYWORDS.has(keyword.toLowerCase()));
-  if (!keywords.length) return null;
+  // Yours, then the automatic ones (quiet ✦ chips, unless Profile → Tags hides them).
+  const list = userTags(email, tagRefs());
+  if (!list.length) return null;
   return (
     <div class="mail-card-tags">
-      {keywords.map((keyword) => {
-        const tag = tags.get(keyword);
+      {list.map((tag) => {
+        const automatic = autoKeyOf(tag.jmapKeyword ?? tag.id) !== null;
         return (
-          <span key={keyword} class={cx('mail-tag', toneClass(tag?.color ?? colorFor(keyword)))}>
-            {tag?.name ?? keyword.replace(/^\$/, '')}
+          <span key={tag.id} class={cx('mail-tag', automatic ? 'mail-tag-auto' : toneClass(tag.color))} title={automatic ? t('tags.auto.chipTitle') : undefined}>
+            {tag.name}
           </span>
         );
       })}
@@ -409,6 +415,8 @@ function MessageCard({ route, account, email, expanded, onToggle, me, set, focus
   const showImages = !phishing && (images || showImagesFor(from?.email, junk));
   // Pictures the body shows aren't offered again as attachments.
   const attachments = visibleAttachments(email.attachments, shown);
+  // Encrypted mail lists the files that were inside it instead (e2ee/Extras).
+  const encrypted = isEncryptedMail(email);
   const calendarPart = calendarPartOf(email);
   const invite = useModule(() => import('./invite'), expanded && !!calendarPart && !junk && !phishing);
   // Travel and order cards only for senders the mail server vouched for.
@@ -420,7 +428,7 @@ function MessageCard({ route, account, email, expanded, onToggle, me, set, focus
 
   const run = (id: string) => {
     const def = getAction(id);
-    if (def) void runAction(def, { ...actionContext.value, selection: [{ kind: 'mail.email', id: email.id, accountId: account }] });
+    if (def) void runAction(def, { ...actionContext.value, selection: [emailRef(account, email.id, email.subject ?? null)] });
   };
 
   if (!expanded) return <FoldedCard email={email} me={me} cardRef={card} onToggle={onToggle} />;
@@ -459,7 +467,7 @@ function MessageCard({ route, account, email, expanded, onToggle, me, set, focus
           setFrameDoc(rowKey(account, email.id), doc);
         }}
       />
-      <Attachments account={account} parts={attachments} subject={email.subject ?? ''} />
+      {encrypted ? <EncryptedReaderPart account={account} email={email} /> : <Attachments account={account} parts={attachments} subject={email.subject ?? ''} emailId={email.id} />}
       {hover ? (
         <div class="mail-link-status" aria-hidden="true">
           {hover}
@@ -668,6 +676,7 @@ export function Reader({ route, account, emailId, sets, me, onClose }: Readonly<
   const { record: email, status, error } = useRecord<Email>(where, emailId, DETAIL_PROPS);
   const memberIds = useMemberIds(account, email, emailId);
   useWatch(where, memberIds, DETAIL_PROPS);
+  useElsewhere();
   const engine = getEngine();
   const set = sets.get(account);
   const trash = set?.byRole.get('trash')?.id;
@@ -713,7 +722,7 @@ export function Reader({ route, account, emailId, sets, me, onClose }: Readonly<
   const openKey = rowKey(account, emailId);
   const listed = viewing?.listed ?? [];
   const { prev, next } = neighbours(listed, openKey);
-  const ctx = { ...actionContext.value, selection: refsFor([openKey]) };
+  const ctx = { ...actionContext.value, selection: [emailRef(account, emailId, email.subject ?? null)] };
   const someJunk = !!junkBox && members.length > 1 && members.some((item) => has(item.mailboxIds, junkBox));
   const newest = members.at(-1) ?? email;
   const open = (key: string | undefined) => openRow(route, key, viewing?.account ?? account);

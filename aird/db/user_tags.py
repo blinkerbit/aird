@@ -28,6 +28,119 @@ KIND_MEET = "meet"
 LINK_KINDS = frozenset({KIND_FILE, KIND_POLL, KIND_LIST, KIND_LIST_GROUP, KIND_MEET})
 
 
+#: Automatic tags (aird.next.tags.auto) are user_tags rows with a system_key; their
+#: stored names start with this mark, so they never clash with a tag of your own.
+SYSTEM_MARK = "✦"
+
+#: Groups on tags and on list / poll / line people, exceptions, and automatic tags
+#: (aird.next.tags.groups and aird.next.tags.auto). ``created_by`` is who added a
+#: group: a chat group gives access only while that person is still in it.
+#: ``title`` is the group's name when it was last seen, for after it's gone.
+TAG_TABLES = """
+CREATE TABLE IF NOT EXISTS user_tag_groups (
+    tag_id INTEGER NOT NULL,
+    group_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    added_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tag_id, group_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_tag_groups_group ON user_tag_groups (group_id);
+CREATE TABLE IF NOT EXISTS user_tag_except (
+    tag_id INTEGER NOT NULL,
+    username TEXT NOT NULL,
+    PRIMARY KEY (tag_id, username)
+);
+CREATE INDEX IF NOT EXISTS idx_user_tag_except_user ON user_tag_except (username);
+CREATE TABLE IF NOT EXISTS collab_people_groups (
+    kind TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    added_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, item_id, group_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collab_people_groups_group ON collab_people_groups (group_id);
+CREATE TABLE IF NOT EXISTS collab_people_except (
+    kind TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    PRIMARY KEY (kind, item_id, username)
+);
+CREATE TABLE IF NOT EXISTS tag_group_state (
+    place_kind TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    members_json TEXT NOT NULL DEFAULT '[]',
+    paused INTEGER NOT NULL DEFAULT 0,
+    checked_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (place_kind, place_id, group_id)
+);
+CREATE TABLE IF NOT EXISTS user_tag_auto (
+    tag_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    resource_key TEXT NOT NULL,
+    origin_json TEXT,
+    at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tag_id, kind, resource_key)
+);
+CREATE INDEX IF NOT EXISTS idx_user_tag_auto_item ON user_tag_auto (kind, resource_key);
+CREATE TABLE IF NOT EXISTS user_tag_auto_settings (
+    username TEXT NOT NULL,
+    key TEXT NOT NULL,
+    off INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (username, key)
+);
+CREATE TABLE IF NOT EXISTS user_tag_auto_removed (
+    username TEXT NOT NULL,
+    key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    resource_key TEXT NOT NULL,
+    at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (username, key, kind, resource_key)
+);
+CREATE TABLE IF NOT EXISTS user_tag_auto_jobs (
+    username TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    cursor TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (username, stage)
+);
+"""
+
+
+def ensure_tag_tables(conn: sqlite3.Connection) -> None:
+    """Additive tag tables and columns (idempotent; needs ``user_tags`` to exist)."""
+    for statement in TAG_TABLES.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+    try:
+        cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(user_tags)").fetchall()}
+    except sqlite3.Error:
+        cols = set()
+    if cols and "system_key" not in cols:
+        conn.execute("ALTER TABLE user_tags ADD COLUMN system_key TEXT")
+    if cols:
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_user_tags_system ON user_tags (owner_username, system_key) "
+            "WHERE system_key IS NOT NULL"
+        )
+
+
+def is_system_name(name: str | None) -> bool:
+    return str(name or "").strip().startswith(SYSTEM_MARK)
+
+
+def _is_system(conn: sqlite3.Connection, tag_id: int) -> bool:
+    try:
+        row = conn.execute("SELECT system_key FROM user_tags WHERE id = ?", (int(tag_id),)).fetchone()
+    except sqlite3.Error:
+        return False
+    return bool(row and row[0])
+
+
 def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat() + "Z"
 
@@ -73,15 +186,24 @@ def format_tag_display(name: str, owner_username: str, viewer: str | None) -> st
     return f"{name} ({owner})"
 
 
-def list_tags_for_owner(conn: sqlite3.Connection, owner_username: str) -> list[dict]:
+def _without_system(conn: sqlite3.Connection, sql: str, where: str, tail: str, args: tuple) -> list:
+    """Run *sql* + *where* + ``AND <system_key IS NULL>`` + *tail*; databases without the column have no system tags."""
+    try:
+        return conn.execute(f"{sql} {where} AND system_key IS NULL {tail}", args).fetchall()
+    except sqlite3.OperationalError:
+        return conn.execute(f"{sql} {where} {tail}", args).fetchall()
+
+
+def list_tags_for_owner(conn: sqlite3.Connection, owner_username: str, *, include_system: bool = False) -> list[dict]:
+    """The owner's tags. Automatic tags (``system_key``) only with *include_system*."""
     if conn is None or not owner_username:
         return []
+    sql = "SELECT id, owner_username, name, access, color, created_at FROM user_tags"
     try:
-        rows = conn.execute(
-            "SELECT id, owner_username, name, access, color, created_at "
-            "FROM user_tags WHERE owner_username = ? ORDER BY name",
-            (owner_username,),
-        ).fetchall()
+        if include_system:
+            rows = conn.execute(sql + " WHERE owner_username = ? ORDER BY name", (owner_username,)).fetchall()
+        else:
+            rows = _without_system(conn, sql, "WHERE owner_username = ?", "ORDER BY name", (owner_username,))
     except sqlite3.Error:
         return []
     out = []
@@ -103,7 +225,30 @@ def get_tag(conn: sqlite3.Connection, tag_id: int) -> dict | None:
         return None
     if not row:
         return None
+    system_key = _system_key(conn, int(_row_get(row, "id", 0)))
+    if system_key:
+        # Automatic tags carry no people, and can be on thousands of files: no lists here.
+        return {
+            "id": int(_row_get(row, "id", 0)),
+            "owner_username": _row_get(row, "owner_username", 1),
+            "name": _row_get(row, "name", 2),
+            "display_name": _row_get(row, "name", 2),
+            "access": ACCESS_NONE,
+            "color": _row_get(row, "color", 4),
+            "created_at": _row_get(row, "created_at", 5),
+            "members": [],
+            "files": [],
+            "system_key": system_key,
+        }
     return _tag_row(conn, row)
+
+
+def _system_key(conn: sqlite3.Connection, tag_id: int) -> str | None:
+    try:
+        row = conn.execute("SELECT system_key FROM user_tags WHERE id = ?", (int(tag_id),)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return str(row[0]) if row and row[0] else None
 
 
 def create_tag(
@@ -118,7 +263,8 @@ def create_tag(
     if conn is None or not owner_username or not name:
         return None
     tag_name = name.strip()
-    if not tag_name:
+    if not tag_name or is_system_name(tag_name):
+        # Names with the automatic-tag mark are kept for automatic tags.
         return None
     acc = normalize_access(access)
     hex_color = normalize_tag_color(color) if color else None
@@ -169,11 +315,16 @@ def update_tag(
     row = get_tag(conn, tag_id)
     if not row or row["owner_username"] != owner_username:
         return None
+    if row.get("system_key") and (name is not None or access is not None or members):
+        # An automatic tag can be recoloured, never renamed or shared.
+        return None
+    if row.get("system_key"):
+        members = None
     updates: list[str] = []
     values: list = []
     if name is not None:
         n = name.strip()
-        if not n:
+        if not n or is_system_name(n):
             return None
         updates.append("name = ?")
         values.append(n)
@@ -198,9 +349,10 @@ def update_tag(
                 try:
                     cleaned = normalize_members(conn, owner_username, members)
                     _replace_members(conn, tag_id, cleaned or [])
+                    shared = bool(cleaned) or _has_groups(conn, tag_id)
                     conn.execute(
                         "UPDATE user_tags SET access = ? WHERE id = ?",
-                        (ACCESS_WRITE if cleaned else ACCESS_NONE, tag_id),
+                        (ACCESS_WRITE if shared else ACCESS_NONE, tag_id),
                     )
                 except MemberValidationError:
                     return None
@@ -214,13 +366,35 @@ def update_tag(
 
 def delete_tag(conn: sqlite3.Connection, tag_id: int, *, owner_username: str) -> bool:
     row = get_tag(conn, tag_id)
-    if not row or row["owner_username"] != owner_username:
+    if not row or row["owner_username"] != owner_username or row.get("system_key"):
+        # Automatic tags can't be deleted (turn them off in Profile instead).
         return False
     try:
         with conn:
             cur = conn.execute("DELETE FROM user_tags WHERE id = ?", (int(tag_id),))
+            forget_tag_rows(conn, int(tag_id))
             return cur.rowcount > 0
     except sqlite3.Error:
+        return False
+
+
+def forget_tag_rows(conn: sqlite3.Connection, tag_id: int) -> None:
+    """A deleted tag's groups and exceptions (not committed). Groups that held this tag show as deleted."""
+    for table in ("user_tag_groups", "user_tag_except"):
+        try:
+            conn.execute(f"DELETE FROM {table} WHERE tag_id = ?", (int(tag_id),))  # noqa: S608 - fixed names
+        except sqlite3.OperationalError:
+            pass
+    try:
+        conn.execute("DELETE FROM tag_group_state WHERE place_kind = 'tag' AND place_id = ?", (str(int(tag_id)),))
+    except sqlite3.OperationalError:
+        pass
+
+
+def _has_groups(conn: sqlite3.Connection, tag_id: int) -> bool:
+    try:
+        return conn.execute("SELECT 1 FROM user_tag_groups WHERE tag_id = ? LIMIT 1", (int(tag_id),)).fetchone() is not None
+    except sqlite3.OperationalError:
         return False
 
 
@@ -241,6 +415,11 @@ def add_link(
     key = normalize_rel_path(resource_key) if k == KIND_FILE else str(resource_key or "").strip()
     if not key:
         return False
+    if tag.get("system_key"):
+        # Only "Put the automatic tag back" on something the rule tagged.
+        from aird.next.tags import auto
+
+        return auto.put_back(conn, owner_username, str(tag["system_key"]), k, key)
     try:
         with conn:
             conn.execute(
@@ -265,6 +444,11 @@ def remove_link(
         return False
     k = str(kind or "").strip().lower()
     key = normalize_rel_path(resource_key) if k == KIND_FILE else str(resource_key or "").strip()
+    if tag.get("system_key"):
+        # Taken off by hand: it stays off that item.
+        from aird.next.tags import auto
+
+        return auto.remove_by_hand(conn, owner_username, str(tag["system_key"]), k, key)
     try:
         with conn:
             cur = conn.execute(
@@ -301,16 +485,19 @@ def file_tag_matcher(
     if conn is None or not owner_username:
         return lambda _rel_path: []
     try:
-        rows = conn.execute(
+        # Automatic tags are shown by their own sections (aird.next.tags.auto), not here.
+        rows = _without_system(
+            conn,
             """
             SELECT ut.id, ut.owner_username, ut.name, ut.access, ut.color, ut.created_at,
                    l.resource_key
             FROM user_tags ut
             JOIN user_tag_links l ON l.tag_id = ut.id
-            WHERE ut.owner_username = ? AND l.kind = 'file'
             """,
+            "WHERE ut.owner_username = ? AND l.kind = 'file'",
+            "",
             (owner_username,),
-        ).fetchall()
+        )
     except sqlite3.Error:
         return lambda _rel_path: []
     # id, owner_username, name, access, color, created_at, resource_key
@@ -343,19 +530,29 @@ def list_granted_files(conn: sqlite3.Connection, viewer_username: str) -> list[d
     """Files a viewer can reach via someone else's access tags."""
     if conn is None or not viewer_username:
         return []
+    from aird.next.tags.groups import tag_ids_for
+
+    # People on a tag directly or through one of their groups (aird.next.tags.groups).
+    ids = sorted(tag_ids_for(conn, viewer_username))
+    if not ids:
+        return []
     try:
-        rows = conn.execute(
-            """
-            SELECT ut.owner_username, ut.name, ut.access, ut.color, ut.id AS tag_id,
-                   l.resource_key
-            FROM user_tags ut
-            JOIN user_tag_members m ON m.tag_id = ut.id
-            JOIN user_tag_links l ON l.tag_id = ut.id
-            WHERE m.username = ? AND l.kind = 'file'
-            ORDER BY ut.owner_username, l.resource_key
-            """,
-            (viewer_username,),
-        ).fetchall()
+        rows = []
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            rows.extend(
+                conn.execute(
+                    f"""
+                    SELECT ut.owner_username, ut.name, ut.access, ut.color, ut.id AS tag_id,
+                           l.resource_key
+                    FROM user_tags ut
+                    JOIN user_tag_links l ON l.tag_id = ut.id
+                    WHERE ut.id IN ({",".join("?" * len(chunk))}) AND l.kind = 'file'
+                    """,  # noqa: S608 - placeholders only
+                    tuple(chunk),
+                ).fetchall()
+            )
+        rows.sort(key=lambda row: (str(_row_get(row, "owner_username", 0) or ""), str(_row_get(row, "resource_key", 5) or "")))
     except sqlite3.Error:
         return []
     out = []
@@ -404,6 +601,23 @@ def _tag_row(conn: sqlite3.Connection, row) -> dict:
     return _tag_row_from_cols(conn, row, None)
 
 
+def sealed_name_fields(conn: sqlite3.Connection, tag_id: int, owner: str, name: str, viewer: str | None) -> dict:
+    """End to end: for a sealed tag name, ``{name, nameSpace, nameField}`` (who may open it) or
+    ``{name: "🔒 Tag", nameLocked}``, plus a readable ``display_name``; ``{}`` for a plain name.
+
+    Sealed names never match by name (``get_user_tag_by_name``); clients open them on the device
+    (docs/e2ee-built-G.md "Tags").
+    """
+    from aird.next.tags import e2ee as tags_e2ee
+
+    if not tags_e2ee.is_sealed(name):
+        return {}
+    shown = tags_e2ee.name_for(conn, tag_id, owner, name, viewer or owner)
+    if shown.get("nameSpace"):
+        shown["nameField"] = tags_e2ee.name_field(tag_id)
+    return {**shown, "display_name": tags_e2ee.FALLBACK_NAME}
+
+
 def _tag_row_from_cols(conn: sqlite3.Connection, row, viewer: str | None) -> dict:
     # SELECT id, owner_username, name, access, color, created_at
     tag_id = int(_row_get(row, "id", 0))
@@ -436,4 +650,5 @@ def _tag_row_from_cols(conn: sqlite3.Connection, row, viewer: str | None) -> dic
         "created_at": _row_get(row, "created_at", 5),
         "members": members,
         "files": file_paths,
+        **sealed_name_fields(conn, tag_id, str(owner or ""), str(name or ""), viewer),
     }

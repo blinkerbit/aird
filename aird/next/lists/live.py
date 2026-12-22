@@ -148,6 +148,7 @@ def announce(ctx: Ctx) -> None:
 
     for name, types in index.values():
         next_live.publish_state(name, TOPIC, {kind: f"~{nonce}" for kind in sorted(types)}, account_id=records.ME)
+    _refs_changed(ctx, followers)
     for list_id in ctx.touched:
         # Old pages and chat cards; the new topics went out above.
         try:
@@ -156,6 +157,28 @@ def announce(ctx: Ctx) -> None:
             notify_changed(conn, "list", list_id, new_topics=False)
         except Exception:
             logger.debug("lists: collab fan-out failed", exc_info=True)
+
+
+def _refs_changed(ctx: Ctx, followers: set[str]) -> None:
+    """Chips of lists and lines whose progress, title or existence changed: their people's tabs resolve them again.
+
+    Topic ``refs`` (followed on every page), ``changed: {list, line}``; the
+    frame carries no data (see :mod:`aird.next.refs.live`).
+    """
+    from aird.next import flags
+
+    if not ctx.refs_changed or not flags.enabled("references"):
+        return
+    people: set[str] = set(ctx.refs_people)
+    for list_id in sorted(ctx.refs_changed):
+        people |= _audience(ctx.conn, list_id, followers)
+    people.discard("")
+    stamp = secrets.token_hex(6)
+    for name in sorted(people):
+        try:
+            next_live.publish_state(name, "refs", {"list": stamp, "line": stamp}, account_id=records.ME)
+        except Exception:  # noqa: BLE001
+            logger.debug("lists: refs update for %s failed", name, exc_info=True)
 
 
 def changed_elsewhere(conn: sqlite3.Connection, list_id: str) -> None:

@@ -56,6 +56,7 @@ PLUGIN_FLAGS: tuple[str, ...] = (
     "lists",
     "meet",
     "reminders",
+    "blinks",
 )
 GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("instance", INSTANCE_FLAGS),

@@ -31,48 +31,13 @@ def _cell(row, key: str, index: int = 0):
 
 
 def on_meet(conn, meet_id: str) -> None:
+    """Meet now rooms are not calendar events (docs/meetings-plan.md): remove copies older releases made."""
     if not _enabled() or not meet_id:
         return
     try:
-        row = conn.execute("SELECT * FROM meets WHERE id = ?", (meet_id,)).fetchone()
-        if not row:
-            remove_source(conn, "meet", meet_id)
-            return
-        if _cell(row, "ended_at"):
-            remove_source(conn, "meet", meet_id)
-            return
-        start = parse_stamp(str(_cell(row, "created_at") or "")) or parse_stamp(stamp())
-        end = start + timedelta(hours=1)
-        slug = str(_cell(row, "slug") or "")
-        link = f"{public_base_url()}/meet/{slug}" if slug else public_base_url()
-        title = str(_cell(row, "title") or "Meeting")
-        names = {str(_cell(row, "organizer") or "")}
-        try:
-            people = conn.execute(
-                "SELECT username FROM meet_participants WHERE meet_id = ?",
-                (meet_id,),
-            ).fetchall()
-            for person in people:
-                names.add(str(_cell(person, "username", 0) or ""))
-        except Exception:
-            logger.debug("meet participants were not read", exc_info=True)
         remove_source(conn, "meet", meet_id)
-        for name in names:
-            if not name or not mailbox_address(name):
-                continue
-            save_event(
-                conn,
-                username=name,
-                source="meet",
-                source_id=meet_id,
-                title=title,
-                starts_at=stamp(start),
-                ends_at=stamp(end),
-                description=f"Join: {link}",
-                location=link,
-            )
     except Exception:
-        logger.debug("meet calendar sync failed", exc_info=True)
+        logger.debug("meet calendar copy removal failed", exc_info=True)
 
 
 def on_list_item(conn, actor: str, item_id: str) -> None:

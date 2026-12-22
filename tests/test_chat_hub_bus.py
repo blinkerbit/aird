@@ -117,7 +117,7 @@ def test_hub_reaches_peer_worker(hub_path):
     while time.monotonic() < deadline and "remote" not in seen:
         frame = _read_frame(peer)
         if frame.get("op") == "deliver":
-            seen.add(frame["payload"]["id"])
+            seen.add(frame["payload"].get("id"))  # other tests' frames can pass by
     assert "local" in seen
     assert "remote" in seen
     peer.close()

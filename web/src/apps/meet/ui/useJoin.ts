@@ -12,7 +12,7 @@ export interface JoinState {
 }
 
 /** `onStale` runs when the answer shows the meeting changed (ended, deleted, access taken away). */
-export function useJoin(meeting: Pick<Meeting, 'id'> | null, title: string, me: string, onStale?: () => void): JoinState {
+export function useJoin(meeting: (Pick<Meeting, 'id'> & Partial<Pick<Meeting, 'e2e' | 'joinPath'>>) | null, title: string, me: string, onStale?: () => void): JoinState {
   const [problem, setProblem] = useState<JoinProblem | null>(null);
   const join = async () => {
     if (!meeting) return;

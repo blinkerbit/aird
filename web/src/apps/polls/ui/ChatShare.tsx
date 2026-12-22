@@ -1,4 +1,5 @@
 // Add a poll to a chat: it is pinned there, and $$<short name> mentions it.
+// An end-to-end chat's name is shown opened, and the card goes in sealed.
 import { useEffect, useState } from 'preact/hooks';
 import { getEngine } from '@engine';
 import { Button } from '@kit/button';
@@ -6,7 +7,9 @@ import { Dialog } from '@kit/dialog';
 import { Select } from '@kit/field';
 import { Spinner } from '@kit/states';
 import { toast } from '@kit/toast';
-import { t } from '@shell';
+import { t, useMe } from '@shell';
+import { isSealedPoll } from '../data/store';
+import { chatName, postSealedCard, syncPollSpace } from '../e2ee/chat';
 
 type Raw = Readonly<Record<string, unknown>>;
 const isRaw = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -18,9 +21,20 @@ function str(value: unknown): string {
 interface Conversation {
   readonly id: string;
   readonly title: string;
+  /** The chat is end-to-end (its name may be sealed, and cards go in sealed). */
+  readonly e2e: boolean;
 }
 
-export function ChatShare({ open, pollId, onClose }: Readonly<{ open: boolean; pollId: string; onClose: () => void }>) {
+function conversationOf(row: Raw): Conversation {
+  return {
+    id: str(row['id']),
+    title: str(row['title']) || str(row['name']) || str(row['peer_display_name']) || str(row['peer_username']) || t('polls.chat.untitled'),
+    e2e: row['e2ee'] === 'e2e',
+  };
+}
+
+export function ChatShare({ open, pollId, question, onClose }: Readonly<{ open: boolean; pollId: string; question: string; onClose: () => void }>) {
+  const me = useMe();
   const [conversations, setConversations] = useState<readonly Conversation[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [chosen, setChosen] = useState('');
@@ -35,9 +49,7 @@ export function ChatShare({ open, pollId, onClose }: Readonly<{ open: boolean; p
       .then(
         (reply) => {
           const rows = isRaw(reply) && Array.isArray(reply['conversations']) ? reply['conversations'].filter(isRaw) : [];
-          const found = rows
-            .map((row) => ({ id: str(row['id']), title: str(row['title']) || str(row['name']) || str(row['peer_display_name']) || str(row['peer_username']) || t('polls.chat.untitled') }))
-            .filter((row) => row.id);
+          const found = rows.map(conversationOf).filter((row) => row.id);
           setConversations(found);
           setChosen(found[0]?.id ?? '');
         },
@@ -49,7 +61,14 @@ export function ChatShare({ open, pollId, onClose }: Readonly<{ open: boolean; p
   }, [open]);
 
   const add = async () => {
+    const chat = conversations?.find((row) => row.id === chosen);
+    if (chat?.e2e) {
+      const who = me?.user.displayName || me?.user.username || '';
+      // The sealed card first: it links the poll to the chat, so the step below posts no second card.
+      await postSealedCard(chosen, { id: pollId, title: question }, { title: who, body: t('polls.chat.pushBody', { question }) });
+    }
     await getEngine().http.post(`/api/chat/conversations/${encodeURIComponent(chosen)}/refs`, { kind: 'poll', id: pollId });
+    if (isSealedPoll(pollId)) void syncPollSpace(pollId).catch(() => undefined);
     toast({ message: t('polls.chat.added'), tone: 'success' });
     onClose();
   };
@@ -75,7 +94,7 @@ export function ChatShare({ open, pollId, onClose }: Readonly<{ open: boolean; p
       {!failed && conversations === null ? <Spinner size="sm" label={t('polls.chat.loading')} /> : null}
       {conversations && !conversations.length ? <p class="text-sm">{t('polls.chat.none')}</p> : null}
       {conversations?.length ? (
-        <Select label={t('polls.chat.conversation')} value={chosen} onChange={setChosen} options={conversations.map((row) => ({ value: row.id, label: row.title }))} />
+        <Select label={t('polls.chat.conversation')} value={chosen} onChange={setChosen} options={conversations.map((row) => ({ value: row.id, label: row.e2e ? chatName(row.id, row.title) : row.title }))} />
       ) : null}
     </Dialog>
   );

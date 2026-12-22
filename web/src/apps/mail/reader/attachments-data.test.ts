@@ -1,7 +1,20 @@
-// Which attachments show, their sizes and icons.
-import { describe, expect, it } from 'vitest';
+// Which attachments show, their sizes and icons; saving one into Files.
+import { describe, expect, it, vi } from 'vitest';
 import type { EmailBodyPart } from '../data/types';
-import { downloadUrl, likelyInline, visibleAttachments } from './attachments-data';
+import { downloadUrl, likelyInline, saveToFiles, visibleAttachments } from './attachments-data';
+
+const posts = vi.hoisted(() => [] as unknown[][]);
+vi.mock('@engine', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getEngine: () => ({
+    http: {
+      post: (url: string, body: unknown) => {
+        posts.push([url, body]);
+        return Promise.resolve({ path: 'Mail attachments/plan.pdf', name: 'plan.pdf', size: 1 });
+      },
+    },
+  }),
+}));
 
 const part = (fields: Partial<EmailBodyPart>): EmailBodyPart => ({ blobId: 'b', type: 'application/pdf', size: 1, ...fields });
 
@@ -19,6 +32,16 @@ describe('attachments', () => {
     expect(visibleAttachments(parts, null).map((one) => one.blobId)).toEqual(['pdf']);
     expect(visibleAttachments(parts, new Set(['logo'])).map((one) => one.blobId)).toEqual(['pdf', 'pic']);
     expect(visibleAttachments(undefined, null)).toEqual([]);
+  });
+
+  it('saves into Files naming the message it came from (for the "Email attachment" tag)', async () => {
+    posts.length = 0;
+    await saveToFiles('a1', part({ blobId: 'B1', name: 'plan.pdf' }), undefined, 'plan.pdf', { emailId: 'M1', subject: 'The plan' });
+    await saveToFiles('a1', part({ blobId: 'B2', name: 'x.pdf' }), 'Work');
+    expect(posts).toEqual([
+      ['/api/mail/files/save', { accountId: 'a1', blobId: 'B1', name: 'plan.pdf', emailId: 'M1', subject: 'The plan' }],
+      ['/api/mail/files/save', { accountId: 'a1', blobId: 'B2', name: 'x.pdf', folder: 'Work' }],
+    ]);
   });
 
   it('builds download links with every part escaped', () => {

@@ -14,5 +14,5 @@ class QuotaService:
     def update_used_bytes(self, conn: Any, username: str, delta_bytes: int) -> None:
         update_user_used_bytes(conn, username, delta_bytes)
 
-    def reserve_bytes(self, conn: Any, username: str, delta_bytes: int) -> bool:
-        return reserve_user_bytes(conn, username, delta_bytes)
+    def reserve_bytes(self, conn: Any, username: str, delta_bytes: int, enforce: bool = True) -> bool:
+        return reserve_user_bytes(conn, username, delta_bytes, enforce)

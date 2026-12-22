@@ -11,14 +11,22 @@
 //   a moment before the list's query lists it (and the page has no copy of it
 //   in between). `fresh` keeps the newest copy seen and shows it meanwhile, so
 //   a new line never blinks out (which would also take its caret away).
+//
+// End-to-end lists (record `e2e`, only with the e2ee flag): records are shown
+// opened (e2ee/view.ts) and changes are sealed before they reach the engine
+// (e2ee/write.ts), in the order they were made; the echo shows the plain text
+// meanwhile. Copying such a list is done here, line by line.
 import { signal } from '@preact/signals';
 import { useEffect, useMemo } from 'preact/hooks';
 import { getEngine, isEngineError, useQuery, useRecord } from '@engine';
 import type { ChangeHandle, DataRecord, QueryState, Where } from '@engine';
 import { toast } from '@kit/toast';
 import { t } from '@shell';
-import type { GroupRecord, ItemPatch, ItemRecord, ListRecord, Updates } from './model';
-import { ME, SOURCE, sortItems, toItem } from './model';
+import { e2eeFlag, itemField, listSpace, looksSealed, openNow } from '../e2ee/sealed';
+import { openLine, openList, unindex } from '../e2ee/view';
+import { deferred, inOrder, NoKeys, sealedCreate, sealLine, sealListFields, startsSealed } from '../e2ee/write';
+import type { GroupRecord, ItemPatch, ItemRecord, ItemSend, ListRecord, Updates } from './model';
+import { ME, newItemId, SOURCE, sortItems, toItem } from './model';
 
 export const listsWhere: Where = { source: SOURCE, account: ME, type: 'List' };
 export const groupsWhere: Where = { source: SOURCE, account: ME, type: 'ListGroup' };
@@ -84,7 +92,11 @@ function made(listId: string, created: readonly string[], handle: ChangeHandle):
 
 const echoKey = (listId: string, id: string) => `${listId}\n${id}`;
 
-function remember(listId: string, id: string, fields: ItemPatch): number {
+/** Fields sent that aren't shown as sent: group ids (the record carries the groups), and create-only switches. */
+const UNSHOWN: readonly string[] = ['groups', 'except', 'quiet'];
+
+function remember(listId: string, id: string, patch: ItemSend): number {
+  const fields = Object.fromEntries(Object.entries(patch).filter(([name]) => !UNSHOWN.includes(name))) as ItemPatch;
   seq += 1;
   const next = new Map(echo.value);
   next.set(echoKey(listId, id), { fields: { ...next.get(echoKey(listId, id))?.fields, ...fields }, seq });
@@ -116,9 +128,25 @@ function records<T>(where: Where, ids: readonly (string | undefined)[]): T[] {
   for (const id of ids) {
     if (!id) continue;
     const record = engine.record<DataRecord>(where, id).value;
-    if (record) out.push(record as unknown as T);
+    if (record) out.push((where.type === 'List' ? openList(record) : record) as unknown as T);
   }
   return out;
+}
+
+/** Lists made end-to-end on this device (their record may not have arrived yet). */
+const sealedHere = new Set<string>();
+
+/** Whether a list is end-to-end (its writes are sealed). */
+export function isSealedList(listId: string): boolean {
+  if (sealedHere.has(listId)) return true;
+  return getEngine().record<DataRecord>(listsWhere, listId).peek()?.['e2e'] === true;
+}
+
+/** An end-to-end list's title as shown (for the words its sealed alerts carry). */
+function shownTitle(listId: string): string {
+  const raw = getEngine().record<DataRecord>(listsWhere, listId).peek();
+  const title = raw ? openList(raw)['title'] : '';
+  return typeof title === 'string' ? title : '';
 }
 
 // --------------------------------------------------------------------------- index
@@ -160,7 +188,9 @@ export function useIndex(): IndexState {
 /** One list, watched while shown: once deleted it reads as gone (null), even after the rail stops listing it. */
 export function useListRecord(id: string | null): ListRecord | null | undefined {
   const { record } = useRecord<DataRecord>(id ? listsWhere : null, id);
-  return id ? (record as unknown as ListRecord | null | undefined) : null;
+  if (!id) return null;
+  const shown = record ? openList(record) : record;
+  return shown as unknown as ListRecord | null | undefined;
 }
 
 // --------------------------------------------------------------------------- outline
@@ -177,7 +207,7 @@ const deletedElsewhere = (entry: Made, query: QueryState) =>
   query.status === 'ready' && !query.stale && entry.acceptedAt > 0 && Date.now() - entry.acceptedAt > FRESH_MS;
 
 function itemOf(raw: DataRecord, listId: string, edits: ReadonlyMap<string, Echo>): ItemRecord {
-  const item = toItem(raw, listId);
+  const item = toItem(openLine(raw, listId), listId);
   const local = edits.get(echoKey(listId, item.id));
   return local ? { ...item, ...local.fields } : item;
 }
@@ -230,6 +260,7 @@ export function useOutline(listId: string): OutlineState {
 
 /** What to tell the person when the server refused a change. */
 export function refusal(error: unknown): string {
+  if (error instanceof NoKeys) return t('lists.e2ee.noKeys');
   if (isEngineError(error)) {
     if (error.code === 'offline') return t('lists.error.offline');
     if (error.code === 'forbidden' || error.jmapType === 'forbidden') return t('lists.error.forbidden');
@@ -255,10 +286,47 @@ function watch(handle: ChangeHandle, after?: () => void): ChangeHandle {
 
 export interface ItemChange {
   /** New items by id (ids are chosen here: see newItemId). */
-  readonly create?: Readonly<Record<string, ItemPatch>>;
-  readonly update?: Updates;
+  readonly create?: Readonly<Record<string, ItemSend>>;
+  readonly update?: Updates | Readonly<Record<string, ItemSend>>;
   readonly destroy?: readonly string[];
   readonly label?: string;
+}
+
+/** Send a change: sealed first for an end-to-end list (in order), else straight to the engine. */
+interface ItemPayload {
+  readonly create: Record<string, Record<string, unknown>>;
+  readonly update: Record<string, Record<string, unknown>>;
+  readonly destroy: readonly string[] | undefined;
+  readonly label: string | undefined;
+}
+
+function sendItems(listId: string, payload: ItemPayload): ChangeHandle {
+  type Changes = Record<string, Readonly<Record<string, unknown>>>;
+  const shape = (create: Changes, update: Changes) => ({
+    ...itemsWhere(listId),
+    ...(Object.keys(create).length ? { create } : {}),
+    ...(Object.keys(update).length ? { update } : {}),
+    ...(payload.destroy?.length ? { destroy: payload.destroy } : {}),
+    ...(payload.label ? { label: payload.label } : {}),
+  });
+  if (!isSealedList(listId)) return getEngine().change(shape(payload.create, payload.update));
+  if (payload.destroy?.length) unindex(payload.destroy, 'line');
+  const listTitle = shownTitle(listId);
+  const current = (id: string) => {
+    const raw = getEngine().record<DataRecord>(itemsWhere(listId), id).peek();
+    if (!raw) return undefined;
+    const open = toItem(openLine(raw, listId), listId);
+    return { text: open.text, notes: open.notes, remindAt: open.remindAt };
+  };
+  return deferred(
+    inOrder(listId, async () => {
+      const create: Changes = {};
+      const update: Changes = {};
+      for (const [id, props] of Object.entries(payload.create)) create[id] = await sealLine(id, props, { listId, listTitle });
+      for (const [id, props] of Object.entries(payload.update)) update[id] = await sealLine(id, props, { listId, listTitle, current: current(id) });
+      return getEngine().change(shape(create, update));
+    }),
+  );
 }
 
 export function changeItems(listId: string, change: ItemChange): ChangeHandle {
@@ -268,6 +336,9 @@ export function changeItems(listId: string, change: ItemChange): ChangeHandle {
     create[id] = { ...props, id, editedAt: now };
     madeHere(listId).set(id, { record: { ...create[id], id }, acceptedAt: 0 });
   }
+  // Shown at once, before the engine has it: an end-to-end list's change reaches it only once sealed,
+  // and the caret must be in the new line before the next key is typed.
+  if (Object.keys(create).length) fresh.value = new Map(fresh.peek());
   if (change.destroy?.length) dropFresh(listId, change.destroy);
   const update: Record<string, Record<string, unknown>> = {};
   const marks: [string, number][] = [];
@@ -276,22 +347,17 @@ export function changeItems(listId: string, change: ItemChange): ChangeHandle {
     update[id] = timed ? { ...patch, editedAt: now } : { ...patch };
     marks.push([id, remember(listId, id, patch)]);
   }
-  const handle = getEngine().change({
-    ...itemsWhere(listId),
-    ...(Object.keys(create).length ? { create } : {}),
-    ...(Object.keys(update).length ? { update } : {}),
-    ...(change.destroy?.length ? { destroy: change.destroy } : {}),
-    ...(change.label ? { label: change.label } : {}),
-  });
+  const handle = sendItems(listId, { create, update, destroy: change.destroy, label: change.label });
   made(listId, Object.keys(create), handle);
   return watch(handle, () => {
     for (const [id, mark] of marks) forget(listId, id, mark);
   });
 }
 
-/** The fields to send to make `item` again (Undo after a delete). */
-export function recreate(item: ItemRecord): ItemPatch {
+/** The fields to send to make `item` again (Undo after a delete): its references come back, nobody is notified again. */
+export function recreate(item: ItemRecord): ItemSend {
   return {
+    quiet: true,
     kind: item.kind,
     text: item.text,
     done: item.done,
@@ -303,24 +369,114 @@ export function recreate(item: ItemRecord): ItemPatch {
     dueAt: item.dueAt,
     remindAt: item.remindAt,
     ...(item.members.length ? { members: item.members } : {}),
+    ...(item.groups.length ? { groups: item.groups.map((group) => group.id) } : {}),
+    ...(item.except.length ? { except: item.except } : {}),
+  };
+}
+
+/** A copy of a line (Duplicate): the same text, notes, kind, indent and tags; references stay, nobody is notified again. */
+export function copyOf(item: ItemRecord, order: string): ItemSend {
+  return {
+    quiet: true,
+    kind: item.kind,
+    text: item.text,
+    done: false,
+    depth: item.depth,
+    order,
+    collapsed: item.collapsed,
+    labels: item.labels,
+    notes: item.notes,
   };
 }
 
 export type ListPatch = Partial<Pick<ListRecord, 'title' | 'notes' | 'kind' | 'visibility' | 'readOnly' | 'allowForward' | 'groupId'>> & {
   readonly participants?: readonly string[];
   readonly tagIds?: readonly number[];
+  /** Group ids on the list's people, and names excepted from them. */
+  readonly groups?: readonly string[];
+  readonly except?: readonly string[];
+  /** Only when creating: copy this list's lines (Duplicate). */
+  readonly copyOf?: string;
+  /** Anyone who may pass the list on: give these people access ("Give people here access?"). */
+  readonly addPeople?: readonly string[];
 };
 
 export function createList(props: ListPatch & { readonly title: string }): ChangeHandle {
-  return watch(getEngine().change({ ...listsWhere, create: { list: { ...props } }, label: t('lists.change.create') }));
+  if (!e2eeFlag()) return watch(getEngine().change({ ...listsWhere, create: { list: { ...props } }, label: t('lists.change.create') }));
+  // With encryption on here, a new private list is end-to-end; a copy of one is copied on this device.
+  const source = props.copyOf ?? null;
+  const sealedSource = source !== null && isSealedList(source);
+  const handle = deferred(
+    (async () => {
+      if (!(await startsSealed(props))) {
+        if (sealedSource) throw new NoKeys();
+        return getEngine().change({ ...listsWhere, create: { list: { ...props } }, label: t('lists.change.create') });
+      }
+      const rest: Record<string, unknown> = { ...props };
+      delete rest['copyOf'];
+      const sealed = await sealedCreate(rest, claimList);
+      sealedHere.add(String(sealed['id']));
+      return getEngine().change({ ...listsWhere, create: { list: sealed }, label: t('lists.change.create') });
+    })(),
+  );
+  if (source !== null) {
+    void handle.done.then(
+      (outcome) => {
+        const made = outcome.created['list'];
+        if (made && sealedHere.has(made)) void copyLines(source, made);
+      },
+      () => undefined,
+    );
+  }
+  return watch(handle);
+}
+
+/** A fresh id for an end-to-end list (the server notes who claimed it). */
+async function claimList(): Promise<string> {
+  const reply = await getEngine().http.post<{ id: string }>('/api/next/lists/e2ee/claim', {});
+  return reply.id;
+}
+
+/** Copy a list's lines into a new end-to-end list, on this device (the server can't read either). */
+async function copyLines(sourceId: string, targetId: string): Promise<void> {
+  const reply = await getEngine().http.post<{ list?: readonly Readonly<Record<string, unknown>>[] }>('/api/next/lists/get', { type: 'ListItem', account: sourceId, ids: null });
+  const lines = await Promise.all((reply.list ?? []).map((raw) => openNowLine(raw, sourceId)));
+  const create: Record<string, ItemSend> = {};
+  for (const item of sortItems(lines)) {
+    create[newItemId()] = { quiet: true, kind: item.kind, text: item.text, done: item.done, depth: item.depth, order: item.order, collapsed: item.collapsed, labels: item.labels, notes: item.notes };
+  }
+  if (Object.keys(create).length) changeItems(targetId, { create, label: t('lists.change.duplicate') });
+}
+
+/** A line opened now (copying waits for each value). */
+async function openNowLine(raw: Readonly<Record<string, unknown>>, listId: string): Promise<ItemRecord> {
+  const id = typeof raw['id'] === 'string' ? raw['id'] : '';
+  const space = listSpace(listId);
+  const text = typeof raw['text'] === 'string' ? await openNow(space, itemField(id, 'text'), raw['text']) : '';
+  const notes = typeof raw['notes'] === 'string' ? await openNow(space, itemField(id, 'notes'), raw['notes']) : '';
+  let labels = Array.isArray(raw['labels']) ? (raw['labels'] as string[]) : [];
+  const [first] = labels;
+  if (labels.length === 1 && looksSealed(first)) {
+    const opened = await openNow(space, itemField(id, 'labels'), first);
+    try {
+      labels = JSON.parse(opened) as string[];
+    } catch {
+      labels = [];
+    }
+  }
+  return toItem({ ...raw, text, notes, labels }, listId);
 }
 
 export function updateList(id: string, patch: ListPatch, label = t('lists.change.update')): ChangeHandle {
+  if (isSealedList(id) && ('title' in patch || 'notes' in patch)) {
+    return watch(deferred(inOrder(id, async () => getEngine().change({ ...listsWhere, update: { [id]: await sealListFields(id, patch) }, label }))));
+  }
   return watch(getEngine().change({ ...listsWhere, update: { [id]: { ...patch } }, label }));
 }
 
 /** Delete a list (its owner) or leave it (anyone it is shared with). */
 export function removeList(id: string, label: string): ChangeHandle {
+  if (isSealedList(id)) unindex([id], 'list');
   return watch(getEngine().change({ ...listsWhere, destroy: [id], label }));
 }
 

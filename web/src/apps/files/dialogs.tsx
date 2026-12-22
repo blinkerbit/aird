@@ -9,6 +9,7 @@ import { Icon } from '@kit/icons';
 import { toast } from '@kit/toast';
 import { formatSize, parentPath } from '@lib/files';
 import { t } from '@lib/i18n';
+import { AutoTagsPart } from './autotags';
 import { failureOf, readFolderSize, type FolderSize } from './data/api';
 import { fullDate, sizeText } from './data/format';
 import { folderState, invalidate, loadFolder } from './data/folders';
@@ -177,6 +178,7 @@ function TagsDialog({ slot, entries }: Readonly<{ slot: DialogSlot<boolean>; ent
       <div class="flex flex-col gap-3">
         <UserTagField tags={tags} hint={single !== null ? t('files.tags.hint') : t('files.tags.hintMany')} />
         {single !== null ? <InheritedTags inherited={tagsOn(single, fileTags.value.tags).inherited} /> : null}
+        {single !== null && first ? <AutoTagsPart entry={first} /> : null}
         {error ? (
           <p class="files-error" role="alert">
             {error}

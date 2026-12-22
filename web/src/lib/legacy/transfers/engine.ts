@@ -30,6 +30,54 @@ export interface UploadItem {
   readonly name?: string;
 }
 
+/**
+ * Bytes made in the page as they are sent (Encrypted storage: each slice is
+ * encrypted when the engine asks for it). The same range must always give the
+ * same bytes, as the engine may send a part again.
+ */
+export interface CipherSource {
+  readonly size: number;
+  /** Bytes [start, end). */
+  slice(start: number, end: number): Promise<Uint8Array | Blob> | Uint8Array | Blob;
+}
+
+/** An upload of bytes the page makes (Encrypted storage), shown under its own name. */
+export interface EncryptedUpload {
+  readonly cipher: CipherSource;
+  /** The folder it goes into on the server ('.aird-vault/<folderId>'), which must exist. */
+  readonly folder: string;
+  /** Its name there ('<objectId>.e2e'). */
+  readonly name: string;
+  /** What the transfer list calls it (the file's real name). */
+  readonly label: string;
+  /** What the list shows as its folder. */
+  readonly where?: string;
+}
+
+/** Reads plaintext bytes [start, end] (inclusive), fetching ciphertext ranges with fetchCipher. */
+export type DecipherRead = (start: number, end: number, fetchCipher: (start: number, end: number) => Promise<Uint8Array>) => Promise<Uint8Array>;
+
+/** A download the page decrypts part by part (Encrypted storage). */
+export interface DecryptedDownload {
+  /** Where the ciphertext is (answers Range). */
+  readonly url: string;
+  readonly plainSize: number;
+  /** Parts are a whole number of these (the format's segment size). */
+  readonly segment: number;
+  /** The file's real name: the list's, and the saved file's. */
+  readonly name: string;
+  readonly read: DecipherRead;
+  readonly where?: string;
+  /** Keep the bytes in the page (a zip, a viewer) rather than saving them. */
+  readonly keep?: boolean;
+}
+
+export interface DecryptedResult {
+  readonly outcome: TransferOutcome;
+  /** With keep: the plaintext. */
+  readonly blob?: Blob;
+}
+
 export interface TransferEngine {
   /** The server's transfer settings (GET /api/runtime-config) for transfers started from now on. */
   applyStrategy(strategy: unknown): boolean;
@@ -37,6 +85,20 @@ export interface TransferEngine {
   upload(item: UploadItem): Promise<TransferOutcome>;
   /** Download one file into the browser's downloads (or a file the person picks, where browsers ask). */
   download(path: string, name?: string): Promise<TransferOutcome>;
+  /** Upload bytes the page encrypts slice by slice, ranged with resume for large ones (never rejects). */
+  uploadEncrypted(item: EncryptedUpload): Promise<TransferOutcome>;
+  /** Download and decrypt part by part, then save (or keep) the plaintext (never rejects). */
+  downloadDecrypted(item: DecryptedDownload): Promise<DecryptedResult>;
+}
+
+interface CancelScope {
+  abort(): void;
+}
+
+interface LegacyHttp {
+  createCancelScope(external?: unknown): CancelScope;
+  uploadFile(file: File | null, options: Record<string, unknown>): Promise<unknown>;
+  downloadFile(path: string, options: Record<string, unknown>): Promise<{ blob?: Blob; saved?: boolean }>;
 }
 
 interface LegacyJob {
@@ -57,6 +119,7 @@ interface Page {
   AirdTransferTracker?: unknown;
   AirdRuntimeConfig?: unknown;
   AirdTransferManager?: Partial<LegacyManager>;
+  AirdFileTransferHttp?: Partial<LegacyHttp>;
   __BROWSE_CONFIG?: Record<string, unknown>;
 }
 
@@ -115,6 +178,68 @@ function preparePage(): void {
   config();
 }
 
+function isHttp(value: Partial<LegacyHttp> | undefined): value is LegacyHttp {
+  return typeof value?.createCancelScope === 'function' && typeof value.uploadFile === 'function' && typeof value.downloadFile === 'function';
+}
+
+/** Pieces of the engine for Encrypted storage: straight to file-transfer-http.js with its options.cipher / options.decipher. */
+function encrypted(httpOf: () => LegacyHttp | null): Pick<TransferEngine, 'uploadEncrypted' | 'downloadDecrypted'> {
+  const finish = (id: number, error: unknown): TransferOutcome => {
+    if (isCancel(error)) {
+      tracker.cancelTransfer(id);
+      return 'cancelled';
+    }
+    tracker.failTransfer(id, messageOf(error));
+    return 'failed';
+  };
+  const api: Pick<TransferEngine, 'uploadEncrypted' | 'downloadDecrypted'> = {
+    async uploadEncrypted(item) {
+      const http = httpOf();
+      if (!http) return 'failed';
+      const scope = http.createCancelScope();
+      const id = tracker.addTransfer(item.label, item.cipher.size, 'upload', { status: 'preparing', onCancel: () => scope.abort() });
+      describeTransfer(id, { where: item.where ?? item.folder, retry: () => void api.uploadEncrypted(item) });
+      try {
+        await http.uploadFile(null, {
+          cipher: item.cipher,
+          uploadDir: item.folder,
+          filename: item.name,
+          displayName: item.label,
+          ttId: id,
+          signal: scope,
+          strategy: getTransferStrategy(),
+        });
+        tracker.completeTransfer(id);
+        return 'done';
+      } catch (error) {
+        return finish(id, error);
+      }
+    },
+    async downloadDecrypted(item) {
+      const http = httpOf();
+      if (!http) return { outcome: 'failed' };
+      const scope = http.createCancelScope();
+      const id = tracker.addTransfer(item.name, item.plainSize, 'download', { status: 'preparing', onCancel: () => scope.abort() });
+      describeTransfer(id, { where: item.where ?? '' });
+      try {
+        const result = await http.downloadFile(item.name, {
+          decipher: { url: item.url, plainSize: item.plainSize, segment: item.segment, filename: item.name, read: item.read },
+          ttId: id,
+          signal: scope,
+          strategy: getTransferStrategy(),
+        });
+        tracker.completeTransfer(id);
+        if (item.keep) return { outcome: 'done', blob: result.blob ?? new Blob([]) };
+        if (result.blob) await saveBlob(result.blob, item.name);
+        return { outcome: 'done' };
+      } catch (error) {
+        return { outcome: finish(id, error) };
+      }
+    },
+  };
+  return api;
+}
+
 function isManager(value: Partial<LegacyManager> | undefined): value is LegacyManager {
   return typeof value?.enqueueUpload === 'function' && typeof value.pumpUploads === 'function' && typeof value.downloadPath === 'function';
 }
@@ -163,6 +288,7 @@ async function load(): Promise<TransferEngine> {
   };
 
   const engine: TransferEngine = {
+    ...encrypted(() => (isHttp(page.AirdFileTransferHttp) ? page.AirdFileTransferHttp : null)),
     applyStrategy,
     upload(item) {
       const name = item.name ?? item.file.name;

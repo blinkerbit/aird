@@ -55,7 +55,20 @@
   "results.moreHits": "{count, plural, one {Show # more match} other {Show # more matches}}",
   "results.moreFiles": "{count, plural, one {Show # more file} other {Show # more files}}",
   "results.openFolder": "Open {folder}",
-  "offer.label": "Search in files",
+  "offer.label": "Search",
   "offer.inside": "Search inside files for “{text}”",
-  "offer.named": "Find files named “{text}”"
+  "offer.named": "Find files named “{text}”",
+  "device.title": "End-to-end, on this device",
+  "device.hint": "Found in what this device has opened. The server can't search these.",
+  "device.subtitle": "{section} · end-to-end",
+  "device.lists": "Lists",
+  "device.polls": "Polls",
+  "device.meet": "Meetings",
+  "device.chat": "Chat",
+  "device.mail": "Mail",
+  "device.tags": "Tags",
+  "device.refs": "References",
+  "device.vault": "Encrypted storage",
+  "device.other": "Encrypted item",
+  "device.none": "Nothing end-to-end on this device matches."
 }

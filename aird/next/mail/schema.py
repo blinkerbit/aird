@@ -49,6 +49,17 @@ CREATE TABLE IF NOT EXISTS mail_events (
     detail TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_mail_events_at ON mail_events(at);
+CREATE TABLE IF NOT EXISTS mail_attached_files (
+    username TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    blob_id TEXT NOT NULL,
+    rel_path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (username, blob_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mail_attached_files_user ON mail_attached_files(username, account_id, created_at);
 CREATE TABLE IF NOT EXISTS mail_status (
     name TEXT PRIMARY KEY,
     snapshot TEXT NOT NULL,

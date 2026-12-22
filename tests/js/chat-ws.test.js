@@ -101,3 +101,55 @@ describe('chat socket liveness', () => {
     expect(FakeSocket.instances).toHaveLength(1);
   });
 });
+
+describe('chat socket away status', () => {
+  let state = 'visible';
+
+  function setVisibility(next) {
+    state = next;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    FakeSocket.instances = [];
+    state = 'visible';
+    vi.stubGlobal('WebSocket', FakeSocket);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.body.innerHTML = '<a href="/chat">Chat</a>';
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    delete document.visibilityState;
+    delete globalThis.AirdChatWS;
+    document.body.innerHTML = '';
+  });
+
+  it('says when the page goes to the background and comes back', async () => {
+    await loadChatWs();
+    const first = FakeSocket.instances[0];
+    first.open();
+    setVisibility('hidden');
+    expect(first.sent).toContainEqual({ type: 'chat_available', online: false });
+    setVisibility('visible');
+    expect(first.sent).toContainEqual({ type: 'chat_available', online: true });
+  });
+
+  it('opens a new socket as away after a minute in the background', async () => {
+    const ws = await loadChatWs();
+    const first = FakeSocket.instances[0];
+    expect(first.url.endsWith('/ws/chat')).toBe(true);
+    first.open();
+    setVisibility('hidden');
+    vi.advanceTimersByTime(60000);
+    first.receive({ type: 'pong' });
+    ws.reconnect();
+    const next = FakeSocket.instances.at(-1);
+    expect(next.url.endsWith('/ws/chat?available=0')).toBe(true);
+    next.open();
+    expect(next.sent).toContainEqual({ type: 'chat_available', online: false });
+  });
+});
+

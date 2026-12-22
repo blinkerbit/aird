@@ -3,6 +3,11 @@
  */
 'use strict';
 
+/* Encrypted storage streams (/__e2ee/<token>); the worker still works without them. */
+try { globalThis.importScripts('/static/js/sw-e2ee-stream.js'); } catch { /* the stream is optional */ }
+/* Sealed push text (payload.e2e) opened with this device's keys; without it the fallback shows. */
+try { globalThis.importScripts('/static/js/sw-e2ee-push.js'); } catch { /* the push opener is optional */ }
+
 const STATIC_CACHE = 'aird-static-v6';
 const viewingChatByClient = new Map();
 const shownNotifyIds = new Set();
@@ -281,6 +286,7 @@ globalThis.addEventListener('fetch', (event) => {
   } catch {
     return;
   }
+  if (globalThis.airdE2EEStream?.(event, url)) return;
   if (bypassCache(event.request, url)) return;
   if (isNextAppFile(url)) {
     event.respondWith(appCacheFirst(event.request));
@@ -340,6 +346,7 @@ async function handlePush(event) {
       data = {};
     }
   }
+  if (data && data.e2e && globalThis.airdE2EEPush) data = await globalThis.airdE2EEPush.open(data);
 
   if (data && data.v === 2) {
     await showNextNotification(data);
@@ -347,6 +354,12 @@ async function handlePush(event) {
   }
   if (data.kind === 'call_end' || data.type === 'call_end') {
     await stopCallAlert(data);
+    return;
+  }
+  // Answered on another of this person's devices. Pages still ringing stop; the page that answered is in the call
+  // and ignores it, which a call_end would not.
+  if (data.kind === 'call_answered' || data.type === 'call_answered') {
+    await stopCallAlert(data, 'call_answered');
     return;
   }
   const incomingCall = data.kind === 'call' || String(data.tag || '').startsWith('aird-call.');
@@ -433,7 +446,7 @@ async function handlePush(event) {
   }
 }
 
-async function stopCallAlert(data) {
+async function stopCallAlert(data, endType = 'call_end') {
   const callId = String(data.call_id || '');
   const convId = String(data.conversation_id || '');
   if (callId) {
@@ -455,9 +468,17 @@ async function stopCallAlert(data) {
     else if (callId && tag.includes(`.${callId}.`)) note.close();
     else if (!callId && convId && String(note.data?.conversation_id || '') === convId) note.close();
   });
-  const payload = { type: 'call_end', conversation_id: convId, call_id: callId };
+  const answered = endType === 'call_answered';
+  const message = answered
+    ? { type: 'aird-call-answered', payload: { type: 'call_answered', conversation_id: convId, call_id: callId } }
+    : { type: 'aird-call-end', payload: { type: 'call_end', conversation_id: convId, call_id: callId } };
   const windows = await globalThis.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  await Promise.all(windows.map((client) => client.postMessage({ type: 'aird-call-end', payload }).catch(() => {})));
+  windows.forEach((client) => tell(client, message));
+}
+
+// Client.postMessage returns nothing, so a `.catch` on it threw after the first page and the rest never heard.
+function tell(client, message) {
+  try { client.postMessage(message); } catch { /* closed */ }
 }
 
 function watchedIds(row) {
@@ -595,13 +616,13 @@ async function deliverCallAction(action, payload, launch, note) {
   if (opened) {
     // The new page joins from its URL. Other pages only stop ringing.
     pendingCallAction = null;
-    await Promise.all(windows.filter((client) => client.id !== opened.id).map((client) => client.postMessage(settled).catch(() => {})));
+    windows.filter((client) => client.id !== opened.id).forEach((client) => tell(client, settled));
     try { if (opened.focus) await opened.focus(); } catch { /* ignore */ }
   } else {
     const target = windows.find((client) => client.visibilityState === 'visible') || windows[0];
     if (target) {
-      await target.postMessage(msg).catch(() => {});
-      await Promise.all(windows.filter((client) => client.id !== target.id).map((client) => client.postMessage(settled).catch(() => {})));
+      tell(target, msg);
+      windows.filter((client) => client.id !== target.id).forEach((client) => tell(client, settled));
       try { if (target.focus) await target.focus(); } catch { /* ignore */ }
     }
   }

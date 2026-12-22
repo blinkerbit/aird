@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSetting, t } from '@shell';
 import { toasts } from '@kit/toast';
 import { formatSize } from '@lib/files';
+import { fakeListKind, setupFakeRefs } from '@kit/ref/testing';
 import type { MailAccount } from '../data/accounts';
 import { identitiesByAccount } from '../data/identities';
 import type { MailboxSet } from '../data/mailboxes';
@@ -201,6 +202,36 @@ describe('the composer', () => {
     expect(toasts.value.at(-1)?.message).toBe(t('mail.compose.unsent'));
   });
 
+  it('sends references as links, records where they are used once sent, and takes that back on Undo', async () => {
+    const refs = setupFakeRefs({ items: [{ kind: 'list', name: 'groceries', state: 'ok', canOpen: true, title: 'Groceries' }] });
+    open();
+    await message();
+    fireEvent.input(screen.getByRole('combobox', { name: t('mail.compose.to') }), { target: { value: 'ben@example.com,' } });
+    fireEvent.input(subject(), { target: { value: 'Shopping' } });
+    // A draft saved meanwhile keeps the token as written and records nothing.
+    fireEvent.input(await message(), { target: { value: 'Can you get $$groceries done?' } });
+    fireEvent.keyDown(screen.getByRole('region', { name: t('mail.compose.newTitle') }), { key: 's', ctrlKey: true });
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0]?.text).toBe('Can you get $$groceries done?');
+    expect(refs.calls.filter((call) => call.url === '/api/refs/uses')).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: t('mail.compose.send'), exact: true } as Parameters<typeof screen.getByRole>[1]));
+    await waitFor(() => expect(fake.changes.some((change) => change.type === 'EmailSubmission')).toBe(true));
+    const sentText = saved().at(-1)?.text ?? '';
+    expect(sentText).toBe(`Can you get Groceries (${t('core.refs.word.list')}) <${location.origin}/r/list/groceries> done?`);
+    const submitted = fake.changes.find((change) => change.type === 'EmailSubmission') as { create: { send: { emailId: string } } };
+    const place = { kind: 'mail.email', id: `a1/${submitted.create.send.emailId}`, title: 'Shopping' };
+    await waitFor(() => expect(refs.calls.filter((call) => call.url === '/api/refs/uses').map((call) => call.body)).toEqual([{ place, tokens: [{ kind: 'list', name: 'groceries' }], audience: [] }]));
+
+    const sent = toasts.value.find((item) => item.message === t('mail.compose.sent'));
+    await sent?.undo?.();
+    expect(refs.calls.filter((call) => call.url === '/api/refs/uses').map((call) => call.body)).toEqual([
+      { place, tokens: [{ kind: 'list', name: 'groceries' }], audience: [] },
+      { place, tokens: [], audience: [] },
+    ]);
+    refs.cleanup();
+  });
+
   it('saves what was written when it goes away without Close (another message opened)', async () => {
     open();
     await message();
@@ -240,9 +271,11 @@ describe('the composer', () => {
     expect(((await message()) as HTMLTextAreaElement).value).toBe('Line one\nLine two');
   });
 
-  it('adds an @mentioned person to the message', { timeout: 15_000 }, async () => {
+  it('adds an @mentioned person to the message, as a chip', { timeout: 15_000 }, async () => {
     await setSetting('mail.compose_format', 'html');
-    await setSetting('mail.recent_recipients', [{ name: 'Ana Lima', email: 'ana@y.example' }]);
+    // People come from the person kind (the shell's directory and contacts).
+    const person = { ...fakeListKind([{ kind: 'person', id: 'analima', title: 'Ana Lima', name: 'analima', avatar: { username: 'analima', email: 'ana@y.example' } }]), kind: 'person' as const, label: 'core.refs.kind.person' as const };
+    const refs = setupFakeRefs({ kinds: [person] });
     open();
     type Typed = HTMLElement & { editor: { commands: { focus: (where: string) => boolean; insertContent: (html: string) => boolean } } };
     const dom = await waitFor(
@@ -255,10 +288,36 @@ describe('the composer', () => {
     );
     dom.editor.commands.focus('end');
     dom.editor.commands.insertContent('Hi @an');
-    fireEvent.mouseDown(await screen.findByRole('option', { name: /Ana Lima/ }));
-    expect(within(screen.getByRole('list', { name: t('mail.compose.to') })).getByText('Ana Lima')).toBeTruthy();
-    expect(dom.innerHTML).toContain('href="mailto:ana@y.example"');
+    fireEvent.click(await screen.findByRole('option', { name: /Ana Lima/ }));
+    await waitFor(() => expect(within(screen.getByRole('list', { name: t('mail.compose.to') })).getByText('Ana Lima')).toBeTruthy());
+    expect(dom.innerHTML).toContain('data-aird-ref="person:analima"');
+    expect(dom.innerHTML).toContain('data-email="ana@y.example"');
     expect(dom.textContent).toContain('Hi @Ana Lima');
+    refs.cleanup();
+  });
+
+  it('explains the signs from ⓘ, and a sign pressed there is typed where the cursor is', { timeout: 15_000 }, async () => {
+    await setSetting('mail.compose_format', 'html');
+    const refs = setupFakeRefs({ kinds: [fakeListKind([{ kind: 'list', id: 'L1', name: 'groceries', title: 'Groceries' }])] });
+    open();
+    type Typed = HTMLElement & { editor: { commands: { focus: (where: string) => boolean; insertContent: (html: string) => boolean } } };
+    const dom = await waitFor(
+      () => {
+        const found = document.querySelector<Typed>('.mail-editor .ProseMirror');
+        if (!found?.editor) throw new Error('the editor is loading');
+        return found;
+      },
+      { timeout: 10_000 },
+    );
+    dom.editor.commands.focus('end');
+    dom.editor.commands.insertContent('See ');
+    fireEvent.click(screen.getByRole('button', { name: 'Signs and references' }));
+    expect(await screen.findByRole('dialog', { name: 'Point at anything' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Type $$ for List' }));
+    await waitFor(() => expect(dom.textContent).toContain('See $$'));
+    // The sign opens its suggestions, as if typed.
+    expect(await screen.findByRole('option', { name: /Groceries/ })).toBeTruthy();
+    refs.cleanup();
   });
 
   it('minimises to the continue-draft bar, goes full screen, or pops out into a window of its own', async () => {

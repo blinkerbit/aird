@@ -333,5 +333,72 @@
     justify-content: flex-end;
     gap: 0.5rem;
   }
+  /* ── References: mention dots, the peek, groups ────────────────────── */
+  .polls-mention-dot {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: none;
+    margin-inline-start: 0.375rem;
+    vertical-align: middle;
+    border-radius: 50%;
+    background: var(--color-accent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-accent) 22%, transparent);
+    animation: polls-pop-in var(--motion-slow) var(--ease-standard);
+  }
+  @keyframes polls-pop-in {
+    from {
+      transform: scale(0.2);
+      opacity: 0;
+    }
+  }
+  .polls-ref-peek {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .polls-ref-peek .polls-ballot {
+    gap: 0.375rem;
+  }
+  /* The bars grow in when the peek opens, then follow the votes. */
+  .polls-ref-peek .polls-option-bar {
+    animation: polls-bar-grow var(--motion-slow) var(--ease-standard);
+  }
+  @keyframes polls-bar-grow {
+    from {
+      width: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .polls-ref-peek .polls-option-bar,
+    .polls-mention-dot {
+      animation: none;
+    }
+  }
+  .polls-ref-view {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .polls-group-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-primary) 30%, transparent);
+    border-radius: var(--radius-box);
+    background: color-mix(in oklab, var(--color-primary) 6%, var(--color-base-100));
+    animation: polls-pop-in var(--motion-fast) var(--ease-standard);
+  }
+  .polls-group-choice-text {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .polls-group-choice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
 }
 }

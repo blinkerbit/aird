@@ -22,6 +22,7 @@ PLUGIN_ONEDRIVE_BROWSER = "onedrive_browser"
 PLUGIN_POLLS = "polls"
 PLUGIN_LISTS = "lists"
 PLUGIN_MEET = "meet"
+PLUGIN_BLINKS = "blinks"
 # New web app sections (aird/next).
 PLUGIN_MAIL = "mail"
 PLUGIN_CALENDAR = "calendar"
@@ -38,6 +39,7 @@ _DEFAULT_SCOPE = {
     PLUGIN_POLLS: SCOPE_ALL,
     PLUGIN_LISTS: SCOPE_ALL,
     PLUGIN_MEET: SCOPE_ALL,
+    PLUGIN_BLINKS: SCOPE_ALL,
     PLUGIN_MAIL: SCOPE_ALL,
     PLUGIN_CALENDAR: SCOPE_ALL,
     PLUGIN_CONTACTS: SCOPE_ALL,
@@ -120,6 +122,14 @@ def catalog() -> list[dict]:
             "available": True,
             "audience": "user",
             "href": "/meet",
+        },
+        {
+            "id": PLUGIN_BLINKS,
+            "label": "Blinks",
+            "flag": "blinks",
+            "available": True,
+            "audience": "user",
+            "href": "/blinks",
         },
     ] + _next_catalog()
 

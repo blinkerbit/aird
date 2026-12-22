@@ -1,8 +1,8 @@
 {
-  "$comment": "Gzipped JS limits checked by scripts/build-web.mjs. 'section' counts a section's lazy chunk plus what it imports statically beyond the initial app; libraries a section loads later with import() (editor, pdf.js, LiveKit) are not counted.",
+  "$comment": "Gzipped JS limits checked by scripts/build-web.mjs. 'section' counts a section's lazy chunk plus what it imports statically beyond the initial app; libraries a section loads later with import() (editor, pdf.js, LiveKit) are not counted. 'section' went from 150 to 170 KB on 2026-12-20: Mail was at 99% of 150 KB before references (chips, peeks and mentions in the reader and list) added about 13 KB. 'initial' went from 70 to 71 KB the same day: what references must load at start (each section's lazy `refs` loader and the refs section's manifest); their setup and peek host load just after the shell (shell/main.tsx). 'initial' went from 71 to 72 KB on 2026-12-20 for end-to-end encryption: at start the app loads only the loaders (each section's `e2eeMigrate`, the keys section's manifest, Files' Encrypted storage `alwaysOn` and the shell's migration hook, a few hundred bytes); the crypto code itself loads later in a worker. The build stood at 72,704 bytes, exactly at the old limit.",
   "gzipBytes": {
-    "initial": 71680,
-    "section": 153600,
+    "initial": 73728,
+    "section": 174080,
     "worker": 102400,
     "public": 61440
   }

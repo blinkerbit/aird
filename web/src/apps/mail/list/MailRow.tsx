@@ -9,12 +9,14 @@ import { cx } from '@kit/cx';
 import { colorFor, toneClass } from '@kit/tokens';
 import type { TagRef } from '@contracts/wire.generated';
 import { formatInstant, localTimeZone, todayIn, zonedParts, compareDates } from '@lib/time';
-import { t } from '@shell';
+import { getSetting, t } from '@shell';
 import { fileIcon, formatSize } from '@lib/files';
 import type { Density, HoverStyle, ListAction, RowShape } from '../settings/defs';
-import { has, KEYWORD, SYSTEM_KEYWORDS, whereOf, type Email, type EmailAddress, type EmailBodyPart, type Thread } from '../data/types';
+import { autoKeyOf, has, KEYWORD, mentionsMe, SYSTEM_KEYWORDS, whereOf, type Email, type EmailAddress, type EmailBodyPart, type Thread } from '../data/types';
 import { attachmentChips, highPriority, senderFailed } from './extras';
 import { SnippetText } from '../query/snippets';
+import { EncryptedPreview } from '../e2ee/rows';
+import { showsPaperclip, withoutPgpParts } from '../e2ee/chips';
 import { findCode } from './model';
 import { photoFor } from './people';
 import type { GridRowItem, GridRowState } from './MailGrid';
@@ -121,21 +123,42 @@ function recipients(email: Email): string {
   return t('mail.list.toWho', { names: list.slice(0, 3).map(firstName).join(', ') + (list.length > 3 ? ` +${list.length - 3}` : '') });
 }
 
-function userTags(email: Email, tags: ReadonlyMap<string, TagRef>): TagRef[] {
-  return Object.keys(email.keywords ?? {})
-    .filter((keyword) => email.keywords?.[keyword] && !SYSTEM_KEYWORDS.has(keyword.toLowerCase()))
-    .map((keyword) => tags.get(keyword) ?? { id: keyword, name: keyword.replace(/^\$/, ''), color: colorFor(keyword), jmapKeyword: keyword });
+/** An automatic tag as a chip: "✦ Newsletter". */
+export function autoTagRef(keyword: string): TagRef | null {
+  const key = autoKeyOf(keyword);
+  if (!key) return null;
+  const name = t(`tags.auto.name.${key}`);
+  return { id: keyword, name: `✦ ${name}`, color: 'neutral', jmapKeyword: keyword };
+}
+
+/** The tags a message shows: yours, then the automatic ones (unless they're hidden). */
+export function userTags(email: Pick<Email, 'keywords'>, tags: ReadonlyMap<string, TagRef>, hideAuto: boolean = getSetting<boolean>('tags.auto.hide') === true): TagRef[] {
+  const own: TagRef[] = [];
+  const auto: TagRef[] = [];
+  for (const keyword of Object.keys(email.keywords ?? {})) {
+    if (!email.keywords?.[keyword] || SYSTEM_KEYWORDS.has(keyword.toLowerCase())) continue;
+    const automatic = autoTagRef(keyword);
+    if (automatic) {
+      if (!hideAuto) auto.push(automatic);
+      continue;
+    }
+    own.push(tags.get(keyword) ?? { id: keyword, name: keyword.replace(/^\$/, ''), color: colorFor(keyword), jmapKeyword: keyword });
+  }
+  return [...own, ...auto];
 }
 
 function TagDots({ list }: Readonly<{ list: readonly TagRef[] }>) {
   if (!list.length) return null;
   return (
     <span class="mail-row-tags">
-      {list.slice(0, 3).map((tag) => (
-        <span key={tag.id} class={cx('mail-tag', toneClass(tag.color))}>
-          {tag.name}
-        </span>
-      ))}
+      {list.slice(0, 3).map((tag) => {
+        const automatic = autoKeyOf(tag.jmapKeyword ?? tag.id) !== null;
+        return (
+          <span key={tag.id} class={cx('mail-tag', automatic ? 'mail-tag-auto' : toneClass(tag.color))} title={automatic ? t('tags.auto.chipTitle') : undefined}>
+            {tag.name}
+          </span>
+        );
+      })}
       {list.length > 3 ? <span class="mail-tag mail-tag-more">+{list.length - 3}</span> : null}
     </span>
   );
@@ -182,9 +205,11 @@ interface IndicatorFacts {
   readonly scheduled: boolean;
   /** The sender check failed (one-line rows have no picture to put the shield on). */
   readonly shield: boolean;
+  /** It @mentions me. */
+  readonly mention?: boolean;
 }
 
-function Indicators({ email, conversation, scheduled, shield }: Readonly<IndicatorFacts>) {
+function Indicators({ email, conversation, scheduled, shield, mention = false }: Readonly<IndicatorFacts>) {
   const any = (key: string) => conversation.some((member) => has(member?.keywords, key)) || has(email.keywords, key);
   const icons: { name: string; label: string; tone?: string }[] = [];
   if (shield) icons.push({ name: 'shield-alert', label: t('mail.state.senderUnverified'), tone: 'mail-row-icon-error' });
@@ -197,10 +222,16 @@ function Indicators({ email, conversation, scheduled, shield }: Readonly<Indicat
   if (any(KEYWORD.muted)) icons.push({ name: 'bell-off', label: t('mail.state.muted') });
   if (has(email.keywords, KEYWORD.answered)) icons.push({ name: 'reply', label: t('mail.state.answered') });
   else if (has(email.keywords, KEYWORD.forwarded)) icons.push({ name: 'forward', label: t('mail.state.forwarded') });
-  if (email.hasAttachment) icons.push({ name: 'paperclip', label: t('mail.state.attachment') });
-  if (!icons.length) return null;
+  if (showsPaperclip(email)) icons.push({ name: 'paperclip', label: t('mail.state.attachment') });
+  if (!icons.length && !mention) return null;
   return (
     <span class="mail-row-icons">
+      {mention ? (
+        <span class="mail-mention-mark" title={t('mail.list.mentionMark')}>
+          <span aria-hidden="true">@</span>
+          <span class="sr-only">{t('mail.list.mentionMark')}</span>
+        </span>
+      ) : null}
       {icons.map((icon) => (
         <span key={icon.name} class={cx('mail-row-icon', icon.tone)} title={icon.label}>
           <Icon name={icon.name} size={14} label={icon.label} />
@@ -311,6 +342,8 @@ export interface RowModel {
   readonly scheduled: boolean;
   /** The sender check failed. */
   readonly forged: boolean;
+  /** It @mentions me (the X-Aird-Mentions header, or the server's mark). */
+  readonly mention: boolean;
   readonly files: readonly EmailBodyPart[];
   /** State for screen readers: unread, starred, draft, how many messages. */
   readonly spoken: string;
@@ -345,7 +378,8 @@ export function rowModel(email: Email, members: readonly Member[], item: GridRow
   const starred = several ? members.some((member) => has(member?.keywords, KEYWORD.flagged)) : has(email.keywords, KEYWORD.flagged);
   const at = email.receivedAt ? Date.parse(email.receivedAt) : null;
   const tags = userTags(email, env.tags);
-  const first = tags[0];
+  // Automatic tags never tint a row.
+  const first = tags.find((tag) => autoKeyOf(tag.jmapKeyword ?? tag.id) === null);
   const count = members.length;
   const forged = senderFailed(email);
   return {
@@ -364,7 +398,8 @@ export function rowModel(email: Email, members: readonly Member[], item: GridRow
     tint: env.tagTint && first ? toneClass(first.color) : null,
     scheduled: !!env.scheduled?.has(`${item.account}\n${email.id}`),
     forged,
-    files: attachmentChips(email),
+    mention: mentionsMe(email, env.me) || members.some((member) => !!member && mentionsMe(member, env.me)),
+    files: withoutPgpParts(email, attachmentChips(email)),
     spoken: spokenState({ unread, starred, draft, count, forged }),
   };
 }
@@ -462,10 +497,11 @@ function LineRow({ model, item, state, env }: ShapeProps) {
         <CountBadge model={model} item={item} env={env} />
       </span>
       <span class="mail-line-main">
-        <Indicators email={email} conversation={model.members} scheduled={model.scheduled} shield={model.forged} />
+        <Indicators email={email} conversation={model.members} scheduled={model.scheduled} shield={model.forged} mention={model.mention} />
         {model.code ? <CodeChip code={model.code} env={env} item={item} /> : null}
         <span class="mail-subject"><SnippetText account={item.account} id={item.id} part="subject" text={model.subject} /></span>
         {env.preview && email.preview ? <span class="mail-preview"> — <SnippetText account={item.account} id={item.id} part="preview" text={email.preview} /></span> : null}
+        {env.preview && !email.preview ? <EncryptedPreview account={item.account} email={email} dash /> : null}
       </span>
       {roomForFiles(env.density) && env.shape !== 'columns' ? <FileChips files={model.files} env={env} item={item} /> : null}
       <FolderChips names={model.folders} />
@@ -540,7 +576,7 @@ function StackedRow({ model, item, state, env }: ShapeProps) {
             <Who model={model} env={env} />
             <CountBadge model={model} item={item} env={env} />
           </span>
-          <Indicators email={email} conversation={model.members} scheduled={model.scheduled} shield={model.forged && !pictures} />
+          <Indicators email={email} conversation={model.members} scheduled={model.scheduled} shield={model.forged && !pictures} mention={model.mention} />
           <span class="mail-row-end">
             <RowTime model={model} env={env} />
             <HoverActions env={env} item={item} unread={model.unread} />
@@ -555,7 +591,7 @@ function StackedRow({ model, item, state, env }: ShapeProps) {
         </span>
         {preview ? (
           <span class="mail-row-bottom">
-            <span class="mail-preview"><SnippetText account={item.account} id={item.id} part="preview" text={email.preview ?? ''} /></span>
+            <span class="mail-preview"><SnippetText account={item.account} id={item.id} part="preview" text={email.preview ?? ''} />{email.preview ? null : <EncryptedPreview account={item.account} email={email} />}</span>
             {roomForFiles(env.density) ? <FileChips files={model.files} env={env} item={item} /> : null}
             <FolderChips names={model.folders} />
             <TagDots list={model.tags} />

@@ -101,17 +101,11 @@ def test_backup_and_reset(monkeypatch):
     assert sent[-1][0] == "ada@example.com"
 
 
-def test_meet_and_list_land_on_the_calendar():
+def test_list_reminders_land_on_the_calendar_but_meet_now_rooms_do_not():
     conn = _db()
-    meet = create_meet(conn, organizer="ada", title="Standup", visibility="public")
-    events = store.events_for_user(conn, "ada")
-    assert len(events) == 1
-    assert events[0]["title"] == "Standup"
-    assert "meet" in events[0]["source"]
-    ics = render_ics(events, "ada@example.net")
-    assert "BEGIN:VEVENT" in ics
-    assert "Standup" in ics
-    assert meet["id"] in ics
+    # A Meet now room is not a calendar event (docs/meetings-plan.md).
+    create_meet(conn, organizer="ada", title="Standup", visibility="public")
+    assert store.events_for_user(conn, "ada") == []
 
     created = create_list(
         conn, organizer="ada", title="Tasks", kind="todo", visibility="public", items=[]
@@ -119,8 +113,10 @@ def test_meet_and_list_land_on_the_calendar():
     when = stamp()
     later = stamp(__import__("datetime").datetime.now(timezone.utc) + timedelta(hours=2))
     add_item(conn, created["id"], "ada", "Ship mail", due_at=later, remind_at=when)
-    titles = [item["title"] for item in store.events_for_user(conn, "ada")]
-    assert "Ship mail" in titles
+    events = store.events_for_user(conn, "ada")
+    assert "Ship mail" in [item["title"] for item in events]
+    ics = render_ics(events, "ada@example.net")
+    assert "BEGIN:VEVENT" in ics and "Ship mail" in ics
 
 
 def test_library_lists_only_files_from_other_people(tmp_path, monkeypatch):

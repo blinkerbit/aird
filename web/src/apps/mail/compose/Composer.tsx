@@ -19,6 +19,7 @@ import { toast } from '@kit/toast';
 import { cx } from '@kit/cx';
 import { useBreakpoint } from '@kit/layout';
 import { DropHint } from '@kit/drop';
+import { RefGuideButton } from '@kit/ref';
 import { formatInstant } from '@lib/time';
 import { dragGesture, getSetting, mailRefHref, pickFiles, t, useMe } from '@shell';
 import { formatSize } from '@lib/files';
@@ -32,6 +33,9 @@ import { ask } from '../pickers/host';
 import { TagPicker } from '../pickers/TagPicker';
 import { WhenPicker } from '../pickers/WhenPicker';
 import { deliveredTo } from '../reader/headers';
+import { draftHtml } from '../e2ee/draftchips';
+import { encryptSentCopy, sealForSend } from '../e2ee/hooks';
+import { EncryptLock } from '../e2ee/ui';
 import { draftValue, readCompose, type ComposeMode, type ComposeTarget } from '../state/compose-route';
 import { announceReply } from '../state/presence';
 import { go, routeUrl, type MailRoute } from '../state/route';
@@ -65,9 +69,10 @@ import { CodesDialog, LargeDialog, largeLimit, linkHtml, linkText, saveToFiles, 
 import { laterMenu, optionsMenu, type Awake } from './menus';
 import { addressedIdentity, cleanTag, formatRecipient, withPlusTag, type Draft, type Recipient } from './model';
 import { newMessageId, queueSend } from './outbox';
-import { BodyEditor, CcToggles, ComposerHead, FormatBar, FromField, MentionMenu, OthersReplying, QuoteBox, SignaturePreview, UploadList, type MentionState, type SaveState } from './parts';
+import { BodyEditor, CcToggles, ComposerHead, FormatBar, FromField, OthersReplying, QuoteBox, SignaturePreview, UploadList, type SaveState } from './parts';
 import { prepare, type Initial, type Priority, type Upload } from './prepare';
-import { Recipients, freshRecipients, suggestPeople, type RecipientField, type Suggestion } from './Recipients';
+import { Recipients, freshRecipients, type RecipientField } from './Recipients';
+import { isSendCancelled, useComposerRefs, type SendRefs } from './refs';
 import { RedirectForm } from './Redirect';
 import { DraftSaver, followUp, sendDraft, type Sent } from './send';
 import { TemplatePicker, askFields, customFields, fillTemplate, markTemplateUsed, saveAsTemplate, templateFields } from './templates';
@@ -294,8 +299,8 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
   const [saved, setSaved] = useState<SaveState>('idle');
   const [sending, setSending] = useState(false);
   const [dropping, setDropping] = useState(false);
-  const [mention, setMention] = useState<MentionState | null>(null);
   const editorHost = useRef<HTMLDivElement>(null);
+  const plainBox = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<MailEditor | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const saver = useRef<DraftSaver | null>(null);
@@ -310,7 +315,6 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
   const imageParts = useRef(new Map<string, InlineImage>());
   // A plain-text body becoming rich starts the editor from this.
   const seed = useRef<string | null>(null);
-  const mentionSearch = useRef<AbortController | null>(null);
   // Saving goes through the latest render, so a timer or the close never saves stale fields.
   const saveLatest = useRef<() => Promise<string | null>>(() => Promise.resolve(null));
   const worthSaving = useRef<() => boolean>(() => false);
@@ -371,12 +375,12 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
   const { ready: editorReady, pending: editorPending } = useEditor(editorHost, editor, initial, plain, seed, {
     onChange: () => {
       changed();
-      findMention();
+      refs.update();
     },
     onImage: inlineImage,
     onFiles: addFiles,
     onSubmit: () => void send(null),
-    onKey: mentionKey,
+    onKey: (event) => refs.onKey(event),
     onFail: () => {
       toast({ message: t('mail.compose.editorFailed'), tone: 'warning' });
       setPlain(true);
@@ -384,6 +388,22 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
     focus: to.length > 0 && target.mode !== 'forward' && target.mode !== 'attach',
   });
   useReplyPresence(target, accounts);
+  // References: every sign as you write, chips, Ctrl/⌘+K; links, mentions and shares once sent.
+  const refs = useComposerRefs({
+    editor,
+    editorReady,
+    plainBox,
+    plain,
+    text,
+    subject,
+    to,
+    cc,
+    bcc,
+    // People here have their mailbox at our own domain.
+    domains: [(me?.mail.primary ?? '').split('@').pop() ?? ''],
+    onPerson: addMentioned,
+    disabled: !initial,
+  });
 
   function changed(): void {
     dirty.current = true;
@@ -407,9 +427,10 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
     return { name, first_name: name.split(/\s+/)[0] ?? '', email: from.email, date: formatInstant(Date.now(), { dateStyle: 'long' }) };
   }
 
-  function buildDraft(messageId?: string): Draft {
+  /** The message as it stands; at send, with `sending` its references as links and the mentions header. */
+  function buildDraft(messageId?: string, sending?: SendRefs): Draft {
     const from = fromFor(identity, me, tag);
-    const body = assembleBody({ plain, text, editor: editor.current, html: richHtml(), signature: withSignature ? signature : null, quote: includeQuote ? (initial?.quote ?? null) : null, footer: withFooter, fields: footerFields(from), images: imageParts.current });
+    const body = assembleBody({ plain, text, editor: editor.current, html: richHtml(), signature: withSignature ? signature : null, quote: includeQuote ? (initial?.quote ?? null) : null, footer: withFooter, fields: footerFields(from), images: imageParts.current, refs: sending ?? null });
     return {
       from,
       sender: onBehalfOf(accountInfo, from, me),
@@ -418,7 +439,8 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
       bcc: freshRecipients([...bcc, ...(identity?.bcc ?? []).map(asRecipient)], []),
       replyTo: (identity?.replyTo ?? []).map(asRecipient),
       subject,
-      html: body.html,
+      // A draft saved to the server keeps end-to-end chips without their opened titles (e2ee/draftchips).
+      html: sending ? body.html : draftHtml(body.html),
       text: body.text,
       attachments: [...uploadParts(uploads), ...body.inline],
       inReplyTo: initial?.inReplyTo ?? [],
@@ -426,6 +448,7 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
       receipt,
       priority,
       ...(messageId ? { messageId } : {}),
+      ...(sending?.mentions.length ? { mentions: sending.mentions } : {}),
     };
   }
 
@@ -691,13 +714,17 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
     const boxes = { drafts, sent };
     try {
       if (!getEngine().status.value.online) {
-        sendLater(buildDraft(newMessageId(fromFor(as, me, tag).email)), as, sendAt, label, current, from);
+        // Offline: the references go as links with the titles the chips have; nothing is shared.
+        sendLater(buildDraft(newMessageId(fromFor(as, me, tag).email), await refs.prepare({ offline: true })), as, sendAt, label, current, from);
         return;
       }
-      const draft = buildDraft();
-      const emailId = await current.save(draft, t('mail.compose.savingDraft'));
+      const sending = await refs.prepare();
+      const draft = buildDraft(undefined, sending);
+      const savedId = await current.save(draft, t('mail.compose.savingDraft'));
       dropLeftBehind(label);
-      if (!emailId) throw new Error(t('mail.compose.saveFailed'));
+      if (!savedId) throw new Error(t('mail.compose.saveFailed'));
+      // Aird to Aird with "Encrypt my stored mail": an encrypted copy goes instead (e2ee/send).
+      const emailId = await sealForSend(account, savedId, { to: draft.to, cc: draft.cc, bcc: draft.bcc, drafts });
       const undoSeconds = Math.max(0, Number(getSetting<number>('mail.undo_send') ?? 10) || 0);
       const result = await sendDraft({ account, identityId: as.id, emailId, draft, boxes, undoSeconds, serverHold: from.maxDelayedSend, sendAt, label, ...(tag ? { envelopeFrom: as.email ?? '' } : {}), dsn, requireTls, file: sentCopy() });
       dirty.current = false;
@@ -707,6 +734,8 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
       const originals = initial.originals.length ? initial.originals : [initial.original].filter((email): email is Email => !!email);
       const marked = markOriginals(initial.account, sets.get(initial.account), target.mode, originals, label, fileIn && account === initial.account ? fileIn : null);
       if (remindDays) void followUp(account, emailId, Date.now() + remindDays * 86_400_000).catch(() => toast({ message: t('mail.compose.reminderFailed'), tone: 'warning' }));
+      // Where its references are used, and the shares said yes to: only now it's sent (drafts share nothing).
+      const takeBack = sending.after(account, emailId).catch(() => () => Promise.resolve());
       let undone = false;
       result.done.catch((error: unknown) => {
         if (!undone) toast({ message: t('mail.compose.sendFailed', { reason: error instanceof Error ? error.message : '' }), tone: 'error', action: { label: t('mail.compose.openDraft'), run: () => openDraft(account, emailId, route) } });
@@ -714,10 +743,15 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
       announceSent(sendAt, undoSeconds, result, async () => {
         undone = true;
         await marked?.undo();
+        await (await takeBack)();
         openComposer(draftValue(account, emailId), route);
       });
+      // "Encrypt my stored mail": the readable Sent copy is encrypted once Undo is over (e2ee/aftersend).
+      encryptSentCopy(account, emailId, { encrypted: emailId !== savedId, scheduled: sendAt !== null, undoMs: undoSeconds * 1000, done: result.done });
       finish(sendAt ? 'scheduled' : 'sent');
     } catch (error) {
+      // The sender said no to sending end-to-end titles readable (compose/refs): nothing went.
+      if (isSendCancelled(error)) return;
       toast({ message: t('mail.compose.sendFailed', { reason: error instanceof Error ? error.message : '' }), tone: 'error' });
     } finally {
       setSending(false);
@@ -815,53 +849,13 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
     }
   }
 
-  function findMention(): void {
-    const query = editor.current?.mentionAt() ?? null;
-    mentionSearch.current?.abort();
-    if (!query) {
-      setMention(null);
-      return;
-    }
-    const controller = new AbortController();
-    mentionSearch.current = controller;
-    void suggestPeople(query.query, [], me, controller.signal).then((items) => {
-      if (!controller.signal.aborted) setMention({ query, items, active: 0 });
-    });
-  }
-
-  function pickMention(item: Suggestion): void {
-    const query = mention?.query;
-    setMention(null);
-    if (!query || !editor.current) return;
-    editor.current.insertAt(query.from, query.to, `<a href="mailto:${escapeHtml(item.email)}">@${escapeHtml(item.name || item.email)}</a>&nbsp;`);
-    const key = item.email.toLowerCase();
-    if (![...to, ...cc, ...bcc].some((person) => person.email.toLowerCase() === key)) {
-      setTo((old) => [...old, asRecipient(item)]);
-      toast({ message: t('mail.compose.mentionAdded', { name: item.name || item.email }), tone: 'info' });
-    }
+  /** "@" picked someone: they go in To, unless they're on the mail already. */
+  function addMentioned(person: Recipient): void {
+    const key = person.email.toLowerCase();
+    if ([...to, ...cc, ...bcc].some((item) => item.email.toLowerCase() === key)) return;
+    setTo((old) => (old.some((item) => item.email.toLowerCase() === key) ? old : [...old, person]));
+    toast({ message: t('mail.compose.mentionAdded', { name: person.name || person.email }), tone: 'info' });
     changed();
-  }
-
-  /** Keys while the @mention list is open: move, pick, close. */
-  function mentionKey(event: KeyboardEvent): boolean {
-    const items = mention?.items ?? [];
-    if (!mention || !items.length) return false;
-    const steps: Readonly<Record<string, number>> = { ArrowDown: 1, ArrowUp: -1 };
-    const step = steps[event.key];
-    if (step) {
-      setMention({ ...mention, active: (mention.active + step + items.length) % items.length });
-      return true;
-    }
-    if (event.key === 'Enter' || event.key === 'Tab') {
-      const chosen = items[mention.active];
-      if (chosen) pickMention(chosen);
-      return true;
-    }
-    if (event.key === 'Escape') {
-      setMention(null);
-      return true;
-    }
-    return false;
   }
 
   function move(recipient: Recipient, from: RecipientField, into: RecipientField): void {
@@ -1041,7 +1035,7 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
           {showBcc ? <Recipients label={t('mail.compose.bcc')} field="bcc" value={bcc} onChange={edit(setBcc)} onMove={move} ownDomains={ownDomains} /> : null}
           <TextField class="mail-subject-field" label={t('mail.compose.subject')} hideLabel placeholder={t('mail.compose.subject')} value={subject} onValue={edit(setSubject)} />
           <FormatBar hidden={plain} editor={liveEditor} onPastePlain={() => void pastePlain()} />
-          <BodyEditor plain={plain} text={text} onText={edit(setText)} host={editorHost} ready={editorReady} />
+          <BodyEditor plain={plain} text={text} onText={edit(setText)} host={editorHost} box={plainBox} ready={editorReady} />
           <SignaturePreview signature={withSignature ? signature : null} />
           <QuoteBox quote={initial.quote} forward={target.mode === 'forward'} include={includeQuote} onInclude={toggle(setIncludeQuote)} />
           <UploadList uploads={uploads} onRemove={removeUpload} onRename={(item) => void rename(item)} />
@@ -1071,11 +1065,13 @@ function MessageComposer({ route, accounts, sets, onClose, target }: Readonly<Co
         />
         <IconButton icon="paperclip" label={t('mail.compose.attach')} onClick={() => fileInput.current?.click()} />
         <IconButton icon="hard-drive" label={t('mail.compose.attachFromFiles')} onClick={() => void attachFromFilesPicked()} />
+        <RefGuideButton onOpen={refs.openGuide} size="sm" />
         <MenuButton icon="more-vertical" label={t('mail.compose.options')} entries={options} />
         <span class="flex-1" />
+        <EncryptLock account={account} to={to} cc={cc} bcc={bcc} />
         <IconButton icon="trash" label={t('mail.compose.discard')} onClick={() => void discard()} />
       </footer>
-      <MentionMenu mention={mention} onPick={pickMention} onHover={(index) => mention && setMention({ ...mention, active: index })} onClose={() => setMention(null)} />
+      {refs.ui}
       <DropHint shown={dropping} label={t('mail.compose.dropFiles')} icon="paperclip" />
     </section>
   );

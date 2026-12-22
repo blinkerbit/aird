@@ -3,9 +3,11 @@
 // edits a shared file. Keep manifests tiny: everything heavy is behind load().
 import type { ComponentType } from 'preact';
 import type { ActionDef } from './actions';
+import type { RefKindDef } from './refs';
 import type { SearchProvider } from './search';
 import type { IconName, MessageKey } from './ui';
 import type { SettingKey } from './wire.generated';
+import type { MigrationLoader } from './e2ee-migrate';
 
 export interface RouteProps {
   /** Route parameters from the path pattern. */
@@ -64,6 +66,12 @@ export interface SectionManifest {
   legacyUrls?: readonly LegacyUrl[];
   actions?: () => Promise<readonly ActionDef[]>;
   search?: () => Promise<SearchProvider>;
+  /**
+   * The reference kinds this section owns (a sign, its suggestions, chip, peek
+   * and full view; docs/references-api.md §5), loaded lazily like `search`:
+   *   refs: () => import('./refs').then((m) => m.default),
+   */
+  refs?: () => Promise<readonly RefKindDef[]>;
   settings?: readonly SettingDef[];
   /** Live topic areas this section listens to, for example ['mail']. */
   liveTopics?: readonly string[];
@@ -75,4 +83,10 @@ export interface SectionManifest {
    * popup. Keep it small; it loads right after the first screen.
    */
   alwaysOn?: () => Promise<{ default: ComponentType }>;
+  /**
+   * Moves the person's own plain data in this section to end-to-end once they
+   * turn encryption on (contracts/e2ee-migrate.ts), loaded only when there is
+   * work to do: e2eeMigrate: () => import('./e2ee/migrate'),
+   */
+  e2eeMigrate?: MigrationLoader;
 }

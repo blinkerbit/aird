@@ -1,0 +1,1176 @@
+{
+ "version": 1,
+ "about": "Reference tokens: the shared test of aird/next/refs/tokens.py (find) and web/src/lib/refs/parse.ts (findTokens). Each case gives a text and every token in it, in order, repeats included: kind, name and raw (the exact text of the token). Positions are left out on purpose (Python and JavaScript count characters differently). Expectations are written by hand: change a rule here first, then both parsers. Rules: docs/references-api.md section 1.",
+ "cases": [
+  {
+   "name": "person",
+   "text": "@lakshmi",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "lakshmi",
+     "raw": "@lakshmi"
+    }
+   ]
+  },
+  {
+   "name": "group",
+   "text": "@@family",
+   "tokens": [
+    {
+     "kind": "group",
+     "name": "family",
+     "raw": "@@family"
+    }
+   ]
+  },
+  {
+   "name": "tag",
+   "text": "#urgent",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "urgent",
+     "raw": "#urgent"
+    }
+   ]
+  },
+  {
+   "name": "list",
+   "text": "$$groceries-nov7-ab12",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries-nov7-ab12",
+     "raw": "$$groceries-nov7-ab12"
+    }
+   ]
+  },
+  {
+   "name": "line",
+   "text": "$$groceries-nov7-ab12/buy-milk-dec19-cd34",
+   "tokens": [
+    {
+     "kind": "line",
+     "name": "groceries-nov7-ab12/buy-milk-dec19-cd34",
+     "raw": "$$groceries-nov7-ab12/buy-milk-dec19-cd34"
+    }
+   ]
+  },
+  {
+   "name": "poll",
+   "text": "%%trip-dates",
+   "tokens": [
+    {
+     "kind": "poll",
+     "name": "trip-dates",
+     "raw": "%%trip-dates"
+    }
+   ]
+  },
+  {
+   "name": "meeting",
+   "text": "//standup",
+   "tokens": [
+    {
+     "kind": "meet",
+     "name": "standup",
+     "raw": "//standup"
+    }
+   ]
+  },
+  {
+   "name": "email",
+   "text": ">>invoice-march",
+   "tokens": [
+    {
+     "kind": "mail",
+     "name": "invoice-march",
+     "raw": ">>invoice-march"
+    }
+   ]
+  },
+  {
+   "name": "event",
+   "text": "!!dentist-dec21",
+   "tokens": [
+    {
+     "kind": "event",
+     "name": "dentist-dec21",
+     "raw": "!!dentist-dec21"
+    }
+   ]
+  },
+  {
+   "name": "file",
+   "text": "~/q3-report",
+   "tokens": [
+    {
+     "kind": "file",
+     "name": "q3-report",
+     "raw": "~/q3-report"
+    }
+   ]
+  },
+  {
+   "name": "all signs in one sentence",
+   "text": "Ask @ravi and @@family about #urgent $$groceries %%trip //standup >>invoice !!dentist ~/q3-report",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ravi",
+     "raw": "@ravi"
+    },
+    {
+     "kind": "group",
+     "name": "family",
+     "raw": "@@family"
+    },
+    {
+     "kind": "tag",
+     "name": "urgent",
+     "raw": "#urgent"
+    },
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    },
+    {
+     "kind": "poll",
+     "name": "trip",
+     "raw": "%%trip"
+    },
+    {
+     "kind": "meet",
+     "name": "standup",
+     "raw": "//standup"
+    },
+    {
+     "kind": "mail",
+     "name": "invoice",
+     "raw": ">>invoice"
+    },
+    {
+     "kind": "event",
+     "name": "dentist",
+     "raw": "!!dentist"
+    },
+    {
+     "kind": "file",
+     "name": "q3-report",
+     "raw": "~/q3-report"
+    }
+   ]
+  },
+  {
+   "name": "after a space",
+   "text": "hi @ben",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ],
+   "rule": "A sign counts only at the start of a word"
+  },
+  {
+   "name": "after a newline",
+   "text": "first line\n$$groceries",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    }
+   ]
+  },
+  {
+   "name": "after a tab",
+   "text": "a\t#tag",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "tag",
+     "raw": "#tag"
+    }
+   ]
+  },
+  {
+   "name": "after a no-break space (JS \\s)",
+   "text": "x @ben",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ]
+  },
+  {
+   "name": "after an ideographic space",
+   "text": "x　@ben",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ]
+  },
+  {
+   "name": "after an opening bracket",
+   "text": "(@ben) [#tag] {%%poll}",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    },
+    {
+     "kind": "tag",
+     "name": "tag",
+     "raw": "#tag"
+    },
+    {
+     "kind": "poll",
+     "name": "poll",
+     "raw": "%%poll"
+    }
+   ]
+  },
+  {
+   "name": "after quotes",
+   "text": "\"$$groceries\" '@ben'",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    },
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ]
+  },
+  {
+   "name": "inside a word is text",
+   "text": "foo@ben bar#tag baz$$list",
+   "tokens": [],
+   "rule": "Never inside a word"
+  },
+  {
+   "name": "after other punctuation is text",
+   "text": "hi,@ben x.$$list *#tag* <@ben>",
+   "tokens": []
+  },
+  {
+   "name": "emoji right before a sign is text",
+   "text": "😀@ben",
+   "tokens": []
+  },
+  {
+   "name": "words ending in signs",
+   "text": "wow!! US$$ 100%%",
+   "tokens": [],
+   "rule": "Words like wow!!, US$$ or 100%% aren't tokens"
+  },
+  {
+   "name": "words ending in signs, then a real one",
+   "text": "wow!! !!dentist and 100%% %%poll",
+   "tokens": [
+    {
+     "kind": "event",
+     "name": "dentist",
+     "raw": "!!dentist"
+    },
+    {
+     "kind": "poll",
+     "name": "poll",
+     "raw": "%%poll"
+    }
+   ]
+  },
+  {
+   "name": "double slash inside a word",
+   "text": "a//b //c",
+   "tokens": [
+    {
+     "kind": "meet",
+     "name": "c",
+     "raw": "//c"
+    }
+   ]
+  },
+  {
+   "name": "url with double slash",
+   "text": "see https://example.com//standup",
+   "tokens": [],
+   "rule": "Never inside a web address"
+  },
+  {
+   "name": "url path with signs",
+   "text": "https://x.com/(#tag)/~/file/$$list",
+   "tokens": []
+  },
+  {
+   "name": "url in capitals",
+   "text": "HTTP://X.COM/(#tag)",
+   "tokens": []
+  },
+  {
+   "name": "www address",
+   "text": "www.example.com/(#tag) and then #real",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "real",
+     "raw": "#real"
+    }
+   ]
+  },
+  {
+   "name": "token right after a url and a space",
+   "text": "https://a.com $$groceries",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    }
+   ]
+  },
+  {
+   "name": "our own /r/ link is no token",
+   "text": "https://example.net/r/list/groceries-nov7-ab12",
+   "tokens": []
+  },
+  {
+   "name": "file url",
+   "text": "file:///home/x/(#tag)",
+   "tokens": []
+  },
+  {
+   "name": "email address",
+   "text": "write to a@b.com",
+   "tokens": [],
+   "rule": "Never inside an email address"
+  },
+  {
+   "name": "email address in brackets",
+   "text": "(lakshmi@example.com)",
+   "tokens": []
+  },
+  {
+   "name": "handle that is an address",
+   "text": "@ben@example.com",
+   "tokens": [],
+   "rule": "@ or / right after a name: the word goes on"
+  },
+  {
+   "name": "inline code",
+   "text": "`$$groceries` but $$tasks",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "tasks",
+     "raw": "$$tasks"
+    }
+   ],
+   "rule": "Never inside code"
+  },
+  {
+   "name": "inline code with a mention",
+   "text": "run `@ben` now",
+   "tokens": []
+  },
+  {
+   "name": "unclosed backtick is no code",
+   "text": "` $$groceries",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    }
+   ]
+  },
+  {
+   "name": "a backtick is no word start",
+   "text": "`$$groceries",
+   "tokens": []
+  },
+  {
+   "name": "inline code does not cross lines",
+   "text": "`a\n$$groceries`",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    }
+   ]
+  },
+  {
+   "name": "fenced block",
+   "text": "```\n$$groceries\n@ben\n``` then @ana",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ana",
+     "raw": "@ana"
+    }
+   ],
+   "rule": "Never inside code blocks"
+  },
+  {
+   "name": "unclosed fence runs to the end",
+   "text": "```js\nconst x = '@ben'\n$$groceries",
+   "tokens": []
+  },
+  {
+   "name": "fenced block with a language",
+   "text": "```python\n# comment #tag\n```\n#after",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "after",
+     "raw": "#after"
+    }
+   ]
+  },
+  {
+   "name": "sign alone",
+   "text": "!!",
+   "tokens": [],
+   "rule": "Typing a sign alone doesn't pick anything"
+  },
+  {
+   "name": "signs alone",
+   "text": "// and !! and >> and @ and # and $$ and %% and ~/",
+   "tokens": []
+  },
+  {
+   "name": "plain-text quoted reply",
+   "text": ">> quoted reply text",
+   "tokens": [],
+   "rule": "Plain-text quoted replies (>> text) stay text"
+  },
+  {
+   "name": "nested quote",
+   "text": "> > older text",
+   "tokens": []
+  },
+  {
+   "name": "run of the same sign",
+   "text": "$$$groceries @@@family ##tag >>>quote !!!x %%%y ///z",
+   "tokens": [],
+   "rule": "A run of the same sign is text"
+  },
+  {
+   "name": "backslash keeps a sign as text",
+   "text": "\\$$groceries \\@ben \\#tag",
+   "tokens": [],
+   "rule": "A backslash keeps it literal"
+  },
+  {
+   "name": "escaped in brackets",
+   "text": "(\\$$groceries)",
+   "tokens": []
+  },
+  {
+   "name": "word prefixes are not tokens",
+   "text": "list:groceries poll:trip meet:standup mail:x event:y file:z tag:urgent person:ben",
+   "tokens": [],
+   "rule": "Word prefixes only open suggestions while typing"
+  },
+  {
+   "name": "dot slash path in chat is not a file token",
+   "text": "./notes/today.md",
+   "tokens": []
+  },
+  {
+   "name": "trailing punctuation",
+   "text": "@ben, $$groceries. #urgent! %%trip? //standup; >>invoice: !!dentist...",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    },
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    },
+    {
+     "kind": "tag",
+     "name": "urgent",
+     "raw": "#urgent"
+    },
+    {
+     "kind": "poll",
+     "name": "trip",
+     "raw": "%%trip"
+    },
+    {
+     "kind": "meet",
+     "name": "standup",
+     "raw": "//standup"
+    },
+    {
+     "kind": "mail",
+     "name": "invoice",
+     "raw": ">>invoice"
+    },
+    {
+     "kind": "event",
+     "name": "dentist",
+     "raw": "!!dentist"
+    }
+   ],
+   "rule": "Trailing .,!?;: is trimmed from a name"
+  },
+  {
+   "name": "trailing signs that are punctuation",
+   "text": "$$groceries!! and @ben?!",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    },
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ]
+  },
+  {
+   "name": "closing brackets and quotes",
+   "text": "(see $$groceries) \"@ben\"",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    },
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ]
+  },
+  {
+   "name": "apostrophe after a name",
+   "text": "@ben's list",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ]
+  },
+  {
+   "name": "punctuation inside a word",
+   "text": "~/report.pdf >>invoice:march @ben:hi",
+   "tokens": [],
+   "rule": "The word must end after trailing punctuation"
+  },
+  {
+   "name": "path after a file sign",
+   "text": "~/docs/report",
+   "tokens": []
+  },
+  {
+   "name": "path after a meeting sign",
+   "text": "//server/share",
+   "tokens": []
+  },
+  {
+   "name": "signs right after a name",
+   "text": "$$a$$b #a#b @a#b %%a~/b",
+   "tokens": []
+  },
+  {
+   "name": "emoji after a name",
+   "text": "$$groceries🎉",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    }
+   ]
+  },
+  {
+   "name": "dash right after a name",
+   "text": "$$groceries- and #wip-",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries-",
+     "raw": "$$groceries-"
+    },
+    {
+     "kind": "tag",
+     "name": "wip-",
+     "raw": "#wip-"
+    }
+   ]
+  },
+  {
+   "name": "em dash after a name",
+   "text": "$$groceries—then",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    }
+   ]
+  },
+  {
+   "name": "usernames keep their case",
+   "text": "@Dee and @ben.smith and @a_b-c",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "Dee",
+     "raw": "@Dee"
+    },
+    {
+     "kind": "person",
+     "name": "ben.smith",
+     "raw": "@ben.smith"
+    },
+    {
+     "kind": "person",
+     "name": "a_b-c",
+     "raw": "@a_b-c"
+    }
+   ]
+  },
+  {
+   "name": "username trailing dots",
+   "text": "@ben... ok",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ]
+  },
+  {
+   "name": "username may start with underscore",
+   "text": "@_bot",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "_bot",
+     "raw": "@_bot"
+    }
+   ]
+  },
+  {
+   "name": "username may not start with a dot or dash",
+   "text": "@.ben @-ben",
+   "tokens": []
+  },
+  {
+   "name": "username with letters of another script is text",
+   "text": "@benç",
+   "tokens": []
+  },
+  {
+   "name": "short names are lower case",
+   "text": "$$Groceries %%Trip //Standup >>Invoice !!Dentist ~/Report @@Family",
+   "tokens": []
+  },
+  {
+   "name": "short name may not start with a dash",
+   "text": "$$-groceries",
+   "tokens": []
+  },
+  {
+   "name": "short name at its longest",
+   "text": "$$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "raw": "$$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ]
+  },
+  {
+   "name": "short name too long is text, never cut",
+   "text": "$$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "tokens": []
+  },
+  {
+   "name": "username at its longest",
+   "text": "@uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+     "raw": "@uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+    }
+   ]
+  },
+  {
+   "name": "username too long is text",
+   "text": "@uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+   "tokens": []
+  },
+  {
+   "name": "tags are lower-cased",
+   "text": "#Urgent #Q3-Review",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "urgent",
+     "raw": "#Urgent"
+    },
+    {
+     "kind": "tag",
+     "name": "q3-review",
+     "raw": "#Q3-Review"
+    }
+   ]
+  },
+  {
+   "name": "tag digits",
+   "text": "#123 #2026",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "123",
+     "raw": "#123"
+    },
+    {
+     "kind": "tag",
+     "name": "2026",
+     "raw": "#2026"
+    }
+   ]
+  },
+  {
+   "name": "tag underscore",
+   "text": "#to_do",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "to_do",
+     "raw": "#to_do"
+    }
+   ]
+  },
+  {
+   "name": "tag may not start with a dash",
+   "text": "#-x",
+   "tokens": []
+  },
+  {
+   "name": "tag in Devanagari (marks are part of it)",
+   "text": "#समाचार ok",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "समाचार",
+     "raw": "#समाचार"
+    }
+   ]
+  },
+  {
+   "name": "tag with accents",
+   "text": "#Café",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "café",
+     "raw": "#Café"
+    }
+   ]
+  },
+  {
+   "name": "tag too long is text",
+   "text": "#ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+   "tokens": []
+  },
+  {
+   "name": "tag at its longest",
+   "text": "#tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+     "raw": "#tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    }
+   ]
+  },
+  {
+   "name": "heading is no tag",
+   "text": "# Heading",
+   "tokens": []
+  },
+  {
+   "name": "line needs a valid line name",
+   "text": "$$groceries/ $$groceries/Milk",
+   "tokens": []
+  },
+  {
+   "name": "line then punctuation",
+   "text": "($$groceries/milk-ab12).",
+   "tokens": [
+    {
+     "kind": "line",
+     "name": "groceries/milk-ab12",
+     "raw": "$$groceries/milk-ab12"
+    }
+   ]
+  },
+  {
+   "name": "line with a third part is text",
+   "text": "$$a/b/c",
+   "tokens": []
+  },
+  {
+   "name": "old chat list sign reads as a tag",
+   "text": "#groceries-nov7",
+   "tokens": [
+    {
+     "kind": "tag",
+     "name": "groceries-nov7",
+     "raw": "#groceries-nov7"
+    }
+   ],
+   "rule": "Old #name: a tag, else a list (the server resolves the fallback)"
+  },
+  {
+   "name": "old chat poll sign reads as a list",
+   "text": "$$trip-dates",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "trip-dates",
+     "raw": "$$trip-dates"
+    }
+   ],
+   "rule": "Old $$name: a list, else a poll (the server resolves the fallback)"
+  },
+  {
+   "name": "the same item twice gives two tokens (callers dedupe)",
+   "text": "$$groceries and $$groceries",
+   "tokens": [
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    },
+    {
+     "kind": "list",
+     "name": "groceries",
+     "raw": "$$groceries"
+    }
+   ],
+   "rule": "The same item twice in one text gives one Linked from entry and at most one notification"
+  },
+  {
+   "name": "at most 50 tokens",
+   "text": "@u0 @u1 @u2 @u3 @u4 @u5 @u6 @u7 @u8 @u9 @u10 @u11 @u12 @u13 @u14 @u15 @u16 @u17 @u18 @u19 @u20 @u21 @u22 @u23 @u24 @u25 @u26 @u27 @u28 @u29 @u30 @u31 @u32 @u33 @u34 @u35 @u36 @u37 @u38 @u39 @u40 @u41 @u42 @u43 @u44 @u45 @u46 @u47 @u48 @u49 @u50 @u51 @u52 @u53 @u54",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "u0",
+     "raw": "@u0"
+    },
+    {
+     "kind": "person",
+     "name": "u1",
+     "raw": "@u1"
+    },
+    {
+     "kind": "person",
+     "name": "u2",
+     "raw": "@u2"
+    },
+    {
+     "kind": "person",
+     "name": "u3",
+     "raw": "@u3"
+    },
+    {
+     "kind": "person",
+     "name": "u4",
+     "raw": "@u4"
+    },
+    {
+     "kind": "person",
+     "name": "u5",
+     "raw": "@u5"
+    },
+    {
+     "kind": "person",
+     "name": "u6",
+     "raw": "@u6"
+    },
+    {
+     "kind": "person",
+     "name": "u7",
+     "raw": "@u7"
+    },
+    {
+     "kind": "person",
+     "name": "u8",
+     "raw": "@u8"
+    },
+    {
+     "kind": "person",
+     "name": "u9",
+     "raw": "@u9"
+    },
+    {
+     "kind": "person",
+     "name": "u10",
+     "raw": "@u10"
+    },
+    {
+     "kind": "person",
+     "name": "u11",
+     "raw": "@u11"
+    },
+    {
+     "kind": "person",
+     "name": "u12",
+     "raw": "@u12"
+    },
+    {
+     "kind": "person",
+     "name": "u13",
+     "raw": "@u13"
+    },
+    {
+     "kind": "person",
+     "name": "u14",
+     "raw": "@u14"
+    },
+    {
+     "kind": "person",
+     "name": "u15",
+     "raw": "@u15"
+    },
+    {
+     "kind": "person",
+     "name": "u16",
+     "raw": "@u16"
+    },
+    {
+     "kind": "person",
+     "name": "u17",
+     "raw": "@u17"
+    },
+    {
+     "kind": "person",
+     "name": "u18",
+     "raw": "@u18"
+    },
+    {
+     "kind": "person",
+     "name": "u19",
+     "raw": "@u19"
+    },
+    {
+     "kind": "person",
+     "name": "u20",
+     "raw": "@u20"
+    },
+    {
+     "kind": "person",
+     "name": "u21",
+     "raw": "@u21"
+    },
+    {
+     "kind": "person",
+     "name": "u22",
+     "raw": "@u22"
+    },
+    {
+     "kind": "person",
+     "name": "u23",
+     "raw": "@u23"
+    },
+    {
+     "kind": "person",
+     "name": "u24",
+     "raw": "@u24"
+    },
+    {
+     "kind": "person",
+     "name": "u25",
+     "raw": "@u25"
+    },
+    {
+     "kind": "person",
+     "name": "u26",
+     "raw": "@u26"
+    },
+    {
+     "kind": "person",
+     "name": "u27",
+     "raw": "@u27"
+    },
+    {
+     "kind": "person",
+     "name": "u28",
+     "raw": "@u28"
+    },
+    {
+     "kind": "person",
+     "name": "u29",
+     "raw": "@u29"
+    },
+    {
+     "kind": "person",
+     "name": "u30",
+     "raw": "@u30"
+    },
+    {
+     "kind": "person",
+     "name": "u31",
+     "raw": "@u31"
+    },
+    {
+     "kind": "person",
+     "name": "u32",
+     "raw": "@u32"
+    },
+    {
+     "kind": "person",
+     "name": "u33",
+     "raw": "@u33"
+    },
+    {
+     "kind": "person",
+     "name": "u34",
+     "raw": "@u34"
+    },
+    {
+     "kind": "person",
+     "name": "u35",
+     "raw": "@u35"
+    },
+    {
+     "kind": "person",
+     "name": "u36",
+     "raw": "@u36"
+    },
+    {
+     "kind": "person",
+     "name": "u37",
+     "raw": "@u37"
+    },
+    {
+     "kind": "person",
+     "name": "u38",
+     "raw": "@u38"
+    },
+    {
+     "kind": "person",
+     "name": "u39",
+     "raw": "@u39"
+    },
+    {
+     "kind": "person",
+     "name": "u40",
+     "raw": "@u40"
+    },
+    {
+     "kind": "person",
+     "name": "u41",
+     "raw": "@u41"
+    },
+    {
+     "kind": "person",
+     "name": "u42",
+     "raw": "@u42"
+    },
+    {
+     "kind": "person",
+     "name": "u43",
+     "raw": "@u43"
+    },
+    {
+     "kind": "person",
+     "name": "u44",
+     "raw": "@u44"
+    },
+    {
+     "kind": "person",
+     "name": "u45",
+     "raw": "@u45"
+    },
+    {
+     "kind": "person",
+     "name": "u46",
+     "raw": "@u46"
+    },
+    {
+     "kind": "person",
+     "name": "u47",
+     "raw": "@u47"
+    },
+    {
+     "kind": "person",
+     "name": "u48",
+     "raw": "@u48"
+    },
+    {
+     "kind": "person",
+     "name": "u49",
+     "raw": "@u49"
+    }
+   ],
+   "rule": "At most 50 references per text"
+  },
+  {
+   "name": "empty text",
+   "text": "",
+   "tokens": []
+  },
+  {
+   "name": "multi-line message",
+   "text": "Hi @ana,\n\nPlease tick $$groceries/milk-ab12 before //standup.\n> > quoted @ben\n",
+   "tokens": [
+    {
+     "kind": "person",
+     "name": "ana",
+     "raw": "@ana"
+    },
+    {
+     "kind": "line",
+     "name": "groceries/milk-ab12",
+     "raw": "$$groceries/milk-ab12"
+    },
+    {
+     "kind": "meet",
+     "name": "standup",
+     "raw": "//standup"
+    },
+    {
+     "kind": "person",
+     "name": "ben",
+     "raw": "@ben"
+    }
+   ]
+  }
+ ]
+}

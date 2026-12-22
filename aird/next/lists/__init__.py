@@ -10,7 +10,8 @@ Hooks for ``aird.next.register``:
 ``ensure_schema(conn)``
     ``next_list_states`` (snapshots behind the engine's states, see
     :mod:`aird.next.lists.states`), ``next_list_edits`` (when item fields were
-    last edited, see :mod:`aird.next.lists.store`) and ``next_lists_followers``.
+    last edited, see :mod:`aird.next.lists.store`), ``next_lists_followers`` and
+    ``next_list_mention_people`` (see :mod:`aird.next.lists.refs`).
 ``live_areas()``
     The topic ``lists`` (see :mod:`aird.next.lists.live`).
 
@@ -37,11 +38,14 @@ def routes() -> list[Any]:
 
 
 def ensure_schema(conn: Any) -> None:
-    from aird.next.lists import live, states, store
+    from aird.next.lists import e2ee, live, refs, states, store
 
+    # The space kind ``list`` (end-to-end lists, behind the ``e2ee`` flag); its tables are made on first use.
+    e2ee.register()
     states.ensure_schema(conn)
     store.ensure_schema(conn)
     live.ensure_schema(conn)
+    refs.ensure_schema(conn)
 
 
 def live_areas() -> list[Any]:

@@ -4601,6 +4601,280 @@
   /* ── Reduced motion ─────────────────────────────────────────────────── */
   /* The motion tokens are already 0ms here; this also stops anything that
      moves or loops whatever its timing. */
+  /* ── References (docs/references-plan.md) ─────────────────────────────── */
+  /* A chip in the rich editor: one piece, its own colours; hover, press and
+     selection each show. In a draft it is a span; the send makes it a link. */
+  .mail-editor .aird-chip {
+    display: inline-block;
+    padding: 0 0.5em;
+    border: 1px solid color-mix(in oklab, var(--color-primary) 30%, transparent);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+    color: var(--fg-accent);
+    font-weight: 500;
+    line-height: 1.45;
+    white-space: nowrap;
+    cursor: default;
+    user-select: all;
+    transition:
+      background-color var(--motion-fast, 120ms) ease,
+      border-color var(--motion-fast, 120ms) ease;
+
+    &:hover {
+      border-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
+      background: color-mix(in oklab, var(--color-primary) 22%, var(--color-base-100));
+    }
+    &:active {
+      background: color-mix(in oklab, var(--color-primary) 30%, var(--color-base-100));
+    }
+    &.ProseMirror-selectednode {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 1px;
+      background: color-mix(in oklab, var(--color-primary) 26%, var(--color-base-100));
+    }
+  }
+  .mail-editor .aird-chip:is([data-kind='person'], [data-kind='contact'], [data-kind='group']) {
+    border-color: color-mix(in oklab, var(--color-secondary) 35%, transparent);
+    background: color-mix(in oklab, var(--color-secondary) 12%, var(--color-base-100));
+
+    &:hover {
+      background: color-mix(in oklab, var(--color-secondary) 22%, var(--color-base-100));
+    }
+  }
+
+  /* The reading frame's reference links: the stand-ins the peeks sit by. */
+  .mail-frame-wrap {
+    position: relative;
+  }
+  .mail-ref-standin {
+    position: absolute;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  /* "@": the mail mentions me (list rows). */
+  .mail-mention-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1rem;
+    height: 1rem;
+    padding-inline: 0.125rem;
+    border-radius: 0.25rem;
+    background: color-mix(in oklab, var(--color-warning) 30%, var(--color-base-100));
+    color: var(--color-base-content);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+  /* Automatic tags: quiet, outlined, marked ✦ (Tags shows them the same way). */
+  .mail-tag.mail-tag-auto {
+    --tone-bg: transparent;
+    --tone-fg: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+    --tone-border: color-mix(in oklab, var(--color-base-content) 30%, transparent);
+    border-style: dashed;
+    font-weight: 500;
+  }
+
+  /* An email's peek and large view. */
+  .mail-ref {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    font-size: 0.875rem;
+  }
+  .mail-ref-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.625rem;
+    row-gap: 0.25rem;
+    align-items: center;
+  }
+  .mail-ref-who {
+    min-width: 0;
+  }
+  .mail-ref-from {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mail-ref-date,
+  .mail-ref-to,
+  .mail-ref-copy,
+  .mail-ref-files {
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+  }
+  .mail-ref-subject {
+    grid-column: 1 / -1;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .mail-ref-preview {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    color: color-mix(in oklab, var(--color-base-content) 85%, transparent);
+    overflow-wrap: anywhere;
+  }
+  .mail-ref-trash,
+  .mail-ref-files,
+  .mail-ref-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .mail-ref-trash {
+    align-self: flex-start;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-warning) 18%, var(--color-base-100));
+    color: var(--fg-warning);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+  .mail-ref-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .mail-ref-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .mail-ref-attachment {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 20%, transparent);
+    border-radius: 0.5rem;
+    color: var(--color-base-content);
+    font-size: 0.8125rem;
+    text-decoration: none;
+    transition: background-color var(--motion-instant) var(--ease-standard);
+
+    & span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  a.mail-ref-attachment:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  a.mail-ref-attachment:active {
+    background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  }
+  a.mail-ref-attachment:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  .mail-ref-attachment-off {
+    border-style: dashed;
+    color: var(--fg-muted);
+    cursor: not-allowed;
+  }
+  .mail-ref-body {
+    border-block: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+  .mail-ref-view {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  /* ── Encrypted mail ("Encrypt my stored mail", e2ee/) ───────────────── */
+  .mail-e2ee-preview {
+    color: var(--fg-muted);
+  }
+  .mail-e2ee-lock {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    color: var(--color-success);
+    background: color-mix(in oklab, var(--color-success) 10%, transparent);
+    cursor: default;
+    transition: background-color var(--motion-instant) var(--ease-standard);
+  }
+  .mail-e2ee-lock:hover {
+    background: color-mix(in oklab, var(--color-success) 18%, transparent);
+  }
+  .mail-e2ee-lock.is-plain {
+    color: var(--color-warning);
+    background: color-mix(in oklab, var(--color-warning) 10%, transparent);
+  }
+  .mail-e2ee-lock.is-plain:hover {
+    background: color-mix(in oklab, var(--color-warning) 18%, transparent);
+  }
+  .mail-e2ee-lock:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  .mail-e2ee-extras {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem 0.75rem;
+  }
+  .mail-e2ee-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--fg-muted);
+  }
+  .mail-e2ee-note {
+    font-size: 0.8125rem;
+    color: var(--fg-muted);
+  }
+  .mail-e2ee-files {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .mail-e2ee-file {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: 0.5rem;
+    transition: background-color var(--motion-instant) var(--ease-standard);
+  }
+  .mail-e2ee-file:hover {
+    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  }
+  .mail-e2ee-file-name {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mail-e2ee-file-size {
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .mail-e2ee-search-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .mail-hole-bar,
     .mail-io-progress progress {
@@ -4608,7 +4882,9 @@
       background-image: none;
     }
     .mail-fold,
-    .mail-row-hover {
+    .mail-row-hover,
+    .mail-e2ee-lock,
+    .mail-e2ee-file {
       transition: none;
     }
     /* On its own: a selector list with a pseudo-element a browser does not

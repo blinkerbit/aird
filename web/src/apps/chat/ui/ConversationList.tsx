@@ -3,7 +3,6 @@
 // messages of every chat.
 import { useComputed, useSignal } from '@preact/signals';
 import { useEffect, useMemo } from 'preact/hooks';
-import { Avatar } from '@kit/avatar';
 import { IconButton } from '@kit/button';
 import { Chip } from '@kit/chip';
 import { SearchField } from '@kit/field';
@@ -11,8 +10,11 @@ import { Icon } from '@kit/icons';
 import { createSelection, VirtualList } from '@kit/list';
 import { Menu, type MenuEntry } from '@kit/menu';
 import { pointAnchor } from '@kit/popover';
+import { chipView, kindName, refRuns, useOpenedRef } from '@kit/ref';
 import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { beginDrag, endDrag, navigate, t } from '@shell';
+import type { RefMatch } from '@lib/refs/parse';
+import { refDefNow, refOffNow } from '@lib/refs/registry';
 import type { CallState } from '@lib/legacy/chat/calls';
 import type { SecureRoom } from '@lib/legacy/chat/secret';
 import { chatApi } from '../data/api';
@@ -29,7 +31,9 @@ import {
   presence,
 } from '../data/store';
 import type { Conversation } from '../data/types';
+import { oldChatKeyReplaced, photoUrl } from '../e2ee/state';
 import { openChatSearch, openConversationSettings, openKeyBackup, openNewChat, openNewGroup } from './dialogs/host';
+import { BlinkAddButton, BlinkLine, RowAvatar } from './blinks';
 import { answerRequest } from './requests';
 import { listTime } from './time';
 import { secureAccept, secureDecline, secureRooms, startSecure } from './secure-state';
@@ -39,7 +43,9 @@ export type Row =
   | { readonly kind: 'secure'; readonly key: string; readonly room: SecureRoom };
 
 export function personOf(c: Conversation): { username: string; name: string; avatarUrl?: string } {
-  if (c.kind === 'group') return { username: '', name: conversationName(c), ...(c.avatar_url ? { avatarUrl: c.avatar_url } : {}) };
+  // A sealed photo (end-to-end group) shows once opened here.
+  const photo = c.avatar_url ? photoUrl(c.avatar_url) : '';
+  if (c.kind === 'group') return { username: '', name: conversationName(c), ...(photo ? { avatarUrl: photo } : {}) };
   return { username: c.peer_username, name: c.peer_display_name || c.peer_username, avatarUrl: `/api/avatar/${encodeURIComponent(c.peer_username)}` };
 }
 
@@ -51,6 +57,20 @@ export function previewOf(c: Conversation): string {
   if (c.last_type === 'gif') return t('chat.list.gif');
   if (c.last_e2e) return t('chat.list.encrypted');
   return bodyText(c.last_preview) || t(c.last_type && c.last_type !== 'text' ? 'chat.list.attachment' : 'chat.list.noMessages');
+}
+
+/** A reference in a preview: the item's title as the thread's chip shows it (opened when sealed), as plain words. */
+function RefTitle({ token }: Readonly<{ token: RefMatch }>) {
+  const entry = useOpenedRef(token);
+  const def = refDefNow(token, entry.value);
+  const view = chipView(token, entry, def, refOffNow(token, entry.value));
+  // Not its random name while it loads: "list" until the title is known.
+  return <>{view.state === 'loading' ? kindName(token.kind, def) : view.text}</>;
+}
+
+/** The preview line, references shown by their titles. */
+export function PreviewText({ text }: Readonly<{ text: string }>) {
+  return <>{refRuns(text, { keyBase: 'p', chip: (token) => <RefTitle token={token} /> })}</>;
 }
 
 function rowOrder(c: Conversation): number {
@@ -73,7 +93,7 @@ function ConversationRow({ c, active, call }: Readonly<{ c: Conversation; active
       onDragStart={(event) => beginDrag({ kind: 'chat', id: c.id, title: conversationName(c), quote: previewOf(c) }, event)}
       onDragEnd={() => endDrag()}
     >
-      <Avatar person={person} size={40} label="" {...(online === undefined ? {} : { presence: online ? 'online' : 'offline' })} />
+      <RowAvatar username={c.kind === 'dm' ? c.peer_username : ''} person={person} size={40} {...(online === undefined ? {} : { presence: online ? 'online' : 'offline' })} />
       <div class="chat-row-main">
         <div class="chat-row-top">
           <span class="chat-row-name">{conversationName(c)}</span>
@@ -81,7 +101,9 @@ function ConversationRow({ c, active, call }: Readonly<{ c: Conversation; active
           <span class="chat-row-time">{listTime(c.updated_at)}</span>
         </div>
         <div class="chat-row-bottom">
-          <span class="chat-row-preview">{previewOf(c)}</span>
+          <span class="chat-row-preview">
+            <PreviewText text={previewOf(c)} />
+          </span>
           {inCall ? <Chip color="green" size="sm" icon="phone" label={t('chat.list.inCall')} /> : null}
           {c.request === 'incoming' ? <Chip color="blue" size="sm" label={t('chat.list.request')} /> : null}
           {c.unread > 0 ? (
@@ -258,11 +280,13 @@ export function ConversationList({ activeId, secureId, call, onOpenConversation 
         <h1 class="chat-list-title">{t('chat.title')}</h1>
         <div class="chat-list-tools">
           <IconButton icon="search" label={t('chat.list.searchAll')} variant="ghost" size="sm" onClick={searchAll} />
-          <IconButton icon="lock" label={t('chat.list.keyBackup')} variant="ghost" size="sm" onClick={() => openKeyBackup()} />
+          {oldChatKeyReplaced() ? null : <IconButton icon="lock" label={t('chat.list.keyBackup')} variant="ghost" size="sm" onClick={() => openKeyBackup()} />}
           <IconButton icon="users" label={t('chat.list.newGroup')} variant="ghost" size="sm" onClick={startGroup} />
+          <BlinkAddButton />
           <IconButton icon="compose" label={t('chat.list.newChat')} variant="primary" size="sm" onClick={startChat} />
         </div>
       </header>
+      <BlinkLine />
       <div class="chat-list-search">
         <SearchField label={t('chat.list.filter')} hideLabel value={query.value} onValue={(value) => (query.value = value)} placeholder={t('chat.list.filter')} />
       </div>

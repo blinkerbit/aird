@@ -4,6 +4,7 @@
 // If the server can't sort mail into kinds (it refuses a header filter), the
 // Inbox goes back to one list and says so.
 import { signal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
 import type { QueryView, QuerySpec } from '@engine';
 import { confirmDialog } from '@kit/dialog';
 import { toast } from '@kit/toast';
@@ -11,7 +12,7 @@ import { cx } from '@kit/cx';
 import { Icon } from '@kit/icons';
 import type { MessageKey } from '@contracts/ui';
 import { t } from '@shell';
-import { isCategory, type ListPlan, type ListSettings, type Section } from '../data/list';
+import { asksMentions, isCategory, mentionsByKeyword, type ListPlan, type ListSettings, type Section } from '../data/list';
 import { plural } from '../i18n';
 import type { GridHeaderItem } from './MailGrid';
 import { keysOf } from './everything';
@@ -102,6 +103,29 @@ export function SectionHeading({ item, onArchiveAll }: Readonly<{ item: GridHead
         </button>
       ) : null}
     </span>
+  );
+}
+
+/**
+ * is:mentioned refused by the server (its header condition, which Stalwart
+ * may not take): from now on it searches by the keyword Aird's server sets.
+ * True while it switches (the list shows no error meanwhile).
+ */
+export function useMentionsFallback(query: string, views: readonly Pick<QueryView, 'status'>[]): boolean {
+  const broken = !mentionsByKeyword.value && asksMentions(query) && views.some((view) => view.status === 'error');
+  useEffect(() => {
+    if (broken) mentionsByKeyword.value = true;
+  }, [broken]);
+  return broken;
+}
+
+/** Why "Mentions me" finds only mail Aird marked. */
+export function MentionsNotice({ query }: Readonly<{ query: string }>) {
+  if (!mentionsByKeyword.value || !asksMentions(query)) return null;
+  return (
+    <div class="mail-problems" role="status">
+      {t('mail.filter.mentionsFallback')}
+    </div>
   );
 }
 

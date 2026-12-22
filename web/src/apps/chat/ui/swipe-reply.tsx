@@ -5,6 +5,7 @@ import type { JSX, TargetedPointerEvent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { swipeTracker, type LongPressHandlers, type SwipeState } from '@kit/gestures';
 import { Icon } from '@kit/icons';
+import { findTokens } from '@lib/refs/parse';
 import { t } from '@shell';
 import { bodyText } from '../data/format';
 
@@ -19,9 +20,14 @@ function blocksSwipe(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(MEDIA) !== null;
 }
 
-/** The quote the reply bar shows, the same text the reply button uses. */
+const QUOTE_MAX = 80;
+
+/** The quote the reply bar shows, the same text the reply button uses. A reference is never cut in two (it shows as a chip). */
 export function replyQuote(text: string): string {
-  return (bodyText(text) || t('chat.msg.message')).slice(0, 80);
+  const whole = bodyText(text) || t('chat.msg.message');
+  if (whole.length <= QUOTE_MAX) return whole;
+  const cut = findTokens(whole).find((token) => token.start < QUOTE_MAX && token.end > QUOTE_MAX);
+  return whole.slice(0, cut ? cut.end : QUOTE_MAX);
 }
 
 export function slideTransform(offset: number): string {

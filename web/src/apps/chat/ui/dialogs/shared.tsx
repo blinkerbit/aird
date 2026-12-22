@@ -14,6 +14,7 @@ import { t } from '@lib/i18n';
 import { avatarUrl, chatApi } from '../../data/api';
 import { conversationName, conversations, listError, listStatus, loadList, me, presence, reloadListSoon, upsertConversation, type LoadStatus } from '../../data/store';
 import type { Conversation, Member, UserHit } from '../../data/types';
+import { photoUrl } from '../../e2ee/state';
 
 /** Who is signed in. The chat screen sets `me`; other pages may not have yet. */
 export function whoAmI(): string {
@@ -51,7 +52,8 @@ export function personOf(username: string, name?: string): PersonRef {
 
 /** The face of a conversation: the group's photo, or the other person's. */
 export function conversationPerson(c: Conversation): PersonRef {
-  if (c.kind === 'group') return { name: nameOf(c), ...(c.avatar_url ? { avatarUrl: c.avatar_url } : {}) };
+  const photo = c.avatar_url ? photoUrl(c.avatar_url) : '';
+  if (c.kind === 'group') return { name: nameOf(c), ...(photo ? { avatarUrl: photo } : {}) };
   return personOf(c.peer_username, c.peer_display_name || c.peer_username);
 }
 

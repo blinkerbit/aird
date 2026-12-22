@@ -45,6 +45,19 @@ items:
       - Without a photo: two initials on a colour hashed from the name. A broken image falls back to
         the initials.
       - The same avatars appear in list rows, the thread header and the members popover.
+  - id: chat.list.avatars-live
+    title: A changed photo shows at once
+    from: new in the new web app
+    sources:
+      - B
+    status: done
+    test: >-
+      web/src/apps/chat/always/avatar-frame.test.ts › a changed photo › reaches every avatar of that
+      person; web/src/kit/avatar/versions.test.tsx › changed pictures › loads a changed picture and keeps it
+    detail: |-
+      - chat_avatar {username, v} goes to everyone who shares a chat with the person and to their own
+        devices, after a new photo, a removed one, or a new initials colour without a photo.
+      - v is the picture's ETag. Every avatar of theirs on the page loads the new picture.
   - id: chat.list.online-dot
     title: Online dot for DMs
     from: old chat page

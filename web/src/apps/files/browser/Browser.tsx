@@ -32,6 +32,7 @@ import { entryMenu, folderMenu } from './menus';
 import { EntryRow, EntryTile } from './rows';
 import { SelectionBar } from './SelectionBar';
 import { Toolbar, type View } from './Toolbar';
+import { VaultDoor } from '../vault/Door';
 
 export interface BrowserProps {
   /** The folder shown ('' the top). Ignored for the starred view. */
@@ -458,7 +459,7 @@ function Top({ phone, starred, folder, filters, order, onSort, view, onView, sho
   const someTicked = keys.some((key) => ticked.has(key));
   const allTicked = keys.length > 0 && keys.every((key) => ticked.has(key));
   return (
-    <header class="files-top">
+    <header class={phone ? 'files-top files-top-phone' : 'files-top'}>
       <Crumbs path={starred ? '' : folder} phone={phone} title={starred ? t('files.starred.title') : undefined} />
       <Toolbar
         phone={phone}
@@ -477,6 +478,7 @@ function Top({ phone, starred, folder, filters, order, onSort, view, onView, sho
       />
       {filters.filtering ? <FilterBar tag={filters.tag} filter={filters.filter} shown={shown} total={total} onTag={filters.setTag} onFilter={filters.setFilter} onClear={filters.clear} /> : null}
       {source.stale ? <StaleNote onRetry={source.retry} /> : null}
+      {!starred && !folder ? <VaultDoor /> : null}
       {ticked.size > 0 ? <SelectionBar selection={selection} keys={keys} phone={phone} /> : null}
       {view === 'list' && !phone && shown > 0 ? (
         <ListHeader order={order} onSort={(key) => onSort(key)} allTicked={allTicked} someTicked={someTicked} onTickAll={() => (allTicked ? selection.clear() : selection.selectAll(keys))} />

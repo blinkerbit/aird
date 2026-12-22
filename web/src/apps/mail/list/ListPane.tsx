@@ -36,12 +36,13 @@ import { EmptyBanner, emptiable, emptyToTrash } from './emptying';
 import { settleReturned } from './snoozed';
 import { refreshScheduledKeys, scheduledKeys } from './ScheduledPane';
 import { openSortDialog } from './settings';
-import { archivable, archiveSection, categoriesFailed, categoryFailure, effectiveSettings, SECTION_LABEL, SectionHeading, SectionsNotice } from './sections';
+import { archivable, archiveSection, categoriesFailed, categoryFailure, effectiveSettings, MentionsNotice, SECTION_LABEL, SectionHeading, SectionsNotice, useMentionsFallback } from './sections';
 import { LoadedAnnouncer, loadedText, RangeLabel } from './counts';
 import { dragRows } from './drag';
 import { MailSearch, SearchBar } from '../query/SearchBox';
 import { go, type MailRoute } from '../state/route';
 import { MailLive, listSelection, mailView, refsFor, rowKey } from '../state/context';
+import { selectionRefs, subjectsKey, useElsewhere } from '../state/elsewhere';
 import { foldedGroups, listSettings, lookPrefs, setFolded, tagRefs } from '../state/prefs';
 import type { ListAction, SortChoice, Density, RowShape } from '../settings/defs';
 import { buildItems, findCode, rowSpan, type ListItem, type Slot } from './model';
@@ -440,10 +441,12 @@ function useListState(route: MailRoute, plan: ListPlan | null, accounts: readonl
   const conversations = listSettings().conversations;
   const selected = selection.selected.value;
   const publishes = useContext(MailLive);
+  // The subjects title the refs once loaded (Lists' "Add to list" starts its line with the title).
+  const subjects = subjectsKey(everything ?? actionKeys(selected, openKey));
   useEffect(() => {
     if (!publishes) return;
-    setSelection(refsFor(everything ?? actionKeys(selected, openKey)));
-  }, [selected, openKey, everything, publishes]);
+    setSelection(selectionRefs(everything ?? actionKeys(selected, openKey)));
+  }, [selected, openKey, everything, publishes, subjects]);
   useEffect(() => {
     if (!publishes) return;
     listSelection.value = selection;
@@ -511,11 +514,14 @@ export function ListPane({ route, accounts, sets, me, onMenu, onCompose }: Reado
   // A section above the rest that fails leaves the rest listed; the list fails when the rest does
   // (unless kinds of mail are what failed: then the Inbox is about to become one list again).
   const sectionsBroken = categoryFailure(plan, specs, views);
-  const failed = sectionsBroken ? undefined : views.find((view, index) => view.status === 'error' && !view.ids.length && (specs[index]?.section ?? 'rest') === 'rest');
+  // is:mentioned refused by the server (its header condition): searched again by the keyword (MentionsNotice says so).
+  const mentionsBroken = useMentionsFallback(route.q, views);
+  const failed = sectionsBroken || mentionsBroken ? undefined : views.find((view, index) => view.status === 'error' && !view.ids.length && (specs[index]?.section ?? 'rest') === 'rest');
   const listed = useMemo(() => items.filter((item): item is GridRowItem => item.kind === 'row' || item.kind === 'member').map((item) => item.key), [items]);
   const openKey = route.email ? rowKey(route.emailAccount ?? plan?.account ?? route.account ?? '', route.email) : null;
   const everything = useEverything(selection, listed);
   useListState(route, plan, accounts, selection, listed, openKey, everything.keys);
+  useElsewhere();
   // A new place starts with nothing ticked.
   useEffect(() => {
     selection.clear();
@@ -659,6 +665,7 @@ export function ListPane({ route, accounts, sets, me, onMenu, onCompose }: Reado
       <InboxTabs route={route} plan={plan} />
       <SearchProblems plan={plan} />
       <SectionsNotice plan={plan} />
+      <MentionsNotice query={route.q} />
       <EmptyBanner plan={plan} total={total} />
       <LoadedAnnouncer place={place} loaded={!loading && !!plan} text={loadedText(title, total, settings.conversations, unread)} />
       {shape === 'columns' && !loading && !failed ? <ColumnsHead /> : null}
@@ -727,6 +734,8 @@ export const ROW_MENU: readonly (string | null)[] = [
   null,
   'mail.openNewWindow',
   'mail.createEvent',
+  // Lists' "Add to list" (ELSEWHERE): shown once Lists' actions are loaded, for people who may use Lists.
+  'lists.addTo',
   'mail.copyLink',
   'mail.findFrom',
   'mail.filterLike',
@@ -738,9 +747,9 @@ export const ROW_MENU: readonly (string | null)[] = [
   'mail.showOriginal',
 ];
 
-/** The row menu: every Mail action that applies to these rows. */
-function contextEntries(keys: readonly string[]): MenuEntry[] {
-  const ctx = { ...actionContext.value, selection: refsFor(keys) };
+/** The row menu: every Mail action (and other sections' ones Mail offers) that applies to these rows. */
+export function contextEntries(keys: readonly string[]): MenuEntry[] {
+  const ctx = { ...actionContext.value, selection: selectionRefs(keys) };
   const ids = ROW_MENU;
   const entries: MenuEntry[] = [];
   for (const id of ids) {

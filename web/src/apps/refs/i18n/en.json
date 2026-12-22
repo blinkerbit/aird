@@ -1,0 +1,9 @@
+{
+  "title": "Reference",
+  "page.unknown": "There's no reference at this address.",
+  "page.back": "Back",
+  "page.home": "Go to Aird",
+  "page.goTo": "Go to {section}",
+  "page.open": "Open",
+  "page.retry": "Try again"
+}

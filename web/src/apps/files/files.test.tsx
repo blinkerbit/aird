@@ -126,8 +126,8 @@ afterEach(() => {
 });
 
 describe('files section', () => {
-  it('declares the old URLs for browsing and editing', () => {
-    expect(manifest.routes.map((route) => route.path)).toEqual(['/files/:path*', '/edit/:path*']);
+  it('declares the old URLs for browsing and editing, and Encrypted storage', () => {
+    expect(manifest.routes.map((route) => route.path)).toEqual(['/files/:path*', '/files/.aird-vault/:rest*', '/edit/:path*']);
   });
 
   it('lists a folder, folders first, hiding dot files behind a count', async () => {

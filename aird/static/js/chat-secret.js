@@ -1331,7 +1331,13 @@ import { armGif } from './gif-run.js';
     return `${roomId}\n${epk?.x || ''}\n${epk?.y || ''}`;
   }
 
-  async function signEpk(roomId, epk) {
+  async function signEpk(roomId, epk, peer) {
+    // Both of us have end-to-end encryption on: this device's Ed25519 key signs (apps/chat/e2ee/secure.ts).
+    const deviceSign = global.__AIRD_SECURE_SIGN__;
+    if (typeof deviceSign === 'function') {
+      const signed = await deviceSign(roomId, epk, peer).catch(() => null);
+      if (signed) return signed;
+    }
     const e2e = global.AirdChatE2E;
     if (!e2e?.signText) throw new Error('Encryption keys are not ready on this device');
     return e2e.signText(epkText(roomId, epk));
@@ -1355,6 +1361,13 @@ import { armGif } from './gif-run.js';
 
   async function verifyEpk(peer, roomId, epk, sig) {
     if (!peer || !epk?.x || !sig) return false;
+    // A device signature, or a peer with end-to-end encryption on: checked
+    // against their verified key log, never the server-served identity.
+    const deviceVerify = global.__AIRD_SECURE_VERIFY__;
+    if (typeof deviceVerify === 'function') {
+      const verdict = await deviceVerify(peer, roomId, epk, sig).catch(() => false);
+      if (verdict === true || verdict === false) return verdict;
+    }
     const pinKey = `aird-identity-pin:${peer}`;
     const tryVerify = async (clearPin) => {
       if (clearPin) {
@@ -2295,7 +2308,7 @@ import { armGif } from './gif-run.js';
   async function sendJoin(room) {
     if (!await ensureWs()) return false;
     await ensureE2e();
-    const sig = await signEpk(room.roomId, room.publicJwk);
+    const sig = await signEpk(room.roomId, room.publicJwk, room.peer);
     return !!global.AirdChatWS?.send({
       type: 'enhanced_join',
       room_id: room.roomId,
