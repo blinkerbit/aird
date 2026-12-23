@@ -21,7 +21,8 @@ export function chatName(conversationId: string, title: string, sealedTitle = ''
 }
 
 export interface SealedCard {
-  readonly kind: 'list' | 'poll';
+  /** A list, a poll, or one line of a list (the Planner's line card: it links nothing). */
+  readonly kind: 'list' | 'poll' | 'line';
   readonly id: string;
   readonly title: string;
 }

@@ -580,6 +580,12 @@
   "msg.taskMarkOpen": "Mark {title} not done",
   "msg.taskDone": "Task done.",
   "msg.taskOpen": "Task open again.",
+  "msg.taskNext": "Task done. It repeats: next {when}.",
   "msg.taskFailed": "Couldn't change the task. Try again.",
-  "msg.openTask": "Open task"
+  "msg.openTask": "Open task",
+  "msg.aTask": "A task",
+  "msg.taskNotDone": "Not done",
+  "msg.taskViewOnly": "View only",
+  "msg.taskNoLonger": "No longer a task",
+  "msg.taskGone": "This task was removed."
 }

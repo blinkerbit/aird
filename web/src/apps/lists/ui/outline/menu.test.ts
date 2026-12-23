@@ -1,5 +1,6 @@
 // A line's menu: "Copy reference" copies `$$<list>/<line>` for that very line, so it can be pasted
 // into a chat; the request carries no words (an end-to-end line's words stay on the device).
+// "Send to chat" (the Planner, with Chat) sends a task's card, loading the picker only then.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MenuEntry } from '@kit/menu';
 import type { EditorContext } from './edits';
@@ -13,6 +14,8 @@ const toasts = vi.hoisted(() => [] as { message: string; tone?: string }[]);
 vi.mock('@lib/refs', () => refs);
 vi.mock('@kit/toast', () => ({ toast: (entry: { message: string; tone?: string }) => toasts.push(entry) }));
 vi.mock('@shell', () => ({ t: (key: string) => key }));
+const share = vi.hoisted(() => ({ sendLineToChat: vi.fn((_list: { id: string }, _line: { id: string; title: string }) => Promise.resolve()) }));
+vi.mock('../ChatShare', () => share);
 
 const { lineEntries, copyLineReference } = await import('./menu');
 
@@ -65,5 +68,22 @@ describe('a line’s Copy reference', () => {
     await copyLineReference(ctx, row);
     expect(refs.copyReference).not.toHaveBeenCalled();
     expect(toasts).toEqual([{ message: 'lists.copied.lineFailed', tone: 'error' }]);
+  });
+});
+
+describe('a task’s Send to chat', () => {
+  it('is offered for a task when asked for, and sends its first line', async () => {
+    const { ctx, row } = setup();
+    expect(entry(lineEntries(ctx, row), 'chat')).toBeUndefined();
+    const send = entry(lineEntries(ctx, row, { sendToChat: true }), 'chat');
+    expect(send).toMatchObject({ label: 'lists.chat.sendLine', icon: 'message' });
+    if (send && 'run' in send) void send.run?.();
+    await vi.waitFor(() => expect(share.sendLineToChat).toHaveBeenCalledWith(ctx.list, { id: 'it-1', title: 'Hello i am the bugs bunny' }));
+  });
+
+  it('is not offered for a line that isn’t a task', () => {
+    const { ctx, row } = setup();
+    const note = { ...row, item: { ...row.item, kind: 'bullet' } } as unknown as Row;
+    expect(entry(lineEntries(ctx, note, { sendToChat: true }), 'chat')).toBeUndefined();
   });
 });

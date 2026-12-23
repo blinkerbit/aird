@@ -19,7 +19,8 @@ import { EmptyState, ErrorState, Skeleton } from '@kit/states';
 import { Tabs } from '@kit/tabs';
 import { toast } from '@kit/toast';
 import { getFilters, putFilters } from '@shell/parts/planner';
-import type { SavedFilter, TaskPriority, TaskScope } from '@lib/planner/types';
+import { nextDueText, rolledOn } from '@lib/planner/next';
+import type { SavedFilter, TaskItem, TaskPriority, TaskScope } from '@lib/planner/types';
 import type { PlainDate } from '@lib/time';
 import { addDays, daysBetween, formatDate, formatLocale, formatTime, localTimeZone, todayIn, zonedParts } from '@lib/time';
 import { navigate, t, useSetting } from '@shell';
@@ -43,6 +44,12 @@ function groupLabel(group: TaskGroup, today: PlainDate, locale: string): string 
   if (step === 0) return t('planner.tasks.group.today');
   if (step === 1) return t('planner.tasks.group.tomorrow');
   return formatDate(group.day, { weekday: 'long', day: 'numeric', month: 'short' }, locale);
+}
+
+/** What a tick did: done, open again, or (a repeating task) done and on to its next date. */
+export function tickWords(done: boolean, saved: TaskItem, zone: string, locale: string): string {
+  if (rolledOn(done, saved)) return t('planner.tasks.next', { when: nextDueText(saved, zone, locale) });
+  return t(done ? 'planner.tasks.done' : 'planner.tasks.reopened');
 }
 
 function dueText(task: MyTask, zone: string, locale: string): string {
@@ -312,7 +319,7 @@ export function MyTasks({ me }: Readonly<{ me: string }>) {
       return;
     }
     const done = !task.done;
-    state.change(task, { done }, { done, status: done ? 'done' : 'todo' }).then(() => toast({ message: t(done ? 'planner.tasks.done' : 'planner.tasks.reopened') }), report);
+    state.change(task, { done }, { done, status: done ? 'done' : 'todo' }).then((saved) => toast({ message: tickWords(done, saved, zone, locale) }), report);
   };
   const move = (task: MyTask, day: PlainDate | null) => {
     const change = moveTo(task, day, zone);

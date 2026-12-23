@@ -27,7 +27,7 @@ export interface LineCapture {
 const kept = signal<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
 const keyOf = (listId: string, itemId: string) => `${listId}\n${itemId}`;
 
-const ICONS: Readonly<Record<CapturePart['kind'], string>> = { due: 'calendar', start: 'calendar-days', repeat: 'refresh', person: 'user', priority: 'flag', label: 'hash' };
+const ICONS: Readonly<Record<CapturePart['kind'], string>> = { due: 'calendar', start: 'calendar-days', repeat: 'refresh', remind: 'bell', person: 'user', priority: 'flag', label: 'hash' };
 
 /** The reader for one list: its people are who @name may name. */
 export function lineCapture(list: ListRecord, me: string, people: readonly CapturePerson[]): LineCapture {
@@ -93,6 +93,10 @@ export function capturePatch(item: ItemRecord, found: Capture, zone: string): { 
   if (fields.repeat !== undefined) {
     patch.repeat = fields.repeat;
     before.repeat = item.repeat;
+  }
+  if (fields.remindAt !== undefined) {
+    patch.remindAt = fields.remindAt;
+    before.remindAt = item.remindAt;
   }
   if (fields.priority !== undefined) {
     patch.priority = fields.priority;

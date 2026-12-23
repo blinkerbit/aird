@@ -4,15 +4,88 @@
 @layer utilities {
 @layer planner {
   .planner-screen {
+    position: relative;
     display: flex;
     height: 100%;
     min-height: 0;
     flex-direction: column;
+    /* The layout follows the Planner's own width (a narrow workspace tile), not the window's. */
+    container: planner / inline-size;
   }
   .planner-panes {
     flex: 1;
     min-height: 0;
   }
+  /* ── A narrow Planner: the rail folds away behind a button ─────────── */
+  .planner-railbar,
+  .planner-rail-shade {
+    display: none;
+  }
+  .planner-railbar {
+    position: relative;
+    z-index: 7;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    background: var(--color-base-100);
+  }
+  .planner-railbar-toggle[aria-expanded='true'] {
+    background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+    color: var(--color-primary);
+  }
+  .planner-rail-shade {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    background: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+    cursor: pointer;
+  }
+  .planner-rail-shade:hover {
+    background: color-mix(in oklab, var(--color-base-content) 28%, transparent);
+  }
+  /* Below this the rail beside the pane would squeeze an open list to a sliver. */
+  @container planner (max-width: 55.99rem) {
+    .planner-railbar {
+      display: flex;
+    }
+    .planner-panes:not([data-layout='phone']) {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+    .planner-panes:not([data-layout='phone']) > .kit-panes-gutter {
+      display: none;
+    }
+    .planner-panes:not([data-layout='phone']) > .kit-panes-detail {
+      grid-column: 1 / -1 !important;
+    }
+    .planner-panes:not([data-layout='phone']) > .kit-panes-list {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      z-index: 6;
+      width: min(20rem, 88%);
+      visibility: hidden;
+      transform: translateX(-100%);
+      background: var(--color-base-100);
+      box-shadow: 0 12px 32px color-mix(in oklab, var(--color-base-content) 20%, transparent);
+      transition:
+        transform var(--motion-medium) var(--ease-exit),
+        visibility 0s linear var(--motion-medium);
+    }
+    .planner-panes:not([data-layout='phone']) > .kit-panes-list:dir(rtl) {
+      transform: translateX(100%);
+    }
+    .planner-screen[data-rail-open] .planner-panes:not([data-layout='phone']) > .kit-panes-list {
+      visibility: visible;
+      transform: none;
+      transition: transform var(--motion-medium) var(--ease-enter);
+    }
+    .planner-screen[data-rail-open] > .planner-rail-shade {
+      display: block;
+    }
+  }
+
   .planner-pane-title {
     font-size: 1.125rem;
     font-weight: 600;
@@ -301,6 +374,16 @@
     gap: 0.5rem;
   }
   @media (max-width: 40rem) {
+    .planner-mytasks,
+    .planner-decisions {
+      padding: 0.75rem;
+    }
+    .planner-task {
+      flex-wrap: wrap;
+    }
+  }
+  /* The same in a narrow tile on a wide screen. */
+  @container planner (max-width: 40rem) {
     .planner-mytasks,
     .planner-decisions {
       padding: 0.75rem;

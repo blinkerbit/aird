@@ -97,7 +97,8 @@ export interface PlannerSettings {
   /** 'HH:MM', or null for no digest. */
   readonly digestTime: string | null;
   readonly digestEmail: boolean;
-  readonly zone: string;
+  /** IANA zone; null (GET) while the person never saved one: the Planner then saves the device's (rememberZone). */
+  readonly zone: string | null;
 }
 
 export interface PollResult {

@@ -15,3 +15,4 @@ How the bigger features were built and shipped. Nothing here is needed to contri
 | [planner-built-D.md](planner-built-D.md) | Planner builder D: calendar to-dos, feed reset, poll kinds, ranked and time polls, chat card buttons, digest settings (web) |
 | [planner-built-C.md](planner-built-C.md) | Planner builder C: the Planner section, My tasks, Decisions, templates, Lists task fields, views, comments, words read as typed (web) |
 | [planner-staging.md](planner-staging.md) | The Planner on staging: each scenario on desktop and phone, the bugs found and fixed, the re-sync, what couldn't be tried |
+| [planner-built-chat-digest-narrow.md](planner-built-chat-digest-narrow.md) | The Planner after staging: tasks sent to chats as line cards, the HTML digest email, a narrow Planner tile |

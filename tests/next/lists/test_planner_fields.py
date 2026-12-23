@@ -116,6 +116,33 @@ class LineFieldsTest(PlannerHttpTest):
         item = self.item(list_id, item_id)
         assert item["done"] is True
 
+    def test_repeat_until_stops_after_its_last_day_in_the_setters_zone(self):
+        # "every day until jan 31" from the web: UNTIL is the end of 31 Jan in Kolkata, 18:29:59 UTC.
+        from aird.next.planner import store
+
+        store.put_settings(self.conn(), "ana", {"zone": "Asia/Kolkata"})
+        list_id, (item_id,) = self.task()
+        # Due at 20:00 there (14:30 UTC): 31 Jan's 20:00 is still before the end of 31 Jan there.
+        self.change(list_id, item_id, dueAt="2027-01-30T14:30:00+00:00", repeat="FREQ=DAILY;UNTIL=20270131T182959Z")
+        self.now = datetime(2027, 1, 30, 15, 0, tzinfo=timezone.utc)
+        self.change(list_id, item_id, done=True)
+        item = self.item(list_id, item_id)
+        assert item["done"] is False and item["dueAt"].startswith("2027-01-31T14:30"), item["dueAt"]
+        # Done on the last day: the series is over, so the task stays done.
+        self.now = datetime(2027, 1, 31, 15, 0, tzinfo=timezone.utc)
+        self.change(list_id, item_id, done=True)
+        item = self.item(list_id, item_id)
+        assert item["done"] is True and item["status"] == "done" and item["dueAt"].startswith("2027-01-31T14:30")
+
+    def test_repeat_until_a_day_counts_that_whole_day(self):
+        list_id, (item_id,) = self.task()
+        self.change(list_id, item_id, dueDate="2026-12-22", repeat="FREQ=DAILY;UNTIL=20261223")
+        self.change(list_id, item_id, done=True)
+        assert self.item(list_id, item_id)["dueDate"] == "2026-12-23"
+        self.now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+        self.change(list_id, item_id, done=True)
+        assert self.item(list_id, item_id)["done"] is True
+
     def test_dependencies(self):
         list_id, ids = self.task("Trip", "Book", "Pack", "Go")
         other_id, (elsewhere,) = self.task("Other", "Elsewhere")

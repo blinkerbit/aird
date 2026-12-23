@@ -1,10 +1,11 @@
 // Repeat rules for tasks (docs/planner-api.md §2): the RRULE bodies the
 // server expands with aird/plugins/collab/recurrence.py, said in words, and the
 // first day a rule lands on. Only the rules the Planner makes are described
-// in full; anything else reads as "Repeats".
+// in full; anything else reads as "Repeats". An end day (UNTIL) is kept and
+// said ("Every day, until 31 Jan 2027").
 import { t } from '@lib/i18n';
 import type { PlainDate } from '@lib/time';
-import { addDays, addMonths, compareDates, dayOfWeek, daysInMonth, formatDate, formatLocale, isValidDate } from '@lib/time';
+import { addDays, addMonths, compareDates, dayOfWeek, daysInMonth, formatDate, formatLocale, isValidDate, localTimeZone, toInstant, zonedParts } from '@lib/time';
 
 export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 /** RRULE weekday codes, Sunday first (as dayOfWeek counts). */
@@ -20,6 +21,8 @@ export interface Rule {
   readonly nth: number | null;
   /** Day of the month (1–31, or -1 for the last day). */
   readonly monthDay: number | null;
+  /** The last moment it may land on, as RRULE writes it: 20270131T182959Z (UTC) or 20270131 (a day). */
+  readonly until?: string | null;
 }
 
 /** The RRULE body: FREQ=WEEKLY;INTERVAL=2;BYDAY=MO. */
@@ -29,7 +32,26 @@ export function ruleText(rule: Rule): string {
   const prefix = rule.nth === null ? '' : String(rule.nth);
   if (rule.days.length) parts.push(`BYDAY=${rule.days.map((day) => prefix + day).join(',')}`);
   if (rule.monthDay !== null) parts.push(`BYMONTHDAY=${rule.monthDay}`);
+  if (rule.until) parts.push(`UNTIL=${rule.until}`);
   return parts.join(';');
+}
+
+const UNTIL = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/;
+
+/** The UNTIL that ends a rule at the end of `day` in `zone` (RRULE's UTC form: 20270131T182959Z). */
+export function untilEndOf(day: PlainDate, zone: string): string {
+  const last = toInstant(addDays(day, 1), { hour: 0, minute: 0 }, zone) - 1000;
+  return new Date(last).toISOString().replace(/\.\d{3}/, '').replace(/[-:]/g, '');
+}
+
+/** The day an UNTIL falls on in `zone` (a UTC one), or as written (a day, or a time without a zone). */
+export function untilDay(until: string, zone: string): PlainDate | null {
+  const match = UNTIL.exec(until);
+  if (!match) return null;
+  const [, year = '', month = '', day = '', hour, minute, second, utc] = match;
+  if (!utc || hour === undefined) return isValidDate(Number(year), Number(month), Number(day)) ? { year: Number(year), month: Number(month), day: Number(day) } : null;
+  const at = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+  return Number.isNaN(at) ? null : zonedParts(at, zone).date;
 }
 
 const FREQS: readonly Freq[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
@@ -57,7 +79,9 @@ export function readRule(text: string | null | undefined): Rule | null {
   }
   const monthDay = fields.has('BYMONTHDAY') ? Number(fields.get('BYMONTHDAY')) : null;
   if (!Number.isInteger(interval) || interval < 1 || (monthDay !== null && !Number.isInteger(monthDay))) return null;
-  return { freq, interval, days, nth, monthDay };
+  const until = fields.get('UNTIL') ?? null;
+  if (until !== null && !UNTIL.test(until)) return null;
+  return { freq, interval, days, nth, monthDay, ...(until ? { until } : {}) };
 }
 
 function weekdayName(code: DayCode, locale: string): string {
@@ -80,10 +104,16 @@ function ordinalWord(nth: number): string {
   return t(`planner.repeat.nth.${Math.min(Math.max(nth, 1), 4)}`);
 }
 
-/** "Every Monday", "Every 2 weeks", "Every last Friday", "Every month on the 15th". */
-export function describeRule(text: string | null | undefined, locale = formatLocale()): string {
+/** "Every Monday", "Every 2 weeks", "Every last Friday", "Every month on the 15th", "Every day, until 31 Jan 2027" (its end day in `zone`). */
+export function describeRule(text: string | null | undefined, locale = formatLocale(), zone = localTimeZone()): string {
   const rule = readRule(text);
   if (!rule) return text ? t('planner.repeat.custom') : t('planner.repeat.none');
+  const said = ruleWords(rule, locale);
+  const end = rule.until ? untilDay(rule.until, zone) : null;
+  return end ? t('planner.repeat.until', { rule: said, day: formatDate(end, { day: 'numeric', month: 'short', year: 'numeric' }, locale) }) : said;
+}
+
+function ruleWords(rule: Rule, locale: string): string {
   const { freq, interval, days, nth, monthDay } = rule;
   if (freq === 'WEEKLY' && sameDays(days, WEEKDAYS) && interval === 1) return t('planner.repeat.weekdays');
   if (freq === 'WEEKLY' && days.length && nth === null) {
@@ -96,7 +126,7 @@ export function describeRule(text: string | null | undefined, locale = formatLoc
 }
 
 /** The nth (1–4, or -1: last) weekday `code` of a month, or null when it has none. */
-function nthWeekday(year: number, month: number, code: DayCode, nth: number): PlainDate | null {
+export function nthWeekday(year: number, month: number, code: DayCode, nth: number): PlainDate | null {
   const target = DAY_CODES.indexOf(code);
   if (nth === -1) {
     const last = { year, month, day: daysInMonth(year, month) };

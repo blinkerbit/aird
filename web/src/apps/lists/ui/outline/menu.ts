@@ -32,6 +32,26 @@ function referenceEntries(ctx: EditorContext, row: Row): MenuEntry[] {
   return [{ id: 'mention', label: t('lists.copyMention'), icon: 'at-sign', run: () => void copyLineReference(ctx, row) }];
 }
 
+/** What the line's menu may offer beyond the list's own rules. */
+export interface LineMenuOptions {
+  /** "Send to chat" for a task: the Planner is on and the person has Chat. */
+  readonly sendToChat?: boolean;
+}
+
+/**
+ * "Send to chat" (the Planner): the task goes into a chat as a card with a tick. It gives the
+ * chat's people no access to the list; the picker loads only when it is chosen.
+ */
+function chatEntries(ctx: EditorContext, row: Row, options: LineMenuOptions): MenuEntry[] {
+  if (!options.sendToChat || row.item.kind !== 'checkbox') return [];
+  // The menu shows an error if the picker can't load.
+  const send = () => {
+    const first = ctx.valueOf(row.item).trim().split('\n')[0] ?? '';
+    return import('../ChatShare').then(({ sendLineToChat }) => sendLineToChat(ctx.list, { id: row.item.id, title: first }));
+  };
+  return [{ id: 'chat', label: t('lists.chat.sendLine'), icon: 'message', run: send }];
+}
+
 function structureEntries(ctx: EditorContext, row: Row): MenuEntry[] {
   if (!ctx.structure) return [];
   return [
@@ -77,10 +97,11 @@ function deleteEntries(ctx: EditorContext, row: Row): MenuEntry[] {
   return [{ kind: 'separator' }, { id: 'delete', label: t(row.parent ? 'lists.item.deleteBranch' : 'lists.item.delete'), icon: 'trash', danger: true, run: () => removeBranch(ctx, row) }];
 }
 
-export function lineEntries(ctx: EditorContext, row: Row): MenuEntry[] {
+export function lineEntries(ctx: EditorContext, row: Row, options: LineMenuOptions = {}): MenuEntry[] {
   return [
     { id: 'details', label: t('lists.item.details'), icon: 'info', shortcut: 'Alt+Enter', run: () => ctx.onDetails(row.item.id) },
     ...referenceEntries(ctx, row),
+    ...chatEntries(ctx, row, options),
     ...structureEntries(ctx, row),
     ...kindEntries(ctx, row),
     ...foldEntries(ctx, row),

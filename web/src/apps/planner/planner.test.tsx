@@ -162,11 +162,13 @@ function serve() {
     filtersPut.push(body);
     return { ok: true };
   });
-  for (const id of ['t1', 't2', 't3', 't4']) {
+  for (const id of ['t1', 't2', 't3', 't4', 't5']) {
     server.route('POST', `/api/next/planner/tasks/${id}`, ({ body }) => {
       const change = body as Record<string, unknown>;
       changes.push({ id, body: change });
       const before = tasks.find((entry) => entry.id === id);
+      // A repeating task ticked comes back open a week on, as the server rolls it.
+      if (before?.repeat && change['done'] === true) return { ...before, done: false, dueAt: '2026-12-29T09:00:00Z' };
       return { ...before, ...change };
     });
   }
@@ -230,6 +232,15 @@ describe('My tasks', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Mark “Buy cake” done' }));
     await waitFor(() => expect(changes).toEqual([{ id: 't1', body: { done: true } }]));
     expect(await screen.findByText('Done.')).toBeTruthy();
+  });
+
+  it('says where a repeating task went when it is ticked', async () => {
+    tasks = [...tasks, task('t5', 'Water plants', { repeat: 'FREQ=WEEKLY;BYDAY=TU', dueAt: '2026-12-22T09:00:00Z' })];
+    await showMyTasks();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Mark “Water plants” done' }));
+    await waitFor(() => expect(changes).toEqual([{ id: 't5', body: { done: true } }]));
+    expect(await screen.findByText(/^Done\. It repeats: next \D*29\b/)).toBeTruthy();
+    expect(screen.queryByText('Done.')).toBeNull();
   });
 
   it('moves a task to another day by dragging it there, keeping it day-only', async () => {

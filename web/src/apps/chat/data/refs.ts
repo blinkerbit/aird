@@ -1,11 +1,12 @@
-// The lists, polls and meetings linked to each conversation, and the emails,
-// events and files pinned to it, one copy for the page: the shelf above the
+// The lists, polls and meetings linked to each conversation, the emails,
+// events and files pinned to it, and the state of its list line cards (the
+// Planner), one copy for the page: the shelf above the
 // composer loads it, and the cards in the conversation read who can open their
 // item from it (no request per card). Access changes show here at once and are
 // put back if the server refuses.
 import { signal } from '@preact/signals';
 import { chatApi } from './api';
-import type { ChatPin, ChatRef, RefAccessChange, RefAccessState } from './types';
+import type { ChatLineState, ChatPin, ChatRef, RefAccessChange, RefAccessState } from './types';
 
 const NONE: readonly ChatRef[] = [];
 const NO_PINS: readonly ChatPin[] = [];
@@ -15,6 +16,18 @@ export const chatRefs = signal<ReadonlyMap<string, readonly ChatRef[]>>(new Map(
 
 /** Conversation id → its pinned emails, events and files, once loaded. */
 export const chatPins = signal<ReadonlyMap<string, readonly ChatPin[]>>(new Map());
+
+/** Conversation id → its list line cards now, by line id (the Planner), once loaded. */
+export const chatLines = signal<ReadonlyMap<string, ReadonlyMap<string, ChatLineState>>>(new Map());
+
+/** A line card's state now, when the conversation's refs are loaded and have it. */
+export function findLine(convId: string, id: string): ChatLineState | undefined {
+  return chatLines.value.get(convId)?.get(id);
+}
+
+export function setLines(convId: string, lines: readonly ChatLineState[]): void {
+  chatLines.value = new Map(chatLines.value).set(convId, new Map(lines.map((line) => [line.id, line])));
+}
 
 export function pinsOf(convId: string): readonly ChatPin[] {
   return chatPins.value.get(convId) ?? NO_PINS;
@@ -64,6 +77,19 @@ export async function loadRefs(convId: string): Promise<void> {
   if (loads.get(convId) !== mine) return;
   setRefs(convId, data.refs);
   setPins(convId, data.pins ?? NO_PINS);
+  setLines(convId, data.lines ?? []);
+}
+
+/** Conversations whose refs a card asked for and that haven't come yet (one request each). */
+const asked = new Set<string>();
+
+/** Load a conversation's refs once, for a card shown where the shelf isn't (it reloads them as they change). */
+export function ensureRefs(convId: string): void {
+  if (!convId || asked.has(convId) || chatRefs.peek().has(convId)) return;
+  asked.add(convId);
+  loadRefs(convId)
+    .catch(() => undefined)
+    .finally(() => asked.delete(convId));
 }
 
 /** Add or replace one ref (a list just linked), when the conversation's refs are loaded. */

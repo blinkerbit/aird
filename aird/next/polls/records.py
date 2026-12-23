@@ -7,7 +7,7 @@ before the server has answered. Votes stay anonymous: nobody, the organizer
 included, learns who picked what.
 
 With the ``planner`` flag, records also carry ``kind``, ``quorum``,
-``showVoters``, ``myRanking``, ``result`` and ``decided``, and options their
+``showVoters``, ``myRanking``, ``result``, ``liveResult`` and ``decided``, and options their
 ``startsAt``/``endsAt`` (and ``voters`` with ``showVoters``); see
 :mod:`aird.next.polls.planner`.
 
@@ -232,6 +232,7 @@ def _record(
     people: set[str],
     tags: tuple[list[dict[str, Any]], list[int]],
     username: str,
+    live: bool = False,
 ) -> dict[str, Any]:
     organizer = str(row["organizer"] or "")
     private = is_private(row)
@@ -270,7 +271,7 @@ def _record(
 
     if planner.on():
         # Kinds, ranked votes, time slots, quorum, named voters and the decision (docs/planner-api.md §9).
-        record.update(planner.record_fields(row, record["options"], options, votes, username))
+        record.update(planner.record_fields(row, record["options"], options, votes, username, live=live))
     return record
 
 
@@ -284,15 +285,21 @@ def records(conn: sqlite3.Connection, main: sqlite3.Connection | None, username:
 
     # Only with the e2ee flag: whether a poll's space is end-to-end (its question and option labels are sealed).
     sealed = e2ee.e2e_ids(conn, ids) if e2ee.on() else None
+    # An open ranked poll's count so far, when the Planner applies to its organizer (asked once per organizer).
+    live: dict[str, bool] = {}
     out = []
     for row in rows:
+        organizer = str(row["organizer"] or "")
+        if organizer not in live:
+            live[organizer] = _planner_allows(conn, organizer)
         record = _record(
             row,
             options.get(str(row["id"]), []),
             votes.get(str(row["id"]), []),
             people.get(str(row["id"]), set()),
-            _tags(main, str(row["organizer"] or ""), str(row["id"]), username),
+            _tags(main, organizer, str(row["id"]), username),
             username,
+            live[organizer],
         )
         # The chats that give access to it (see docs/chat-list-access-api.md).
         record["chats"] = chat_access.chats(conn, "poll", str(row["id"]), username)
@@ -303,6 +310,12 @@ def records(conn: sqlite3.Connection, main: sqlite3.Connection | None, username:
             record["e2e"] = str(row["id"]) in sealed
         out.append(record)
     return out
+
+
+def _planner_allows(conn: sqlite3.Connection, organizer: str) -> bool:
+    from aird.next.polls import planner
+
+    return planner.on() and planner.allows(conn, organizer)
 
 
 def _people_groups(conn: sqlite3.Connection, poll_id: str, username: str) -> list[dict[str, Any]]:

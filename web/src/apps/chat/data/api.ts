@@ -6,6 +6,7 @@ import type { Envelope } from '@lib/legacy/chat/e2e';
 import type { V2Meta } from '../e2ee/state';
 import type {
   Attachment,
+  ChatLineState,
   ChatPin,
   ChatRef,
   Conversation,
@@ -131,7 +132,7 @@ export const chatApi = {
       query: { q, offset },
       ...(signal ? { signal } : {}),
     }),
-  refs: (cid: string) => http().get<{ refs: ChatRef[]; pins?: ChatPin[] }>(`${conv(cid)}/refs`),
+  refs: (cid: string) => http().get<{ refs: ChatRef[]; pins?: ChatPin[]; lines?: ChatLineState[] }>(`${conv(cid)}/refs`),
   /** Pin an email, event or file (by its reference name) to the shelf. */
   addPin: (cid: string, pin: { readonly kind: string; readonly name: string }) => http().post<{ pin: ChatPin }>(`${conv(cid)}/refs`, pin),
   addRef: (cid: string, ref: { readonly kind: string; readonly id: string } | { readonly kind: string; readonly slug: string }) =>

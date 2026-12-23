@@ -1,6 +1,6 @@
 """Pin polls, lists and meetings, and emails, events and files, onto a conversation without posting a bubble.
 
-``GET`` answers ``{refs, pins}``: ``refs`` are the lists, polls and meetings
+``GET`` answers ``{refs, pins}`` (and ``lines``, with the Planner): ``refs`` are the lists, polls and meetings
 (as before; old apps read only these), each list and poll with its live
 ``counts`` (``{done, total}``, ``{total_votes, options}``: numbers only, so
 also for end-to-end items), which chat cards show over the counts stored when
@@ -9,7 +9,9 @@ as the viewer sees each). ``POST {kind, id|slug}`` links
 a list, poll or meeting; ``POST {kind: mail|event|file, name}`` pins a
 personal item (its owner shares it with the chat first, through
 ``POST /api/refs/shares``). ``DELETE {refs: [{kind, id}]}`` takes either off
-(a personal pin's id is its name).
+(a personal pin's id is its name). ``lines``, while the Planner applies to the
+reader, is the state now of the list line cards posted here
+(:func:`aird.plugins.collab.line_cards.states`): those cards link nothing.
 """
 
 from __future__ import annotations
@@ -118,6 +120,24 @@ def _counts(conn, ref: dict, name: str) -> None:
         ref["counts"] = counts_only(snapshot)
 
 
+def _line_states(handler: BaseHandler, conn, conversation_id: str, name: str) -> list[dict] | None:
+    """The chat's list line cards now (the Planner; aird.plugins.collab.line_cards), or None when the Planner isn't on for *name*."""
+    from aird.next import planner
+    from aird.plugins.lists import is_lists_enabled
+
+    if not is_lists_enabled() or not planner.allows(handler.db_conn, name):
+        return None
+    from aird.plugins.collab import line_cards
+
+    try:
+        return line_cards.states(conn, conversation_id, name)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).debug("could not read line cards of %s", conversation_id, exc_info=True)
+        return []
+
+
 class ChatConversationRefsHandler(BaseHandler, XSRFTokenMixin):
     @tornado.web.authenticated
     @require_db
@@ -144,7 +164,11 @@ class ChatConversationRefsHandler(BaseHandler, XSRFTokenMixin):
             for ref in refs:
                 _describe(conn, ref, conversation_id, name, linked=(ref.get("kind"), ref.get("id")) in linked)
                 _counts(conn, ref, name)
-            self.write({"refs": refs, "pins": list_pins(conn, conversation_id, name)})
+            reply = {"refs": refs, "pins": list_pins(conn, conversation_id, name)}
+            lines = _line_states(self, conn, conversation_id, name)
+            if lines is not None:
+                reply["lines"] = lines
+            self.write(reply)
         finally:
             conn.close()
 

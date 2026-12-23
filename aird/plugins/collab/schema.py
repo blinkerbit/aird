@@ -125,6 +125,17 @@ CREATE TABLE IF NOT EXISTS list_item_comments (
     edited_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_list_item_comments_item ON list_item_comments(item_id, created_at);
+-- Which chats show a card of which line (aird.plugins.collab.line_cards): their live state, never access.
+-- list_id: the line's list when the card was posted, so a deleted line's chats are still found.
+CREATE TABLE IF NOT EXISTS collab_line_cards (
+    conversation_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    list_id TEXT,
+    PRIMARY KEY (conversation_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collab_line_cards_item ON collab_line_cards(item_id);
 """
 
 
@@ -156,6 +167,7 @@ def ensure_planner_columns(conn: sqlite3.Connection) -> None:
         ),
         "poll_options": (("starts_at", "TEXT"), ("ends_at", "TEXT")),
         "poll_votes": (("rank", "INTEGER"),),
+        "collab_line_cards": (("list_id", "TEXT"),),
     }
     for table, columns in adds.items():
         have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -164,3 +176,5 @@ def ensure_planner_columns(conn: sqlite3.Connection) -> None:
         for name, decl in columns:
             if name not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+    # After the column above (a table made before it lacks it).
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_collab_line_cards_list ON collab_line_cards(list_id)")

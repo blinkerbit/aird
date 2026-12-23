@@ -609,7 +609,19 @@ def roll_forward(row: Any, zone: Any, today: date | None = None) -> dict[str, An
     start = datetime(base.year, base.month, base.day, local.hour, local.minute, tzinfo=timezone.utc)
     after = max(base + timedelta(days=1), today)
     window_start = datetime(after.year, after.month, after.day, tzinfo=timezone.utc) + timedelta(minutes=1)
-    expand_rule = ";".join(part for part in rule.split(";") if not part.upper().startswith("COUNT="))
+    expand_parts: list[str] = []
+    for part in rule.split(";"):
+        key, _sep, value = part.partition("=")
+        key, value = key.strip().upper(), value.strip().upper()
+        if key == "COUNT":
+            continue
+        if key == "UNTIL" and re.match(r"^\d{8}T\d{6}Z$", value):
+            # A UTC end said on the zone's wall clock, as the rule is expanded there
+            # (the end of 31 Jan in Kolkata is 18:29:59 UTC, but 23:59:59 on the wall).
+            end = datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).astimezone(zone)
+            part = f"UNTIL={end.strftime('%Y%m%dT%H%M%S')}Z"
+        expand_parts.append(part)
+    expand_rule = ";".join(expand_parts)
     found = recurrence.expand_between(
         start,
         start + timedelta(minutes=1),

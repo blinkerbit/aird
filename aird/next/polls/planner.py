@@ -27,7 +27,15 @@ Single, multiple and time polls have one round (votes per option; ``out``
 null). Ranked polls drop the option with the fewest first choices each round
 until one has more than half of the ballots still counting. Ties: the
 option listed last is dropped, and among options tied for the most votes the
-one listed first wins. Nobody voted: ``winner`` null and no rounds.
+one listed first wins. Nobody voted: ``winner`` null and no rounds. A ballot
+whose options have all gone out stops counting (it is exhausted).
+
+While a ranked poll is open, its record carries ``liveResult``
+(:func:`live_result`): ``{winner, rounds}``, the same count over the votes so
+far ("if it closed now"), or null for other kinds, closed polls and organizers
+outside the rollout. Like the open counts (``options[].others``) it goes to
+everyone who may open the poll and names nobody; ``result`` stays null until
+the poll closes, so old clients see no change.
 
 A poll is decided once it is closed: when the number of voters reaches its
 ``quorum`` (it closes then, ``closesAt = now``), at its deadline (the timer
@@ -241,13 +249,35 @@ def result_of(row: Any, order: Sequence[str], votes: Iterable[tuple[str, str, An
     return {"winner": winner, "rounds": rounds, "decidedAt": decided}
 
 
+def live_result(row: Any, order: Sequence[str], votes: Iterable[tuple[str, str, Any]]) -> dict[str, Any] | None:
+    """An open ranked poll's count so far, ``{winner, rounds}`` (no ``decidedAt``); None for anything else.
+
+    The same instant runoff as the decision, over the ballots cast until now.
+    Nobody voted yet: ``winner`` null and no rounds.
+    """
+    if kind_of(row) != "ranked" or not records.is_open(row):
+        return None
+    winner, rounds = instant_runoff(order, ballots(votes, order))
+    return {"winner": winner, "rounds": rounds}
+
+
 # --------------------------------------------------------------------------- record fields
 
 
-def record_fields(row: Any, options: list[dict[str, Any]], option_rows: Sequence[Any], votes: Sequence[tuple[str, str, Any]], username: str) -> dict[str, Any]:
+def record_fields(
+    row: Any,
+    options: list[dict[str, Any]],
+    option_rows: Sequence[Any],
+    votes: Sequence[tuple[str, str, Any]],
+    username: str,
+    *,
+    live: bool = False,
+) -> dict[str, Any]:
     """The Planner's fields of one poll record (§9); also fills ``startsAt``/``endsAt``/``voters`` on *options*.
 
     On a ranked poll an option's ``others`` (and ``voters``) count first choices.
+    *live*: the Planner applies to the poll's organizer, so an open ranked poll
+    carries its count so far (``liveResult``).
     """
     kind = kind_of(row)
     order = [str(_col(o, "id")) for o in option_rows]
@@ -276,6 +306,7 @@ def record_fields(row: Any, options: list[dict[str, Any]], option_rows: Sequence
         "showVoters": named,
         "myRanking": list(mine) if kind == "ranked" else [],
         "result": result_of(row, order, votes) if decided else None,
+        "liveResult": live_result(row, order, votes) if live and not decided else None,
         "decided": decided,
     }
 
@@ -380,8 +411,12 @@ def after_vote(conn: Any, poll_id: str, *, actor: str = "", now: datetime | None
 # --------------------------------------------------------------------------- who hasn't voted
 
 
-def waiting(conn: Any, poll_id: str) -> set[str]:
-    """People who may vote and haven't: the poll's people, its chats' members, its tags' and groups' people."""
+def audience(conn: Any, poll_id: str) -> set[str]:
+    """The people the poll was for, organizer included: its people, its chats' members, its tags' and groups' people.
+
+    Only those who may open it now. A public poll is for the people it was
+    shared with, not for everyone who could open it.
+    """
     from aird.plugins.collab.live import audience_names
 
     row = records.poll_row(conn, poll_id)
@@ -389,8 +424,13 @@ def waiting(conn: Any, poll_id: str) -> set[str]:
         return set()
     names = set(audience_names(conn, "poll", poll_id)) | records.participants(conn, poll_id) | {str(row["organizer"] or "")}
     names.discard("")
+    return {name for name in names if records.may_view(conn, row, name)}
+
+
+def waiting(conn: Any, poll_id: str) -> set[str]:
+    """People who may vote and haven't (:func:`audience` without the voters)."""
     done = {name.casefold() for name in voters(conn, poll_id)}
-    return {name for name in names if name.casefold() not in done and records.may_view(conn, row, name)}
+    return {name for name in audience(conn, poll_id) if name.casefold() not in done}
 
 
 # --------------------------------------------------------------------------- closing timers
@@ -601,8 +641,47 @@ class SlotEvent:
     description: str
 
 
-def event_plan(conn: Any, poll_id: str, username: str, body: Mapping[str, Any], *, now: datetime | None = None) -> SlotEvent | str:
-    """The checked request for a time poll's event, or the event id already made for that slot."""
+@dataclass(frozen=True)
+class MadeEvent:
+    """The event the poll already has (one per poll), and the slot it is at."""
+
+    event_id: str
+    option_id: str
+
+
+def _slot(conn: Any, poll_id: str, option_id: Any) -> tuple[datetime, datetime]:
+    """The start and end of one of the poll's own time options; 422 ``malformed`` ``optionId`` for anything else."""
+    option = conn.execute("SELECT * FROM poll_options WHERE id = ? AND poll_id = ?", (option_id, poll_id)).fetchone() if isinstance(option_id, str) else None
+    start, end = (_when(_col(option, "starts_at")), _when(_col(option, "ends_at"))) if option is not None else (None, None)
+    if start is None or end is None or end <= start:
+        raise Refusal(422, "malformed", "optionId")
+    return start, end
+
+
+def _guests(conn: Any, row: Any, option_id: str, organizer: str) -> list[str]:
+    """Who the event invites: the people who picked that slot; when nobody did, the people the poll was for.
+
+    Never anyone who can't open the poll now (a voter taken off a private
+    poll's people counts as nobody), and never the organizer (they host it).
+    """
+    poll_id = str(row["id"])
+
+    def guest(name: str) -> bool:
+        return bool(name) and name.casefold() != organizer.casefold()
+
+    rows = conn.execute("SELECT DISTINCT username FROM poll_votes WHERE poll_id = ? AND option_id = ?", (poll_id, option_id)).fetchall()
+    picked = {str(r[0]) for r in rows if guest(str(r[0] or "")) and records.may_view(conn, row, str(r[0]))}
+    people = picked or {name for name in audience(conn, poll_id) if guest(name)}
+    return sorted(people, key=str.casefold)
+
+
+def event_plan(conn: Any, poll_id: str, username: str, body: Mapping[str, Any], *, now: datetime | None = None) -> SlotEvent | MadeEvent:
+    """The checked request for a time poll's event, or the event the poll already has.
+
+    ``optionId`` is any of the poll's slots; without one, the winning slot (422
+    ``malformed`` ``optionId`` when nobody voted). A poll makes one event: asked
+    again, whatever the slot, the answer is that event.
+    """
     ensure_schema(conn)
     row = _own_poll(conn, poll_id, username)
     if kind_of(row) != "time":
@@ -613,20 +692,20 @@ def event_plan(conn: Any, poll_id: str, username: str, body: Mapping[str, Any], 
     title = " ".join(str(body.get("title") or "").split()) if isinstance(body.get("title"), str) else ""
     if not title or len(title) > TITLE_MAX:
         raise Refusal(422, "malformed", "title")
-    if not isinstance(option_id, str):
-        raise Refusal(422, "malformed", "optionId")
-    option = conn.execute("SELECT * FROM poll_options WHERE id = ? AND poll_id = ?", (option_id, poll_id)).fetchone()
-    start, end = (_when(_col(option, "starts_at")), _when(_col(option, "ends_at"))) if option is not None else (None, None)
-    if option is None or start is None or end is None or end <= start:
-        raise Refusal(422, "malformed", "optionId")
-    made = conn.execute("SELECT event_id FROM next_poll_events WHERE poll_id = ? AND option_id = ?", (poll_id, option_id)).fetchone()
+    if option_id is not None:
+        _slot(conn, poll_id, option_id)  # only the poll's own slots, even when it has its event already
+    made = conn.execute(
+        "SELECT event_id, option_id FROM next_poll_events WHERE poll_id = ? ORDER BY created_at, rowid LIMIT 1", (poll_id,)
+    ).fetchone()
     if made is not None:
-        return str(made[0])
-    picked = sorted(
-        {str(r[0]) for r in conn.execute("SELECT username FROM poll_votes WHERE poll_id = ? AND option_id = ?", (poll_id, option_id)).fetchall()}
-        - {username},
-        key=str.casefold,
-    )
+        return MadeEvent(str(made[0]), str(made[1]))
+    if option_id is None:
+        # No choice: the winner, as the result says (votes per slot; a tie goes to the slot listed first).
+        option_id, _rounds = tally(kind_of(row), option_ids(conn, poll_id), vote_rows(conn, poll_id))
+        if option_id is None:
+            raise Refusal(422, "malformed", "optionId")
+    start, end = _slot(conn, poll_id, option_id)
+    organizer = str(row["organizer"] or "")
     try:
         from aird.services.email_service import public_base_url
 
@@ -634,7 +713,7 @@ def event_plan(conn: Any, poll_id: str, username: str, body: Mapping[str, Any], 
     except Exception:  # noqa: BLE001
         link = ""
     description = f"Picked in an Aird poll.\n\n{link}".strip()
-    return SlotEvent(poll_id, option_id, title, start, end, tuple(picked), description)
+    return SlotEvent(poll_id, str(option_id), title, start, end, tuple(_guests(conn, row, str(option_id), organizer)), description)
 
 
 def event_made(conn: Any, plan: SlotEvent, event_id: str, account_id: str) -> None:

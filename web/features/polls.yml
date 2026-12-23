@@ -503,7 +503,7 @@ items:
       - New
     status: done
     test: 'web/src/apps/polls/planner.test.tsx › ranked polls › orders the options with the buttons and the arrow keys, then votes the order'
-    note: 'Drag by the handle, the up and down buttons, or the arrow keys on the handle; Vote sends {ranking}. Decided polls show the winner and each counting round.'
+    note: 'Drag by the handle, the up and down buttons, or the arrow keys on the handle; Vote sends {ranking}. Decided polls show the winner and each counting round; open ones show the count so far (liveResult).'
     detail: 'Rows count first choices. (New)'
   - id: polls.planner.time
     title: Time polls with who is free
@@ -512,7 +512,7 @@ items:
       - New
     status: done
     test: 'web/src/apps/polls/planner.test.tsx › time polls › shows who is free at each slot and ticks every slot that suits'
-    note: 'Each slot shows the poll people as free, busy or not known (GET /api/calendar/freebusy, busy blocks only); the organizer creates an event at the winning slot once decided.'
+    note: 'Each slot shows the poll people as free, busy or not known (GET /api/calendar/freebusy, busy blocks only); the organizer creates the poll''s one event at the winning slot, or picks a slot after a tie or no votes.'
     detail: 'Slot times stay plain on encrypted polls; labels stay sealed. (New)'
   - id: polls.planner.outcome
     title: Decided polls, Remind and Make a task

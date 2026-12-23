@@ -6,7 +6,7 @@ and the Planner shown to the caller (``planner_preview``).
                                             change through the same store path and checks as
                                             ``/api/next/lists/set``; answers the line.
 ``GET|PUT /api/next/planner/filters``       ``{filters: [{id, name, query}]}``.
-``GET|PUT /api/next/planner/settings``      ``{digestTime, digestEmail, zone}``.
+``GET|PUT /api/next/planner/settings``      ``{digestTime, digestEmail, zone}`` (GET: ``zone`` null until saved).
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ class SettingsHandler(_PlannerHandler):
     def get(self) -> None:
         conn = _conn()
         try:
-            self.send_json(store.settings(conn, self.username))
+            self.send_json({**store.settings(conn, self.username), "zone": store.saved_zone(conn, self.username)})
         finally:
             conn.close()
 

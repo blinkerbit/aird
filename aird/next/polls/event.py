@@ -3,7 +3,8 @@
 docs/planner-api.md §9 ``POST /api/next/polls/<id>/event``. The event is made
 as the organizer through booking's :class:`~aird.next.booking.hostcal.StalwartHostCalendar`
 (their hidden Aird app password, the staging guard), with the voters as
-participants. Unlike a booking, Stalwart sends the invitations
+participants (when nobody picked the slot, the people the poll was for: see
+:func:`aird.next.polls.planner.event_plan`). Unlike a booking, Stalwart sends the invitations
 (``sendSchedulingMessages: true``), as scheduled meetings do
 (``aird/plugins/meet/calendar_link.py``): these are Aird people's own
 mailboxes, and each can accept it in their calendar.

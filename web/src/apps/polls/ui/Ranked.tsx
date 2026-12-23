@@ -1,8 +1,9 @@
 // A ranked poll's ballot (the Planner): every option in your order, best
 // first. Drag an option by its handle, use its up and down buttons, or focus
 // the handle and press the arrow keys; then "Vote" sends the order. Each row
-// says how many people put it first (their full ballots are counted by
-// instant runoff once the poll closes: see Outcome.tsx).
+// says how many people put it first; the full ballots are counted by instant
+// runoff, so far while the poll is open and for good once it closes (see
+// Outcome.tsx).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren, TargetedKeyboardEvent, TargetedPointerEvent } from 'preact';
 import { Button, IconButton } from '@kit/button';

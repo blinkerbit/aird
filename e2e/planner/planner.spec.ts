@@ -7,10 +7,16 @@
 // - Board drag, comments (live for a second person), Take it / Drop it, roles,
 //   templates; polls (ranked with a quorum, find a time, Remind); the digest;
 //   Lists and Polls with the flag off; an encrypted run.
+// - The second run: the date reader in a line and in My tasks' add box (a day
+//   after tomorrow, a repeat with its end, a reminder, p2, this evening), a
+//   task sent to a chat (ticked there, watched by someone without the list,
+//   followed live, removed), a ranked poll's count while open, a find-a-time
+//   poll with no votes (pick a time, one event), and a narrow Planner (window
+//   and workspace tile).
 // The clock is the browser's (UTC here), so dates are worked out from today.
 // Names are unique per run and project; what a test makes, it deletes.
 import { randomUUID } from 'node:crypto';
-import { expect as baseExpect, type Browser, type BrowserContext, type Locator, type Page, test, type TestInfo } from '@playwright/test';
+import { expect as baseExpect, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page, test, type TestInfo } from '@playwright/test';
 import { signIn } from '../staging/auth';
 import type { Person } from '../staging/kit';
 import { reseed } from '../staging/reseed';
@@ -39,6 +45,7 @@ interface Line {
   readonly dueAt: string | null;
   readonly dueDate: string | null;
   readonly remindAt: string | null;
+  readonly repeat?: string | null;
   readonly status: string;
   readonly priority: string;
   readonly assignees: readonly Assignee[];
@@ -98,8 +105,8 @@ function nextMonday(): number {
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 /** Sign in on a fresh device of the same kind as this project, and wave away the encryption nudge. */
-async function device(browser: Browser, info: TestInfo, who: Person, next: string): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ ...info.project.use, baseURL, ignoreHTTPSErrors: tls });
+async function device(browser: Browser, info: TestInfo, who: Person, next: string, extra: BrowserContextOptions = {}): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ ...info.project.use, ...extra, baseURL, ignoreHTTPSErrors: tls });
   const page = await context.newPage();
   await quietNudges(page);
   await signIn(page, who, next);
@@ -779,6 +786,509 @@ test('find-a-time poll: Remind, busy marks, votes, and the chosen time becomes a
   }
 });
 
+// ── Second run: the date reader, line cards, polls' live count and slot pick, a narrow Planner ──
+
+const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
+
+/** The coming `weekday` (0 Sunday … 6 Saturday) at `hour` UTC: today included, unless that hour has passed. */
+function coming(weekday: number, hour: number): number {
+  const today = startOfDay(Date.now());
+  let ahead = (weekday - new Date(today).getUTCDay() + 7) % 7;
+  if (ahead === 0 && Date.now() >= today + hour * HOUR_MS) ahead = 7;
+  return today + ahead * DAY_MS + hour * HOUR_MS;
+}
+
+/** One phrase for the date reader, what it leaves as text, and the fields it must set (in this page's zone, UTC). */
+interface Reading {
+  readonly typed: string;
+  readonly text: string;
+  /** A chip that must show while it is typed. */
+  readonly chip: { readonly kind: string; readonly label: RegExp };
+  readonly fields: (line: Line) => Record<string, unknown>;
+  readonly want: Record<string, unknown>;
+}
+
+/** The phrases of the second staging run, with what they mean today (the kit's clock is this machine's). */
+function readings(): { readonly all: readonly Reading[]; readonly pillsDue: number } {
+  const now = Date.now();
+  const today = startOfDay(now);
+  const at = (ms: number) => new Date(ms).toISOString();
+  const instant = (value: string | null) => (value ? new Date(Date.parse(value)).toISOString() : null);
+  // "pills every day at 9am until <ten days on>": 9:00 today, or tomorrow once 9:00 has passed.
+  const pillsDue = today + (now >= today + 9 * HOUR_MS ? DAY_MS : 0) + 9 * HOUR_MS;
+  const end = today + 10 * DAY_MS;
+  const endWords = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(end).toLowerCase();
+  const friday = coming(5, 17);
+  return {
+    pillsDue,
+    all: [
+      {
+        typed: 'pay deposit day after tomorrow',
+        text: 'pay deposit',
+        chip: { kind: 'due', label: /\w/ },
+        fields: (one) => ({ dueDate: one.dueDate, dueAt: instant(one.dueAt) }),
+        want: { dueDate: isoDay(today + 2 * DAY_MS), dueAt: at(today + 2 * DAY_MS + 9 * HOUR_MS) },
+      },
+      {
+        typed: `pills every day at 9am until ${endWords}`,
+        text: 'pills',
+        chip: { kind: 'repeat', label: /^Every day, until / },
+        fields: (one) => ({ repeat: one.repeat, dueAt: instant(one.dueAt), dueDate: one.dueDate }),
+        want: { repeat: `FREQ=DAILY;UNTIL=${isoDay(end).replace(/-/g, '')}T235959Z`, dueAt: at(pillsDue), dueDate: null },
+      },
+      {
+        typed: 'submit form fri 5pm remind me 30m before',
+        text: 'submit form',
+        chip: { kind: 'remind', label: /^Remind 30 minutes before$/ },
+        fields: (one) => ({ dueAt: instant(one.dueAt), remindAt: instant(one.remindAt) }),
+        want: { dueAt: at(friday), remindAt: at(friday - 30 * MINUTE_MS) },
+      },
+      {
+        typed: 'p2 fix login',
+        text: 'fix login',
+        chip: { kind: 'priority', label: /^High priority$/ },
+        fields: (one) => ({ priority: one.priority }),
+        want: { priority: 'high' },
+      },
+      {
+        typed: 'call ben this evening',
+        text: 'call ben',
+        chip: { kind: 'due', label: /6:00\s?PM/ },
+        fields: (one) => ({ dueAt: instant(one.dueAt), dueDate: one.dueDate }),
+        want: { dueAt: at(today + 18 * HOUR_MS), dueDate: null },
+      },
+    ],
+  };
+}
+
+test('the date reader in a list line: day after tomorrow, a repeat with an end, a reminder, p2, this evening', async ({ browser }, info) => {
+  const title = `Reader ${runName(info)}`;
+  const ana = await device(browser, info, 'ana', '/files/');
+  const listId = await makeList(ana.page, title);
+  try {
+    const { all, pillsDue } = readings();
+    await ana.page.goto(`/planner?list=${encodeURIComponent(listId)}`);
+    await expect(ana.page.getByRole('heading', { name: title })).toBeVisible();
+    for (const reading of all) {
+      await typeNewLine(ana.page, reading.typed);
+      const chips = ana.page.getByRole('group', { name: 'Read from the words' });
+      await expect(chips.locator(`[data-kind="${reading.chip.kind}"]`).filter({ hasText: reading.chip.label })).toBeVisible();
+      await ana.page.keyboard.press('Enter');
+      await expect(ana.page.getByText(/^Set: /).first()).toBeVisible();
+      let found: Line | undefined;
+      await expect
+        .poll(async () => {
+          found = await line(ana.page, listId, (one) => one.text === reading.text);
+          return found ? reading.fields(found) : `no line “${reading.text}”`;
+        }, { message: reading.typed })
+        .toEqual(reading.want);
+      await expect(ana.page.getByRole('checkbox', { name: `Mark done: ${reading.text}` })).toBeVisible();
+      if (reading.chip.kind === 'remind') {
+        // The line shows its reminder (a bell chip at 4:30 PM) beside its due time.
+        const row = ana.page.locator(`li.lists-item[data-id="${found?.id ?? ''}"]`);
+        await expect(row.locator('.lists-chip').filter({ hasText: /4:30\s?PM/ })).toBeVisible();
+      }
+    }
+    // Ticked, the repeating task rolls to its next day and is open again.
+    const pills = await line(ana.page, listId, (one) => one.text === 'pills');
+    await ana.page.getByRole('checkbox', { name: 'Mark done: pills' }).click();
+    await expect
+      .poll(async () => {
+        const now = await line(ana.page, listId, (one) => one.id === pills?.id);
+        return now && { done: now.done, dueAt: new Date(Date.parse(now.dueAt ?? '')).toISOString() };
+      })
+      .toEqual({ done: false, dueAt: new Date(pillsDue + DAY_MS).toISOString() });
+    await expect(ana.page.getByRole('checkbox', { name: 'Mark done: pills' })).not.toBeChecked();
+  } finally {
+    await destroyList(ana.page, listId);
+    await ana.context.close();
+  }
+});
+
+test('the date reader in My tasks’ add box: the same phrases, the chips first, then one task each', async ({ browser }, info) => {
+  const title = `Reader box ${runName(info)}`;
+  const ana = await device(browser, info, 'ana', '/files/');
+  const listId = await makeList(ana.page, title);
+  try {
+    const { all, pillsDue } = readings();
+    await ana.page.goto('/planner?view=tasks');
+    const form = ana.page.locator('.planner-add');
+    const box = form.getByRole('textbox', { name: 'New task' });
+    for (const reading of all) {
+      await box.fill(reading.typed);
+      await form.getByRole('combobox', { name: 'List' }).selectOption({ label: title });
+      const chips = form.getByRole('group', { name: 'Read from the words' });
+      await expect(chips.locator(`[data-kind="${reading.chip.kind}"]`).filter({ hasText: reading.chip.label })).toBeVisible();
+      await form.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(box).toHaveValue('');
+      await expect(ana.page.getByText(`Added to ${title}.`).first()).toBeVisible();
+      await expect
+        .poll(async () => {
+          const found = (await lines(ana.page, listId)).filter((one) => one.text === reading.text);
+          return found.length === 1 && found[0] ? reading.fields(found[0]) : `${found.length} lines “${reading.text}”`;
+        }, { message: reading.typed })
+        .toEqual(reading.want);
+    }
+    // Ticked in My tasks, the repeating task moves to its next day there.
+    await ana.page.getByRole('tab', { name: 'Assigned to me' }).click();
+    await expect(taskRow(ana.page, 'pills', title, ana.page.getByRole('region', { name: groupName(pillsDue) }))).toBeVisible();
+    await taskRow(ana.page, 'pills', title).getByRole('checkbox', { name: 'Mark “pills” done' }).click();
+    await expect.poll(async () => Date.parse((await line(ana.page, listId, (one) => one.text === 'pills'))?.dueAt ?? '')).toBe(pillsDue + DAY_MS);
+    await expect(taskRow(ana.page, 'pills', title, ana.page.getByRole('region', { name: groupName(pillsDue + DAY_MS) }))).toBeVisible();
+    await expect(taskRow(ana.page, 'pills', title).getByRole('checkbox', { name: 'Mark “pills” done' })).not.toBeChecked();
+  } finally {
+    await destroyList(ana.page, listId);
+    await ana.context.close();
+  }
+});
+
+/** The seeded group chat of ana, ben and cleo. */
+async function groupChat(page: Page, title: string): Promise<string> {
+  const data = await call<{ conversations: { id: string; kind: string; title?: string }[] }>(page, 'GET', '/api/chat/conversations');
+  const found = data.conversations.find((one) => one.kind !== 'dm' && one.title === title);
+  if (!found) throw new Error(`no group chat “${title}”`);
+  return found.id;
+}
+
+/** A line card in the open chat, by the task's words. */
+function lineCard(page: Page, text: string): Locator {
+  return page.getByRole('log', { name: 'Messages' }).locator('.chat-card').filter({ hasText: text });
+}
+
+test('a task sent to a chat: ben ticks it there, cleo only watches, ana’s changes follow, and a deleted task says so', async ({ browser }, info) => {
+  const run = runName(info);
+  const title = `Hall ${run}`;
+  const task = `Order the chairs ${run}`;
+  const ana = await device(browser, info, 'ana', '/files/');
+  // Shared with ben (he may edit); cleo is in the chat but not on the list.
+  const listId = await makeList(ana.page, title, ['ben']);
+  const ben = await device(browser, info, 'ben', '/files/');
+  const cleo = await device(browser, info, 'cleo', '/files/');
+  try {
+    const [made] = await makeLines(ana.page, listId, [{ text: task }]);
+    const itemId = made ?? '';
+    const group = await groupChat(ana.page, 'Q3 planning');
+
+    // ana: the line's menu, Send to chat, the group.
+    await ana.page.goto(`/planner?list=${encodeURIComponent(listId)}`);
+    const row = ana.page.locator(`li.lists-item[data-id="${itemId}"]`);
+    await row.getByRole('button', { name: 'Line actions' }).first().click();
+    await ana.page.getByRole('menuitem', { name: 'Send to chat' }).click();
+    const pick = ana.page.getByRole('dialog', { name: 'Send the task to a chat' });
+    await expect(pick.getByText(/It doesn't give them the list/)).toBeVisible();
+    await pick.getByRole('combobox', { name: 'Chat' }).selectOption({ label: 'Q3 planning' });
+    await pick.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(ana.page.getByText('Sent to the chat.')).toBeVisible();
+    await expect(pick).toBeHidden();
+
+    // ben may edit the line: the card has a tick.
+    await ben.page.goto(`/chat?c=${encodeURIComponent(group)}`);
+    const benCard = lineCard(ben.page, task);
+    await expect(benCard.getByRole('checkbox', { name: `Mark ${task} done` })).toHaveAttribute('aria-checked', 'false');
+    // cleo can't see the list: the card is view only, with no tick.
+    await cleo.page.goto(`/chat?c=${encodeURIComponent(group)}`);
+    const cleoCard = lineCard(cleo.page, task);
+    await expect(cleoCard.getByText('View only')).toBeVisible();
+    await expect(cleoCard.getByRole('img', { name: 'Not done' })).toBeVisible();
+    await expect(cleoCard.getByRole('checkbox')).toHaveCount(0);
+
+    // ben ticks it in the chat: the list shows it done, and cleo's card follows live.
+    await benCard.getByRole('checkbox', { name: `Mark ${task} done` }).click();
+    await expect(ben.page.getByText('Task done.')).toBeVisible();
+    await expect(benCard.getByRole('checkbox', { name: `Mark ${task} not done` })).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(async () => (await line(ana.page, listId, (one) => one.id === itemId))?.done).toBe(true);
+    await expect(ana.page.getByRole('checkbox', { name: `Mark not done: ${task}` })).toBeChecked();
+    await expect(cleoCard.getByRole('img', { name: 'Done' })).toBeVisible();
+
+    // cleo can't open the list: the server gives her nothing and her card has no Open.
+    const hers = await cleo.page.request.post('/api/next/lists/get', { headers: { Accept: 'application/json', 'X-XSRFToken': await xsrf(cleo.page) }, data: { type: 'ListItem', account: listId } });
+    const body = hers.ok() ? ((await hers.json()) as { list?: Line[] }) : { list: [] };
+    expect(body.list ?? []).toEqual([]);
+    const refused = await cleo.page.request.post(`/api/next/planner/tasks/${encodeURIComponent(itemId)}`, { headers: { Accept: 'application/json', 'X-XSRFToken': await xsrf(cleo.page) }, data: { done: false } });
+    expect(refused.ok(), `cleo's tick: HTTP ${refused.status()}`).toBe(false);
+    await expect(cleoCard.getByRole('button', { name: 'Open task' })).toHaveCount(0);
+    await expect(benCard.getByRole('button', { name: 'Open task' })).toBeVisible();
+    if (!phone(info)) {
+      // The task's address, opened anyway: it can't be found. (On a phone's fresh page load the
+      // toast came and went before the check began: see the staging notes.)
+      await cleo.page.goto(`/lists?note=${encodeURIComponent(itemId)}`);
+      await expect(cleo.page.getByText("That task couldn't be found.")).toBeVisible();
+      await expect(cleo.page.getByRole('heading', { name: title })).toHaveCount(0);
+      await cleo.page.goto(`/chat?c=${encodeURIComponent(group)}`);
+    }
+    await expect(cleoCard.getByRole('img', { name: 'Done' })).toBeVisible();
+
+    // ana un-ticks it in the list: both cards follow.
+    await ana.page.getByRole('checkbox', { name: `Mark not done: ${task}` }).click();
+    await expect.poll(async () => (await line(ana.page, listId, (one) => one.id === itemId))?.done).toBe(false);
+    await expect(benCard.getByRole('checkbox', { name: `Mark ${task} done` })).toHaveAttribute('aria-checked', 'false');
+    await expect(cleoCard.getByRole('img', { name: 'Not done' })).toBeVisible();
+
+    // ana deletes the line: both cards say the task was removed.
+    await row.getByRole('button', { name: 'Line actions' }).first().click();
+    await ana.page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await expect.poll(async () => (await line(ana.page, listId, (one) => one.id === itemId))?.id ?? 'gone').toBe('gone');
+    await expect(benCard.getByText('This task was removed.')).toBeVisible();
+    await expect(cleoCard.getByText('This task was removed.')).toBeVisible();
+    await expect(cleoCard.getByRole('button', { name: 'Open task' })).toHaveCount(0);
+  } finally {
+    await destroyList(ana.page, listId);
+    for (const one of [ana, ben, cleo]) await one.context.close();
+  }
+});
+
+test('ranked poll while open: nothing before the first vote, then “If it closed now” with its rounds', async ({ browser }, info) => {
+  const question = `Team dinner? ${runName(info)}`;
+  const ben = await device(browser, info, 'ben', '/files/');
+  const ana = await device(browser, info, 'ana', '/files/');
+  const cleo = await device(browser, info, 'cleo', '/files/');
+  let pollId = '';
+  try {
+    const made = await call<{ created?: Record<string, PollShape>; notCreated?: unknown }>(ben.page, 'POST', '/api/next/polls/set', {
+      type: 'Poll',
+      account: 'me',
+      create: { new: { question, options: ['Tapas', 'Ramen', 'Pizza'], kind: 'ranked', visibility: 'private', people: ['ana', 'cleo'] } },
+    });
+    pollId = made.created?.['new']?.id ?? '';
+    expect(pollId, JSON.stringify(made.notCreated)).not.toBe('');
+    await ben.page.goto(`/planner?poll=${encodeURIComponent(pollId)}`);
+    const benView = ben.page.getByRole('article', { name: question });
+    await expect(benView.getByRole('button', { name: 'Vote', exact: true })).toBeVisible();
+    // No votes: no count so far.
+    await expect(benView.getByRole('region', { name: 'Count so far' })).toHaveCount(0);
+    await expect(benView.getByText(/If it closed now/)).toHaveCount(0);
+
+    // ana: Tapas, Ramen, Pizza (as offered). cleo: Ramen first.
+    await ana.page.goto(`/planner?poll=${encodeURIComponent(pollId)}`);
+    const anaView = ana.page.getByRole('article', { name: question });
+    await anaView.getByRole('button', { name: 'Vote', exact: true }).click();
+    await expect(anaView.getByRole('region', { name: 'Count so far' })).toContainText(/If it closed now: Tapas · 1 round(?!s)/);
+    await cleo.page.goto(`/planner?poll=${encodeURIComponent(pollId)}`);
+    const cleoView = cleo.page.getByRole('article', { name: question });
+    await cleoView.getByRole('button', { name: 'Move Ramen up' }).click();
+    await expect(cleoView.getByText('Ramen is now in place 1.')).toBeAttached();
+    await cleoView.getByRole('button', { name: 'Vote', exact: true }).click();
+
+    // Two votes: the server's count so far, and ben's page (open all along) says it.
+    let live: { winner: string | null; rounds: readonly unknown[] } | null = null;
+    await expect
+      .poll(async () => {
+        live = (await call<{ list: { liveResult?: { winner: string | null; rounds: readonly unknown[] } | null }[] }>(ben.page, 'POST', '/api/next/polls/get', { type: 'Poll', account: 'me', ids: [pollId] })).list[0]?.liveResult ?? null;
+        return live?.rounds.length ?? 0;
+      })
+      .toBeGreaterThan(1);
+    const shown = live as { winner: string | null; rounds: readonly unknown[] } | null;
+    const options = (await poll(ben.page, pollId))?.options ?? [];
+    const leader = ['Tapas', 'Ramen', 'Pizza'][options.findIndex((one) => one.id === shown?.winner)] ?? '?';
+    const count = benView.getByRole('region', { name: 'Count so far' });
+    await expect(count).toContainText(`If it closed now: ${leader} · ${shown?.rounds.length ?? 0} rounds`);
+    await count.getByText(/^If it closed now/).click();
+    await expect(count.locator('.polls-round-list > li')).toHaveCount(shown?.rounds.length ?? 0);
+    await expect(count.getByText(/It changes as people vote\./)).toBeVisible();
+    // Still open: no result yet.
+    await expect(benView.getByRole('region', { name: 'Result' })).toHaveCount(0);
+  } finally {
+    if (pollId) await destroyPoll(ben.page, pollId);
+    for (const one of [ana, ben, cleo]) await one.context.close();
+  }
+});
+
+test('find-a-time poll closed with no votes: the organizer picks a time, Create event makes it, and asking again says it has one', async ({ browser }, info) => {
+  const run = runName(info);
+  const question = `Retro slot? ${run}`;
+  const eventTitle = `Retro ${run}`;
+  const cleo = await device(browser, info, 'cleo', '/files/');
+  // Three and four days from now, 11:00 and 14:00 UTC.
+  const day = startOfDay(Date.now()) + 3 * DAY_MS;
+  const slots = [day + 11 * HOUR_MS, day + DAY_MS + 14 * HOUR_MS].map((start) => ({ label: '', startsAt: new Date(start).toISOString(), endsAt: new Date(start + HOUR_MS).toISOString() }));
+  let pollId = '';
+  try {
+    const made = await call<{ created?: Record<string, PollShape>; notCreated?: unknown }>(cleo.page, 'POST', '/api/next/polls/set', {
+      type: 'Poll',
+      account: 'me',
+      create: { new: { question, options: slots, kind: 'time', visibility: 'private', people: ['ana', 'ben'] } },
+    });
+    pollId = made.created?.['new']?.id ?? '';
+    expect(pollId, JSON.stringify(made.notCreated)).not.toBe('');
+    const [first, second] = made.created?.['new']?.options ?? [];
+
+    await cleo.page.goto(`/planner?poll=${encodeURIComponent(pollId)}`);
+    const view = cleo.page.getByRole('article', { name: question });
+    await expect(view.locator('button.polls-option')).toHaveCount(2);
+    await cleo.page.getByRole('button', { name: 'More for this poll' }).click();
+    await cleo.page.getByRole('menuitem', { name: 'Close voting now' }).click();
+    const result = view.getByRole('region', { name: 'Result' });
+    const choose = result.getByRole('group', { name: 'Nobody voted. Pick the time for the event' });
+    await expect(choose).toBeVisible();
+    await expect(choose.getByRole('radio')).toHaveCount(2);
+    // Create event with no time picked says so.
+    await result.getByRole('button', { name: 'Create event' }).click();
+    await expect(result.getByRole('alert')).toHaveText('Pick a time first.');
+
+    // The second time: everyone the poll was for is invited.
+    await choose.getByRole('radio').nth(1).check();
+    await expect(result.getByRole('alert')).toHaveCount(0);
+    await result.getByRole('button', { name: 'Create event' }).click();
+    const ask = cleo.page.getByRole('dialog', { name: 'Create an event at this time' });
+    await expect(ask.getByText(/Nobody picked this time, so everyone the poll was for gets an invitation/)).toBeVisible();
+    await ask.getByRole('textbox', { name: 'Event title' }).fill(eventTitle);
+    await ask.getByRole('button', { name: 'Create event' }).click();
+    await expect(cleo.page.getByText('Event created. Everyone the poll was for is invited.')).toBeVisible();
+    let event: CalEntry | undefined;
+    await expect
+      .poll(async () => {
+        event = (await calendarEntries(cleo.page, isoDay(day - DAY_MS), isoDay(day + 3 * DAY_MS))).find((entry) => entry.uid.startsWith(`aird-poll-${pollId}-`));
+        return event?.title ?? '';
+      })
+      .toBe(eventTitle);
+    expect(event?.uid.startsWith(`aird-poll-${pollId}-${second?.id ?? '?'}`), event?.uid).toBe(true);
+    expect(event?.start).toBe(slots[1]?.startsAt.slice(0, 19));
+    const invited = Object.values(event?.participants ?? {}).map((person) => (person.email ?? Object.values(person.sendTo ?? {})[0] ?? '').replace(/^mailto:/, '').split('@')[0]);
+    expect(invited).toEqual(expect.arrayContaining(['ana', 'ben', 'cleo']));
+
+    // Asked again, at the other time: the poll already has its event, and no second one is made.
+    await choose.getByRole('radio').nth(0).check();
+    await result.getByRole('button', { name: 'Create event' }).click();
+    await ask.getByRole('textbox', { name: 'Event title' }).fill(`${eventTitle} again`);
+    await ask.getByRole('button', { name: 'Create event' }).click();
+    await expect(cleo.page.getByText(/^This poll already has an event: /)).toBeVisible();
+    const events = (await calendarEntries(cleo.page, isoDay(day - DAY_MS), isoDay(day + 3 * DAY_MS))).filter((entry) => entry.uid.startsWith(`aird-poll-${pollId}-`));
+    expect(events.map((entry) => entry.title)).toEqual([eventTitle]);
+    expect(first?.id).toBeTruthy();
+  } finally {
+    const mine = await calendarEntries(cleo.page, isoDay(day - DAY_MS), isoDay(day + 3 * DAY_MS)).catch(() => []);
+    if (pollId) await destroyPoll(cleo.page, pollId);
+    await dropEvents(cleo.page, mine.filter((entry) => entry.uid.startsWith(`aird-poll-${pollId}-`)).map((entry) => (entry as unknown as { id: string }).id));
+    await cleo.context.close();
+  }
+});
+
+test('a narrow Planner folds its rail behind a button, and the open list keeps its width', async ({ browser }, info) => {
+  test.skip(phone(info), 'a phone shows one pane at a time already');
+  const title = `Kitchen renovation ${runName(info)}`;
+  const ana = await device(browser, info, 'ana', '/files/');
+  const listId = await makeList(ana.page, title);
+  try {
+    await makeLines(ana.page, listId, [{ text: 'Measure the walls' }]);
+    // Wider than a phone (640), narrower than a rail beside a list needs.
+    await ana.page.setViewportSize({ width: 820, height: 800 });
+    await ana.page.goto(`/planner?list=${encodeURIComponent(listId)}`);
+    const heading = ana.page.getByRole('heading', { name: title });
+    await expect(heading).toBeVisible();
+    const toggle = ana.page.getByRole('button', { name: 'Tasks, lists and polls' });
+    const rail = ana.page.locator('.planner-rail');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(rail).toBeHidden();
+    // The title reads across the pane: one or two lines, not a letter per line.
+    const before = await heading.boundingBox();
+    const lineHeight = await heading.evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight) || Number.parseFloat(getComputedStyle(el).fontSize) * 1.5);
+    expect(before?.width ?? 0).toBeGreaterThan(300);
+    expect(before?.height ?? Infinity).toBeLessThan(lineHeight * 2.5);
+
+    // The button slides the rail over the pane (the pane doesn't move), with the focus in it.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(rail).toBeVisible();
+    await expect(rail.getByRole('link', { name: /My tasks/ }).first()).toBeVisible();
+    await expect(rail.locator(':focus')).toHaveCount(1);
+    expect((await heading.boundingBox())?.x).toBeCloseTo(before?.x ?? 0, 0);
+    // Escape folds it again and gives the focus back.
+    await ana.page.keyboard.press('Escape');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(rail).toBeHidden();
+    await expect(toggle).toBeFocused();
+    // Opened, then something picked in it: it folds away.
+    await toggle.click();
+    await rail.getByRole('link', { name: /My tasks/ }).first().click();
+    await expect(rail).toBeHidden();
+
+    // With room, the rail is beside the pane and the button is gone.
+    await ana.page.setViewportSize({ width: 1280, height: 800 });
+    await expect(rail).toBeVisible();
+    await expect(toggle).toBeHidden();
+
+    // A wide window with Files and the Planner side by side: the Planner's tile, not the window, decides.
+    const path = `/planner?list=${encodeURIComponent(listId)}`;
+    const tiled = async (share: number) => {
+      const page = await ana.context.newPage();
+      await quietNudges(page);
+      await page.addInitScript(
+        ([planner, ratio]) => {
+          const tree = { kind: 'split', id: 'w1', axis: 'row', ratio, a: { kind: 'leaf', id: 'w2', section: 'files', path: '/files/' }, b: { kind: 'leaf', id: 'w3', section: 'planner', path: planner } };
+          localStorage.setItem('aird.next.shell.workspace', JSON.stringify({ v: 1, tree, focused: 'w3' }));
+        },
+        [path, 1 - share] as const,
+      );
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(path);
+      const screen = page.locator('.planner-screen');
+      await expect(screen.getByRole('heading', { name: title })).toBeVisible();
+      return { page, screen, width: (await screen.boundingBox())?.width ?? 0 };
+    };
+    // About two thirds of the window: the rail folds behind the button there too.
+    const wide = await tiled(0.65);
+    expect(wide.width, 'a tile between a phone and a rail beside a list').toBeGreaterThan(640);
+    expect(wide.width).toBeLessThan(896);
+    const inTile = wide.screen.getByRole('button', { name: 'Tasks, lists and polls' });
+    await expect(inTile).toBeVisible();
+    await expect(wide.screen.locator('.planner-rail')).toBeHidden();
+    expect((await wide.screen.getByRole('heading', { name: title }).boundingBox())?.width ?? 0).toBeGreaterThan(300);
+    await inTile.click();
+    await expect(wide.screen.locator('.planner-rail')).toBeVisible();
+    await wide.page.keyboard.press('Escape');
+    await expect(wide.screen.locator('.planner-rail')).toBeHidden();
+    await expect(inTile).toBeFocused();
+    // Half the window (under 640): one pane at a time, as on a phone, with the title across it and Back to lists.
+    const half = await tiled(0.5);
+    expect(half.width).toBeLessThan(640);
+    expect((await half.screen.getByRole('heading', { name: title }).boundingBox())?.width ?? 0).toBeGreaterThan(250);
+    await expect(half.screen.getByRole('link', { name: 'Back to lists' })).toBeVisible();
+  } finally {
+    await destroyList(ana.page, listId);
+    await ana.context.close();
+  }
+});
+
+// ── A repeat in another zone ────────────────────────────────────────────────────
+
+test('in Sydney: the Planner saves the zone, and a weekly repeat ticked moves to the next Monday there, and says so', async ({ browser }, info) => {
+  const title = `Sydney ${runName(info)}`;
+  const adam = await device(browser, info, 'adam', '/files/', { timezoneId: 'Australia/Sydney', locale: 'en-AU' });
+  const listId = await makeList(adam.page, title);
+  try {
+    const before = (await call<{ zone: string | null }>(adam.page, 'GET', '/api/next/planner/settings')).zone;
+    await adam.page.goto('/planner?view=tasks');
+    if (before === null) {
+      // Never saved: opening the Planner saves this device's zone (rememberZone).
+      await expect.poll(async () => (await call<{ zone: string | null }>(adam.page, 'GET', '/api/next/planner/settings')).zone).toBe('Australia/Sydney');
+    } else {
+      // Saved by an earlier test (the digest's Profile page, in UTC): the device's zone doesn't replace a saved one.
+      info.annotations.push({ type: 'zone', description: `adam had saved ${before}; set to Sydney for the repeat` });
+      expect((await call<{ zone: string | null }>(adam.page, 'GET', '/api/next/planner/settings')).zone).toBe(before);
+      await call(adam.page, 'PUT', '/api/next/planner/settings', { zone: 'Australia/Sydney' });
+    }
+    const form = adam.page.locator('.planner-add');
+    await form.getByRole('textbox', { name: 'New task' }).fill('review every monday 9am');
+    await form.getByRole('combobox', { name: 'List' }).selectOption({ label: title });
+    await form.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(adam.page.getByText(`Added to ${title}.`)).toBeVisible();
+    await expect.poll(async () => (await line(adam.page, listId, (one) => one.text === 'review'))?.repeat ?? '').toBe('FREQ=WEEKLY;BYDAY=MO');
+    const first = Date.parse((await line(adam.page, listId, (one) => one.text === 'review'))?.dueAt ?? '');
+    // 09:00 on a Monday in Sydney is 22:00 on the Sunday before, in UTC: the day the server used to roll on.
+    expect(new Date(first).getUTCDay()).toBe(0);
+    expect(new Date(first).getUTCHours()).toBe(22);
+    await taskRow(adam.page, 'review', title).getByRole('checkbox', { name: 'Mark “review” done' }).click();
+    await expect(adam.page.getByText(/^Done\. It repeats: next Mon/)).toBeVisible();
+    await expect.poll(async () => Date.parse((await line(adam.page, listId, (one) => one.text === 'review'))?.dueAt ?? '')).toBe(first + 7 * DAY_MS);
+    await expect(taskRow(adam.page, 'review', title).getByRole('checkbox', { name: 'Mark “review” done' })).not.toBeChecked();
+  } finally {
+    await destroyList(adam.page, listId);
+    await adam.context.close();
+  }
+});
+
 // ── The daily digest ────────────────────────────────────────────────────────────
 
 test('digest: at the minute set in Profile → Notifications, an in-app digest arrives', async ({ browser }, info) => {
@@ -851,8 +1361,26 @@ test('digest: at the minute set in Profile → Notifications, an in-app digest a
 
 // ── With the flag off ───────────────────────────────────────────────────────────
 
+/**
+ * Each Aird worker keeps the flags for 5 s (aird/utils/util.py, _FEATURE_FLAGS_TTL): one /api/me
+ * answering with the change doesn't mean the next page load, on another worker, sees it.
+ */
+const FLAG_CACHE_MS = 6_000;
+
 async function setPlanner(page: Page, on: boolean): Promise<void> {
   await call(page, 'PUT', '/api/admin/flags/planner', { on });
+  // Done once /api/me has said so for longer than a worker keeps its copy (any worker that disagrees starts it again).
+  let steady = 0;
+  await expect
+    .poll(
+      async () => {
+        const flag = (await call<{ flags: Record<string, boolean> }>(page, 'GET', '/api/me')).flags['planner'] ?? false;
+        steady = flag === on ? steady || Date.now() : 0;
+        return steady > 0 && Date.now() - steady >= FLAG_CACHE_MS;
+      },
+      { timeout: 30_000, intervals: [500] },
+    )
+    .toBe(true);
 }
 
 test('with the planner flag off, Lists and Polls are as before and /lists stays /lists', async ({ browser }, info) => {

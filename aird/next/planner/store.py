@@ -104,6 +104,22 @@ def settings(conn: sqlite3.Connection | None, username: str) -> dict[str, Any]:
     return {"digestTime": str(row[0]) if row[0] else None, "digestEmail": bool(row[1]), "zone": str(row[2] or "UTC")}
 
 
+def saved_zone(conn: sqlite3.Connection | None, username: str) -> str | None:
+    """The zone *username* saved, or None while they never saved Planner settings.
+
+    The settings GET answers ``zone: null`` then, and the web Planner saves the
+    device's zone, so repeats roll and day-only dates fall on the person's own
+    calendar instead of UTC's (docs/planner-api.md §8).
+    """
+    if conn is None or not username:
+        return None
+    try:
+        row = conn.execute("SELECT zone FROM planner_settings WHERE username = ?", (username,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return str(row[0] or "UTC") if row is not None else None
+
+
 def zone_name(conn: sqlite3.Connection | None, username: str) -> str:
     if conn is None or not username:
         return "UTC"
@@ -120,6 +136,9 @@ def put_settings(conn: sqlite3.Connection, username: str, body: Any) -> dict[str
     digest_time = body.get("digestTime", current["digestTime"])
     digest_email = body.get("digestEmail", current["digestEmail"])
     zone = body.get("zone", current["zone"])
+    if zone is None:
+        # The GET's "never saved" echoed back: keep what is saved.
+        zone = current["zone"]
     if digest_time is not None and not (isinstance(digest_time, str) and TIME_RE.match(digest_time)):
         raise Invalid("bad_time", "digestTime")
     if not isinstance(digest_email, bool):

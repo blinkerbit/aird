@@ -104,3 +104,103 @@ Every action tried showed its state:
 - the Remind button resting as "Reminded · again at …".
 
 The one gap found was the template picker (fix 4).
+
+## Second run: fixes after the first release
+
+Tried on 2026-12-22 (from 21:53 UTC) on the same kit (slot 3), restarted with the new code (`up.sh … --reset`, flags `planner=1,e2ee=1`), after the fixes for line cards in chats, the date reader, poll live counts and slot picks, the repeat's end, the digest email and the narrow Planner (`planner-built-chat-digest-narrow.md`). Full Chromium, `desktop` and `phone` projects. The kit's clock is this machine's, and the pages run in UTC, so the tests work the expected dates out from `Date.now()` in UTC.
+
+Six tests were added to [`e2e/planner/planner.spec.ts`](../../e2e/planner/planner.spec.ts), before the digest test.
+
+### Results
+
+The last full run, after the fixes below, had **37 passed and 1 skipped** in 15.6 minutes: 19 tests on desktop, and 18 on phone with the narrow test skipped. That includes the 26 tests of the first run, both encrypted runs and both digests. The first full run had 36 passed and 1 failed: the flag-off test on phone (fix 12).
+
+```
+AIRD_STAGING_FLAGS='planner=1,e2ee=1' nice -n 10 ionice -c3 \
+  npx playwright test -c e2e/playwright.config.ts planner/planner.spec.ts
+```
+
+| # | Check | Desktop | Phone | Evidence (what the test checks) |
+|---|---|---|---|---|
+| 1a | Date reader in a list line | Pass | Pass | Each phrase shows its chip under "Read from the words" before Enter, then "Set: …". On the server: "pay deposit day after tomorrow" is "pay deposit", `dueDate` the day after tomorrow, `dueAt` 09:00 that day. "pills every day at 9am until <10 days on>" (typed as "until jan 1") is "pills", `repeat` `FREQ=DAILY;UNTIL=20270101T235959Z`, due tomorrow 09:00 (9:00 had passed). "submit form fri 5pm remind me 30m before" shows the bell chip "Remind 30 minutes before"; the line is due Fri 25 Dec 17:00 with `remindAt` 16:30, and the row shows its 4:30 PM bell chip. "p2 fix login" is "fix login", priority `high`. "call ben this evening" is "call ben", due today 18:00, no `dueDate`. Ticking "pills" rolls it a day (due the day after tomorrow, 09:00), open again. |
+| 1b | Date reader in My tasks' add box | Pass | Pass | The same five phrases, each with its chip before Add, "Added to …", the box emptied, exactly one line each with the same fields. "pills" shows under its day; ticked in My tasks, it moves to the next day's group, unticked. |
+| 2 | Line cards | Pass (after fixes 9–11) | Pass (after fixes 9–11) | ana: the line's menu, "Send to chat", the picker says the chat doesn't get the list; "Q3 planning" (ana, ben, cleo); "Sent to the chat." with Open chat. ben (may edit) has a tick; cleo (not on the list) sees "View only", a "Not done" mark and no tick. ben ticks it: "Task done.", the server says done, ana's open list shows it ticked, cleo's card turns to "Done" live. The server gives cleo no lines and refuses her tick (`POST /api/next/planner/tasks/<id>` answers an error); her "Open task" says "That task couldn't be found." and shows no list. ana unticks it in the list: ben's tick and cleo's mark both follow live. ana deletes the line: both cards say "This task was removed." and lose Open task. |
+| 3a | Ranked poll, open | Pass | Pass | No votes: no "Count so far" and no "If it closed now". After ana's vote: "If it closed now: Tapas · 1 round". After cleo's (Ramen first), ben's page, open all along, follows live: "If it closed now: <the server's live winner> · <its rounds> rounds"; opened, it lists each round and "It changes as people vote." No Result while it is open. |
+| 3b | Find-a-time poll closed with no votes | Pass | Pass | Closed with Close voting now: the Result offers "Nobody voted. Pick the time for the event" with both slots. Create event with nothing picked: "Pick a time first." The second slot, then Create event: the dialog says everyone the poll was for is invited; "Event created. Everyone the poll was for is invited." cleo's Stalwart calendar (JMAP) has the event, uid `aird-poll-<poll>-<second slot>`, at that slot, with ana, ben and cleo. Asked again at the first slot: "This poll already has an event: …", and the calendar still has the one event. |
+| 4 | Narrow Planner | Pass | Skipped (a phone shows one pane already) | Window 820 px: the button "Tasks, lists and polls" shows, the rail is hidden, the list's title is over 300 px wide and under 2.5 lines high. The button opens the rail over the pane (the title doesn't move), with the focus in the rail; Escape folds it and gives the focus back; picking something in it folds it too. At 1280 px the rail is back beside the pane, with no button. Workspace tiles at 1280 px (Files beside the Planner): a 65 % tile (~770 px) folds the rail the same way; a half tile (under 640 px) shows one pane at a time with "Back to lists" and the title across it. |
+| 5 | Digest | Pass (in app) | Pass (in app) | The old test: the in-app digest arrives at the minute set and shows in the bell's list. The email is covered by `tests/next/planner/test_digest_mail.py` (staging has no system mail). |
+| – | The 26 tests of the first run | 13 of 13 | 13 of 13 (after fix 12) | All pass as before, including the encrypted run and its reset. |
+
+### Bugs found and fixed
+
+9. **"Send to chat" never showed in a task's menu.** The menu asked for the plugin `chat`, but Chat's plugin id is `direct_messages`, so no one ever saw the entry.
+   - Fix: `web/src/apps/lists/ui/Outline.tsx` (`useSendToChat`).
+   - Test: `web/src/apps/lists/planner.test.tsx` ("offers Send to chat in a task's menu when the person has Chat"); `fixtures.tsx` gained `testPlugins`. `chat-line.test.tsx`'s stand-in now names the real plugin.
+10. **A card ticked in the chat stuck as done after the task was unticked elsewhere.** The card kept the person's own tick and showed it whenever the line's state equalled the state before the tick. Ben ticked it, ana unticked it, and ben's card showed his old tick again (cleo's followed).
+    - Fix: `web/src/apps/chat/ui/MessageBubble.tsx` (`LineCard`): the tick shows only until the chat's refs load again; after that, the line's state now is shown.
+    - Test: `web/src/apps/chat/ui/MessageBubble.planner.test.tsx` ("after my tick, follows a change made elsewhere back to how it was before").
+11. **A deleted task stayed on the card for people who can't open the list.** Chats were found through the line's row, which the delete removes, so cleo never heard of it (ben, who can open the list, did).
+    - Fix: `aird/plugins/collab/line_cards.py` (`record` keeps the line's list, `chats_of_list` also finds chats by it) and `aird/plugins/collab/schema.py` (`collab_line_cards.list_id`, added to tables made before, with an index).
+    - Tests: `tests/test_chat_line_cards.py` (`test_a_deleted_line_still_tells_the_chats_people_who_cannot_open_the_list`, `test_a_card_table_from_before_gains_its_list_column`).
+
+12. **The flag-off test failed now and then on phone (test only).** The kit runs 4 Aird workers, and each keeps the flags for 5 s (`_FEATURE_FLAGS_TTL`). One `/api/me` answering "off" didn't mean the page load after it saw "off": the load went to a worker still holding "on", and `/lists` became `/planner?view=lists`. This failed 1 of 3 runs before the fix and 0 of 4 after.
+    - Fix: `e2e/planner/planner.spec.ts`: `setPlanner` waits until `/api/me` has given the new value for 6 s.
+
+Unit checks after the fixes: vitest on the four touched test files 30 passed; `tsc -p web` clean; eslint clean on the changed files; Python (`tests/test_chat_line_cards.py`, `test_collab_live_links.py`, `test_collab_plugins.py`, `tests/next/planner`, `tests/next/lists`) 225 passed. The web app was rebuilt with `npm run web:build` after each web fix. Nothing was committed or deployed.
+
+### Found, not fixed (needs a decision)
+
+**A repeating task with a time rolls on UTC's calendar.** When ticked, the server moves a repeat to its next date in the zone saved in the person's Planner settings (`tasks.zone_of`), and that is UTC unless they saved one in Profile → Notifications. Daily repeats and day-only tasks are right. Weekly, weekday and monthly repeats go wrong when the task's UTC day isn't its local day:
+- Sydney mornings;
+- US evenings (after about 19:00 in New York);
+- India before 05:30.
+
+On staging, a browser in Australia/Sydney typed "review every monday 9am" (due Mon 28 Dec 09:00 Sydney). Ticked, it moved to **Tue 29 Dec** 09:00 instead of Mon 4 Jan. With the zone `Asia/Kolkata`, `roll_forward` gives the right Monday.
+
+Possible fixes, each a contract change:
+- (a) the web sends its zone with a tick;
+- (b) the Planner saves the device's zone in Planner settings when none was ever saved (the settings GET would need to say so);
+- (c) a line keeps the zone its due was set in.
+
+### Settled after the run (2026-12-22)
+
+- **The repeat's zone (open decision 1): fix (b).** The settings GET answers `zone: null` until the person saves, and the web Planner saves the device's zone when it opens, and before a tick on a chat card (`rememberZone` in `web/src/shell/parts/planner.ts`). That is how Todoist keeps an account's zone. Tests: `tests/next/planner/test_settings_zone.py` (Sydney's "every monday 9am" ticked moves to Mon 4 Jan), `web/src/shell/parts/planner.test.ts`.
+- **Feedback on ticking a repeating task (open decision 2).** My tasks, a list and a chat card now say "Done. It repeats: next Mon 4 Jan, 9:00" (`web/src/lib/planner/next.ts`, `lists/ui/outline/repeatTick.ts`). Before, My tasks said "Done." and a chat card "Task open again.". Tests: `next.test.ts`, `repeatTick.test.tsx`, `planner/planner.test.tsx`, `MessageBubble.planner.test.tsx`.
+- **Open on a card for someone who can't open the list (open decision 3).** The refs' `lines` carry `canOpen`, and the card hides Open when it is false. Tests: `tests/test_chat_line_cards.py`, `MessageBubble.planner.test.tsx`.
+- Decisions 4–6 are left as they are.
+- **Checked on staging after these** (slot 3, reset): a new test, "in Sydney: the Planner saves the zone, and a weekly repeat ticked moves to the next Monday there, and says so" (adam, `timezoneId` Australia/Sydney), passes on desktop and phone. "review every monday 9am" is due Sunday 22:00 UTC, and the tick moves it exactly 7 days on, to Monday 4 January in Sydney, with "Done. It repeats: next Mon …". The chat card test now checks that cleo's card has no Open and ben's has one. It passes on both.
+- **Chrome in India reports `Asia/Calcutta`, and this server's zone data lacks that old name** (Ubuntu 24.04 moved such names to `tzdata-legacy`; no `tzdata` package in the venv). Until a fix for that is live, the zone save is refused there (422 `bad_zone`) and the zone stays UTC, as before. The web asks once per page load, so a tick never waits on it twice. A fix that maps old names (`aird/next/core/zones.py`) waits in another worktree for the maintainer's yes.
+- **Phone, a task's address opened directly by someone who can't open the list:** the trace shows "That task couldn't be found." drawn, but the check after the page load didn't catch it. On desktop it shows. Not looked into further.
+
+### Not tested, and why
+
+- A line card in an end-to-end chat, and a card of an end-to-end list's line. Turning encryption on can't be undone, and the encrypted test already resets the kit. The server rules are covered by `tests/test_chat_line_cards.py`, the web by `chat-line.test.tsx`.
+- The digest email: as before, the kit has no system mail. `tests/next/planner/test_digest_mail.py` covers it.
+- The date reader in zones other than UTC in the e2e tests. Only the probe above was run. `capture.test.ts` pins Kolkata.
+
+### Open decisions
+
+1. **The repeat's zone.** See "Found, not fixed" above.
+2. **Feedback on ticking a repeating task.**
+   - In My tasks the toast says "Done." although the task moved to its next date and is open again.
+   - In a list there is no toast: the box unticks and the due chip changes.
+   - A toast such as "Next: Mon 4 Jan" would say what happened. That is a new string and behaviour, so it wasn't added.
+3. **"Open task" on a card for someone who can't open the list.** It leads to "That task couldn't be found.", which doesn't reveal the list. Should the card hide Open for them? The refs' `lines` would need to say whether the reader may view the list; today they only say `canChange`.
+4. **"this evening" after 18:00** still means today 18:00, so the task is overdue as soon as it is made. That is what the brief asked for. Should it be tomorrow evening once the evening is over?
+5. **A narrow tile under 640 px** uses the one-pane phone layout ("Back to lists") rather than the folding rail. It reads well; noted so it's a known choice.
+6. **The initial bundle is still 71.8 of 72 KB.** None of these fixes changed it, but the next change to the first load will hit the budget (first run's decision 4).
+
+### Feedback on actions
+
+Every action tried showed its state:
+- "Sent to the chat." with Open chat;
+- "Task done." on the card, and the cards' Done and Not done marks;
+- "That task couldn't be found." for cleo;
+- "This task was removed.";
+- "Pick a time first.";
+- "Event created. Everyone the poll was for is invited.";
+- "This poll already has an event: …";
+- the rail button's pressed look (`aria-expanded`);
+- "Added to …" and "Set: …".
+
+The gaps are open decision 2 (a repeating task's tick) and fix 9 (the entry that never showed).

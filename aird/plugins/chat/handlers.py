@@ -2482,6 +2482,9 @@ class ChatConversationCardsHandler(BaseHandler, XSRFTokenMixin):
             self.set_status(400)
             self.write({"error": "kind and id required"})
             return
+        if kind == "line":
+            self._post_line(name, uid, conversation_id, artifact_id, body)
+            return
         from aird.plugins.collab.access_check import user_can_access_artifact
         from aird.plugins.collab.chat_cards import share_card_to_conversation
         from aird.plugins.collab.schema import collab_conn
@@ -2546,6 +2549,62 @@ class ChatConversationCardsHandler(BaseHandler, XSRFTokenMixin):
                 e2e=e2e_card,
                 push=chat_e2ee.sealed_push(conversation_id, body.get("push")),
             )
+        except chat_e2ee.PlainRejected as exc:
+            _refuse_plain(self, exc)
+            return
+        finally:
+            conn.close()
+        self.write({"message": msg})
+
+    def _post_line(self, name: str, uid: int, conversation_id: str, item_id: str, body: dict) -> None:
+        """A list line's card (the Planner; aird.plugins.collab.line_cards): never linked, so it gives the chat no access."""
+        from aird.next import planner
+        from aird.plugins.collab import line_cards
+        from aird.plugins.collab.chat_cards import share_card_to_conversation
+        from aird.plugins.collab.schema import collab_conn
+        from aird.plugins.lists import is_lists_enabled
+
+        if not is_lists_enabled() or not planner.allows(self.db_conn, name):
+            self.set_status(400)
+            self.write({"error": "Unknown kind"})
+            return
+        conn = collab_conn()
+        if conn is None:
+            self.set_status(503)
+            self.write({"error": "Database unavailable"})
+            return
+        try:
+            try:
+                card = line_cards.prepare(conn, item_id, name)
+            except line_cards.Refused as no:
+                self.set_status(no.status)
+                self.write({"error": no.error})
+                return
+            title = card["title"]
+            e2e_card = None
+            if chat_e2ee.strict_e2e(self.db_conn, conversation_id):
+                # The words are in the sealed message (format §6.2 card); the card keeps the item and done.
+                try:
+                    e2e_card = chat_e2ee.parse_v2(body.get("e2e"))
+                except ValueError:
+                    _refuse_plain(self, chat_e2ee.PlainRejected(chat_e2ee.space_of(conversation_id), ["e2e"]))
+                    return
+                title = ""
+            msg = share_card_to_conversation(
+                self.db_conn,
+                username=name,
+                user_id=uid,
+                conversation_id=conversation_id,
+                kind=line_cards.KIND,
+                artifact_id=item_id,
+                title=title,
+                snapshot=card["snapshot"],
+                reply_to_id=str(body.get("reply_to_id") or "") or None,
+                collab=None,
+                e2e=e2e_card,
+                push=chat_e2ee.sealed_push(conversation_id, body.get("push")),
+            )
+            line_cards.record(conn, conversation_id, item_id, name)
         except chat_e2ee.PlainRejected as exc:
             _refuse_plain(self, exc)
             return

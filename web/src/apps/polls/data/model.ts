@@ -6,7 +6,8 @@
 // multiple choice, ranked (counted by instant runoff; `others` are first
 // choices) or a time poll (options are slots, ticked like multiple choice). It
 // may close by itself at a quorum, name its voters, and once closed it is
-// decided, with a result.
+// decided, with a result. While a ranked poll is open, `liveResult` is the
+// same count over the votes so far ("if it closed now").
 export const SOURCE = 'polls';
 export const ME = 'me';
 export const MIN_OPTIONS = 2;
@@ -122,6 +123,8 @@ export interface PollRecord {
   /** The reader's ranking, best first (ranked polls). */
   readonly myRanking: readonly string[];
   readonly result: PollResult | null;
+  /** An open ranked poll's count so far (its `decidedAt` is ''); null otherwise, and from servers that don't send it. */
+  readonly liveResult: PollResult | null;
   /** Closed and counted. */
   readonly decided: boolean;
 }
@@ -252,6 +255,7 @@ export function toPoll(raw: Raw): PollRecord {
     showVoters: raw['showVoters'] === true,
     myRanking: strings(raw['myRanking']),
     result: resultOf(raw['result']),
+    liveResult: resultOf(raw['liveResult']),
     decided: raw['decided'] === true,
   };
 }
@@ -356,6 +360,22 @@ export function quorumLeft(poll: PollRecord, voters: number): number | null {
 export function winnerOf(poll: PollRecord): PollOption | null {
   const winner = poll.result?.winner;
   return winner ? (poll.options.find((option) => option.id === winner) ?? null) : null;
+}
+
+/** The winner when it has more votes than every other option in the last round; null for a tie or no votes. */
+export function clearWinner(poll: PollRecord): PollOption | null {
+  const winner = winnerOf(poll);
+  const last = poll.result?.rounds.at(-1);
+  if (!winner || !last) return null;
+  const most = last.counts[winner.id] ?? 0;
+  return most > 0 && Object.entries(last.counts).every(([id, votes]) => id === winner.id || votes < most) ? winner : null;
+}
+
+/** An open ranked poll's leader so far, with the rounds that got there; null when nobody has voted. */
+export function liveLeader(poll: PollRecord): { readonly option: PollOption; readonly rounds: PollResult['rounds'] } | null {
+  const live = poll.kind === 'ranked' ? poll.liveResult : null;
+  const option = live?.winner ? poll.options.find((entry) => entry.id === live.winner) : undefined;
+  return live && option && live.rounds.length ? { option, rounds: live.rounds } : null;
 }
 
 /** A slot's start and end in milliseconds, or null when the option isn't a slot. */

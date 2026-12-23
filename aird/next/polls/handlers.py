@@ -35,11 +35,15 @@ see :mod:`aird.next.polls.planner`):
     The organizer asks the people who may vote and haven't (``poll.remind``), at
     most once an hour: ``{sent, nextAt}``; 429 ``too_soon`` (``retryAt``), 409
     ``closed``. ``push`` is the device's sealed push for an end-to-end poll.
-``POST /api/next/polls/<id>/event`` ``{optionId, title}``
-    A time poll, closed or decided: an event in the organizer's calendar at that
-    slot, inviting the voters who picked it (flag ``calendar``): ``{eventId}``
-    (the same id when that slot already has one). 409 ``open``, 422 ``not_time``
-    / ``malformed``, 502 ``calendar_unavailable``.
+``POST /api/next/polls/<id>/event`` ``{optionId?, title}``
+    A time poll, closed or decided: an event in the organizer's calendar at
+    that slot (any of the poll's slots; without ``optionId``, the winning one),
+    inviting the voters who picked it, or the people the poll was for when
+    nobody did (flag ``calendar``): ``{eventId, optionId, again}``. A poll makes
+    one event: asked again, the answer is that event and its slot, with
+    ``again`` true. 409 ``open`` / ``no_mailbox``, 422 ``not_time`` /
+    ``malformed`` (``optionId``: not one of the poll's slots, or no winner),
+    502 ``calendar_unavailable``.
 """
 
 from __future__ import annotations
@@ -219,8 +223,9 @@ class EventHandler(_PlannerHandler):
                 plan = planner.event_plan(conn, poll_id, self.username, body)
             except planner.Refusal as refusal:
                 raise self.refused(refusal) from None
-            if isinstance(plan, str):
-                self.send_json({"eventId": plan})
+            if isinstance(plan, planner.MadeEvent):
+                # One event per poll: asked again, whatever the slot, that event.
+                self.send_json({"eventId": plan.event_id, "optionId": plan.option_id, "again": True})
                 return
             cal = event.calendar()
             host_email = cal._jmap.address(self.username)
@@ -247,7 +252,7 @@ class EventHandler(_PlannerHandler):
                 logger.warning("polls: event for %s not made: %s", poll_id, problem.reason)
                 raise ApiError(502, "calendar_unavailable", problem.reason) from None
             planner.event_made(conn, plan, ref.event_id, ref.account_id)
-            self.send_json({"eventId": ref.event_id})
+            self.send_json({"eventId": ref.event_id, "optionId": plan.option_id, "again": False})
         finally:
             conn.close()
 

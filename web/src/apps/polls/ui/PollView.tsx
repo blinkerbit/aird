@@ -5,9 +5,10 @@
 // the counts. References in the question show as chips; a mention of you in
 // it is read when the poll is opened.
 //
-// With the Planner (flag 'planner'): ranked polls (Ranked.tsx), time polls
-// whose slots show who is free (Slots.tsx), a quorum, named voters, and the
-// decision with what to do with it, plus "Remind" (Outcome.tsx).
+// With the Planner (flag 'planner'): ranked polls (Ranked.tsx) with their
+// count so far while open, time polls whose slots show who is free
+// (Slots.tsx), a quorum, named voters, and the decision with what to do with
+// it, plus "Remind" (Outcome.tsx).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { Button } from '@kit/button';
@@ -30,7 +31,7 @@ import { deletePoll, isSealedPoll, updatePoll, usePollRecord, vote } from '../da
 import { PollBadge, PollLocked } from '../e2ee/ui';
 import { ChatChips } from './chats';
 import { ChatShare } from './ChatShare';
-import { Outcome, RemindButton } from './Outcome';
+import { LiveCount, Outcome, RemindButton } from './Outcome';
 import { RankedBallot } from './Ranked';
 import { busyPeople, SlotPeople, useSlotBusy, VotersLine } from './Slots';
 
@@ -353,6 +354,7 @@ export function PollView({ id, onEdit }: Readonly<PollViewProps>) {
       <p class="polls-by">{poll.mine ? t('polls.byYou') : t('polls.by', { name: poll.organizer })}</p>
       <Facts poll={poll} closed={closed} now={now} />
       {planner ? <Outcome poll={poll} /> : null}
+      {planner && !closed ? <LiveCount poll={poll} /> : null}
       <Ballot key={poll.id} poll={poll} closed={closed} />
       {planner && poll.mine && !closed ? (
         <div class="polls-view-remind">

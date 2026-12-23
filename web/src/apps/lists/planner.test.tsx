@@ -10,7 +10,7 @@ import { getEngine, stopEngine } from '@engine';
 import { FakeJmap, startTestEngine } from '@engine/testing';
 import { toasts } from '@kit/toast';
 import { addDays, localTimeZone, todayIn, toISODate } from '@lib/time';
-import { FakeLists, itemRecord, listRecord, nav, renderScreen, seedLists, testFlags, warmUp } from './fixtures';
+import { FakeLists, itemRecord, listRecord, nav, renderScreen, seedLists, testFlags, testPlugins, warmUp } from './fixtures';
 import source from './source';
 
 vi.mock('@shell', async (importOriginal) => (await import('./fixtures')).mockShell(await importOriginal()));
@@ -56,6 +56,7 @@ describe('lists with the Planner', () => {
     cleanup();
     stopEngine();
     delete testFlags['planner'];
+    for (const name of Object.keys(testPlugins)) delete testPlugins[name];
     vi.useRealTimers();
     (await import('./data/store')).resetEdits();
     (await import('./ui/outline/capture')).resetKept();
@@ -174,6 +175,21 @@ describe('lists with the Planner', () => {
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toMatchObject({ body: 'On it' });
     expect(await within(comments).findByText('On it')).toBeTruthy();
+  });
+
+  it('offers Send to chat in a task’s menu when the person has Chat (the direct_messages plugin)', async () => {
+    const menuOf = async () => {
+      const row = (await screen.findByDisplayValue('Milk')).closest('li')!;
+      fireEvent.click(within(row).getByRole('button', { name: 'Line actions' }));
+      return within(await screen.findByRole('menu')).queryAllByRole('menuitem').map((item) => item.textContent ?? '');
+    };
+    await show({ id: 'L1' });
+    expect(await menuOf()).not.toContain('Send to chat');
+    cleanup();
+    stopEngine();
+    testPlugins['direct_messages'] = true;
+    await show({ id: 'L1' });
+    expect(await menuOf()).toContain('Send to chat');
   });
 
   it('saves a list as a template, copied on the server', async () => {

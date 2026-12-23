@@ -1,9 +1,10 @@
 // Polls with the Planner on (flag 'planner'; docs/planner-api.md §9) against
 // the engine and the in-memory Polls server: ranked voting (buttons, keys),
-// a decided ranked poll's rounds, "Make a task", a time poll's slots with who
-// is free, quorum and named voters, "Remind" and its hour, "Create event", the
-// new kinds in the form, the chat card's vote dialog, and the form as before
-// with the Planner off.
+// an open ranked poll's count so far, a decided ranked poll's rounds, "Make a
+// task", a time poll's slots with who is free, quorum and named voters,
+// "Remind" and its hour, "Create event" (at the winner, or at a slot the
+// organizer picks after a tie or no votes), the new kinds in the form, the
+// chat card's vote dialog, and the form as before with the Planner off.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActionContext } from '@contracts/actions';
@@ -30,7 +31,15 @@ const ranked = pollRecord('P4', 'Best venue?', [], {
     { id: 'P4-o3', label: 'Roof', others: 0 },
   ],
   othersVoted: 3,
+  liveResult: {
+    winner: 'P4-o1',
+    rounds: [
+      { counts: { 'P4-o1': 2, 'P4-o2': 1, 'P4-o3': 0 }, out: 'P4-o3' },
+      { counts: { 'P4-o1': 2, 'P4-o2': 1 }, out: null },
+    ],
+  },
 });
+const rankedNoVotes = pollRecord('P10', 'Best snack?', ['Chips', 'Fruit'], { kind: 'ranked', liveResult: { winner: null, rounds: [] } });
 
 const decided = pollRecord('P5', 'Where to meet?', [], {
   kind: 'ranked',
@@ -65,6 +74,22 @@ const timeDecided = pollRecord('P9', 'Planning call', [], {
   othersVoted: 2,
   result: { winner: 'P9-o2', rounds: [{ counts: { 'P9-o1': 1, 'P9-o2': 2 }, out: null }], decidedAt: PAST },
 });
+const noVotes = pollRecord('P11', 'Retro call', [], {
+  kind: 'time',
+  options: slots.map((slot) => ({ ...slot, id: slot.id.replace('P6', 'P11'), others: 0 })),
+  closesAt: PAST,
+  decided: true,
+  result: { winner: null, rounds: [], decidedAt: PAST },
+});
+const tie = pollRecord('P12', 'Review call', [], {
+  kind: 'time',
+  options: slots.map((slot) => ({ ...slot, id: slot.id.replace('P6', 'P12'), others: 1 })),
+  closesAt: PAST,
+  decided: true,
+  othersVoted: 2,
+  result: { winner: 'P12-o1', rounds: [{ counts: { 'P12-o1': 1, 'P12-o2': 1 }, out: null }], decidedAt: PAST },
+});
+const notMine = pollRecord('P13', 'Their call', [], { ...noVotes, id: 'P13', organizer: 'ben', mine: false, canEdit: false, options: noVotes['options'] });
 const quorum = pollRecord('P7', 'Pizza or dosa?', [], {
   quorum: 5,
   showVoters: true,
@@ -85,7 +110,7 @@ async function show(initial: Record<string, string>) {
   server = new FakeJmap();
   polls = new FakePolls();
   seedPolls(polls);
-  polls.put([ranked, decided, timePoll, timeDecided, quorum]);
+  polls.put([ranked, rankedNoVotes, decided, timePoll, timeDecided, noVotes, tie, notMine, quorum]);
   polls.serve(server);
   startTestEngine({ server, sources: [source] });
   await renderScreen(initial);
@@ -128,6 +153,41 @@ describe('ranked polls', () => {
     await waitFor(() => expect(update.hasAttribute('disabled')).toBe(true));
     // Your first choice counts now.
     expect(screen.getAllByText('1 first choice').length).toBeGreaterThan(0);
+  });
+
+  it('shows the count so far while it is open, with its rounds', async () => {
+    await show({ id: 'P4' });
+    const live = await screen.findByRole('region', { name: 'Count so far' });
+    const summary = within(live).getByText('If it closed now: Hall · 2 rounds');
+    expect(summary.tagName).toBe('SUMMARY');
+    const rounds = summary.closest('details');
+    expect(rounds?.open).toBe(false);
+    fireEvent.click(summary);
+    expect(within(live).getByText('Round 1')).toBeTruthy();
+    expect(within(live).getByText('Hall 2 · Garden 1 · Roof 0')).toBeTruthy();
+    expect(within(live).getByText('Roof out')).toBeTruthy();
+    expect(within(live).getByText('Hall 2 · Garden 1')).toBeTruthy();
+    expect(within(live).getByText(/It changes as people vote/)).toBeTruthy();
+    // Not decided: no result and no "Decided" chip.
+    expect(screen.queryByRole('region', { name: 'Result' })).toBeNull();
+  });
+
+  it('shows no count before the first vote, and none once decided', async () => {
+    await show({ id: 'P10' });
+    expect(await screen.findByRole('button', { name: 'Vote' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Count so far' })).toBeNull();
+    cleanup();
+    stopEngine();
+    await show({ id: 'P5' });
+    expect(await screen.findByRole('region', { name: 'Result' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Count so far' })).toBeNull();
+  });
+
+  it('shows no count with the Planner off', async () => {
+    delete meFlags['planner'];
+    await show({ id: 'P4' });
+    expect(await screen.findByRole('heading', { name: /Best venue\?/ })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Count so far' })).toBeNull();
   });
 
   it('shows a decided poll with its rounds, and makes a task from it', async () => {
@@ -203,6 +263,75 @@ describe('time polls', () => {
     await waitFor(() => expect(event).toHaveBeenCalledTimes(1));
     expect(event.mock.calls[0]?.[0].body).toEqual({ optionId: 'P9-o2', title: 'Planning call' });
     await waitFor(() => expect(messages()).toContain('Event created. The people who picked this time are invited.'));
+  });
+});
+
+describe('an event when nobody won', () => {
+  const reply = (body: Record<string, unknown>) => vi.fn((_request: { body: unknown }) => body);
+
+  it('lets the organizer pick a time when nobody voted, and invites everyone the poll was for', async () => {
+    await show({ id: 'P11' });
+    const event = reply({ eventId: 'ev2', optionId: 'P11-o2', again: false });
+    server.route('POST', '/api/next/polls/P11/event', event);
+    const outcome = await screen.findByRole('region', { name: 'Result' });
+    expect(within(outcome).getByText('Closed with no votes.')).toBeTruthy();
+    const pick = within(outcome).getByRole('group', { name: 'Nobody voted. Pick the time for the event' });
+    expect(within(pick).getAllByRole('radio')).toHaveLength(2);
+    expect(within(pick).getAllByText('0 votes')).toHaveLength(2);
+    // Nothing picked yet: it says so, and asks the server nothing.
+    fireEvent.click(within(outcome).getByRole('button', { name: 'Create event' }));
+    expect((await within(outcome).findByRole('alert')).textContent).toBe('Pick a time first.');
+    await waitFor(() => expect(within(outcome).getByRole('button', { name: 'Create event' }).getAttribute('data-phase')).toBe('failed'));
+    expect(event).not.toHaveBeenCalled();
+
+    fireEvent.click(within(pick).getByRole('radio', { name: /Room 2/ }));
+    expect(within(outcome).queryByRole('alert')).toBeNull();
+    fireEvent.click(within(outcome).getByRole('button', { name: 'Create event' }));
+    const ask = await screen.findByRole('dialog', { name: 'Create an event at this time' });
+    expect(within(ask).getByText(/Nobody picked this time, so everyone the poll was for gets an invitation/)).toBeTruthy();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Create event' }));
+    await waitFor(() => expect(event).toHaveBeenCalledTimes(1));
+    expect(event.mock.calls[0]?.[0].body).toEqual({ optionId: 'P11-o2', title: 'Retro call' });
+    await waitFor(() => expect(messages()).toContain('Event created. Everyone the poll was for is invited.'));
+    await waitFor(() => expect(within(outcome).getByRole('button', { name: 'Create event' }).getAttribute('data-phase')).toBe('done'));
+  });
+
+  it('after a tie, says when the poll already has its event', async () => {
+    await show({ id: 'P12' });
+    const event = reply({ eventId: 'ev1', optionId: 'P12-o2', again: true });
+    server.route('POST', '/api/next/polls/P12/event', event);
+    const outcome = await screen.findByRole('region', { name: 'Result' });
+    const pick = within(outcome).getByRole('group', { name: "It's a tie. Pick the time for the event" });
+    expect(within(pick).getAllByText('1 vote')).toHaveLength(2);
+    fireEvent.click(within(pick).getAllByRole('radio')[0]!);
+    fireEvent.click(within(outcome).getByRole('button', { name: 'Create event' }));
+    const ask = await screen.findByRole('dialog', { name: 'Create an event at this time' });
+    expect(within(ask).getByText('It goes in your calendar, and the people who picked this time get an invitation.')).toBeTruthy();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Create event' }));
+    await waitFor(() => expect(event).toHaveBeenCalledTimes(1));
+    expect(event.mock.calls[0]?.[0].body).toEqual({ optionId: 'P12-o1', title: 'Review call' });
+    await waitFor(() => expect(messages().some((text) => /^This poll already has an event: .* · Room 2\.$/.test(text))).toBe(true));
+  });
+
+  it('says what went wrong', async () => {
+    await show({ id: 'P11' });
+    server.route('POST', '/api/next/polls/P11/event', () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- the fake server answers with an error this way
+      throw new Response(JSON.stringify({ error: 'malformed', detail: 'optionId' }), { status: 422, headers: { 'Content-Type': 'application/json' } });
+    });
+    const outcome = await screen.findByRole('region', { name: 'Result' });
+    fireEvent.click(within(outcome).getAllByRole('radio')[0]!);
+    fireEvent.click(within(outcome).getByRole('button', { name: 'Create event' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Create an event at this time' })).getByRole('button', { name: 'Create event' }));
+    await waitFor(() => expect(messages()).toContain("That time isn't on the poll any more."));
+    await waitFor(() => expect(within(outcome).getByRole('button', { name: 'Create event' }).getAttribute('data-phase')).toBe('failed'));
+  });
+
+  it("shows no picker on someone else's poll", async () => {
+    await show({ id: 'P13' });
+    const outcome = await screen.findByRole('region', { name: 'Result' });
+    expect(within(outcome).queryByRole('radio')).toBeNull();
+    expect(within(outcome).queryByRole('button', { name: 'Create event' })).toBeNull();
   });
 });
 

@@ -205,6 +205,10 @@
     .lists-back {
       display: none;
     }
+    /* A narrow tile on a wide screen shows one pane at a time: the way back stays. */
+    .kit-panes[data-layout='phone'] .lists-back {
+      display: inline-flex;
+    }
   }
   .lists-view-title {
     overflow-wrap: anywhere;
@@ -784,6 +788,8 @@
     display: flex;
     min-height: 100%;
     align-items: stretch;
+    /* The open list lays out by its own width (a narrow pane or tile), not the window's. */
+    container: lists-view / inline-size;
   }
   .lists-view-wrap > .lists-view {
     flex: 1;
@@ -1865,6 +1871,43 @@
   @media (max-width: 40rem) {
     .lists-quick-add-row > * {
       flex-basis: 100%;
+    }
+    .lists-board {
+      grid-auto-columns: 85%;
+      scroll-snap-type: x mandatory;
+    }
+    .lists-board-column {
+      scroll-snap-align: start;
+    }
+    .lists-timeline {
+      grid-template-columns: 7rem 1fr;
+    }
+  }
+  /* ── A narrow list (a narrow pane or tile, whatever the window) ──────── */
+  @container lists-view (max-width: 40rem) {
+    .lists-view {
+      padding-inline: 0.75rem;
+    }
+    /* The tools go under the name, so the name keeps the width and wraps by words. */
+    .lists-view-head {
+      flex-wrap: wrap;
+    }
+    .lists-view-tools {
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .lists-view-title {
+      font-size: 1.1875rem;
+    }
+    /* Activity covers the list instead of taking a column beside it. */
+    .lists-activity-panel {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      width: auto;
+      max-height: none;
+      border-inline-start: 0;
     }
     .lists-board {
       grid-auto-columns: 85%;

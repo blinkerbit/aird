@@ -149,6 +149,8 @@ It answers `{items: ListItem[], lists: {<listId>: {id, title, e2e, role, organiz
 **Saved filters:** `GET /api/next/planner/filters` → `{filters: [{id, name, query}]}`. `PUT /api/next/planner/filters` `{filters}` replaces them: at most 50, with `query` an object of the GET parameters plus `labels`, `priority` and `listIds`.
 
 **Settings:** `GET /api/next/planner/settings` and `PUT /api/next/planner/settings` take `{digestTime: 'HH:MM' | null, digestEmail: boolean, zone: string}`. The default is no digest.
+- The GET answers `zone: null` while the person never saved settings. The server then uses UTC. The web Planner saves the device's zone the first time it opens, and before a tick on a chat card (`rememberZone`), so repeats roll and day-only dates fall on the person's own calendar. Profile → Notifications shows the zone and offers this device's when they differ.
+- A PUT with `zone: null` (the GET echoed back) keeps the saved zone.
 
 ## 7. Lists: views and templates
 - **`view`** (list field, owner and editors): `'outline' | 'board' | 'timeline' | 'workload'`. The default is `outline`. It is stored as `collab_lists.view` and is only the default view; each person may switch.
@@ -178,6 +180,7 @@ It answers `{items: ListItem[], lists: {<listId>: {id, title, e2e, role, organiz
 **Digest:**
 - A daily job (`aird.next.jobs.Job`, worker 0) sends one in-app entry per person at their `digestTime` in their `zone`.
 - With `digestEmail` it also sends an email (`aird/mail/send.py` `send_system`): tasks due today and overdue, with titles for plain lists. Encrypted lists count as "N tasks in <count> lists" with a link.
+  - The email has a text and an HTML part (everything escaped): Overdue first, then Due today, each task with its time in the person's zone and its list's name, and an absolute link to `/planner` from the public base URL.
 
 ## 9. Polls
 **`PollRecord` gains:**
@@ -187,6 +190,7 @@ It answers `{items: ListItem[], lists: {<listId>: {id, title, e2e, role, organiz
 - options gain `startsAt`, `endsAt` (time polls) and `voters` (usernames, only with `showVoters`).
 - `myRanking`: option ids in order (ranked polls).
 - `result`: `{winner: optionId | null, rounds: [{counts: {optionId: n}, out: optionId | null}], decidedAt}` or null.
+- `liveResult`: while a ranked poll is open (organizer in the rollout), the count of the votes so far, `{winner, rounds}` (`{winner: null, rounds: []}` with no votes); null otherwise. It follows the same rule as today's open counts and never carries names.
 - `decided`: boolean.
 
 **Columns:**
@@ -206,7 +210,10 @@ It answers `{items: ListItem[], lists: {<listId>: {id, title, e2e, role, organiz
 
 **Routes:**
 - `POST /api/next/polls/<id>/remind`: organizer, at most once an hour.
-- `POST /api/next/polls/<id>/event` `{optionId, title}`: time polls, organizer, once decided or closed. It creates an event in the organizer's calendar inviting the voters who picked that slot (`aird/next/booking/hostcal.py` `StalwartHostCalendar.create_event`) and returns `{eventId}`. `title` is plain: calendars aren't end-to-end.
+- `POST /api/next/polls/<id>/event` `{optionId?, title}`: time polls, organizer, once decided or closed. It creates the poll's one event in the organizer's calendar (`aird/next/booking/hostcal.py` `StalwartHostCalendar.create_event`) and returns `{eventId, optionId, again}`. `title` is plain: calendars aren't end-to-end.
+  - `optionId` is the organizer's pick and must be one of the poll's slots (else `422 malformed` `optionId`). Without it the winner is used; with no winner (no votes, or a tie) a pick is required.
+  - Invited: that slot's voters who can still open the poll; with none, the people the poll was for (the set Remind uses). The organizer is never a guest.
+  - Asked again, with any slot: the first event, its slot and `again: true`.
 
 **Decisions:** closed and decided polls the person can see. The web shows them from the poll records; no new route.
 
@@ -215,7 +222,7 @@ It answers `{items: ListItem[], lists: {<listId>: {id, title, e2e, role, organiz
 ## 10. Web shared pieces
 - **`web/src/lib/planner/types.ts`:** the shapes in §2, §6 and §9.
 - **`web/src/shell/parts/planner.ts`** (imported as `@shell/parts/planner`): `fetchTasks`, `changeTask`, `getFilters`/`putFilters`, `getSettings`/`putSettings`, `resetFeed`, `remindPoll` and `pollEvent`, over `getEngine().http`.
-- **`web/src/lib/planner/capture.ts`** (Lists/Planner builder): `capture(text, {now, zone, locale, people}) → {text, parts: [{kind, start, end, label, value}]}`, where kind is `due`, `start`, `repeat`, `person`, `priority` or `label`. It is pure, so the calendar and chat can use it too.
+- **`web/src/lib/planner/capture.ts`** (Lists/Planner builder): `capture(text, {now, zone, locale, people}) → {text, parts: [{kind, start, end, label, value}]}`, where kind is `due`, `start`, `repeat`, `remind`, `person`, `priority` or `label`. `remind` becomes the task's `remindAt` ("remind me 30m before", "remind me at 4pm"). A repeat's end ("until jan 31", "for 2 weeks") becomes its `UNTIL`. It is pure, so the calendar and chat can use it too.
 - **Section actions** others call (`@shell` actions):
   - `planner.add-task` `{listId?, text}`: picks a list when none is given, parses, seals when encrypted, creates;
   - `planner.open-task` `{itemId}`.
@@ -249,7 +256,29 @@ The code wins. These differences are also listed in `docs/planner-android.md`.
 **Polls**
 - Quorum closing, closing and decided alerts, and closing timers happen only when the organizer is in the rollout. The timers also need `next_timers`.
 - `…/remind` answers `{sent, nextAt}`, with `429 too_soon` (`retryAt`, `retryAfter`) and `409 closed`. It never reminds the organizer.
-- `…/event` also needs the `calendar` flag, and asking again returns the same event.
-- `result` stays null until the poll closes.
+- `…/event` also needs the `calendar` flag. A poll has one event: asking again with any slot returns it (`again: true`).
+- `result` stays null until the poll closes; open ranked polls carry `liveResult` instead.
 
 **Old routes:** `GET /api/lists`, used by the current Android app, still looks at only 200 lists. With the flag on, the old list detail carries the Planner fields in snake_case.
+
+## 12. A task in a chat (line cards)
+Built after staging; the notes are in `docs/build-notes/planner-built-chat-digest-narrow.md`.
+
+**Posting:** a task's menu has "Send to chat" (Planner on for the sender, Chat on). It posts `{kind: 'line', id: <itemId>}` to `POST /api/chat/conversations/<cid>/cards`.
+- The sender must be able to view the list, and only checkbox lines can be sent: otherwise 400 "Only tasks can be sent", or 403 for a missing or unseen line.
+- With the Planner or Lists off for the sender, `line` is an unknown kind (400).
+
+**No access:** a line card is never linked to the chat, so nobody gains access to the list through it.
+
+**Words**
+- Plain chat, plain list: the card takes the line's first line, at most 200 characters.
+- End-to-end chat: the card must arrive sealed (422 otherwise). The server keeps no title, only `{done}`.
+- End-to-end list into a plain chat: no words. The card reads "A task", and people who can open the list open the words on their device.
+
+**Ticking:** only people who may change the line can tick it (editors, or with task roles an assignee who may act on the list). The tick goes through `POST /api/next/planner/tasks/<id>`, which checks again. Everyone else sees the done state, "View only" and Open.
+
+**Live state:** `GET /api/chat/conversations/<cid>/refs` gains `lines`.
+- Each entry is `{id, done, task, canChange, canOpen}`, or `{id, gone: true}` once the line is deleted. `canOpen` says whether the reader may open the line's list; the card hides Open when it is false.
+- People who may open an end-to-end list also get `listId` and the sealed `text`.
+- On a list change, chat members who can't see the list get `chat_refs_changed` (with no list id in it). Viewers already get `collab_update`. Either one reloads the chat's refs.
+

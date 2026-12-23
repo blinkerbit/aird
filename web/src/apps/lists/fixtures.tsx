@@ -308,6 +308,8 @@ const settings = new Map<string, unknown>();
 
 /** The flags /api/me reports in tests (set `planner: true` for the Planner's parts; tests reset it). */
 export const testFlags: Record<string, boolean> = {};
+/** Plugins on besides Lists (tests set and clear them). */
+export const testPlugins: Record<string, boolean> = {};
 
 /** '@shell' with navigation recorded, settings kept in memory and ana signed in. */
 export function mockShell(real: typeof ShellApi): typeof ShellApi {
@@ -329,7 +331,7 @@ export function mockShell(real: typeof ShellApi): typeof ShellApi {
     },
     useMe: (): Me => ({
       user: { username: 'ana', displayName: 'Ana', avatarUrl: '', isAdmin: false },
-      plugins: { lists: true },
+      plugins: { lists: true, ...testPlugins },
       flags: { ...testFlags },
       mail: { primary: 'ana@example.com', shared: [] },
       build: 'test',

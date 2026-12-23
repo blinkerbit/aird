@@ -197,6 +197,26 @@ export interface ChatRef {
   readonly counts?: Readonly<Record<string, number | boolean>>;
 }
 
+/**
+ * A list line's card as the reader sees it now (the Planner; the refs' `lines`). A line card
+ * links nothing: everyone in the chat sees whether it is done; only people who may change the
+ * line may tick it (`canChange`). People who may open an end-to-end list get its sealed words
+ * (`text`, in the space `list:<listId>`) to open on their device.
+ */
+export interface ChatLineState {
+  readonly id: string;
+  readonly done?: boolean;
+  /** Still a task (a checkbox line). */
+  readonly task?: boolean;
+  readonly canChange?: boolean;
+  /** The reader may open the line's list (false: the card hides Open). */
+  readonly canOpen?: boolean;
+  /** The line was deleted. */
+  readonly gone?: boolean;
+  readonly listId?: string;
+  readonly text?: string;
+}
+
 /** An email, event or file pinned to the shelf (by its reference name), as the viewer sees it. */
 export interface ChatPin {
   readonly kind: 'mail' | 'event' | 'file';

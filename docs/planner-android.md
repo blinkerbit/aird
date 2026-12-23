@@ -209,7 +209,8 @@ The server makes the outside-calendar entries ("What changed under you" 1). The 
 - Alerts are sent only for rollout organizers' lists and polls. Overdue alerts cover tasks due in the last 2 days, so turning the Planner on doesn't flood anyone.
 
 **Digest settings** (Profile → Notifications):
-- `GET /api/next/planner/settings` → `{digestTime: "HH:MM" | null, digestEmail, zone}`. Until the person saves, it is `{"digestTime": null, "digestEmail": false, "zone": "UTC"}`: no digest.
+- `GET /api/next/planner/settings` → `{digestTime: "HH:MM" | null, digestEmail, zone}`. Until the person saves, it is `{"digestTime": null, "digestEmail": false, "zone": null}`: no digest, and no zone saved (the server uses UTC).
+- **When `zone` is null, save the phone's zone** (`PUT` the GET's answer with `zone` set), as the web does the first time the Planner opens. Otherwise a weekly repeat ticked in Sydney or before 05:30 in India moves to the wrong day. A `PUT` with `zone: null` keeps what is saved.
 - `PUT` takes any of those fields. Errors: `400 bad_request` (unknown key, `digestEmail` not a bool), `422 bad_time`, `422 bad_zone`.
 - UI: a switch (08:00 when turned on), the time, and "Also email me".
 - **Send the phone's zone** with every save, and when the phone's zone changes. The server also uses it for day-only dates and repeat moves.
@@ -223,6 +224,7 @@ The server makes the outside-calendar entries ("What changed under you" 1). The 
 - Options gain `startsAt`/`endsAt` (time polls, else null) and `voters` (only with `showVoters`). On ranked polls, `others` and `voters` count first choices.
 - `myRanking` (ranked polls).
 - `result` = `{winner, rounds: [{counts: {optionId: n}, out}], decidedAt}`, only once closed, else null.
+- `liveResult` = `{winner, rounds}` while a ranked poll is open ("If it closed now"), else null.
 - `decided` (closed).
 
 **Creating:** `create` takes `kind`, `quorum` (1–10000) and `showVoters`, as well as today's fields.
@@ -249,7 +251,7 @@ The server makes the outside-calendar entries ("What changed under you" 1). The 
 - `429 too_soon` with `retryAt` and `retryAfter`, plus a `Retry-After` header. Keep the button off until then, also across restarts.
 - `403 forbidden` if you aren't the organizer; `404 disabled` if the organizer isn't in the rollout.
 
-**Event from a time poll:** `POST /api/next/polls/<id>/event {optionId, title}` → `{eventId}`. It needs the `calendar` flag too.
+**Event from a time poll:** `POST /api/next/polls/<id>/event {optionId?, title}` → `{eventId, optionId, again}`. Without `optionId` the winner is used; after a tie or no votes the organizer must pick a slot. A poll has one event: asking again returns it with `again: true`. It needs the `calendar` flag too.
 - It makes an event in the organizer's calendar, inviting the voters who picked that slot. Asking again for the same slot returns the same event.
 - Errors: `409 open`, `422 not_time`, `422 malformed` (`title` 1–200 characters, `optionId`), `409 no_mailbox`, `502 calendar_unavailable`.
 - On encrypted polls, warn that the server can read the title.
@@ -267,14 +269,16 @@ The server parses nothing, so the app must read the words on the device, as the 
   - ✕ on a chip keeps those words as text.
   - Nothing is removed without being shown.
 - **What it reads** (English; in the person's zone and locale):
-  - **due:** today, tomorrow, tonight (20:00), eod (17:00), fri, this fri, next fri (next week's), 9 dec, dec 9th, the 15th, 12/1 (in the locale's order), 24.12, 2026-12-30, in 3 days, in 2 weeks, in 2 hours, in a week, end of week or eow (Friday), end of month, next week (its first day, by the locale's week start), next month (the 1st), this weekend (Saturday);
-  - **due times:** 5pm, 5:30 pm, 17:00, noon, midnight, morning (09:00), afternoon (15:00), evening (18:00), and "at 5" (1–7 after "at" means pm). "by", "due", "on", "before" and "until" in front belong to the date;
+  - **due:** today, tomorrow, tonight (20:00), eod (17:00), fri, this fri, next fri (next week's), 9 dec, dec 9th, the 15th, 12/1 (in the locale's order), 24.12, 2026-12-30, in 3 days, in 2 weeks, in 2 hours, in a week, end of week or eow (Friday), end of month, end of next week (Friday), this week (Friday), next week and early next week (Monday, in every locale), mid next week (Wednesday), next month (the 1st), next month on the 10th, the 10th of next month, on 25th, day after tomorrow, first monday of january, last friday of march, this weekend (Saturday), in half an hour, in an hour and a half;
+  - **due times:** 5pm, 5:30 pm, 17:00, noon, midnight, morning (09:00), afternoon (15:00), evening (18:00), this morning / this afternoon / this evening (today at those hours), tonight 8pm, and "at 5" (1–7 after "at" means pm). "by", "due", "on", "before" and "until" in front belong to the date;
   - **start:** "from mon", "starting 9 dec". "from fri to mon" is a start and a due;
-  - **repeat**, as an RRULE: daily → `FREQ=DAILY` (also weekly, monthly, yearly); every 2 weeks or every other week → `FREQ=WEEKLY;INTERVAL=2`; every weekday → `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`; every mon and thu or on mondays → `BYDAY=MO,TH` / `BYDAY=MO`; every last fri → `FREQ=MONTHLY;BYDAY=-1FR`; every first monday → `BYDAY=1MO`; every 15th → `BYMONTHDAY=15`; every last day → `BYMONTHDAY=-1`;
+  - **repeat**, as an RRULE: daily → `FREQ=DAILY` (also weekly, monthly, yearly); every 2 weeks or every other week → `FREQ=WEEKLY;INTERVAL=2`; every weekday → `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`; every mon and thu or on mondays → `BYDAY=MO,TH` / `BYDAY=MO`; every last fri → `FREQ=MONTHLY;BYDAY=-1FR`; every first monday → `BYDAY=1MO`; every 15th → `BYMONTHDAY=15`; every last day (of the month) → `BYMONTHDAY=-1`; quarterly → `FREQ=MONTHLY;INTERVAL=3`; every 14 feb → `FREQ=YEARLY`; weekly on tuesdays → `BYDAY=TU`; a repeat's first day is its start day when one is given;
+  - **repeat end:** until, till, through, thru, ending, or "for 2 weeks" after a repeat, even with its time between ("every day at 9am until jan 31") → `UNTIL` = the end of that day in the person's zone, in UTC form. Alone, "until jan 31" is still a due;
+  - **remind:** "remind me 30m before", "remind 1 day before" (needs a due), "remind me at 4pm" or "remind me tomorrow at 9" beside a due → `remindAt`. A leading "remind me to …" is dropped from the text, and its when is the due;
   - **people:** `@ben`, a username or first name among the list's people. It becomes an assignee;
-  - **priority:** `!urgent`, `!high`, `!normal` (or `!medium`), `!low`, or `!1`–`!4`;
+  - **priority:** `!urgent`, `!high`, `!normal` (or `!medium`), `!low`, or `!1`–`!4`, or `p1`–`p4` as a whole word;
   - **labels:** `#errands`.
-- **What stays text:** a month alone ("Ask May"); "sat", "sun" or "wed" alone; "tom", "now", bare numbers ("buy 15 eggs") and fractions ("1/2 cup"); `#123`; an `@name` who isn't on the list; links, `$$` references and email addresses.
+- **What stays text:** a month alone ("Ask May"); an ordinal before a noun ("on 2nd floor"); "sat", "sun" or "wed" alone; "tom", "now", bare numbers ("buy 15 eggs") and fractions ("1/2 cup"); `#123`; an `@name` who isn't on the list; links, `$$` references and email addresses.
 - **Choices:** a weekday means the coming one, today included, unless its time has passed. A date already past this year means next year ("9 dec" on 22 Dec 2026 is 2027-12-09). A time alone means today, or tomorrow if it has passed.
 - **Into fields:** a due time gives `dueAt` and `dueDate: null`; a day alone gives `dueDate` and `dueAt` = 09:00 that day; a start gives `startAt` = 00:00 that day; a repeat with no due day takes its first date as the due day (09:00, with `dueDate`).
 - **Check against these,** with the clock at Tue 22 Dec 2026 10:00 UTC, en-GB, and people ben and ana:
@@ -295,7 +299,7 @@ Where these differ from `docs/planner-api.md`, the code wins:
 - **Calendar entries:** `hideCalendarTitles` also works on plain lists, and hides the list title in the description. Template lists get no entries. On everyone-must-finish tasks, people who have finished lose theirs.
 - **Dates and reminders:** `dueDate` alone means 09:00 in the zone from the person's Planner settings, not the phone's. `dueAt` alone clears `dueDate`. `remindAt` is dropped silently, not refused.
 - **Finishing:** without `allMustFinish`, `finish: true` completes the task. `finish: false` from someone who isn't an assignee is ignored. A commenter's tick on an `allMustFinish` task is their own part.
-- **Polls:** quorum closing, `poll.closing`/`poll.decided` and the closing timers happen only for rollout organizers, and the closing reminders also need `next_timers`. Remind answers `{sent, nextAt}`, with `429 too_soon` (`retryAt`, `retryAfter`) and `409 closed`, and never reminds the organizer. Event also needs the `calendar` flag, has the extra errors in section 8, and returns the same event when asked again. `result` is null until a poll closes.
+- **Polls:** quorum closing, `poll.closing`/`poll.decided` and the closing timers happen only for rollout organizers, and the closing reminders also need `next_timers`. Remind answers `{sent, nextAt}`, with `429 too_soon` (`retryAt`, `retryAfter`) and `409 closed`, and never reminds the organizer. Event also needs the `calendar` flag, has the extra errors in section 8, and returns the poll's one event when asked again (`again: true`). `result` is null until a poll closes; open ranked polls carry `liveResult`.
 - **Notifications:** `list.status` goes only for tasks with assignees or line people; plain checklists keep their usual change alert.
 - **Rollout:** comment routes need only the flag, not the rollout list. Their alerts follow the organizer's rollout.
 - **Old routes:** the old `GET /api/lists` still looks at 200 lists. With the flag on, the old list detail carries the Planner fields in snake_case.
@@ -332,3 +336,13 @@ Use a staging copy (`scripts/staging/README.md`) and its test accounts `ana`, `b
 12. **Feed link.** Reset it; the old `.ics` URL answers 404 and the new one works.
 
 The server tests are `tests/next/planner/`, `tests/next/lists/test_planner_fields.py`, `tests/next/lists/test_comments.py` and `tests/next/polls/test_planner.py`. The web's are `web/src/lib/planner/capture.test.ts`, `web/src/apps/planner/planner.test.tsx` and `web/src/apps/polls/planner.test.tsx`.
+
+## Added after staging (2026-12-22)
+- **Tasks in chats:** a chat card of kind `line` (`docs/planner-api.md` §12).
+  - Its live state is in the chat refs' `lines` (`{id, done, task, canChange, canOpen}`, or `{id, gone}`).
+  - Show a tick only with `canChange`, and tick through `POST /api/next/planner/tasks/<id>`. Otherwise show the done state and "View only".
+  - Show Open only when `canOpen` isn't false: someone who can't open the list gets nowhere by it.
+  - A repeating task ticked comes back open on its next date (`done: false`, a new `dueAt`). Say so: "Done. It repeats: next Mon 4 Jan, 9:00".
+  - Posting one: `POST /api/chat/conversations/<cid>/cards {kind: 'line', id}`, sealed in an end-to-end chat.
+- **Digest email:** the email now has text and HTML. Nothing changes in the app.
+

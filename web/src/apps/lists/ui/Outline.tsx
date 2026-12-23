@@ -12,7 +12,7 @@ import { useBreakpoint } from '@kit/layout';
 import { Icon } from '@kit/icons';
 import { useContextMenu } from '@kit/menu';
 import { RefGuideButton, useRefInput } from '@kit/ref';
-import { t } from '@shell';
+import { t, useMe } from '@shell';
 import type { Removed } from '../data/activity';
 import type { ItemRecord, ListRecord, Row } from '../data/model';
 import { filteredRows, MAX_DEPTH, visibleRows } from '../data/model';
@@ -24,6 +24,7 @@ import { addAfter, dropRow, isDraft, keepLine, leaveLine, mayEditItem } from './
 import { KeyBar, LineRow } from './outline/LineRow';
 import { lineEntries } from './outline/menu';
 import { linePlace } from './outline/place';
+import { useNextToast } from './outline/repeatTick';
 import type { DropSpot } from './outline/view';
 import { dropSpot, GUTTER_PX, INDENT_PX, parentsOf, placeCaret, useReveal, withFolds } from './outline/view';
 import { GhostRow } from './who/GhostRow';
@@ -109,6 +110,12 @@ function Foot({ ctx, filtering, narrowed, onGuide }: Readonly<{ ctx: EditorConte
   );
 }
 
+/** Whether a task's menu offers "Send to chat": the Planner is on and this person has Chat (plugin `direct_messages`). */
+function useSendToChat(planner: boolean): boolean {
+  const hasChat = useMe()?.plugins['direct_messages'] === true;
+  return planner && hasChat;
+}
+
 /** Scroll to a line asked for (the Activity panel), opening the parents it is under first. */
 function useJump(jump: OutlineProps['jump'], items: readonly ItemRecord[], rowOf: (id: string) => HTMLElement | undefined, opened: ReadonlySet<string>, open: (ids: readonly string[]) => void): void {
   const done = useRef(0);
@@ -154,6 +161,7 @@ export function Outline({ list, items, me, hideDone, find, label, target, onDeta
   const { revealed, flash } = useReveal(target, items, rowOf);
   const opened = useMemo(() => (jumpOpened.size ? new Set([...revealed, ...jumpOpened]) : revealed), [revealed, jumpOpened]);
   useJump(jump, items, rowOf, opened, (ids) => setJumpOpened(new Set([...jumpOpened, ...ids])));
+  useNextToast(items);
   const shown = useMemo(() => withFolds(items, list.canEdit, localFold, opened), [items, list.canEdit, localFold, opened]);
   const visible = useMemo(() => (filtering ? filteredRows(shown, find, label) : visibleRows(shown, hideDone)), [shown, filtering, find, label, hideDone]);
   // Ghost rows stay out of finding: they aren't lines.
@@ -171,6 +179,7 @@ export function Outline({ list, items, me, hideDone, find, label, target, onDeta
 
   // Planner: task lines read their words as they are typed, and show who has them.
   const planner = plannerOn();
+  const sendToChat = useSendToChat(planner);
   const lineReader = useMemo(() => (planner ? lineCapture(list, me, capturePeople(list, who.people)) : null), [planner, list, me, who.people]);
   const ctx: EditorContext = {
     list,
@@ -256,7 +265,7 @@ export function Outline({ list, items, me, hideDone, find, label, target, onDeta
 
   const openMenu = (row: Row, at: HTMLElement | { readonly x: number; readonly y: number }) => {
     keepLine(list.id, row.item.id);
-    const entries = lineEntries(ctx, row);
+    const entries = lineEntries(ctx, row, { sendToChat });
     if (at instanceof HTMLElement) menu.openFrom(at, entries, t('lists.item.actions'));
     else menu.openAt(at, entries, t('lists.item.actions'));
   };

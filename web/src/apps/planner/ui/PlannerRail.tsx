@@ -14,6 +14,8 @@ export type RailTab = 'lists' | 'polls';
 export type Here = 'tasks' | 'decisions' | 'list' | 'poll' | null;
 
 export interface PlannerRailProps {
+  /** The rail's element id (a narrow Planner's rail button controls it). */
+  readonly id?: string;
   readonly tab: RailTab;
   readonly onTab: (tab: RailTab) => void;
   readonly here: Here;
@@ -75,9 +77,9 @@ function PollsPart({ poll, onNewPoll }: Readonly<Pick<PlannerRailProps, 'poll' |
 }
 
 export function PlannerRail(props: Readonly<PlannerRailProps>) {
-  const { tab, onTab, here } = props;
+  const { id, tab, onTab, here } = props;
   return (
-    <div class="planner-rail">
+    <div class="planner-rail" id={id}>
       <Top here={here} />
       <Tabs
         idBase="planner-rail"

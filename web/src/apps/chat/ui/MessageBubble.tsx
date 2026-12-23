@@ -2,13 +2,14 @@
 // attachments, GIFs and cards, reactions, my receipt, and its actions (hover
 // toolbar, right-click or long-press menu, keyboard menu button).
 // With the Planner (flag 'planner'): a list card shows a progress ring, a
-// list line's card ticks the task in place, a poll card votes in a dialog
+// list line's card ticks the task in place (for people who may change it; it
+// follows the line's state from the chat's refs), a poll card votes in a dialog
 // (Polls' hidden polls.vote), and the menu has "Add as task" (planner.add-task).
 import { useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
 import type { IconName } from '@contracts/ui';
 import type { EntityRef } from '@contracts/wire.generated';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { actionContext, ensureAction } from '@actions';
 import { Avatar } from '@kit/avatar';
 import { Button, IconButton } from '@kit/button';
@@ -17,21 +18,23 @@ import { useLongPress } from '@kit/gestures';
 import { Icon } from '@kit/icons';
 import { Menu, MenuButton, type MenuEntry } from '@kit/menu';
 import { pointAnchor, Popover } from '@kit/popover';
+import { LOCKED, OPENING, openedText } from '@kit/ref';
 import { toast } from '@kit/toast';
-import { changeTask } from '@shell/parts/planner';
+import { changeTask, rememberZone } from '@shell/parts/planner';
+import { nextDueText, rolledOn } from '@lib/planner/next';
 import { beginDrag, endDrag, navigate, t, useMe } from '@shell';
 import { attachmentName, chatApi, fileUrl } from '../data/api';
 import { collabHref, mentionTokens, resolveToken } from '../data/collab';
 import { textOf } from '../data/decrypt';
 import { bodyText, toEditable } from '../data/format';
-import { findRef } from '../data/refs';
+import { ensureRefs, findLine, findRef, loadRefs } from '../data/refs';
 import { retryLocal } from '../data/send';
 import { reportDeleted } from '../data/uses';
 import { conversationName, dropLocal, dropMessage, me, memberName, type LocalSend, type Thread } from '../data/store';
-import type { Attachment, Conversation, Message } from '../data/types';
+import type { Attachment, ChatLineState, Conversation, Message } from '../data/types';
 import { AccessLine, accessOf } from './access';
 import { e2eeFlag, isE2EChat, isSealedValue, isV2Message, reactionText } from '../e2ee/state';
-import { cardTitle, confirmPlainCopy, downloadSealed, SealedFiles, sealedFiles, SealedLaterNote, UnverifiedNote } from '../e2ee/parts';
+import { cardTitle, confirmPlainCopy, downloadSealed, SealedFiles, sealedFiles, sealedCardTitle, SealedLaterNote, UnverifiedNote } from '../e2ee/parts';
 import { composerFor, stopUpload } from './composer-state';
 import { replyQuote, slideTransform, SwipeReplyHint, useMessageSwipe, withLongPress } from './swipe-reply';
 import { openForward, openImageViewer } from './dialogs/host';
@@ -178,35 +181,114 @@ async function runHidden(id: string, selection: readonly EntityRef[]): Promise<b
   return true;
 }
 
-/** A list line's card (the Planner): tick the task in place; a refusal puts it back. */
-function LineCard({ m, card }: Readonly<{ m: Message; card: NonNullable<NonNullable<Message['metadata']>['card']> }>) {
-  const [done, setDone] = useState<boolean | null>(null);
-  const shown = done ?? card.snapshot?.['done'] === true;
-  const title = cardTitle(m, card);
+type Card = NonNullable<NonNullable<Message['metadata']>['card']>;
+
+/**
+ * A line card's words: from the sealed message (an end-to-end chat), else the card's own (a plain
+ * chat and list), else, for people who may open an end-to-end list, its words opened here; else "A task".
+ */
+function lineTitle(m: Message, card: Card, state: ChatLineState | undefined): string {
+  const sealed = sealedCardTitle(m);
+  if (sealed) return sealed;
+  const own = card.title ?? '';
+  if (own && !isSealedValue(own)) return own;
+  if (state?.text && state.listId) {
+    const opened = openedText({ title: state.text, space: `list:${state.listId}`, field: `item:${card.id}:text` });
+    if (opened && opened !== OPENING && opened !== LOCKED) return opened;
+  }
+  return t('chat.msg.aTask');
+}
+
+/** Under a line card's title: removed, view only, or nothing while it can be ticked (or isn't known yet). */
+function lineNote(state: ChatLineState | undefined, canTick: boolean): string {
+  if (state?.gone) return t('chat.msg.taskGone');
+  if (!state || canTick) return '';
+  return state.task === false ? t('chat.msg.taskNoLonger') : t('chat.msg.taskViewOnly');
+}
+
+/** A line card's done mark for people who can't tick it. */
+function DoneMark({ done }: Readonly<{ done: boolean }>) {
+  const label = done ? t('chat.msg.taskIsDone') : t('chat.msg.taskNotDone');
+  return (
+    <span class={`inline-flex size-6 shrink-0 items-center justify-center ${done ? 'text-primary' : 'text-fg-muted'}`} role="img" aria-label={label} title={label}>
+      {done ? <Icon name="circle-check" size={20} /> : <span class="block size-4 rounded-full border-2 border-current" />}
+    </span>
+  );
+}
+
+/** A line card's tick (people who may change the line), else its done mark. */
+function LineTick({ done, canTick, title, onTick }: Readonly<{ done: boolean; canTick: boolean; title: string; onTick: () => Promise<void> }>) {
+  if (!canTick) return <DoneMark done={done} />;
+  return (
+    <Button size="xs" variant={done ? 'primary' : 'secondary'} icon={done ? 'circle-check' : 'check'} role="checkbox" aria-checked={done} aria-label={done ? t('chat.msg.taskMarkOpen', { title }) : t('chat.msg.taskMarkDone', { title })} onClick={onTick}>
+      {done ? t('chat.msg.taskIsDone') : t('chat.msg.taskTick')}
+    </Button>
+  );
+}
+
+/**
+ * This person's tick, over the line's state as it was loaded then (`over`). It shows until the
+ * chat's refs load again (each load brings new states): then the line's state now is the truth,
+ * so a change made elsewhere later (back to the state before the tick, too) shows.
+ */
+interface MyTick {
+  readonly done: boolean;
+  readonly over: ChatLineState | undefined;
+}
+
+function shownDone(mine: MyTick | null, state: ChatLineState | undefined, card: Card): boolean {
+  if (mine !== null && mine.over === state) return mine.done;
+  return state?.done ?? card.snapshot?.['done'] === true;
+}
+
+/**
+ * A list line's card (the Planner). The card links nothing: its state now (done, who may tick
+ * it) comes with the chat's refs, which reload as the list changes. People who may change the
+ * line tick it in place (a refusal puts it back); everyone else sees whether it is done, with Open.
+ */
+/** The toast after a tick: done, open again, or done and on to its next date (a repeating task). */
+function tickWords(ticked: boolean, item: Parameters<typeof rolledOn>[1]): string {
+  if (rolledOn(ticked, item)) return t('chat.msg.taskNext', { when: nextDueText(item) });
+  return item.done ? t('chat.msg.taskDone') : t('chat.msg.taskOpen');
+}
+
+function LineCard({ m, card }: Readonly<{ m: Message; card: Card }>) {
+  const state = findLine(m.conversation_id, card.id);
+  useEffect(() => ensureRefs(m.conversation_id), [m.conversation_id]);
+  const [mine, setMine] = useState<MyTick | null>(null);
+  const shown = shownDone(mine, state, card);
+  const gone = state?.gone === true;
+  const canTick = !gone && state?.canChange === true && state.task !== false;
+  const title = lineTitle(m, card, state);
+  const note = lineNote(state, canTick);
   const tick = async () => {
     const next = !shown;
-    setDone(next);
+    setMine({ done: next, over: state });
     try {
+      // A repeating task rolls on the ticker's own calendar (their saved zone, else this device's).
+      await rememberZone();
       const item = await changeTask(card.id, { done: next });
-      setDone(item.done);
-      toast({ message: item.done ? t('chat.msg.taskDone') : t('chat.msg.taskOpen'), tone: 'success' });
+      setMine({ done: item.done, over: state });
+      toast({ message: tickWords(next, item), tone: 'success' });
+      void loadRefs(m.conversation_id).catch(() => undefined);
     } catch (error) {
-      setDone(!next);
+      setMine(null);
       toast({ message: t('chat.msg.taskFailed'), tone: 'error' });
       throw error;
     }
   };
   return (
-    <div class="chat-card" data-done={shown ? '' : undefined}>
-      <Button size="xs" variant={shown ? 'primary' : 'secondary'} icon={shown ? 'circle-check' : 'check'} role="checkbox" aria-checked={shown} aria-label={shown ? t('chat.msg.taskMarkOpen', { title }) : t('chat.msg.taskMarkDone', { title })} onClick={tick}>
-        {shown ? t('chat.msg.taskIsDone') : t('chat.msg.taskTick')}
-      </Button>
+    <div class="chat-card" data-done={shown ? '' : undefined} data-gone={gone ? '' : undefined}>
+      <LineTick done={shown} canTick={canTick} title={title} onTick={tick} />
       <span class="chat-card-text">
-        <span class={`chat-card-title ${shown ? 'line-through opacity-70' : ''}`}>{title}</span>
+        <span class={`chat-card-title ${shown || gone ? 'line-through opacity-70' : ''}`}>{title}</span>
+        {note ? <span class="chat-card-meta">{note}</span> : null}
       </span>
-      <Button size="xs" variant="ghost" onClick={() => navigate(`/lists?note=${encodeURIComponent(card.id)}`)}>
-        {t('chat.msg.openTask')}
-      </Button>
+      {gone || state?.canOpen === false ? null : (
+        <Button size="xs" variant="ghost" onClick={() => navigate(`/lists?note=${encodeURIComponent(card.id)}`)}>
+          {t('chat.msg.openTask')}
+        </Button>
+      )}
     </div>
   );
 }

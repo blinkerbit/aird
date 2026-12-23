@@ -618,6 +618,26 @@
   .polls-round-out {
     color: var(--fg-error);
   }
+  .polls-rounds-note {
+    margin-top: 0.375rem;
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+  }
+  .polls-live {
+    padding: 0.5rem 0.75rem;
+    border: 1px dashed color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    border-radius: var(--radius-box);
+    animation: polls-pop-in var(--motion-fast) var(--ease-standard);
+  }
+  .polls-event-pick {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .polls-event-error {
+    color: var(--fg-error);
+    font-size: 0.875rem;
+  }
   .polls-form-slot {
     display: flex;
     flex-direction: column;

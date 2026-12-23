@@ -92,7 +92,7 @@ class FiltersAndSettingsTest(PlannerHttpTest):
         assert bad["error"] == "bad_filter"
 
     def test_settings(self):
-        assert self.planner("settings") == {"digestTime": None, "digestEmail": False, "zone": "UTC"}
+        assert self.planner("settings") == {"digestTime": None, "digestEmail": False, "zone": None}
         saved = self.planner("settings", "PUT", {"digestTime": "07:30", "zone": "Europe/Berlin"})
         assert saved == {"digestTime": "07:30", "digestEmail": False, "zone": "Europe/Berlin"}
         assert self.planner("settings", "PUT", {"digestTime": "25:00"}, expect=422)["error"] == "bad_time"

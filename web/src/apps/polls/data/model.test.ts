@@ -2,7 +2,7 @@
 // picking in single and multiple choice, closing, and pasted option lists.
 import { describe, expect, it } from 'vitest';
 import type { PollRecord } from './model';
-import { fullOrder, isClosed, linesOf, moved, needsVote, optionText, pick, picksMany, pollMatches, quorumLeft, slotOf, slugFrom, storedRanking, tally, toPoll, winnerOf } from './model';
+import { clearWinner, fullOrder, isClosed, linesOf, liveLeader, moved, needsVote, optionText, pick, picksMany, pollMatches, quorumLeft, slotOf, slugFrom, storedRanking, tally, toPoll, winnerOf } from './model';
 
 const poll = (extra: Record<string, unknown> = {}): PollRecord =>
   toPoll({
@@ -104,5 +104,31 @@ describe('the Planner', () => {
     expect(quorumLeft(poll({ quorum: 5 }), 3)).toBe(2);
     expect(quorumLeft(poll({ quorum: 2 }), 3)).toBe(0);
     expect(quorumLeft(poll(), 3)).toBeNull();
+  });
+
+  it("reads an open ranked poll's count so far, and only from a ranked poll with votes", () => {
+    const rounds = [
+      { counts: { a: 1, b: 1, c: 1 }, out: 'c' },
+      { counts: { a: 1, b: 2 }, out: null },
+    ];
+    const open = poll({ kind: 'ranked', liveResult: { winner: 'b', rounds } });
+    expect(open.liveResult).toEqual({ winner: 'b', rounds, decidedAt: '' });
+    expect(open.result).toBeNull();
+    expect(liveLeader(open)).toEqual({ option: open.options[1], rounds });
+    // Nobody voted yet, an old server (no field), another kind, a winner no longer on the poll: nothing to show.
+    expect(liveLeader(poll({ kind: 'ranked', liveResult: { winner: null, rounds: [] } }))).toBeNull();
+    expect(poll({ kind: 'ranked' }).liveResult).toBeNull();
+    expect(liveLeader(poll({ kind: 'single', liveResult: { winner: 'b', rounds } }))).toBeNull();
+    expect(liveLeader(poll({ kind: 'ranked', liveResult: { winner: 'gone', rounds } }))).toBeNull();
+  });
+
+  it('knows a clear winner from a tie or no votes', () => {
+    const decided = (counts: Record<string, number>, winner: string | null) => poll({ kind: 'time', decided: true, result: { winner, rounds: winner ? [{ counts, out: null }] : [], decidedAt: '2026-12-01T00:00:00Z' } });
+    expect(clearWinner(decided({ a: 1, b: 2, c: 0 }, 'b'))?.id).toBe('b');
+    // A tie: the server's winner is the one listed first, but it isn't clear.
+    expect(winnerOf(decided({ a: 2, b: 2, c: 0 }, 'a'))?.id).toBe('a');
+    expect(clearWinner(decided({ a: 2, b: 2, c: 0 }, 'a'))).toBeNull();
+    expect(clearWinner(decided({}, null))).toBeNull();
+    expect(clearWinner(poll())).toBeNull();
   });
 });

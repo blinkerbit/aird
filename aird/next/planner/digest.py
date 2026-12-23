@@ -3,10 +3,12 @@
 :func:`send_digests` (every minute): each person with a ``digestTime`` gets
 one in-app entry ("Your day: N due, M overdue") once a day, at that time in
 their zone (up to :data:`LATE_HOURS` late, if the server was down). With
-``digestEmail`` it also sends an email (``aird.mail.send.send_system``):
-tasks due today and overdue, named for plain lists; tasks of end-to-end lists
-are counted ("3 tasks in 2 lists") with a link, never named. Nothing is sent
-on a day with nothing due or overdue.
+``digestEmail`` it also sends an email (``aird.mail.send.send_system``, a text
+and an HTML part): tasks overdue and due today, with their times in the
+person's zone, named for plain lists; tasks of end-to-end lists are counted
+("3 tasks in 2 encrypted lists"), never named; and an absolute link to
+``/planner`` (the server's public base URL). Nothing is sent on a day with
+nothing due or overdue.
 
 :func:`send_overdue` (every few minutes): open tasks due before today (in each
 of their people's zones) tell those people "A task is overdue", once per task
@@ -54,8 +56,121 @@ def _words(due: int, overdue: int) -> str:
     return f"Your day: {due} due, {overdue} overdue"
 
 
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}{'s' if count != 1 else ''}"
+
+
+#: Day and month names for the email (English, whatever the server's locale).
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _when(row: sqlite3.Row, zone: Any, *, today: bool) -> str:
+    """When a task is due, in the person's zone: "16:00" today, "Mon 21 Dec, 09:00" before; no time for a day-only task."""
+    from aird.next.lists import tasks as line_tasks
+
+    day = line_tasks.due_day(row, zone)
+    if day is None:
+        return ""
+    due = line_tasks.parse_stamp(row["due_at"])
+    clock = "" if str(row["due_date"] or "") or due is None else due.astimezone(zone).strftime("%H:%M")
+    if today:
+        return clock
+    label = f"{_DAYS[day.weekday()]} {day.day} {_MONTHS[day.month - 1]}"
+    return f"{label}, {clock}" if clock else label
+
+
+def _base_url() -> str:
+    try:
+        from aird.services.email_service import public_base_url
+
+        return public_base_url().rstrip("/")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _site() -> str:
+    try:
+        from aird.services.email_service import site_name
+
+        return site_name()
+    except Exception:  # noqa: BLE001
+        return "Aird"
+
+
+def _zone_label(zone: Any) -> str:
+    return str(getattr(zone, "key", "") or "UTC")
+
+
+def _text(title: str, groups: list[tuple[str, list[dict[str, str]], int]], hidden: str, link: str) -> str:
+    lines: list[str] = [title, ""]
+    for heading, entries, more in groups:
+        lines.append(f"{heading}:")
+        for entry in entries:
+            parts = [entry["title"], *(part for part in (entry["when"], entry["list"]) if part)]
+            lines.append("- " + " · ".join(parts))
+        if more:
+            lines.append(f"- and {more} more")
+        lines.append("")
+    if hidden:
+        lines += [hidden, ""]
+    lines.append(f"Open the Planner: {link}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _html(title: str, groups: list[tuple[str, list[dict[str, str]], int]], hidden: str, link: str, zone: str) -> str:
+    """The email's HTML part: every value escaped; the link absolute (the server's public base URL)."""
+    from html import escape
+
+    def row(entry: dict[str, str]) -> str:
+        meta = " · ".join(escape(part) for part in (entry["when"], entry["list"]) if part)
+        return f'<li><span class="task">{escape(entry["title"])}</span>' + (f'<span class="meta">{meta}</span>' if meta else "") + "</li>"
+
+    parts: list[str] = []
+    for heading, entries, more in groups:
+        tone = " late" if heading == "Overdue" else ""
+        rows = "".join(row(entry) for entry in entries)
+        if more:
+            rows += f'<li class="more">and {more} more</li>'
+        parts.append(f'<h2 class="group{tone}">{escape(heading)}</h2><ul>{rows}</ul>')
+    if hidden:
+        parts.append(f'<p class="hidden">{escape(hidden)}</p>')
+    parts.append(f'<p><a class="btn" href="{escape(link)}">Open the Planner</a></p>')
+    parts.append(f'<p class="muted">Times are in {escape(zone)}.</p>')
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{escape(title)}</title>
+<style>
+body{{margin:0;background:#f0f4f8;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1e293b}}
+.wrap{{max-width:520px;margin:32px auto;padding:0 16px}}
+.card{{background:#fff;border-radius:12px;box-shadow:0 4px 24px rgba(15,23,42,.08);overflow:hidden}}
+.head{{background:#2563eb;color:#fff;padding:24px}}
+.head h1{{margin:0;font-size:1.25rem;font-weight:600}}
+.body{{padding:8px 24px 24px;font-size:15px;line-height:1.5}}
+.group{{margin:20px 0 6px;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:#475569}}
+.group.late{{color:#b42318}}
+ul{{margin:0;padding:0;list-style:none}}
+li{{padding:8px 0;border-bottom:1px solid #e2e8f0}}
+.task{{display:block;font-weight:500}}
+.meta{{display:block;color:#64748b;font-size:13px}}
+.more,.hidden{{color:#475569}}
+.btn{{display:inline-block;margin:20px 0 4px;padding:12px 22px;background:#2563eb;color:#fff!important;text-decoration:none;border-radius:8px;font-weight:600}}
+.muted{{color:#64748b;font-size:13px}}
+.foot{{padding:16px 24px 24px;font-size:12px;color:#94a3b8;border-top:1px solid #e2e8f0}}
+</style></head><body><div class="wrap"><div class="card">
+<div class="head"><h1>{escape(title)}</h1></div>
+<div class="body">{"".join(parts)}</div>
+<div class="foot">{escape(_site())}</div>
+</div></div></body></html>"""
+
+
 def digest_for(conn: sqlite3.Connection, username: str, zone: Any, now: datetime | None = None) -> dict[str, Any] | None:
-    """What *username*'s digest says now: ``{title, body, text}`` (the email's text), or None when there is nothing."""
+    """What *username*'s digest says now: ``{title, body, text, html}`` (the email's parts), or None when there is nothing.
+
+    Overdue tasks first, then today's, each with when it is due in *zone*; tasks of
+    end-to-end lists are only counted.
+    """
     from aird.next.lists import e2ee
     from aird.next.planner import tasks
 
@@ -66,42 +181,38 @@ def digest_for(conn: sqlite3.Connection, username: str, zone: Any, now: datetime
     sealed = e2ee.e2e_ids(conn, {str(row["list_id"]) for row in due + overdue})
     title = _words(len(due), len(overdue))
     named: list[str] = []
-    lines: list[str] = [title, ""]
+    groups: list[tuple[str, list[dict[str, str]], int]] = []
     hidden_tasks = 0
     hidden_lists: set[str] = set()
-    for heading, rows in (("Due today", due), ("Overdue", overdue)):
+    for heading, rows, today in (("Overdue", overdue, False), ("Due today", due, True)):
         plain = [row for row in rows if str(row["list_id"]) not in sealed]
         hidden = [row for row in rows if str(row["list_id"]) in sealed]
         hidden_tasks += len(hidden)
         hidden_lists |= {str(row["list_id"]) for row in hidden}
         if not plain:
             continue
-        lines.append(f"{heading}:")
-        for row in plain[:NAMED]:
-            list_title = str(lists[str(row["list_id"])]["title"] or "")
-            lines.append(f"- {_title(row)} ({list_title})" if list_title else f"- {_title(row)}")
-            named.append(_title(row))
-        if len(plain) > NAMED:
-            lines.append(f"- and {len(plain) - NAMED} more")
-        lines.append("")
+        entries = [
+            {"title": _title(row), "when": _when(row, zone, today=today), "list": str(lists[str(row["list_id"])]["title"] or "")}
+            for row in plain[:NAMED]
+        ]
+        named += [entry["title"] for entry in entries]
+        groups.append((heading, entries, max(0, len(plain) - NAMED)))
+    hidden_words = ""
     if hidden_tasks:
-        count = len(hidden_lists)
-        lines.append(f"{hidden_tasks} task{'s' if hidden_tasks != 1 else ''} in {count} encrypted list{'s' if count != 1 else ''}.")
-        lines.append("")
-    try:
-        from aird.services.email_service import public_base_url
-
-        base = public_base_url().rstrip("/")
-    except Exception:  # noqa: BLE001
-        base = ""
-    lines.append(f"Open the Planner: {base}/planner")
+        hidden_words = f"{_plural(hidden_tasks, 'task')} in {_plural(len(hidden_lists), 'encrypted list')}."
+    link = f"{_base_url()}/planner"
     if named:
         body = ", ".join(named[:3]) + (f" and {len(named) - 3} more" if len(named) > 3 else "")
     else:
-        body = f"{hidden_tasks} task{'s' if hidden_tasks != 1 else ''} in {len(hidden_lists)} list{'s' if len(hidden_lists) != 1 else ''}"
+        body = f"{_plural(hidden_tasks, 'task')} in {_plural(len(hidden_lists), 'list')}"
     if named and hidden_tasks:
         body += f", and {hidden_tasks} in encrypted lists"
-    return {"title": title, "body": body, "text": "\n".join(lines).rstrip() + "\n"}
+    return {
+        "title": title,
+        "body": body,
+        "text": _text(title, groups, hidden_words, link),
+        "html": _html(title, groups, hidden_words, link, _zone_label(zone)),
+    }
 
 
 def _address(conn: sqlite3.Connection, username: str) -> str:
@@ -125,10 +236,10 @@ def _address(conn: sqlite3.Connection, username: str) -> str:
     return ""
 
 
-def _send_mail(address: str, subject: str, text: str) -> bool:
+def _send_mail(address: str, subject: str, text: str, html: str | None = None) -> bool:
     from aird.mail.send import send_system
 
-    return bool(send_system(address, subject, text))
+    return bool(send_system(address, subject, text, html_body=html))
 
 
 def send_digests(conn: sqlite3.Connection, now: datetime | None = None) -> int:
@@ -165,7 +276,7 @@ def send_digests(conn: sqlite3.Connection, now: datetime | None = None) -> int:
             address = _address(conn, name)
             if address:
                 try:
-                    _send_mail(address, found["title"], found["text"])
+                    _send_mail(address, found["title"], found["text"], found["html"])
                 except Exception:  # noqa: BLE001
                     logger.warning("planner: digest email for %s failed", name, exc_info=True)
         sent += 1

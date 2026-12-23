@@ -27,7 +27,8 @@ export interface MyTasksState {
   readonly status: 'loading' | 'ready' | 'error';
   readonly reload: () => void;
   /** Change a task now; resolves once the server has it (rejects when it refused). */
-  readonly change: (task: MyTask, change: TaskChange, shown: Partial<TaskItem>) => Promise<void>;
+  /** Answers the task as the server has it now (a repeating task ticked comes back open, on its next date). */
+  readonly change: (task: MyTask, change: TaskChange, shown: Partial<TaskItem>) => Promise<TaskItem>;
   /** Tasks being sent. */
   readonly busy: ReadonlySet<string>;
 }
@@ -147,6 +148,7 @@ export function useMyTasks(scope: TaskScope, includeDone: boolean, me: string): 
       const saved = await changeTask(task.id, quick);
       setItems((current) => current.map((item) => (item.id === task.id ? { ...item, ...saved, listId: item.listId } : item)));
       drop();
+      return saved;
     } catch (error) {
       drop();
       throw error;

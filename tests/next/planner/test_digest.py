@@ -14,8 +14,16 @@ class DigestTest(PlannerHttpTest):
     def setUp(self):
         super().setUp()
         self.mail: list[tuple[str, str, str]] = []
+        #: The HTML part of each email, in the same order.
+        self.html: list[str] = []
+
+        def send(address: str, subject: str, text: str, html: str | None = None) -> bool:
+            self.mail.append((address, subject, text))
+            self.html.append(html or "")
+            return True
+
         for patcher in (
-            mock.patch.object(digest, "_send_mail", lambda address, subject, text: self.mail.append((address, subject, text)) or True),
+            mock.patch.object(digest, "_send_mail", send),
             mock.patch.object(digest, "_address", lambda _conn, name: f"{name}@example.com"),
         ):
             patcher.start()
@@ -39,6 +47,26 @@ class DigestTest(PlannerHttpTest):
         ((address, subject, text),) = self.mail
         assert address == "ben@example.com" and subject == entry["title"]
         assert "Book the hall" in text and "Pack the van" in text and "/planner" in text
+        # Overdue first, then today's, with times in ben's zone (15:00 UTC is 16:00 in Berlin).
+        assert text.index("Overdue:") < text.index("Due today:")
+        assert "- Book the hall · 16:00 · Team" in text and "- Pack the van · Mon 21 Dec, 10:00 · Team" in text
+        (html,) = self.html
+        assert "Book the hall" in html and "16:00" in html and "Mon 21 Dec, 10:00" in html and "Europe/Berlin" in html
+
+    def test_the_html_escapes_everything_and_links_absolutely(self):
+        team, (odd,) = self.task("<Team & co>", '<script>alert("x")</script> & more', participants=["ben"])
+        self.change(team, odd, assignees=["ben"], dueDate="2026-12-22")
+        conn = self.conn()
+        store.put_settings(conn, "ben", {"digestTime": "10:00", "digestEmail": True})
+        with mock.patch("aird.services.email_service.public_base_url", lambda: "https://aird.example.com/"):
+            assert digest.send_digests(conn, now=NOW) == 1
+        ((_address, _subject, text),) = self.mail
+        (html,) = self.html
+        assert "<script>" not in html and "<Team" not in html
+        assert "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; more" in html and "&lt;Team &amp; co&gt;" in html
+        assert 'href="https://aird.example.com/planner"' in html and "Open the Planner: https://aird.example.com/planner" in text
+        # A day-only task due today shows no time.
+        assert '<script>alert("x")</script> & more · <Team & co>' in text
 
     def test_nothing_due_sends_nothing(self):
         conn = self.conn()
@@ -66,8 +94,11 @@ class DigestTest(PlannerHttpTest):
         assert digest.send_digests(conn, now=NOW) == 1
         (entry,) = self.digests()
         ((_address, _subject, text),) = self.mail
+        (html,) = self.html
         assert "Book the hall" not in text and "Book the hall" not in entry["body"]
         assert "2 tasks in 1 encrypted list" in text
+        assert "Book the hall" not in html and "Pack the van" not in html and "Team" not in html
+        assert "2 tasks in 1 encrypted list." in html and "/planner" in html
 
 
 class OverdueTest(PlannerHttpTest):

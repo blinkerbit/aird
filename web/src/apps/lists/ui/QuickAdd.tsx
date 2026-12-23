@@ -45,6 +45,7 @@ export function taskFields(found: Capture, fallback: string, owner?: string): It
     ...(fields.dueAt !== undefined ? { dueAt: fields.dueAt, dueDate: fields.dueDate ?? null } : {}),
     ...(fields.startAt !== undefined ? { startAt: fields.startAt } : {}),
     ...(fields.repeat !== undefined ? { repeat: fields.repeat } : {}),
+    ...(fields.remindAt !== undefined ? { remindAt: fields.remindAt } : {}),
     ...(fields.priority !== undefined ? { priority: fields.priority } : {}),
     ...(fields.labels ? { labels: fields.labels } : {}),
     ...(assignees ? { assignees } : {}),

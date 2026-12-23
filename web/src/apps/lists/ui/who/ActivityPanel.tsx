@@ -2,8 +2,10 @@
 // and time ("Asha · 10:40 — checked Milk, Eggs; added Bread"). Moves,
 // restores and renames show here too. Tapping an entry scrolls to its row and
 // washes it in the person's colour. It is drawn inside the open list (a column
-// on desktops, a sheet over the list elsewhere), not as a sidebar of the whole
-// app, so it follows the same window convention as every other section.
+// on desktops, a sheet over the list elsewhere and in a narrow list), not as a
+// sidebar of the whole app, so it follows the same window convention as every
+// other section.
+import { useRef } from 'preact/hooks';
 import { IconButton } from '@kit/button';
 import { Avatar } from '@kit/avatar';
 import { useBreakpoint } from '@kit/layout';
@@ -39,9 +41,12 @@ function Body({ data, onJump }: Readonly<{ data: PanelData; onJump: (group: Acti
 /** The open list's activity, inside the list view. `onClose` hides it; the button that opened it owns the state. */
 export function ActivityPanel({ data, onClose }: Readonly<{ data: PanelData; onClose: () => void }>) {
   // On phones the panel is a sheet over the list: a jump steps aside to show the row.
+  // So does it in a narrow list on a wider screen, where lists.css lays it over the list too.
   const phone = useBreakpoint() === 'phone';
+  const panel = useRef<HTMLElement>(null);
+  const covers = () => phone || (panel.current !== null && getComputedStyle(panel.current).position === 'absolute');
   return (
-    <aside class={phone ? 'lists-activity-panel lists-activity-sheet' : 'lists-activity-panel'} aria-label={t('lists.who.activity')}>
+    <aside ref={panel} class={phone ? 'lists-activity-panel lists-activity-sheet' : 'lists-activity-panel'} aria-label={t('lists.who.activity')}>
       <header class="lists-activity-head">
         <span class="lists-activity-title">{t('lists.who.activity')}</span>
         <IconButton icon="x" size="sm" variant="ghost" label={t('core.action.close')} onClick={onClose} />
@@ -51,7 +56,7 @@ export function ActivityPanel({ data, onClose }: Readonly<{ data: PanelData; onC
           data={data}
           onJump={(group) => {
             data.onJump(group);
-            if (phone) onClose();
+            if (covers()) onClose();
           }}
         />
       </div>

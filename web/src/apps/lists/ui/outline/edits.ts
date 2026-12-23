@@ -10,6 +10,7 @@ import { keysBetween } from '../../data/order';
 import { changeItems, copyOf, dropText, recreate, waitingText } from '../../data/store';
 import { mayTick, tickTask } from '../../data/tasks';
 import type { LineCapture } from './capture';
+import { expectNext } from './repeatTick';
 
 /** Where to put the caret in a line: a position, or its start or end. */
 export type Caret = number | 'start' | 'end';
@@ -77,6 +78,7 @@ export function toggleDone(ctx: EditorContext, item: ItemRecord): void {
   if (!(planner ? mayTick(ctx.list, item, ctx.me) : mayEditItem(ctx.list, item, ctx.me))) return;
   // A task everyone must finish: the tick is the reader's own part.
   if (tickTask(ctx.list, item, ctx.me, planner)) return;
+  if (planner) expectNext(item);
   changeItems(ctx.list.id, { update: { [item.id]: { done: !item.done } }, label: t(item.done ? 'lists.change.undone' : 'lists.change.done') });
 }
 

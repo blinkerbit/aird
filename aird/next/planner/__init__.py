@@ -14,6 +14,7 @@ digest and overdue alerts, :mod:`aird.next.planner.digest`).
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 
@@ -36,16 +37,31 @@ def on() -> bool:
 
 
 def preview_allows(conn: sqlite3.Connection | None, username: str) -> bool:
-    """Whether *username* is in the rollout list (True when there is no list)."""
+    """Whether *username* is in the rollout list.
+
+    True when there is no list (or it is empty: the Planner is open to all). False
+    when the list can't be read or isn't a JSON object: a database hiccup or a bad
+    value must not show the Planner to everyone. The row is read directly, because
+    ``load_server_config`` turns errors into an empty config.
+    """
     if conn is None or not username:
         return True
     try:
-        from aird.db.config import load_json_server_config
-
-        people = load_json_server_config(conn, PREVIEW).get("people")
+        row = conn.execute("SELECT value FROM server_config WHERE key = ?", (PREVIEW,)).fetchone()
     except Exception:  # noqa: BLE001
         logger.warning("planner preview list unavailable", exc_info=True)
+        return False
+    if row is None or not row[0]:
         return True
+    try:
+        data = json.loads(row[0])
+    except (TypeError, ValueError):
+        logger.warning("planner preview list is not JSON")
+        return False
+    if not isinstance(data, dict):
+        logger.warning("planner preview list is not an object")
+        return False
+    people = data.get("people")
     if not isinstance(people, list) or not people:
         return True
     return username in {str(name) for name in people}

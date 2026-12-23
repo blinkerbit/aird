@@ -48,6 +48,39 @@ def test_instant_runoff_drops_the_fewest_and_ties_drop_the_option_listed_last():
     assert planner.instant_runoff(order, {}) == (None, [])
 
 
+def test_instant_runoff_with_exhausted_ballots():
+    # Round 1: b has the fewest and goes; ben ranked only b, so his ballot stops counting.
+    # Round 2: a and c tie 2-2 of the 4 still counting; c (listed last) goes, and cleo's ballot is spent too.
+    cast = {"ana": ["a"], "ben": ["b"], "cleo": ["c", "b"], "dee": ["a"], "eve": ["c"]}
+    winner, rounds = planner.instant_runoff(["a", "b", "c"], cast)
+    assert winner == "a"
+    assert rounds == [
+        {"counts": {"a": 2, "b": 1, "c": 2}, "out": "b"},
+        {"counts": {"a": 2, "c": 2}, "out": "c"},
+        {"counts": {"a": 2}, "out": None},
+    ]
+
+
+def test_live_result_is_an_open_ranked_polls_count_so_far():
+    open_ranked = {"kind": "ranked", "closes_at": None}
+    votes = [("a", "ana", 1), ("b", "ana", 2), ("b", "ben", 1), ("c", "cleo", 1), ("b", "cleo", 2)]
+    # First choices a 1, b 1, c 1: c (listed last) goes, cleo's ballot moves to b, and b has 2 of 3.
+    assert planner.live_result(open_ranked, ["a", "b", "c"], votes) == {
+        "winner": "b",
+        "rounds": [{"counts": {"a": 1, "b": 1, "c": 1}, "out": "c"}, {"counts": {"a": 1, "b": 2}, "out": None}],
+    }
+    # A tie of two: the one listed last goes, the other wins.
+    assert planner.live_result(open_ranked, ["a", "b"], [("a", "ana", 1), ("b", "ben", 1)]) == {
+        "winner": "a",
+        "rounds": [{"counts": {"a": 1, "b": 1}, "out": "b"}, {"counts": {"a": 1}, "out": None}],
+    }
+    # Nobody voted: no winner, no rounds.
+    assert planner.live_result(open_ranked, ["a", "b"], []) == {"winner": None, "rounds": []}
+    # Not for closed polls or other kinds.
+    assert planner.live_result({"kind": "ranked", "closes_at": "2020-01-01T00:00:00Z"}, ["a", "b"], votes) is None
+    assert planner.live_result({"kind": "single", "closes_at": None}, ["a", "b"], votes) is None
+
+
 def test_ballots_and_plurality():
     rows = [("b", "ana", 2), ("a", "ana", 1), ("c", "ben", None), ("gone", "ben", 1), ("a", "cleo", None), ("b", "cleo", None)]
     assert planner.ballots(rows, ["a", "b", "c"]) == {"ana": ["a", "b"], "ben": ["c"], "cleo": ["a", "b"]}
@@ -99,7 +132,7 @@ class FlagTest(_PlannerPolls):
         refused = self.engine("set", create={"n": {"question": "Q", "options": ["a", "b"], "kind": "ranked", "quorum": 2, "showVoters": True}})
         assert refused["notCreated"]["n"]["properties"] == ["kind", "quorum", "showVoters"]
         made = self.make_poll()
-        assert not {"kind", "quorum", "showVoters", "result", "decided", "myRanking"} & set(made)
+        assert not {"kind", "quorum", "showVoters", "result", "liveResult", "decided", "myRanking"} & set(made)
         assert "startsAt" not in made["options"][0]
         assert self.update(made["id"], ranking=[made["options"][0]["id"]])["notUpdated"][made["id"]]["properties"] == ["ranking"]
         assert self.call(f"/api/next/polls/{made['id']}/remind", "POST", {})[0] == 404
@@ -107,7 +140,7 @@ class FlagTest(_PlannerPolls):
     def test_old_polls_read_with_their_kind(self):
         made = self.make_poll(multi=True)
         assert (made["kind"], made["multi"], made["quorum"], made["showVoters"]) == ("multi", True, None, False)
-        assert made["result"] is None and made["decided"] is False and made["myRanking"] == []
+        assert made["result"] is None and made["liveResult"] is None and made["decided"] is False and made["myRanking"] == []
         assert made["options"][0]["startsAt"] is None and "voters" not in made["options"][0]
 
 
@@ -138,6 +171,42 @@ class RankedTest(_PlannerPolls):
         assert [r["out"] for r in closed["result"]["rounds"]] == [madrid, None]
         assert closed["result"]["rounds"][-1]["counts"] == {lisbon: 2, porto: 1}
         assert closed["result"]["decidedAt"]
+
+    def test_an_open_ranked_poll_shows_its_count_so_far(self):
+        made = self.private(kind="ranked")
+        lisbon, porto, madrid = (o["id"] for o in made["options"])
+        assert made["liveResult"] == {"winner": None, "rounds": []}
+        self.update(made["id"], user="ben", ranking=[porto, lisbon])
+        self.update(made["id"], user="cleo", ranking=[madrid, lisbon])
+        self.update(made["id"], user="Dee", ranking=[lisbon])
+        expected = {
+            "winner": lisbon,
+            "rounds": [{"counts": {lisbon: 1, porto: 1, madrid: 1}, "out": madrid}, {"counts": {lisbon: 2, porto: 1}, "out": None}],
+        }
+        # The same count for everyone who may open it (voters' own ballots included), and no names.
+        for who in ("ana", "ben", "Dee"):
+            seen = self.poll(made["id"], user=who)
+            assert seen["liveResult"] == expected and seen["result"] is None and seen["decided"] is False
+        assert "voters" not in self.poll(made["id"])["options"][0]
+        # A vote's answer carries the new count: Porto now has 2 of 3 first choices, a majority in round 1.
+        moved = self.update(made["id"], user="Dee", ranking=[porto])["updated"][made["id"]]
+        assert moved["liveResult"] == {"winner": porto, "rounds": [{"counts": {lisbon: 0, porto: 2, madrid: 1}, "out": None}]}
+        # Closed: the decision, and no count so far.
+        self.update(made["id"], closesAt="2020-01-01T00:00:00Z")
+        closed = self.poll(made["id"], user="ben")
+        assert closed["liveResult"] is None and closed["result"]["winner"] == porto
+        # Other kinds have none.
+        assert self.make_poll()["liveResult"] is None
+
+    def test_no_count_so_far_for_organizers_outside_the_rollout(self):
+        from aird.db.config import save_json_server_config
+
+        save_json_server_config(self.db, "planner_preview", {"people": ["ben"]})
+        made = self.private(kind="ranked")
+        self.update(made["id"], user="ben", ranking=[made["options"][0]["id"]])
+        assert self.poll(made["id"], user="ben")["liveResult"] is None
+        mine = self.private(kind="ranked", user="ben", people=["ana"])
+        assert self.poll(mine["id"], user="ana")["liveResult"] == {"winner": None, "rounds": []}
 
     def test_ranking_on_another_kind_is_refused(self):
         made = self.make_poll()
@@ -422,7 +491,7 @@ class EventTest(_PlannerPolls):
         assert self.event(made["id"], {"optionId": nine, "title": "Design review"})[1]["error"] == "open"
         self.update(made["id"], closesAt="2020-01-01T00:00:00Z")
         code, data = self.event(made["id"], {"optionId": nine, "title": "  Design   review "})
-        assert (code, data) == (200, {"eventId": "ev9"})
+        assert (code, data) == (200, {"eventId": "ev9", "optionId": nine, "again": False})
         name, args = self.fake.calls[-1]
         assert name == "CalendarEvent/set" and args["sendSchedulingMessages"] is True
         body = args["create"]["poll"]
@@ -431,10 +500,70 @@ class EventTest(_PlannerPolls):
         people = {p["email"]: p for p in body["participants"].values()}
         assert set(people) == {"ana@example.com", "ben@example.com", "cleo@example.com"}
         assert people["ana@example.com"]["roles"]["owner"] is True and people["ben@example.com"]["participationStatus"] == "needs-action"
-        # Asked again: the same event, nothing new made.
+        # Asked again: the same event, nothing new made; one event per poll, whatever the slot.
         calls = len(self.fake.calls)
-        assert self.event(made["id"], {"optionId": nine, "title": "Design review"})[1] == {"eventId": "ev9"}
+        assert self.event(made["id"], {"optionId": nine, "title": "Design review"})[1] == {"eventId": "ev9", "optionId": nine, "again": True}
+        assert self.event(made["id"], {"optionId": two, "title": "Design review"})[1] == {"eventId": "ev9", "optionId": nine, "again": True}
+        assert self.event(made["id"], {"title": "Design review"})[1] == {"eventId": "ev9", "optionId": nine, "again": True}
         assert len(self.fake.calls) == calls
+
+    def guests(self) -> set[str]:
+        name, args = self.fake.calls[-1]
+        assert name == "CalendarEvent/set"
+        return {p["email"] for p in args["create"]["poll"]["participants"].values()} - {"ana@example.com"}
+
+    def test_without_a_slot_the_winner(self):
+        made = self.private(kind="time", options=slots(9, 14))
+        nine, two = (o["id"] for o in made["options"])
+        self.vote(made["id"], nine, two, user="ben")
+        self.vote(made["id"], two, user="cleo")
+        self.update(made["id"], closesAt="2020-01-01T00:00:00Z")
+        assert self.event(made["id"], {"title": "Design review"})[1] == {"eventId": "ev9", "optionId": two, "again": False}
+        assert self.guests() == {"ben@example.com", "cleo@example.com"}
+
+    def test_nobody_voted_the_organizer_picks_and_the_polls_people_are_invited(self):
+        made = self.private(kind="time", options=slots(9, 14))
+        nine, two = (o["id"] for o in made["options"])
+        self.update(made["id"], closesAt="2020-01-01T00:00:00Z")
+        assert self.poll(made["id"])["result"]["winner"] is None
+        # No winner to fall back on.
+        code, data = self.event(made["id"], {"title": "Design review"})
+        assert (code, data["error"], data["detail"]) == (422, "malformed", "optionId")
+        code, data = self.event(made["id"], {"optionId": two, "title": "Design review"})
+        assert (code, data) == (200, {"eventId": "ev9", "optionId": two, "again": False})
+        name, args = self.fake.calls[-1]
+        assert args["create"]["poll"]["uid"] == f"aird-poll-{made['id']}-{two}@example.com"
+        # The poll's people (Dee has no mailbox); adam, who can't open it, is never asked.
+        assert self.guests() == {"ben@example.com", "cleo@example.com"}
+        assert args["sendSchedulingMessages"] is True
+
+    def test_a_tie_the_organizer_picks_either_slot(self):
+        made = self.private(kind="time", options=slots(9, 14))
+        nine, two = (o["id"] for o in made["options"])
+        self.vote(made["id"], nine, user="ben")
+        self.vote(made["id"], two, user="cleo")
+        self.update(made["id"], closesAt="2020-01-01T00:00:00Z")
+        assert self.event(made["id"], {"optionId": two, "title": "Design review"})[1]["optionId"] == two
+        assert self.guests() == {"cleo@example.com"}
+
+    def test_nobody_picked_that_slot_or_its_voters_left(self):
+        made = self.private(kind="time", options=slots(9, 14), people=["ben", "cleo"])
+        nine, two = (o["id"] for o in made["options"])
+        self.vote(made["id"], nine, user="ben")
+        self.vote(made["id"], two, user="cleo")
+        # ben is taken off the poll's people: he can't open it any more.
+        self.update(made["id"], people=["cleo"])
+        assert self.conn().execute("SELECT 1 FROM poll_votes WHERE poll_id = ? AND username = 'ben'", (made["id"],)).fetchone()
+        self.update(made["id"], closesAt="2020-01-01T00:00:00Z")
+        # Nobody who can still open it picked 9:00: the people it is for now.
+        assert self.event(made["id"], {"optionId": nine, "title": "Design review"})[0] == 200
+        assert self.guests() == {"cleo@example.com"}
+        # A public poll is for the people it was shared with, not for everyone who could open it.
+        public = self.make_poll("Retro?", slots(9, 14), kind="time")
+        self.update(public["id"], closesAt="2020-01-01T00:00:00Z")
+        assert self.event(public["id"], {"optionId": public["options"][1]["id"], "title": "Retro"})[0] == 200
+        assert self.guests() == set()
+        assert self.fake.calls[-1][1]["sendSchedulingMessages"] is False
 
     def test_refusals(self):
         plain = self.private()
@@ -443,6 +572,11 @@ class EventTest(_PlannerPolls):
         timed = self.private(kind="time", options=slots(9, 14))
         self.update(timed["id"], closesAt="2020-01-01T00:00:00Z")
         assert self.event(timed["id"], {"optionId": "nope-nope", "title": "T"})[1]["detail"] == "optionId"
+        # Only that poll's own time options: another poll's option, or a number, is refused the same way.
+        other = self.private(kind="time", options=slots(9, 14))
+        assert self.event(timed["id"], {"optionId": other["options"][0]["id"], "title": "T"})[1]["detail"] == "optionId"
+        assert self.event(timed["id"], {"optionId": 7, "title": "T"})[1]["detail"] == "optionId"
+        assert self.event(plain["id"], {"title": "T"})[1]["error"] == "not_time"
         assert self.event(timed["id"], {"optionId": timed["options"][0]["id"], "title": " "})[1]["detail"] == "title"
         assert self.event(timed["id"], {"optionId": timed["options"][0]["id"], "title": "T"}, user="ben")[1]["error"] == "forbidden"
         self.flags_on = {"polls", "planner"}

@@ -429,3 +429,37 @@ def _fanout(conn: sqlite3.Connection, kind: str, artifact_id: str) -> None:
         hub.broadcast_user_ids(list(viewer_ids), base)
     if named_ids:
         hub.broadcast_user_ids(list(named_ids), {**base, "conversation_ids": conversations})
+    if kind == "list":
+        _tell_line_chats(conn, hub, artifact_id, skip=named_ids | viewer_ids)
+
+
+def _tell_line_chats(conn: sqlite3.Connection, hub, list_id: str, *, skip: set[int]) -> None:
+    """The Planner's line cards: chats showing a line of this list load their refs again (``chat_refs_changed``).
+
+    Only for people the frames above missed (they can't open the list): the
+    frame names the chat, not the list, and their refs carry only each line's
+    done state (aird.plugins.collab.line_cards).
+    """
+    from aird.next import planner
+
+    if not planner.on():
+        return
+    from aird.plugins.collab import line_cards
+
+    chats = line_cards.chats_of_list(conn, list_id)
+    if not chats:
+        return
+    online = {int(uid) for uid in hub.connected_user_ids()} - skip
+    if not online:
+        return
+    from aird.plugins.chat import db as chat_db
+
+    for conversation_id, actor in chats:
+        try:
+            members = chat_db.member_user_ids(actor, conversation_id)
+        except Exception:
+            logger.debug("line cards: members of %s unknown", conversation_id, exc_info=True)
+            continue
+        ids = [int(uid) for uid in members if int(uid) in online]
+        if ids:
+            hub.broadcast_user_ids(ids, {"type": "chat_refs_changed", "conversation_id": conversation_id})

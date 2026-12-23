@@ -433,7 +433,7 @@ def message_preview(msg: dict) -> str:
         if isinstance(card, dict):
             kind = str(card.get("kind") or "").strip().lower()
             title = str(card.get("title") or "").strip()
-            prefix = {"poll": "Poll", "list": "List", "meet": "Meet"}.get(kind, "Card")
+            prefix = {"poll": "Poll", "list": "List", "meet": "Meet", "line": "Task"}.get(kind, "Card")
             return f"{prefix}: {title}" if title else prefix
     if is_e2e_meta(meta) or msg.get("e2e"):
         return ENCRYPTED_PREVIEW
