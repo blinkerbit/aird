@@ -12,11 +12,58 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSL%201.1-blue" alt="License: BSL 1.1"></a>
 </p>
 
-Aird is a self-hosted workspace for a group: files, chat, calls, mail, calendar, contacts, booking, lists and polls on one server you run. People can turn on end-to-end encryption for their own data.
+<p align="center">
+  <b>Files, chat, calls, lists and more for your group, on one server you run.</b><br>
+  One Python process and SQLite. Calls, mail and end-to-end encryption are there when you want them.
+</p>
 
-- **Server:** one Python process (Tornado) with SQLite. Calls (LiveKit) and mail (Stalwart) are optional, and run beside it.
-- **Web app:** Preact, Signals and TypeScript, built with esbuild. It installs as a PWA and has push notifications.
-- **Android app:** [airchat-android](https://github.com/blinkerbit/airchat-android).
+<p align="center">
+  <a href="#run-it">Run it</a> ·
+  <a href="#whats-in-it">Features</a> ·
+  <a href="#end-to-end-encryption">Encryption</a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="https://github.com/blinkerbit/aird/discussions">Discussions</a> ·
+  <a href="https://github.com/blinkerbit/aird/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">Good first issues</a>
+</p>
+
+![Aird in the Glass theme: a shared list, a group chat, a video call with reactions and chat beside it, then the call floating over a poll](demo.webp)
+
+## Why Aird
+
+- **One place instead of five.** Files, chat, voice and video, lists, polls and meeting links share one sign-in. A call keeps floating while you work in another section.
+- **Small to run.** One Python process (Tornado) with SQLite: no Redis, no Postgres. Calls (LiveKit) and mail with calendar and contacts (Stalwart) are optional, and run beside it.
+- **Private when you want it.** People can turn on [end-to-end encryption](#end-to-end-encryption), with post-quantum key exchange, for their own chats, files, lists and calls.
+- **Yours to look at.** 16 themes, from Glass (above) to true black, on computers, tablets and phones.
+
+The web app is Preact, Signals and TypeScript, built with esbuild. It installs as a PWA and has push notifications. There is an Android app too: [airchat-android](https://github.com/blinkerbit/airchat-android).
+
+| A group call | The call floats while you work |
+|---|---|
+| ![A three-person video call in Aird with a glass control bar](docs/media/call.webp) | ![A poll in Aird with the call minimised in the corner](docs/media/workspace.webp) |
+
+## Run it
+
+You need Linux or macOS (on Windows, use WSL2), Python 3.10 or newer (CI uses 3.12) and Node.js 22.
+
+```bash
+git clone https://github.com/blinkerbit/aird.git
+cd aird
+python -m venv .venv && . .venv/bin/activate
+npm ci                      # first: installing aird builds the web app
+pip install -e ".[chat]"
+python -m aird --root ~/aird-data --port 8000 -mu
+```
+
+- **Container:** `docker build -f Containerfile -t aird .`, then `docker run -d --name aird -p 8000:8000 -v aird-data:/data aird`. Everything is kept in `/data`; the [Containerfile](Containerfile) header has the details.
+- The first start saves an admin token to `<root>/.aird/secrets/admin_token`. Sign in with it at `/admin/login`, then add people under Users.
+- `-mu` gives each person a private home folder. Without it, everyone shares `--root`.
+- Other options: `--config <json>`, `--workers N`, `--ssl-cert`/`--ssl-key`, `--ldap …`, `--hostname`. Run `python -m aird --help` for the list.
+- **Production:**
+  - put TLS on Caddy or nginx in front, and pass WebSocket upgrades through;
+  - set `AIRD_COOKIE_SECRET`;
+  - single sign-on works through Authentik `forward_auth`. [scripts/staging/Caddyfile.in](scripts/staging/Caddyfile.in) and [deploy/edge-caddy-aird-websockets.caddy](deploy/edge-caddy-aird-websockets.caddy) show the setup.
+- **Staging:** `scripts/staging/up.sh` runs a private, all-fake copy with seeded people, mail and files, behind a fake Authentik. See [scripts/staging/README.md](scripts/staging/README.md).
+- The running server serves its API reference at `/api/docs`.
 
 ## What's in it
 
@@ -67,30 +114,6 @@ The text in the app is in English only for now. The catalogs are `web/src/**/i18
   - admin recovery: [docs/e2ee-admin-recovery.md](docs/e2ee-admin-recovery.md).
   - The test vectors are in `web/src/lib/e2ee/vectors.json`.
 
-## Run it
-
-You need Linux or macOS (on Windows, use WSL2), Python 3.10 or newer (CI uses 3.12) and Node.js 22.
-
-```bash
-git clone https://github.com/blinkerbit/aird.git
-cd aird
-python -m venv .venv && . .venv/bin/activate
-npm ci                      # first: installing aird builds the web app
-pip install -e ".[chat]"
-python -m aird --root ~/aird-data --port 8000 -mu
-```
-
-- **Container:** `docker build -f Containerfile -t aird .`, then `docker run -d --name aird -p 8000:8000 -v aird-data:/data aird`. Everything is kept in `/data`; the [Containerfile](Containerfile) header has the details.
-- The first start saves an admin token to `<root>/.aird/secrets/admin_token`. Sign in with it at `/admin/login`, then add people under Users.
-- `-mu` gives each person a private home folder. Without it, everyone shares `--root`.
-- Other options: `--config <json>`, `--workers N`, `--ssl-cert`/`--ssl-key`, `--ldap …`, `--hostname`. Run `python -m aird --help` for the list.
-- **Production:**
-  - put TLS on Caddy or nginx in front, and pass WebSocket upgrades through;
-  - set `AIRD_COOKIE_SECRET`;
-  - single sign-on works through Authentik `forward_auth`. [scripts/staging/Caddyfile.in](scripts/staging/Caddyfile.in) and [deploy/edge-caddy-aird-websockets.caddy](deploy/edge-caddy-aird-websockets.caddy) show the setup.
-- **Staging:** `scripts/staging/up.sh` runs a private, all-fake copy with seeded people, mail and files, behind a fake Authentik. See [scripts/staging/README.md](scripts/staging/README.md).
-- The running server serves its API reference at `/api/docs`.
-
 ## Settings (environment)
 
 | Variable | What it sets |
@@ -123,12 +146,20 @@ python -m aird --root ~/aird-data --port 8000 -mu
 
 ## Contributing
 
+Pull requests are welcome, and small ones get merged fastest. Good places to start:
+
+- [good first issues](https://github.com/blinkerbit/aird/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22): small, with the files to change and how to know you're done;
+- [help wanted](https://github.com/blinkerbit/aird/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22): bigger pieces, such as [translations](https://github.com/blinkerbit/aird/issues/190) and [native Windows](https://github.com/blinkerbit/aird/issues/191);
+- [Discussions](https://github.com/blinkerbit/aird/discussions): questions and ideas.
+
+If Aird is useful to you, a star helps other people find it.
+
 - [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, tests and the Windows limits. [AGENTS.md](AGENTS.md) says the same for AI coding tools.
 - CI runs on every pull request: pytest, Vitest, ESLint, TypeScript, a web build with size budgets, CodeQL, Sonar and Codecov. To run all of it locally: `nox -s js quality web tests`.
 - Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 
-Business Source License 1.1 ([LICENSE](LICENSE)). It's free for non-production use, and for production use except a competing hosted service. It also may not be used to train AI. Each version becomes Apache 2.0 at its change date.
+Business Source License 1.1 ([LICENSE](LICENSE)): source-available, not an OSI open-source license. It's free for non-production use, and for production use except a competing hosted service. It also may not be used to train AI. Each version becomes Apache 2.0 at its change date.
 
 For a commercial license, contact Viswanatha Srinivas P.

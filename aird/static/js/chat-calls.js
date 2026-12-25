@@ -60,11 +60,11 @@ function meName() {
 
 function ensureCallStyles() {
   const existing = document.getElementById('chatCallStyles');
-  if (existing?.dataset.version === '34') return;
+  if (existing?.dataset.version === '35') return;
   existing?.remove();
   const style = document.createElement('style');
   style.id = 'chatCallStyles';
-  style.dataset.version = '34';
+  style.dataset.version = '35';
   style.textContent = `
     .chat-call-btn.btn{min-height:2rem;height:2rem;width:2rem;padding:0}
     .chat-call-btn svg{width:16px;height:16px}
@@ -74,14 +74,19 @@ function ensureCallStyles() {
     .chat-call-pagebar div{display:flex;gap:.45rem;flex-shrink:0;align-items:flex-end}
     .chat-call-overlay.hidden,.chat-call-incoming.hidden,.chat-call-pagebar.hidden,.chat-call-minimized.hidden,.chat-call-device-menu.hidden,.chat-call-inchat.hidden,.chat-call-react.hidden,.chat-call-reconnect.hidden,.chat-call-chat.hidden{display:none !important}
     .chat-call-incoming--ringing .chat-call-modal-card{animation:chat-call-ringbox 1s ease-in-out infinite}
-    .chat-call-overlay.is-ringing .chat-call-status{opacity:1;animation:chat-call-ringbox 1.1s ease-in-out infinite}
+    .chat-call-overlay.is-ringing .chat-call-avatar{animation:chat-call-ripple 1.6s ease-out infinite}
+    @keyframes chat-call-ripple{0%{box-shadow:var(--cg-edge),0 0 0 0 rgba(255,255,255,.38)}100%{box-shadow:var(--cg-edge),0 0 0 2rem rgba(255,255,255,0)}}
     @keyframes chat-call-ringbox{50%{transform:scale(1.035);box-shadow:0 0 0 8px rgba(255,255,255,.28)}}
     .chat-call-inchat{display:flex !important;align-items:center;justify-content:space-between;gap:.75rem;margin:.65rem .75rem 0;padding:.9rem 1rem;border-radius:.9rem;background:#111827;color:#fff;position:relative;z-index:6}
     .chat-call-inchat p{margin:0;font-weight:700}
     .chat-call-inchat div{display:flex;gap:.45rem;flex-shrink:0;align-items:flex-end}
     .chat-call-modal-card{width:min(22rem,92vw);padding:1.15rem;border-radius:1.1rem;background:var(--color-base-100,#fff);text-align:center;box-shadow:0 18px 48px rgba(0,0,0,.32)}
     .chat-call-modal-actions{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-end;gap:1rem;margin-top:.95rem}
-    .chat-call-overlay{position:fixed;inset:0;z-index:95;display:flex !important;flex-direction:row !important;align-items:stretch !important;justify-content:flex-start !important;width:100% !important;height:100% !important;background:#0c0c10 !important;color:#fff}
+    /* Glass: every bar is a see-through sheet with a bright top edge, over a dark wash of the theme's own colours.
+       Only sheets that open for a moment blur what is behind them: a blur over live video costs a phone too much. */
+    .chat-call-overlay{--cg-fill:rgba(255,255,255,.1);--cg-hover:rgba(255,255,255,.26);--cg-line:rgba(255,255,255,.16);--cg-sheet:rgba(24,27,40,.78);--cg-edge:inset 0 1px 0 rgba(255,255,255,.26);
+      position:fixed;inset:0;z-index:95;display:flex !important;flex-direction:row !important;align-items:stretch !important;justify-content:flex-start !important;width:100% !important;height:100% !important;color:#fff;
+      background:radial-gradient(ellipse 70% 60% at 0% 0%,color-mix(in oklab,var(--color-primary,#3b82f6) 38%,transparent),transparent 65%),radial-gradient(ellipse 60% 60% at 100% 0%,color-mix(in oklab,var(--color-secondary,#a855f7) 30%,transparent),transparent 62%),radial-gradient(ellipse 70% 60% at 100% 100%,color-mix(in oklab,var(--color-accent,#22d3ee) 22%,transparent),transparent 62%),#0c0e16 !important}
     .chat-call-main{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;height:100%}
     .chat-call-overlay.is-ending{align-items:center !important;justify-content:center !important}
     .chat-call-overlay.is-ending .chat-call-stage,
@@ -99,19 +104,22 @@ function ensureCallStyles() {
     .chat-call-mini-lead{display:none;align-items:center;gap:.4rem;flex-shrink:0}
     .chat-call-mini-grip{display:inline-flex;align-items:center;opacity:.62;flex-shrink:0}
     .chat-call-mini-grip svg{width:.9rem;height:.9rem}
-    .chat-call-status{margin:0;font-size:.85rem;font-weight:600;opacity:.8;min-width:0}
+    .chat-call-status{margin:0;padding:.4rem .8rem;border-radius:999px;background:var(--cg-fill);box-shadow:var(--cg-edge);font-size:.85rem;font-weight:600;min-width:0}
+    .chat-call-overlay.is-ending .chat-call-status,.chat-call-overlay.is-minimized .chat-call-status{padding:0;background:none;box-shadow:none}
     .chat-call-top-actions{display:flex;gap:.4rem}
-    .chat-call-iconbtn{width:2.2rem;height:2.2rem;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:1.15rem;line-height:1}
+    .chat-call-iconbtn{width:2.2rem;height:2.2rem;border:0;border-radius:999px;background:var(--cg-fill);box-shadow:var(--cg-edge);color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:1.15rem;line-height:1}
     .chat-call-iconbtn svg{width:1.05rem;height:1.05rem}
-    .chat-call-device-menu{position:absolute;top:calc(3.2rem + env(safe-area-inset-top,0));right:.7rem;z-index:5;box-sizing:border-box;width:min(18rem,calc(100vw - 1.4rem));max-height:calc(100% - 3.2rem - env(safe-area-inset-top,0) - 6.5rem - env(safe-area-inset-bottom,0));overflow:auto;padding:.75rem;border-radius:.85rem;background:#1b1b22;box-shadow:0 16px 40px rgba(0,0,0,.45);display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:.55rem}
+    .chat-call-device-menu{position:absolute;top:calc(3.2rem + env(safe-area-inset-top,0));right:.7rem;z-index:5;box-sizing:border-box;width:min(18rem,calc(100vw - 1.4rem));max-height:calc(100% - 3.2rem - env(safe-area-inset-top,0) - 6.5rem - env(safe-area-inset-bottom,0));overflow:auto;padding:.9rem;border-radius:1.25rem;background:var(--cg-sheet);backdrop-filter:blur(24px) saturate(1.6);border:1px solid var(--cg-line);box-shadow:var(--cg-edge),0 12px 32px rgba(0,0,0,.36);display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:.55rem}
     .chat-call-device-menu label{display:grid;gap:.25rem;font-size:.75rem;font-weight:650;text-align:left}
-    .chat-call-device-menu select,.chat-call-device-menu input[type="file"]{width:100%;padding:.4rem .45rem;border-radius:.45rem;border:1px solid rgba(255,255,255,.16);background:#111;color:#fff;font:inherit;font-size:.75rem}
+    .chat-call-device-menu select,.chat-call-device-menu input[type="file"]{width:100%;padding:.4rem .45rem;border-radius:.75rem;border:1px solid var(--cg-line);background:rgba(0,0,0,.34);color:#fff;font:inherit;font-size:.75rem}
+    .chat-call-device-menu select:hover{background:rgba(0,0,0,.5)}
+    .chat-call-device-menu option{background:#1b1e2b;color:#fff}
     .chat-call-picture-hint{font-weight:500;opacity:.72}
     #chatCallBgFileLabel.hidden{display:none !important}
     .chat-call-stage{position:relative;flex:1;width:100%;min-height:0}
-    .chat-call-tile{position:absolute;overflow:hidden;background:#17171d}
+    .chat-call-tile{position:absolute;overflow:hidden;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1)}
     .chat-call-tile--remote{inset:0}
-    .chat-call-tile--local{right:.75rem;bottom:.75rem;width:min(46vw,18rem);aspect-ratio:16/9;border-radius:.85rem;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:2;border:1px solid rgba(255,255,255,.12);touch-action:none;cursor:grab;user-select:none}
+    .chat-call-tile--local{right:.75rem;bottom:.75rem;width:min(46vw,18rem);aspect-ratio:16/9;border-radius:1.1rem;background:#1b1e2b;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:2;border:1px solid rgba(255,255,255,.28);touch-action:none;cursor:grab;user-select:none}
     @media (orientation: portrait) and (max-width: 1023px){
       .chat-call-tile--local{width:min(34vw,9.75rem);aspect-ratio:9/16}
     }
@@ -132,27 +140,31 @@ function ensureCallStyles() {
     .chat-call-tile--local.is-pip-collapsed .chat-call-pipmin{top:0;right:0}
     .chat-call-tile--local.is-pip-collapsed .chat-call-pipmin .icon-hide{display:none}
     .chat-call-tile--local.is-pip-collapsed .chat-call-pipmin .icon-show{display:block}
-    .chat-call-tile video,.chat-call-video{position:absolute;inset:0;z-index:0;width:100% !important;height:100% !important;max-height:none !important;border-radius:0 !important;object-fit:cover;background:#000;display:block}
+    .chat-call-tile video,.chat-call-video{position:absolute;inset:0;z-index:0;width:100% !important;height:100% !important;max-height:none !important;border-radius:0 !important;object-fit:cover;background:transparent;display:block}
     .chat-call-stage.is-fit .chat-call-tile--remote video{object-fit:contain !important;width:var(--call-vw,100%) !important;height:var(--call-vh,100%) !important;max-width:100% !important;max-height:100% !important;inset:auto !important;left:50% !important;top:50% !important;transform:translate(-50%,-50%) !important}
     /* Self-view like a mirror; remote stays true-sided so text/gestures match the other person. */
     .chat-call-tile--local video,.chat-call-video--mirror{-webkit-transform:scaleX(-1) !important;transform:scaleX(-1) !important}
     .chat-call-overlay.is-self-stage .chat-call-tile--local,
     .chat-call-overlay.is-self-stage.is-device-portrait .chat-call-tile--local,
-    .chat-call-overlay.is-self-stage.is-device-landscape .chat-call-tile--local{inset:.4rem;left:.4rem;top:.4rem;right:.4rem;bottom:.4rem;width:auto;height:auto;max-width:none;max-height:none;aspect-ratio:auto;z-index:1;cursor:pointer}
+    .chat-call-overlay.is-self-stage.is-device-landscape .chat-call-tile--local{inset:.4rem;left:.4rem;top:.4rem;right:.4rem;bottom:.4rem;width:auto;height:auto;max-width:none;max-height:none;aspect-ratio:auto !important;z-index:1;cursor:pointer}
     .chat-call-overlay.is-self-stage .chat-call-tile--local video,.chat-call-overlay.is-self-stage .chat-call-video--mirror{-webkit-transform:none !important;transform:none !important}
     .chat-call-overlay.is-self-stage .chat-call-stage.is-fit .chat-call-tile--local video{object-fit:contain !important;width:var(--call-vw,100%) !important;height:var(--call-vh,100%) !important;max-width:100% !important;max-height:100% !important;inset:auto !important;left:50% !important;top:50% !important;-webkit-transform:translate(-50%,-50%) !important;transform:translate(-50%,-50%) !important}
     .chat-call-overlay.is-self-stage .chat-call-remote-grid{display:block;position:absolute;inset:auto .75rem .75rem auto;width:min(34vw,11rem);height:auto;aspect-ratio:16/9;z-index:3;padding:0;border-radius:.85rem;overflow:hidden;box-shadow:0 10px 28px rgba(0,0,0,.45);cursor:pointer}
-    .chat-call-overlay.is-self-stage .chat-call-remote-grid .chat-call-tile--remote{display:none !important;position:absolute;inset:0;width:auto !important;height:auto !important;max-width:none;aspect-ratio:auto}
+    .chat-call-overlay.is-self-stage .chat-call-remote-grid .chat-call-tile--remote{display:none !important;position:absolute !important;inset:0 !important;place-self:stretch !important;width:auto !important;height:auto !important;max-width:none;max-height:none !important;aspect-ratio:auto !important}
     .chat-call-overlay.is-self-stage .chat-call-remote-grid .chat-call-tile--remote.is-stage-pip{display:block !important}
     .chat-call-face{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.55rem;padding:.6rem;text-align:center}
-    .chat-call-face-name{font-weight:650;font-size:1.55rem;letter-spacing:-.02em}
+    .chat-call-avatar{display:inline-flex;align-items:center;justify-content:center;width:6rem;height:6rem;border-radius:50%;flex:0 0 auto;background:linear-gradient(150deg,oklch(62% .13 var(--who,255)),oklch(44% .13 var(--who,255)));box-shadow:var(--cg-edge),0 10px 28px rgba(0,0,0,.35);color:#fff;font-size:2.2rem;font-weight:700;letter-spacing:-.02em}
+    .chat-call-avatar:empty{display:none}
+    .chat-call-tile--local .chat-call-avatar{width:3rem;height:3rem;font-size:1.15rem}
+    .chat-call-overlay.is-self-stage .chat-call-remote-grid .chat-call-avatar{width:2.4rem;height:2.4rem;font-size:1rem}
+    .chat-call-face-name{font-weight:650;font-size:1.35rem;letter-spacing:-.02em}
     .chat-call-tile--local .chat-call-face-name{font-size:.95rem}
     .chat-call-tile.has-video .chat-call-face{display:none}
     .chat-call-tile:not(.has-video) > video{visibility:hidden}
-    .chat-call-caption{display:none;position:absolute;left:.55rem;bottom:.5rem;z-index:1;align-items:center;gap:.4rem;max-width:calc(100% - 1.1rem);padding:.2rem .45rem;border-radius:999px;background:rgba(0,0,0,.38);font-size:.78rem;font-weight:600}
+    .chat-call-caption{display:none;position:absolute;left:.6rem;bottom:.6rem;z-index:1;align-items:center;gap:.4rem;max-width:calc(100% - 1.1rem);padding:.25rem .65rem;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(16,18,28,.62);font-size:.78rem;font-weight:600}
     .chat-call-tile.has-video .chat-call-caption{display:flex}
     .chat-call-caption span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .chat-call-tile.is-speaking{box-shadow:inset 0 0 0 3px rgba(134,239,172,.95)}
+    .chat-call-tile.is-speaking{border-color:#86efac;box-shadow:0 0 0 2px #86efac,0 0 26px rgba(134,239,172,.34)}
     .chat-call-tile--local.is-speaking{box-shadow:0 0 0 3px #86efac, 0 10px 28px rgba(0,0,0,.45)}
     .chat-call-wave{display:inline-flex;align-items:flex-end;gap:.18rem;height:.7rem;opacity:0}
     .chat-call-wave i{width:.28rem;height:.28rem;border-radius:50%;background:#fff;display:block}
@@ -173,15 +185,20 @@ function ensureCallStyles() {
     .chat-call-ctrl.is-busy .chat-call-ctrl-icon{animation:chat-call-busy .7s ease infinite}
     @keyframes chat-call-busy{50%{transform:scale(.88);opacity:.55}}
     .chat-call-ctrl.hidden{display:none !important}
-    .chat-call-ctrl-icon{width:2.75rem;height:2.75rem;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.16);color:#fff;flex:0 0 auto}
+    .chat-call-ctrl-icon{width:2.75rem;height:2.75rem;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:var(--cg-fill,rgba(255,255,255,.16));box-shadow:var(--cg-edge,none);color:#fff;flex:0 0 auto}
+    .chat-call-ctrl:hover .chat-call-ctrl-icon,.chat-call-iconbtn:hover,.chat-call-react button:hover{background:var(--cg-hover,rgba(255,255,255,.28))}
+    .chat-call-react button:hover{transform:translateY(-2px) scale(1.12)}
+    .chat-call-ctrl:focus-visible,.chat-call-overlay select:focus-visible{outline:none}
+    .chat-call-ctrl:focus-visible .chat-call-ctrl-icon,.chat-call-iconbtn:focus-visible,.chat-call-pipmin:focus-visible,.chat-call-react button:focus-visible,.chat-call-overlay select:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
     .chat-call-ctrl-icon svg{width:1.2rem;height:1.2rem;display:block}
     .chat-call-ctrl-label{display:block;max-width:100%;font-size:.62rem;font-weight:700;letter-spacing:.01em;line-height:1.15;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .chat-call-ctrl[aria-pressed="true"] .chat-call-ctrl-icon{background:var(--color-primary);color:#fff}
-    .chat-call-ctrl--answer .chat-call-ctrl-icon{background:var(--color-primary);color:#fff}
-    .chat-call-ctrl--danger .chat-call-ctrl-icon,.chat-call-ctrl--danger[aria-pressed="true"] .chat-call-ctrl-icon{background:var(--color-error);color:#fff}
+    .chat-call-ctrl[aria-pressed="true"] .chat-call-ctrl-icon,.chat-call-ctrl--answer .chat-call-ctrl-icon{background:var(--color-primary);color:var(--color-primary-content,#fff)}
+    .chat-call-ctrl--danger .chat-call-ctrl-icon,.chat-call-ctrl--danger[aria-pressed="true"] .chat-call-ctrl-icon{background:var(--color-error);color:var(--color-error-content,#fff)}
+    .chat-call-ctrl[aria-pressed="true"]:hover .chat-call-ctrl-icon,.chat-call-ctrl--answer:hover .chat-call-ctrl-icon,.chat-call-ctrl--danger:hover .chat-call-ctrl-icon{filter:brightness(1.12)}
     .chat-call-route-toast{position:absolute;left:50%;top:42%;z-index:8;transform:translate(-50%,-40%);padding:.5rem .95rem;border-radius:.75rem;background:rgba(0,0,0,.78);color:#fff;font-size:1.05rem;font-weight:700;letter-spacing:.01em;pointer-events:none;opacity:0;transition:opacity .2s ease}
     .chat-call-route-toast.is-on{opacity:1}
-    .chat-call-controls{display:flex;flex-wrap:nowrap;align-items:flex-end;justify-content:center;gap:.4rem;width:100%;min-width:0;box-sizing:border-box;position:relative;z-index:6;padding:.55rem .7rem calc(.7rem + env(safe-area-inset-bottom,0));padding-left:calc(.7rem + env(safe-area-inset-left,0));padding-right:calc(.7rem + env(safe-area-inset-right,0))}
+    .chat-call-controls{display:flex;flex-wrap:nowrap;align-items:flex-end;justify-content:center;align-self:center;gap:.4rem;max-width:calc(100% - 1rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));min-width:0;box-sizing:border-box;position:relative;z-index:6;margin:.5rem 0 calc(.6rem + env(safe-area-inset-bottom,0px));padding:.55rem .8rem .5rem;border-radius:1.75rem;background:var(--cg-fill);border:1px solid var(--cg-line);box-shadow:var(--cg-edge),0 12px 32px rgba(0,0,0,.36)}
+    .chat-call-overlay.is-minimized .chat-call-controls{align-self:auto;max-width:none;margin:0;border:0;border-radius:0;background:none;box-shadow:none}
     .chat-call-controls-scroll{display:flex;flex:0 1 auto;flex-wrap:nowrap;align-items:flex-end;gap:.35rem;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
     .chat-call-controls-scroll::-webkit-scrollbar{display:none}
     .chat-call-controls > .chat-call-ctrl--danger{flex:0 0 auto}
@@ -209,7 +226,7 @@ function ensureCallStyles() {
     .chat-call-overlay.is-minimized .chat-call-ctrl{width:2.15rem;min-width:2.15rem;gap:0}
     .chat-call-overlay.is-minimized .chat-call-ctrl-icon{width:2.15rem;height:2.15rem}
     .chat-call-overlay.is-minimized .chat-call-ctrl-icon svg{width:1rem;height:1rem}
-    .chat-call-overlay.is-minimized.is-audio-mini{flex-direction:row !important;align-items:center !important;justify-content:space-between !important;gap:.6rem;width:auto !important;min-width:min(17.5rem,calc(100vw - 1.25rem));max-width:min(24rem,calc(100vw - 1.25rem));height:auto !important;padding:.42rem .5rem .42rem .75rem;border-radius:999px;background:#151823 !important}
+    .chat-call-overlay.is-minimized.is-audio-mini{flex-direction:row !important;align-items:center !important;justify-content:space-between !important;gap:.6rem;width:auto !important;min-width:min(17.5rem,calc(100vw - 1.25rem));max-width:min(24rem,calc(100vw - 1.25rem));height:auto !important;padding:.42rem .5rem .42rem .75rem;border-radius:999px;background:rgba(21,24,35,.86) !important;backdrop-filter:blur(20px) saturate(1.6)}
     .chat-call-overlay.is-minimized .chat-call-main{width:100%;height:100%}
     .chat-call-overlay.is-minimized.is-audio-mini .chat-call-main{flex-direction:row;align-items:center;justify-content:space-between;gap:.6rem;width:auto;height:auto}
     .chat-call-overlay.is-minimized.is-audio-mini .chat-call-stage,
@@ -229,7 +246,7 @@ function ensureCallStyles() {
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-stage{position:relative;flex:1;width:100%;height:100%;min-height:0;overflow:hidden}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-face-name{font-size:1rem}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-remote-grid{display:block}
-    .chat-call-overlay.is-minimized.is-video-mini .chat-call-remote-grid .chat-call-tile--remote{position:absolute !important;inset:0 !important;width:auto !important;height:auto !important;display:none !important}
+    .chat-call-overlay.is-minimized.is-video-mini .chat-call-remote-grid .chat-call-tile--remote{position:absolute !important;inset:0 !important;place-self:stretch !important;width:auto !important;height:auto !important;max-height:none !important;border:0;border-radius:0 !important;display:none !important}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-remote-grid .chat-call-tile--remote.is-mini-primary{display:block !important}
     .chat-call-overlay.is-minimized.is-video-mini .chat-call-tile--local{position:absolute !important;overflow:hidden !important;right:.45rem !important;bottom:2.85rem !important;left:auto !important;top:auto !important;width:2.35rem !important;height:3.15rem !important;max-width:28% !important;max-height:42% !important;aspect-ratio:9/16 !important;border-radius:.5rem;pointer-events:none}
     @media (orientation: landscape){
@@ -254,7 +271,7 @@ function ensureCallStyles() {
     .chat-call-reconnect{margin:0;padding:.4rem .7rem;background:#7f1d1d;color:#fff;font-size:.8rem;font-weight:700;text-align:center}
     .chat-call-limit{margin:0;padding:.4rem .7rem;background:#78350f;color:#fff;font-size:.8rem;font-weight:700;text-align:center}
     .chat-call-limit.hidden,.chat-call-still.hidden{display:none !important}
-    .chat-call-still{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;width:min(22rem,calc(100% - 2rem));padding:1.1rem 1.2rem;border-radius:1rem;background:#111827;color:#fff;box-shadow:0 18px 48px rgba(0,0,0,.55);text-align:center}
+    .chat-call-still{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;width:min(22rem,calc(100% - 2rem));padding:1.2rem 1.3rem;border-radius:1.25rem;background:var(--cg-sheet);backdrop-filter:blur(24px) saturate(1.6);color:#fff;border:1px solid var(--cg-line);box-shadow:var(--cg-edge),0 12px 32px rgba(0,0,0,.36);text-align:center}
     .chat-call-still h2{margin:0 0 .35rem;font-size:1.1rem}
     .chat-call-still p{margin:0 0 .9rem;font-size:.85rem;color:#d1d5db}
     .chat-call-still-actions{display:flex;gap:.6rem;justify-content:center}
@@ -266,10 +283,10 @@ function ensureCallStyles() {
     .chat-call-still-stay{background:#2563eb;color:#fff}
     .chat-call-still-leave{background:transparent;color:#fff;border-color:rgba(255,255,255,.4) !important}
     .chat-call-remote-grid{position:absolute;inset:0;display:grid;gap:.4rem;padding:.4rem;min-width:0;min-height:0}
-    .chat-call-remote-grid .chat-call-tile--remote{position:absolute;inset:.4rem;border-radius:.85rem}
-    .chat-call-remote-grid.is-multi:not(.is-screenshare):not(.is-pinned):not(.is-speaker){display:flex;flex-wrap:wrap;align-content:center;justify-content:center;align-items:center;gap:.45rem;overflow:auto}
-    .chat-call-remote-grid.is-multi:not(.is-screenshare):not(.is-pinned):not(.is-speaker) .chat-call-tile--remote{position:relative;inset:auto;flex:0 0 auto;width:auto;max-width:calc(100% - .8rem);height:min(52vh,26rem);aspect-ratio:16/9;border-radius:.75rem}
-    .chat-call-remote-grid.is-multi.is-crowd:not(.is-screenshare):not(.is-pinned):not(.is-speaker) .chat-call-tile--remote{height:min(32vh,15rem)}
+    .chat-call-remote-grid .chat-call-tile--remote{position:absolute;inset:.4rem;border-radius:1.25rem}
+    /* Two or three people share the stage: side by side when there is room, else one above the other, never cut off. */
+    .chat-call-remote-grid.is-multi:not(.is-screenshare):not(.is-pinned):not(.is-speaker){grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));grid-auto-rows:minmax(0,1fr);gap:.6rem;padding:.6rem}
+    .chat-call-remote-grid.is-multi:not(.is-screenshare):not(.is-pinned):not(.is-speaker) .chat-call-tile--remote{position:relative;inset:auto;place-self:center;width:100%;max-height:100%;aspect-ratio:16/9;border-radius:1.25rem}
     .chat-call-remote-grid.is-screenshare.is-multi,.chat-call-remote-grid.is-pinned.is-multi,.chat-call-remote-grid.is-speaker.is-multi{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));grid-template-rows:minmax(0,1fr) 6.5rem;grid-auto-rows:6.5rem}
     .chat-call-remote-grid.is-screenshare.is-multi .chat-call-tile--screen,.chat-call-remote-grid.is-pinned.is-multi .chat-call-tile.is-pinned,.chat-call-remote-grid.is-speaker.is-multi .chat-call-tile.is-featured{grid-column:1 / -1;grid-row:1;height:auto;width:auto;aspect-ratio:auto}
     .chat-call-remote-grid.is-screenshare.is-multi .chat-call-tile--remote:not(.chat-call-tile--screen),.chat-call-remote-grid.is-pinned.is-multi .chat-call-tile--remote:not(.is-pinned),.chat-call-remote-grid.is-speaker.is-multi .chat-call-tile--remote:not(.is-featured){width:auto;height:100%;justify-self:center;aspect-ratio:16/9}
@@ -281,10 +298,10 @@ function ensureCallStyles() {
     .chat-call-paused{left:50%;top:50%;transform:translate(-50%,-50%)}
     .chat-call-hand{top:.45rem;left:.45rem}
     .chat-call-tile.is-paused .chat-call-paused,.chat-call-tile.is-hand .chat-call-hand{display:inline-flex}
-    .chat-call-react{position:absolute;left:50%;bottom:4.8rem;transform:translateX(-50%);z-index:7;display:flex;gap:.2rem;padding:.3rem;border-radius:999px;background:#1b1b22}
+    .chat-call-react{position:absolute;left:50%;bottom:calc(6.2rem + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:7;display:flex;gap:.2rem;padding:.35rem .5rem;border-radius:999px;background:var(--cg-sheet);backdrop-filter:blur(24px) saturate(1.6);border:1px solid var(--cg-line);box-shadow:var(--cg-edge),0 12px 32px rgba(0,0,0,.36)}
     .chat-call-react button{width:2.1rem;height:2.1rem;border:0;border-radius:999px;background:transparent;color:#fff;font-size:1.15rem;cursor:pointer}
-    .chat-call-floats{position:absolute;left:0;right:0;bottom:6rem;z-index:8;pointer-events:none}
-    .chat-call-chat{display:none;flex-direction:column;flex:0 0 min(26rem,42vw);width:min(26rem,42vw);height:100%;min-width:0;min-height:0;background:var(--color-base-100,#fff);color:var(--color-base-content,#111);border-left:1px solid var(--chat-line,rgba(0,0,0,.12));overflow:hidden}
+    .chat-call-floats{position:absolute;left:0;right:0;bottom:7rem;z-index:8;pointer-events:none}
+    .chat-call-chat{display:none;flex-direction:column;flex:0 0 min(26rem,42vw);width:min(26rem,42vw);align-self:stretch;margin:.6rem .6rem .6rem 0;min-width:0;min-height:0;border-radius:1.25rem;background:var(--glass-solid,var(--color-base-100,#fff));color:var(--color-base-content,#111);box-shadow:0 12px 32px rgba(0,0,0,.36);overflow:hidden}
     .chat-call-overlay.is-chat-open .chat-call-chat{display:flex}
     .chat-call-chat header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;height:3.2rem;padding:0 .7rem;font-weight:700;border-bottom:1px solid var(--chat-line,rgba(0,0,0,.1));background:color-mix(in oklch,var(--color-base-200,#eee) 55%,var(--color-base-100,#fff))}
     .chat-call-chat .chat-call-iconbtn{background:transparent;color:inherit}
@@ -295,6 +312,19 @@ function ensureCallStyles() {
     }
     .chat-call-float{position:absolute;left:50%;font-size:1.7rem;animation:chat-call-pop 1.3s ease forwards}
     @keyframes chat-call-pop{to{transform:translate(-50%,-2.4rem);opacity:0}}
+    .chat-call-overlay.is-minimized .chat-call-avatar{width:2.6rem;height:2.6rem;font-size:1.05rem}
+    .chat-call-overlay.is-minimized .chat-call-tile--local .chat-call-avatar{display:none}
+    @media (max-width: 700px){
+      .chat-call-overlay:not(.is-minimized) .chat-call-controls-scroll{padding-right:1.4rem;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 1.6rem),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 1.6rem),transparent)}
+    }
+    @media (prefers-reduced-transparency: reduce){
+      .chat-call-overlay{--cg-fill:#2b2f3f;--cg-hover:#3b4056;--cg-sheet:#1b1e2b}
+      .chat-call-overlay.is-minimized.is-audio-mini{background:#151823 !important}
+    }
+    @media (prefers-reduced-motion: reduce){
+      .chat-call-overlay *,.chat-call-incoming *{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
+      .chat-call-float{animation:chat-call-pop 1.3s step-end forwards !important}
+    }
   `;
   document.head.appendChild(style);
 }
@@ -383,6 +413,20 @@ function bindControlPress(root) {
   root.addEventListener('pointerleave', release);
 }
 
+/** Up to two letters for a face without video: "Ana Alvarez" is AA, "ben" is B. */
+export function callInitials(name) {
+  const words = String(name || '').split(' · ')[0].split(/[\s._-]+/).filter(Boolean);
+  const picked = words.length > 1 ? [words[0], words.at(-1)] : words;
+  return picked.map((word) => [...word][0].toUpperCase()).join('');
+}
+
+/** A steady colour for a name, as a hue: the same person looks the same in every call. */
+export function callHue(name) {
+  let hue = 0;
+  for (const char of String(name || '')) hue = (hue * 31 + char.codePointAt(0)) % 360;
+  return hue;
+}
+
 function tileMarkup(which, name) {
   const safe = escapeHtml(name);
   const mute = muteIcon();
@@ -391,6 +435,7 @@ function tileMarkup(which, name) {
     : '';
   return `
     <div class="chat-call-face">
+      <span class="chat-call-avatar" aria-hidden="true">${escapeHtml(callInitials(name))}</span>
       <span class="chat-call-face-name">${safe}</span>
       ${mute}
       <span class="chat-call-wave" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -660,7 +705,7 @@ function liveOverlay() {
 
 function ensureOverlay() {
   const existing = liveOverlay();
-  if (existing && existing.dataset.version === '19') {
+  if (existing && existing.dataset.version === '20') {
     syncDeviceCallOrientation();
     return existing;
   }
@@ -763,7 +808,7 @@ function ensureOverlay() {
       <header><span id="chatCallChatTitle">Chat</span><button type="button" id="chatCallChatClose" class="chat-call-iconbtn" aria-label="Close chat">×</button></header>
       <div id="chatCallThread" class="chat-call-thread"></div>
     </aside>`;
-  el.dataset.version = '19';
+  el.dataset.version = '20';
   document.body.appendChild(el);
   el.querySelector('#chatCallHangupBtn')?.addEventListener('click', () => { void hangUp(); });
   el.querySelector('#chatCallStayBtn')?.addEventListener('click', (event) => {
@@ -828,6 +873,7 @@ function ensureOverlay() {
   el.querySelector('#chatCallChatBtn')?.addEventListener('click', (event) => {
     event.stopPropagation();
     ackControl(event.currentTarget);
+    closeReactBar();
     void openCallChat();
   });
   el.querySelector('#chatCallChatClose')?.addEventListener('click', (event) => {
@@ -836,6 +882,7 @@ function ensureOverlay() {
   });
   el.querySelector('#chatCallReactBtn')?.addEventListener('click', (event) => {
     event.stopPropagation();
+    closeDeviceMenu();
     document.getElementById('chatCallReactBar')?.classList.toggle('hidden');
   });
   el.querySelector('#chatCallReactBar')?.addEventListener('click', (event) => {
@@ -902,10 +949,15 @@ function closeDeviceMenu() {
   document.getElementById('chatCallDeviceMenu')?.classList.add('hidden');
 }
 
+function closeReactBar() {
+  document.getElementById('chatCallReactBar')?.classList.add('hidden');
+}
+
 function toggleDeviceMenu() {
   const menu = document.getElementById('chatCallDeviceMenu');
   if (!menu) return;
   const open = menu.classList.contains('hidden');
+  closeReactBar();
   menu.classList.toggle('hidden', !open);
   if (open) void refreshDeviceSelectors();
 }
@@ -2515,6 +2567,12 @@ function setTileName(tile, name) {
   tile.querySelectorAll('.chat-call-face-name, .chat-call-caption-name').forEach((el) => {
     if (el.textContent !== name) el.textContent = name;
   });
+  const avatar = tile.querySelector('.chat-call-avatar');
+  if (!avatar) return;
+  const who = tile.id === 'chatCallLocalTile' ? (meName() || name) : name;
+  const letters = callInitials(who);
+  if (avatar.textContent !== letters) avatar.textContent = letters;
+  avatar.style.setProperty('--who', String(callHue(who)));
 }
 
 function paintPeopleNames() {
@@ -3219,7 +3277,9 @@ function layoutFittedVideo(node) {
   const vw = node.videoWidth;
   const vh = node.videoHeight;
   if (!tile || !vw || !vh) return;
-  const scale = Math.min(tile.clientWidth / vw, tile.clientHeight / vh, 1);
+  // Small pictures grow too: LiveKit picks the quality from the size shown, so a
+  // low first layer kept at its own size would never be replaced by a sharper one.
+  const scale = Math.min(tile.clientWidth / vw, tile.clientHeight / vh);
   const nextW = `${Math.max(1, Math.round(vw * scale))}px`;
   const nextH = `${Math.max(1, Math.round(vh * scale))}px`;
   if (node.style.getPropertyValue('--call-vw') === nextW && node.style.getPropertyValue('--call-vh') === nextH) return;
@@ -3465,13 +3525,6 @@ function attachVideoTrack(track, participant) {
   if (node.parentElement !== tile) tile.prepend(node);
   lockCallVideo(node);
   node.classList.toggle('chat-call-video--mirror', localCamera);
-  if (localCamera) {
-    node.style.setProperty('transform', 'scaleX(-1)', 'important');
-    node.style.setProperty('-webkit-transform', 'scaleX(-1)', 'important');
-  } else {
-    node.style.removeProperty('transform');
-    node.style.removeProperty('-webkit-transform');
-  }
   track.attach(node);
   markTileHasVideo(tile, node);
   tile.classList.remove('is-paused');

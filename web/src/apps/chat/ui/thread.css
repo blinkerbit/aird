@@ -1383,7 +1383,26 @@ button.chat-gif:active .chat-gif-frame {
   padding: 0.5rem 0;
   text-align: center;
 }
+/* Rings spread from the caller's picture while it rings. */
+.chat-ring-body > :first-child {
+  border-radius: 50%;
+  animation: chat-ring-ripple 1.6s ease-out infinite;
+}
+@keyframes chat-ring-ripple {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-primary) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 1.5rem transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-ring-body > :first-child {
+    animation: none;
+  }
+}
 .chat-ring-name {
+  margin-top: 0.75rem;
   font-size: 1.125rem;
   font-weight: 700;
 }

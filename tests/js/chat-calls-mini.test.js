@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  callHue,
+  callInitials,
   clampMiniCallPosition,
   defaultMiniCallPosition,
   fitSend,
@@ -29,6 +31,23 @@ describe('minimized call position helpers', () => {
     });
     expect(shifted.left).toBeLessThan(plain.left);
     expect(shifted.top).toBe(76);
+  });
+});
+
+describe('a face without video', () => {
+  it('shows up to two initials', () => {
+    expect(callInitials('Ana Alvarez')).toBe('AA');
+    expect(callInitials('ben')).toBe('B');
+    expect(callInitials('mary.jane_watson')).toBe('MW');
+    expect(callInitials('ben · screen')).toBe('B');
+    expect(callInitials('😀 smile')).toBe('😀S');
+    expect(callInitials('')).toBe('');
+  });
+
+  it('keeps one hue per name', () => {
+    expect(callHue('ben')).toBe(callHue('ben'));
+    expect(callHue('ben')).not.toBe(callHue('cleo'));
+    expect(callHue('ben')).toBeLessThan(360);
   });
 });
 
