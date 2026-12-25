@@ -1,216 +1,142 @@
 /**
- * Record an animated WebP demo for README.md.
+ * Record demo.webp and the README's still pictures (docs/media/) in the Glass theme.
  *
- * Requires: npm install (playwright, @ffmpeg-installer/ffmpeg) && npx playwright install chromium
- * Usage:    npm run demo:record
+ *   npm run demo:record
+ *
+ * Needs a web build (npm run web:build), Aird's Python packages (.venv, or
+ * AIRD_PYTHON) and a livekit-server binary for the call (on PATH, or
+ * LIVEKIT_BIN). AIRD_CHROMIUM names a Chromium to use instead of Playwright's.
+ * Everything runs on loopback with fake people in a temporary folder.
  */
-import { spawn } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
-import ffmpegPath from '@ffmpeg-installer/ffmpeg';
+import { BASE, FFMPEG, REPO, sleep, startKit } from './demo/kit.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '..');
-const DEMO_TOKEN = 'aird-demo-recording-token';
-const PORT = 9876;
-const BASE = `http://127.0.0.1:${PORT}`;
-const VIEWPORT = { width: 1280, height: 720 };
+const GROUP = 'Harbour launch';
+const MEDIA = path.join(REPO, 'docs', 'media');
+const DEMO = path.join(REPO, 'demo.webp');
+const WIDTH = 1100;
+const FPS = 10;
 
-const demoDir = path.join(os.tmpdir(), 'aird-demo-recording');
-const fileRoot = path.join(demoDir, 'files');
-const dataHome = path.join(demoDir, 'data');
-const videoDir = path.join(demoDir, 'video');
-const webmPath = path.join(videoDir, 'capture.webm');
-const outWebp = path.join(REPO_ROOT, 'demo.webp');
-
-function ensureDemoFiles() {
-  fs.rmSync(demoDir, { recursive: true, force: true });
-  fs.mkdirSync(fileRoot, { recursive: true });
-  fs.mkdirSync(dataHome, { recursive: true });
-  fs.mkdirSync(videoDir, { recursive: true });
-
-  const files = {
-    'projects/aird/README.md': `# Aird sample project\n\nSelf-hosted file browser with parallel HTTP transfers.\n`,
-    'projects/aird/app.py': '"""Sample module."""\n\ndef greet(name: str) -> str:\n    return f"Hello, {name}!"\n',
-    'documents/notes.txt': 'Meeting notes\n- parallel HTTP uploads\n- super search glob patterns\n- secure shares\n',
-    'documents/report-q1.md': '# Q1 Report\n\nRevenue up 12%.\n',
-    'media/playlist.m3u': '#EXTM3U\n#EXTINF:240,Track One\naudio/track1.mp3\n',
-    'archives/config.json': JSON.stringify({ theme: 'dark', uploads: { chunk_mb: 90 } }, null, 2),
-    'uploads/incoming/.gitkeep': '',
-  };
-  for (const [rel, content] of Object.entries(files)) {
-    const dest = path.join(fileRoot, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, content);
-  }
-}
-
-function waitForHealth(timeoutMs = 60_000) {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve, reject) => {
-    const tick = () => {
-      const req = http.get(`${BASE}/health`, (res) => {
-        res.resume();
-        if (res.statusCode === 200) resolve();
-        else if (Date.now() > deadline) reject(new Error(`health status ${res.statusCode}`));
-        else setTimeout(tick, 400);
-      });
-      req.on('error', () => {
-        if (Date.now() > deadline) reject(new Error('server did not start'));
-        else setTimeout(tick, 400);
-      });
-    };
-    tick();
+/** Headless Chromium draws no pointer, so the page gets one that follows the mouse. */
+function drawPointer() {
+  addEventListener('DOMContentLoaded', () => {
+    const dot = document.createElement('div');
+    dot.id = 'demoPointer';
+    dot.setAttribute('aria-hidden', 'true');
+    Object.assign(dot.style, {
+      position: 'fixed', left: '-40px', top: '-40px', width: '22px', height: '22px', margin: '-11px 0 0 -11px',
+      borderRadius: '50%', background: 'rgba(255,255,255,.55)', border: '2px solid rgba(20,30,60,.65)',
+      zIndex: '2147483647', pointerEvents: 'none', transition: 'transform .12s ease',
+    });
+    document.documentElement.append(dot);
+    addEventListener('mousemove', (e) => { dot.style.left = `${e.clientX}px`; dot.style.top = `${e.clientY}px`; }, true);
+    addEventListener('mousedown', () => { dot.style.transform = 'scale(.65)'; }, true);
+    addEventListener('mouseup', () => { dot.style.transform = ''; }, true);
   });
 }
 
-function serverPython() {
-  const venvPy =
-    process.platform === 'win32'
-      ? path.join(REPO_ROOT, '.venv', 'Scripts', 'python.exe')
-      : path.join(REPO_ROOT, '.venv', 'bin', 'python3');
-  if (fs.existsSync(venvPy)) return venvPy;
-  return process.platform === 'win32' ? 'python' : 'python3';
+async function glideAndClick(page, target) {
+  const locator = typeof target === 'string' ? page.locator(target).first() : target;
+  await locator.waitFor({ timeout: 10_000 });
+  const box = await locator.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+  await sleep(150);
+  await locator.click();
 }
 
-function startServer() {
-  const env = {
-    ...process.env,
-    AIRD_ACCESS_TOKEN: DEMO_TOKEN,
-    LOCALAPPDATA: dataHome,
-    APPDATA: dataHome,
-    XDG_DATA_HOME: dataHome,
-  };
-  const child = spawn(serverPython(), ['-m', 'aird', '--root', fileRoot, '--port', String(PORT)], {
-    cwd: REPO_ROOT,
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
+/** Save every painted frame with its time, at full quality (recordVideo is too soft for text). */
+async function film(page, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const frames = [];
+  const cdp = await page.context().newCDPSession(page);
+  cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+    const file = path.join(dir, `${String(frames.length).padStart(5, '0')}.jpg`);
+    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    frames.push({ file, at: metadata.timestamp });
+    cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
   });
-  child.stdout?.on('data', (d) => process.stderr.write(d));
-  child.stderr?.on('data', (d) => process.stderr.write(d));
-  return child;
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 95 });
+  return async () => {
+    const end = Date.now() / 1000;
+    await cdp.send('Page.stopScreencast');
+    const lines = frames.map(({ file, at }, i) => `file '${file}'\nduration ${Math.max(0.001, (frames[i + 1]?.at ?? end) - at).toFixed(4)}`);
+    const list = path.join(dir, 'frames.txt');
+    fs.writeFileSync(list, `${lines.join('\n')}\nfile '${frames.at(-1).file}'\n`);
+    return list;
+  };
 }
 
-async function pause(page, ms) {
-  await page.waitForTimeout(ms);
+function encode(list) {
+  execFileSync(FFMPEG, [
+    '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list,
+    '-vf', `fps=${FPS},scale=${WIDTH}:-2:flags=lanczos`,
+    '-c:v', 'libwebp', '-q:v', '68', '-compression_level', '4', '-loop', '0', '-an', DEMO,
+  ], { stdio: 'inherit' });
 }
 
-async function recordUi(page) {
-  await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' });
-  await pause(page, 1800);
-
-  await page.click('#tab-token');
-  await pause(page, 400);
-  await page.fill('#access-token', DEMO_TOKEN);
-  await pause(page, 600);
-  await page.click('#form-token button[type="submit"]');
-  await page.waitForURL('**/files/**', { timeout: 15_000 });
-  await pause(page, 1200);
-
-  await page.locator('#fileTable a.file-link', { hasText: 'projects' }).first().click();
-  await page.waitForLoadState('networkidle');
-  await pause(page, 1000);
-  await page.locator('#fileTable a.file-link', { hasText: 'aird' }).first().click();
-  await page.waitForLoadState('networkidle');
-  await pause(page, 800);
-
-  await page.locator('a[title="Super Search"]').click();
-  await page.waitForLoadState('networkidle');
-  await pause(page, 500);
-  await page.fill('#pattern', '*.py');
-  await pause(page, 400);
-  await page.click('#searchBtn');
-  await pause(page, 2500);
-
-  await page.locator('a[title="Browse files"]').click();
-  await page.waitForLoadState('networkidle');
-  await page.goto(`${BASE}/files/projects/aird`, { waitUntil: 'networkidle' });
-  await pause(page, 600);
-
-  const uploadZone = page.locator('#uploadZone');
-  await uploadZone.scrollIntoViewIfNeeded();
-  await uploadZone.hover();
-  await pause(page, 900);
-
-  const row = page.locator('#fileTable tbody tr').filter({ hasText: 'app.py' }).first();
-  await row.locator('input[type="checkbox"]').check({ force: true });
-  await pause(page, 1200);
-
-  await page.locator('a[title="Share files"]').click();
-  await page.waitForLoadState('networkidle');
-  await pause(page, 2000);
-
-  await page.locator('a[title="Browse files"]').click();
-  await page.waitForLoadState('networkidle');
-  await pause(page, 800);
-  await page.locator('#fileViewToggleBtn').click();
-  await pause(page, 1200);
-}
-
-function webmToWebp(src, dest) {
-  execFileSync(
-    ffmpegPath.path,
-    [
-      '-y',
-      '-i', src,
-      '-vf', 'fps=12,scale=1280:-2',
-      '-c:v', 'libwebp',
-      '-lossless', '0',
-      '-compression_level', '4',
-      '-q:v', '82',
-      '-loop', '0',
-      '-an',
-      '-vsync', 'vfr',
-      dest,
-    ],
-    { stdio: 'inherit' },
-  );
+async function still(page, name) {
+  const png = path.join(MEDIA, `${name}.png`);
+  await page.evaluate(() => { document.getElementById('demoPointer').style.visibility = 'hidden'; });
+  await page.screenshot({ path: png });
+  await page.evaluate(() => { document.getElementById('demoPointer').style.visibility = ''; });
+  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', png, '-c:v', 'libwebp', '-q:v', '86', path.join(MEDIA, `${name}.webp`)]);
+  fs.rmSync(png);
 }
 
 async function main() {
-  ensureDemoFiles();
-  const server = startServer();
-  let browser;
-
+  fs.mkdirSync(MEDIA, { recursive: true });
+  const kit = await startKit();
+  let list = '';
   try {
-    await waitForHealth();
-    browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext({
-      viewport: VIEWPORT,
-      deviceScaleFactor: 1,
-      colorScheme: 'dark',
-      recordVideo: { dir: videoDir, size: VIEWPORT },
-    });
-    const page = await context.newPage();
-    await recordUi(page);
-    await pause(page, 500);
-    const video = page.video();
-    await context.close();
-    const saved = video ? await video.path() : webmPath;
-    if (!fs.existsSync(saved)) {
-      throw new Error('no video captured');
-    }
-    webmToWebp(saved, outWebp);
-    const sizeMb = (fs.statSync(outWebp).size / (1024 * 1024)).toFixed(2);
-    console.log(`Wrote ${outWebp} (${sizeMb} MB)`);
+    if (!kit.calls) throw new Error('No livekit-server: install one, or set LIVEKIT_BIN');
+    const [ana, ben, cleo] = await Promise.all(['ana', 'ben', 'cleo'].map((who) => kit.person(who)));
+    await ana.context().addInitScript(drawPointer);
+    await Promise.all([ana.goto(`${BASE}/files/`), ben.goto(`${BASE}/chat`), cleo.goto(`${BASE}/chat`)]);
+    await ben.getByText(GROUP).first().click();
+    await ana.getByText('Launch notes.md').first().waitFor();
+    await cleo.getByText(GROUP).first().waitFor();
+    await ana.mouse.move(640, 420);
+    await sleep(1500);
+
+    const cut = await film(ana, path.join(kit.dir, 'frames'));
+    await sleep(900);
+    await glideAndClick(ana, ana.locator('.shell-rail').getByText('Lists', { exact: true }));
+    await sleep(700);
+    await glideAndClick(ana, ana.getByText('Lisbon trip').first());
+    await sleep(1500);
+    await glideAndClick(ana, ana.locator('.shell-rail').getByText('Chat', { exact: true }));
+    await glideAndClick(ana, ana.getByText(GROUP).first());
+    await sleep(900);
+    await ben.getByRole('button', { name: /video call/i }).first().click();
+    await ana.locator('.chat-ring-accept').waitFor();
+    await sleep(1100);
+    await Promise.all([glideAndClick(ana, '.chat-ring-accept'), cleo.locator('.chat-ring-accept').click()]);
+    await ana.locator('#chatCallRemoteGrid .has-video').nth(1).waitFor({ timeout: 15_000 });
+    await sleep(2600);
+    await still(ana, 'call');
+    await glideAndClick(ana, '#chatCallReactBtn');
+    await sleep(350);
+    await glideAndClick(ana, '[data-react="🎉"]');
+    await sleep(900);
+    await glideAndClick(ana, '#chatCallChatBtn');
+    await sleep(1800);
+    await glideAndClick(ana, '#chatCallMinimizeBtn');
+    await sleep(700);
+    await glideAndClick(ana, ana.locator('.shell-rail').getByText('Polls', { exact: true }));
+    await sleep(700);
+    await glideAndClick(ana, ana.getByText('Team lunch on Friday?').first());
+    await sleep(1800);
+    list = await cut();
+    await still(ana, 'workspace');
+    encode(list);
   } finally {
-    if (browser) await browser.close();
-    server.kill('SIGTERM');
-    try {
-      await new Promise((r) => server.on('exit', r));
-    } catch {
-      /* ignore */
-    }
+    await kit.stop();
+  }
+  for (const file of [DEMO, ...['call', 'workspace'].map((name) => path.join(MEDIA, `${name}.webp`))]) {
+    console.log(`${path.relative(REPO, file)}: ${(fs.statSync(file).size / 1024 / 1024).toFixed(2)} MB`);
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+await main();
