@@ -357,10 +357,11 @@ class ClosingTimersTest(_PlannerPolls):
     def test_what_the_timers_do(self):
         closes = NOW + timedelta(days=1)
         made = self.private(closesAt=iso(datetime.now(UTC) + timedelta(days=5)))
+        # Vote while the poll is open by the real clock; only then give it the pinned deadline.
+        self.vote(made["id"], made["options"][0]["id"], user="ben")
         conn = self.conn()
         conn.execute("UPDATE polls SET closes_at = ? WHERE id = ?", (closes.isoformat(), made["id"]))
         conn.commit()
-        self.vote(made["id"], made["options"][0]["id"], user="ben")
         payload = {"pollId": made["id"], "when": "day", "closesAt": iso(closes)}
         assert planner.run_closing(conn, payload, now=NOW) == "told 3"
         closing = self.kinds("poll.closing")
