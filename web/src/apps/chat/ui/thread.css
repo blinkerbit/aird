@@ -131,6 +131,7 @@
   height: 100%;
   min-height: 0;
   background: var(--color-base-100);
+  container: chat-thread / inline-size;
 }
 .chat-thread-empty {
   align-items: center;
@@ -195,6 +196,26 @@
   flex: none;
   align-items: center;
   gap: 0.125rem;
+}
+/* A split tile may be much narrower than the viewport. Keep identity and
+   actions on separate rows once they compete for the same space. */
+@container chat-thread (max-width: 22rem) {
+  .chat-thread-head {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
+  .chat-thread-who {
+    flex: 1 1 4rem;
+  }
+  .chat-thread-who .chat-thread-title {
+    display: block;
+  }
+  .chat-thread-tools {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 }
 .chat-thread-loading {
   display: flex;
@@ -440,6 +461,19 @@
      `anywhere` makes the minimum width one character, so words get sliced. */
   overflow-wrap: break-word;
   word-break: normal;
+}
+/* In a narrow pane, leave the available message width for the text
+   rather than reserving a quarter of the row as empty space. */
+@container chat-thread (max-width: 22rem) {
+  .chat-messages {
+    padding-inline: 0.375rem;
+  }
+  .chat-msg-stack {
+    max-width: 100%;
+  }
+  .chat-bubble {
+    padding-inline: 0.5rem;
+  }
 }
 .chat-bubble::before {
   content: none;
