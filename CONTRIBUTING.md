@@ -2,6 +2,14 @@
 
 Pull requests are welcome. Small ones get merged fastest. If you use an AI coding tool, point it at [AGENTS.md](AGENTS.md); it says the same things in fewer words.
 
+## Find something to do
+
+- [Good first issues](https://github.com/blinkerbit/aird/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) say which files to change and when you're done. Comment on one before you start, so two people don't do the same work.
+- [Help wanted](https://github.com/blinkerbit/aird/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) issues are bigger.
+- For a new feature, open a [discussion](https://github.com/blinkerbit/aird/discussions) or a feature request first. A typo or a small bug needs neither.
+
+Aird is under the [Business Source License 1.1](LICENSE).
+
 ## Set up
 
 You need Python 3.10 or newer (CI uses 3.12) and Node.js 22. The server runs on Linux and macOS. On Windows, use WSL2: see [Windows](#windows) for why.
@@ -55,6 +63,10 @@ The server writes `.aird/`, `.aird-chats/` and `.aird-shares/` under the root. N
 `pytest.ini` runs tests in parallel (`-n 18`); pass `-n0` to use a debugger. Tests that depend on today's date pin the clock, and new ones should too.
 
 Add a test when it pins down a bug or a rule that's easy to break. There is no coverage target.
+
+## The README demo
+
+`npm run demo:record` records `demo.webp` and the pictures in `docs/media/` again, in the Glass theme, with fake people in a temporary folder. Run it when a change makes them look out of date. It needs a web build, Aird's Python packages in `.venv` (or `AIRD_PYTHON`), Playwright's Chromium (`npx playwright install chromium`, or `AIRD_CHROMIUM`) and a [LiveKit server](https://github.com/livekit/livekit) binary on `PATH` (or `LIVEKIT_BIN`).
 
 ## Windows
 
