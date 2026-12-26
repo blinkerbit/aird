@@ -133,6 +133,22 @@
   --fg-share-tone: 38%;
 }
 
+/* Measured on the brightest and darkest places of the wall that shows through. */
+[data-theme='optic'] {
+  --fg-share-muted: 80%;
+  --fg-share-accent: 72%;
+  --fg-share-status: 72%;
+  --fg-share-warning: 36%;
+  --fg-share-tone: 38%;
+}
+[data-theme='opticdark'] {
+  --fg-share-muted: 82%;
+  --fg-share-accent: 44%;
+  --fg-share-status: 56%;
+  --fg-share-warning: 90%;
+  --fg-share-tone: 36%;
+}
+
 /* The text colours as Tailwind classes: text-fg-muted, text-fg-accent, … */
 @theme inline {
   --color-fg-muted: var(--fg-muted);

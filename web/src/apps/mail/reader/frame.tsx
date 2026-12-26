@@ -83,6 +83,11 @@ export function pageIsDark(): boolean {
   return typeof document !== 'undefined' && getComputedStyle(document.documentElement).colorScheme.includes('dark');
 }
 
+/** What a message lies on: the theme's own colour, or nothing where the glass card behind it should show (--mail-paper). */
+function paper(): string {
+  return cssToken('--mail-paper') || cssToken('--color-base-100') || 'Canvas';
+}
+
 /** The theme's own colours on everything: "use my colours". */
 function myColoursCss(text: string, link: string, base: string): string {
   return `
@@ -108,7 +113,7 @@ function baseCss(look: FrameLook): string {
   const themed = look.dark || look.myColours === true || !pageIsDark();
   const text = (themed && cssToken('--color-base-content')) || 'CanvasText';
   const link = (themed && cssToken('--color-primary')) || 'LinkText';
-  const base = cssToken('--color-base-100') || 'Canvas';
+  const base = paper();
   const mark = cssToken('--color-warning') || 'Mark';
   const font = forcedFont(look);
   return `
@@ -318,7 +323,7 @@ const hsl = (h: number, s: number, l: number, a: number) => `hsl(${h.toFixed(0)}
 
 /** Recolour light backgrounds dark and dark text light, keeping hues. */
 export function recolour(doc: Document, win: Window): void {
-  const base = cssToken('--color-base-100') || 'Canvas';
+  const base = paper();
   const text = cssToken('--color-base-content') || 'CanvasText';
   doc.documentElement.style.setProperty('color-scheme', 'dark');
   doc.documentElement.style.setProperty('background', base, 'important');

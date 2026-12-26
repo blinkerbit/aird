@@ -17,7 +17,7 @@ const desktopOnly = (name: string) => test.skip(name !== 'desktop', 'desktop lay
 const phoneOnly = (name: string) => test.skip(name !== 'phone', 'phone layout');
 
 // Aird's themes (web/src/kit/tokens THEMES).
-const THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn', 'rainbow', 'lumen', 'superviolet', 'supervioletlight'];
+const THEMES = ['light', 'dark', 'neon', 'neonlight', 'midnight', 'nord', 'dracula', 'cyberpunk', 'retro', 'autumn', 'rainbow', 'lumen', 'superviolet', 'supervioletlight', 'optic', 'opticdark'];
 
 async function seriousProblems(page: Page, where: string, include?: string): Promise<string[]> {
   await settle(page);
@@ -68,7 +68,7 @@ test('has no serious accessibility problems', async ({ page }) => {
 
 test('stays readable in every theme, with rows selected and toasts showing', async ({ page }) => {
   desktopOnly(test.info().project.name);
-  test.setTimeout(120_000);
+  test.setTimeout(140_000);
   await openGallery(page);
   const list = page.getByRole('listbox', { name: '10,000 rows' });
   await list.focus();
@@ -85,7 +85,7 @@ test('stays readable in every theme, with rows selected and toasts showing', asy
 
 test('menus, dialogs and calendars stay readable in every theme', async ({ page }) => {
   desktopOnly(test.info().project.name);
-  test.setTimeout(120_000);
+  test.setTimeout(140_000);
   await openGallery(page);
   const problems: string[] = [];
   for (const theme of THEMES) {
