@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 import tornado.web
 
+from aird.db.users import display_names_for_usernames
 from aird.handlers.base_handler import BaseHandler, XSRFTokenMixin, require_db
 from aird.plugins.access import PLUGIN_MEET, user_may_use_plugin
 from aird.plugins.calls.config import livekit_api_key, livekit_api_secret, livekit_configured, livekit_client_url
@@ -625,7 +626,7 @@ class MeetTokenHandler(BaseHandler, XSRFTokenMixin):
             api_secret=livekit_api_secret(),
             room=room,
             identity=f"{name}:{uuid.uuid4().hex[:8]}",
-            name=name,
+            name=display_names_for_usernames(self.db_conn, [name]).get(name, name),
         )
         from aird.plugins.calls.limits import limits_payload
 

@@ -142,7 +142,7 @@ def test_asking_means_exactly_true():
 # --- POST /api/chat/conversations/{cid}/call -------------------------------------------------------
 
 
-def chat_call(body: dict, agent: str = WEB):
+def chat_call(body: dict, agent: str = WEB, *, db_conn=None):
     app = MagicMock()
     app.settings = {"cookie_secret": "test_secret"}
     handler = prepare_handler(call_handlers.ChatCallHandler(app, MagicMock()))
@@ -155,10 +155,10 @@ def chat_call(body: dict, agent: str = WEB):
 
     def mint(**kwargs):
         tokens.append(kwargs)
-        return "tok"
+        return create_participant_token(**kwargs) if db_conn is not None else "tok"
 
     with (
-        patch_db_conn(MagicMock(), modules=["aird.plugins.calls.handlers"]),
+        patch_db_conn(db_conn if db_conn is not None else MagicMock(), modules=["aird.plugins.calls.handlers"]),
         patch.object(call_handlers, "_require_calls", return_value=True),
         patch.object(call_handlers, "get_username_string_for_db", return_value="ana"),
         patch.object(call_handlers.chat_db, "exchange_open", return_value=True),
@@ -212,6 +212,26 @@ def test_a_plain_chat_with_the_flag_on_calls_as_before(db):
     assert status == 200 and "e2ee" not in answer and len(invites) == 1
 
 
+@pytest.mark.parametrize("label, expected", [(" Ana: Example ", "Ana: Example"), (" ", "ana"), (None, "ana")])
+def test_chat_call_token_uses_display_name_without_changing_identity(db, label, expected):
+    # Exercise the HTTP handler with a real account row and signed token.
+    conn = db.connect()
+    conn.execute("CREATE TABLE users (username TEXT, display_name TEXT)")
+    conn.execute("INSERT INTO users VALUES (?, ?)", ("ana", label))
+    body = {"mode": "audio", "display_name": "Spoofed"}
+    try:
+        status, answer, invites, _ = chat_call(body, db_conn=conn)
+        assert status == 200
+        payload = json.loads(base64.urlsafe_b64decode(answer["token"].split(".")[1] + "=="))
+        assert payload["name"] == expected
+        assert payload["sub"].split(":")[0] == "ana"
+        assert len(payload["sub"].split(":")[1]) == 8
+        assert payload["video"]["room"] == answer["room"]
+        assert invites[0]["caller_username"] == "ana"
+    finally:
+        conn.close()
+
+
 # --- POST /api/meet/{id}/token ---------------------------------------------------------------------
 
 
@@ -259,6 +279,28 @@ def test_a_plain_meeting_with_the_flag_on_joins_as_before(on):  # noqa: F811
     conn.close()
     status, answer, _claim = meet_token(made["id"], {}, agent=OLD_APP)
     assert status == 200 and "e2ee" not in answer
+
+
+@pytest.mark.parametrize("label, expected", [(" Bo: Example ", "Bo: Example"), (" ", "bo"), (None, "bo")])
+def test_meeting_token_uses_display_name_without_changing_identity(on, label, expected):  # noqa: F811
+    from aird.plugins.collab import meet_db
+
+    conn = on.connect()
+    made = meet_db.create_meet(conn, organizer="ana", title="Plan", visibility="private", participants=["bo"])
+    conn.execute("CREATE TABLE users (username TEXT, display_name TEXT)")
+    conn.execute("INSERT INTO users VALUES (?, ?)", ("bo", label))
+    conn.commit()
+    try:
+        with patch_db_conn(conn, modules=["aird.plugins.meet.handlers"]):
+            status, answer, _ = meet_token(made["id"], {"display_name": "Spoofed"})
+        assert status == 200
+        payload = json.loads(base64.urlsafe_b64decode(answer["token"].split(".")[1] + "=="))
+        assert payload["name"] == expected
+        assert payload["sub"].split(":")[0] == "bo"
+        assert len(payload["sub"].split(":")[1]) == 8
+        assert payload["video"]["room"] == answer["room"]
+    finally:
+        conn.close()
 
 
 # --- nothing records or processes call media ---------------------------------------------------------

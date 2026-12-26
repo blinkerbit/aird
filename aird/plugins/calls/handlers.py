@@ -8,6 +8,7 @@ import uuid
 
 import tornado.web
 
+from aird.db.users import display_names_for_usernames
 from aird.handlers.base_handler import BaseHandler, XSRFTokenMixin, get_username_string_for_db, require_db
 from aird.plugins.access import PLUGIN_CALLS, user_may_use_plugin
 from aird.plugins.calls import e2ee as calls_e2ee
@@ -107,7 +108,7 @@ class ChatCallHandler(BaseHandler, XSRFTokenMixin):
             api_secret=livekit_api_secret(),
             room=room,
             identity=f"{username}:{uuid.uuid4().hex[:8]}",
-            name=username,
+            name=display_names_for_usernames(self.db_conn, [username]).get(username, username),
         )
         if body.get("invite_more") and supplied_call_id:
             dispatch_call_invite_more(

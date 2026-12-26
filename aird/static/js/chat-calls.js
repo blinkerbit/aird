@@ -2549,15 +2549,14 @@ function otherLabel() {
   const titledOk = titled && identityBase(titled) !== me ? titled : '';
   if (room) {
     for (const remote of room.remoteParticipants.values()) {
-      const raw = String(remote?.name || '').trim() || String(remote?.identity || '').trim();
-      const base = identityBase(raw);
+      const base = identityBase(remote?.identity);
       if (!base || base === me) continue;
-      return base;
+      return String(remote?.name || '').trim() || base;
     }
   }
   if (incoming?.from) {
     const from = String(incoming.from).trim();
-    if (from && identityBase(from) !== me) return from;
+    if (from && identityBase(from) !== me) return inviteName(incoming);
   }
   return titledOk || 'Other';
 }
@@ -4586,9 +4585,13 @@ function callConvMatches(convId) {
   return id === activeCallConvId || id === incoming?.conversation_id || id === ctx?.getActiveConvId?.();
 }
 
+function inviteName(payload) {
+  return String(payload.from_display_name || '').trim() || payload.from;
+}
+
 function revealIncoming(payload) {
   const label = payload.mode === 'video' ? 'Video call' : 'Voice call';
-  const message = `${label} from ${payload.from}. Accept or decline.`;
+  const message = `${label} from ${inviteName(payload)}. Accept or decline.`;
   const bar = ensureIncomingBar();
   const text = bar.querySelector('#chatCallIncomingText');
   if (text) text.textContent = message;
@@ -4771,7 +4774,7 @@ async function acceptIncoming(permission) {
       revealIncoming(payload);
       globalThis.__AIRD_SHOW_CALL_POPUP__?.(payload);
       const text = document.getElementById('chatCallIncomingText');
-      if (text) text.textContent = `${payload.from} is calling · tap Accept`;
+      if (text) text.textContent = `${inviteName(payload)} is calling · tap Accept`;
       showOverlay(false);
       return;
     }
@@ -4921,6 +4924,7 @@ export function callSnapshot() {
         conversation_id: String(incoming.conversation_id || ''),
         call_id: String(incoming.call_id || ''),
         from: String(incoming.from || ''),
+        ...(incoming.from_display_name ? { from_display_name: String(incoming.from_display_name) } : {}),
         mode: incoming.mode === 'video' ? 'video' : 'audio',
       }
       : null,
