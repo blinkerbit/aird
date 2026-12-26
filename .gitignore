@@ -70,6 +70,7 @@ aird.sqlite3
 *mcp-server*
 *.md
 !CONTRIBUTING.md
+!CLA.md
 !CODE_OF_CONDUCT.md
 !SECURITY.md
 !README.md

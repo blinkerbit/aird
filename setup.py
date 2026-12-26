@@ -87,7 +87,7 @@ setup(
     },
     install_requires=install_requires,
     extras_require=extras_require,
-    author="Viswantha Srinivas P",
+    author="Viswanatha Srinivas Pothukuchi",
     author_email="psviswanatha@gmail.com",
     description="Self-hosted workspace: files, chat, calls, mail, calendar, lists and polls, with end-to-end encryption",
     url="https://github.com/blinkerbit/aird",
@@ -98,7 +98,8 @@ setup(
     },
     long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
-    license="Custom",
+    license="LicenseRef-Aird-Source-Available-1.0",
+    license_files=["LICENSE"],
     classifiers=[
         "Development Status :: 4 - Beta",
         "Environment :: Web Environment",
