@@ -7,6 +7,10 @@ name: cla
 #
 # pull_request_target is required so the check can comment on pull requests
 # from forks. This workflow never checks out or runs pull request code.
+#
+# The comment filter uses contains(), not ==: comments posted from the browser
+# often end in "\r\n", and contains() ignores case. The action itself trims and
+# lowercases the comment before matching the signature.
 
 on:
   issue_comment:
@@ -27,8 +31,8 @@ jobs:
     if: >-
       github.event_name == 'pull_request_target' ||
       (github.event.issue.pull_request &&
-       (github.event.comment.body == 'recheck' ||
-        github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'))
+       (contains(github.event.comment.body, 'recheck') ||
+        contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA')))
     steps:
       - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env:
