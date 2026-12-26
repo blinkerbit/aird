@@ -337,7 +337,10 @@ def init_config():
         "--workers",
         type=int,
         default=None,
-        help="HTTP worker processes (default: ceil(1.25 * threads_per_core * physical_cores); 1 on Windows)",
+        help=(
+            "HTTP worker processes (default: ceil(1.25 * threads_per_core * physical_cores), "
+            "respecting Linux CPU limits; 1 on Windows)"
+        ),
     )
     args = parser.parse_args()
 
