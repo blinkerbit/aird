@@ -155,6 +155,8 @@
   "toolbar.label": "Folder tools",
   "toolbar.listView": "List",
   "toolbar.gridView": "Grid",
+  "toolbar.showList": "Show as a list",
+  "toolbar.showGrid": "Show as a grid",
   "toolbar.upload": "Upload",
   "toolbar.more": "More folder actions",
   "toolbar.showHidden": "Show hidden files",

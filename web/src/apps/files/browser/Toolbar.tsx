@@ -89,11 +89,24 @@ function NewFolderButton({ entry, phone }: Readonly<{ entry: MenuEntry | undefin
   );
 }
 
+/** The other way to show the folder: a button on a wide screen, a menu entry on a phone. */
+function ViewButton({ view, onView }: Readonly<Pick<ToolbarProps, 'view' | 'onView'>>) {
+  if (view === 'grid') return <IconButton icon="list" label={t('files.toolbar.listView')} onClick={() => onView('list')} />;
+  return <IconButton icon="layout-grid" label={t('files.toolbar.gridView')} onClick={() => onView('grid')} />;
+}
+
+function viewEntry(view: View, onView: ToolbarProps['onView']): MenuEntry {
+  if (view === 'grid') return { id: 'view', label: t('files.toolbar.showList'), icon: 'list', run: () => onView('list') };
+  return { id: 'view', label: t('files.toolbar.showGrid'), icon: 'layout-grid', run: () => onView('grid') };
+}
+
 export function Toolbar(props: Readonly<ToolbarProps>) {
   const { phone, name, onName, filter, onFilter, order, onSort, view, onView, showHidden, onShowHidden, inFolder, extra } = props;
   const upload = inFolder ? folderMenu(new Set(['files.upload', 'files.upload-folder'])) : [];
   const newFolder = inFolder ? folderMenu(new Set(['files.new-folder']))[0] : undefined;
   const more: MenuEntry[] = [
+    // On a phone this sits in the menu, so the name filter has room for its words.
+    ...(phone ? [viewEntry(view, onView)] : []),
     ...(inFolder ? folderMenu(new Set(['files.refresh', 'files.search', 'files.gitlab'])) : []),
     { id: 'hidden', label: t('files.toolbar.showHidden'), checked: showHidden, run: () => onShowHidden(!showHidden) },
     ...(extra.length ? [{ kind: 'separator' } satisfies MenuEntry, ...extra] : []),
@@ -111,11 +124,7 @@ export function Toolbar(props: Readonly<ToolbarProps>) {
             {phone ? null : t(`files.sort.${order.key}`)}
           </MenuButton>
         ) : null}
-        <IconButton
-          icon={view === 'grid' ? 'list' : 'layout-grid'}
-          label={view === 'grid' ? t('files.toolbar.listView') : t('files.toolbar.gridView')}
-          onClick={() => onView(view === 'grid' ? 'list' : 'grid')}
-        />
+        {phone ? null : <ViewButton view={view} onView={onView} />}
       </div>
       <div class="files-toolbar-actions">
         <NewFolderButton entry={newFolder} phone={phone} />
