@@ -196,6 +196,21 @@
   align-items: center;
   gap: 0.125rem;
 }
+.chat-calls {
+  display: contents;
+}
+.chat-calls-menu {
+  display: none;
+}
+/* In a narrow workspace pane one button holds the kinds of call, so the name can be read. */
+@container (max-width: 22rem) {
+  .chat-calls {
+    display: none;
+  }
+  .chat-calls-menu {
+    display: contents;
+  }
+}
 .chat-thread-loading {
   display: flex;
   flex: 1;

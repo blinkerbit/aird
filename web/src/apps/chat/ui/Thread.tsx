@@ -162,13 +162,24 @@ function CallButtons({ c, call }: Readonly<{ c: Conversation; call: CallState }>
     );
   }
   const busy = call.phase !== 'idle' && call.phase !== 'incoming';
+  // Both are drawn; the pane's width shows one of them (.chat-calls in thread.css).
+  const entries: MenuEntry[] = [
+    { id: 'voice', label: t('chat.call.voice'), icon: 'phone', disabled: busy, run: () => startCall(c.id, 'audio') },
+    { id: 'video', label: t('chat.call.video'), icon: 'video', disabled: busy, run: () => startCall(c.id, 'video') },
+    ...(c.kind === 'group' ? [{ id: 'group', label: t('chat.call.group'), icon: 'users', disabled: busy, run: () => openGroupCall(c.id) } satisfies MenuEntry] : []),
+  ];
   return (
     <>
-      <IconButton icon="phone" label={t('chat.call.voice')} variant="ghost" size="sm" disabled={busy} onClick={() => startCall(c.id, 'audio')} />
-      <IconButton icon="video" label={t('chat.call.video')} variant="ghost" size="sm" disabled={busy} onClick={() => startCall(c.id, 'video')} />
-      {c.kind === 'group' ? (
-        <IconButton icon="users" label={t('chat.call.group')} variant="ghost" size="sm" disabled={busy} onClick={() => openGroupCall(c.id)} />
-      ) : null}
+      <span class="chat-calls-menu">
+        <MenuButton entries={entries} label={t('chat.call.choose')} icon="phone" variant="ghost" size="sm" />
+      </span>
+      <span class="chat-calls">
+        <IconButton icon="phone" label={t('chat.call.voice')} variant="ghost" size="sm" disabled={busy} onClick={() => startCall(c.id, 'audio')} />
+        <IconButton icon="video" label={t('chat.call.video')} variant="ghost" size="sm" disabled={busy} onClick={() => startCall(c.id, 'video')} />
+        {c.kind === 'group' ? (
+          <IconButton icon="users" label={t('chat.call.group')} variant="ghost" size="sm" disabled={busy} onClick={() => openGroupCall(c.id)} />
+        ) : null}
+      </span>
     </>
   );
 }
