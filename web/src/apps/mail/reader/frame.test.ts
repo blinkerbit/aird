@@ -79,6 +79,17 @@ describe('dark mode', () => {
     // Pictures keep their own colours.
     expect(document.getElementById('pic')?.style.getPropertyValue('background-color')).toBe('rgb(255, 255, 255)');
   });
+
+  it("lies on the theme's own colour, or on the glass behind it where the theme says so", () => {
+    const root = document.documentElement.style;
+    const mine = () => buildDocument({ html: 'a', css: '', look: { ...LOOK, myColours: true }, quoteLabel: 'q' }, 'https://aird.example');
+    root.setProperty('--color-base-100', 'rgb(20, 20, 30)');
+    expect(mine()).toContain('html { background: rgb(20, 20, 30) !important; }');
+    root.setProperty('--mail-paper', 'transparent');
+    expect(mine()).toContain('html { background: transparent !important; }');
+    root.removeProperty('--color-base-100');
+    root.removeProperty('--mail-paper');
+  });
 });
 
 describe('foldQuotes', () => {

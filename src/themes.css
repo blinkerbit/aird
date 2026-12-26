@@ -1426,3 +1426,1040 @@
     --glass-float-3: var(--glass-solid);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Optic and Optic dark: clear glass, built from what light does in real glass.
+
+   - The wall stands still behind everything: pools of colour, and over them the
+     light that falls through a wavy pane (optic-light.webp, traced ray by ray
+     by scripts/optic-light.mjs). Its bright folds are what the glass in front
+     bends. Browsers keep the picture for good: a new one needs a new ?v=.
+   - Panes (windows, the rail, panels) are clear slabs on the wall. A pane has
+     one coat, however many painted parts a screen nests inside it.
+   - Blocks (buttons, the section in use, the chosen tab) are thick: light goes
+     in at the top left, comes out at the bottom right, splits into colour on
+     the way and pools below. Fields are the opposite, ground into the pane.
+   - Floats (menus, dialogs, toasts, tools over a list) are frosted in the
+     middle, where text is read, and polished clear at the rim.
+   Bending what is behind a block or a float needs more than CSS:
+   web/src/shell/optic/ does it, marking the element with data-optic. Where a
+   browser can't, everything else here still holds.
+   --------------------------------------------------------------------------- */
+@plugin "daisyui/theme" {
+  name: "optic";
+  default: false;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: oklch(100% 0 0 / 0.46);
+  --color-base-200: oklch(98% 0.01 265 / 0.32);
+  --color-base-300: oklch(88% 0.03 268 / 0.5);
+  --color-base-content: oklch(16% 0.035 268);
+
+  --color-primary: oklch(48% 0.22 261);
+  --color-primary-content: oklch(99% 0 0);
+  --color-secondary: oklch(50% 0.21 302);
+  --color-secondary-content: oklch(99% 0 0);
+  --color-accent: oklch(70% 0.13 200);
+  --color-accent-content: oklch(20% 0.03 220);
+  --color-neutral: oklch(28% 0.035 268);
+  --color-neutral-content: oklch(98% 0.004 262);
+
+  --color-info: oklch(51% 0.16 245);
+  --color-info-content: oklch(99% 0 0);
+  --color-success: oklch(47% 0.135 153);
+  --color-success-content: oklch(99% 0 0);
+  --color-warning: oklch(76% 0.16 72);
+  --color-warning-content: oklch(22% 0.04 70);
+  --color-error: oklch(53% 0.22 25);
+  --color-error-content: oklch(99% 0 0);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.875rem;
+  --radius-box: 1.375rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "opticdark";
+  default: false;
+  prefersdark: false;
+  color-scheme: dark;
+
+  --color-base-100: oklch(25% 0.03 268 / 0.5);
+  --color-base-200: oklch(19% 0.03 268 / 0.4);
+  --color-base-300: oklch(42% 0.04 268 / 0.5);
+  --color-base-content: oklch(97% 0.008 266);
+
+  --color-primary: oklch(74% 0.14 250);
+  --color-primary-content: oklch(17% 0.04 255);
+  --color-secondary: oklch(76% 0.13 305);
+  --color-secondary-content: oklch(18% 0.04 300);
+  --color-accent: oklch(82% 0.11 195);
+  --color-accent-content: oklch(18% 0.03 200);
+  --color-neutral: oklch(34% 0.03 268);
+  --color-neutral-content: oklch(97% 0.008 266);
+
+  --color-info: oklch(77% 0.12 238);
+  --color-info-content: oklch(18% 0.03 240);
+  --color-success: oklch(79% 0.14 155);
+  --color-success-content: oklch(18% 0.03 150);
+  --color-warning: oklch(84% 0.14 80);
+  --color-warning-content: oklch(20% 0.04 80);
+  --color-error: oklch(72% 0.17 22);
+  --color-error-content: oklch(17% 0.04 22);
+
+  --radius-selector: 1rem;
+  --radius-field: 0.875rem;
+  --radius-box: 1.375rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Where the lamp stands, from the middle of a block (-1 to 1): at the top left, until
+   the pointer takes its place. web/src/shell/optic/ sets it on the one block under the
+   pointer, and the lens on each block and float. Not inherited, so a change touches
+   that one element only. */
+@property --optic-dx {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: -1;
+}
+@property --optic-dy {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: -1;
+}
+@property --optic-filter {
+  syntax: "*";
+  inherits: false;
+}
+/* What covers a float, when not the usual. Not inherited: a float can lie in a float. */
+@property --optic-coat {
+  syntax: "*";
+  inherits: false;
+}
+
+[data-theme="optic"] {
+  /* An opaque stand-in for the surface, for colours mixed from it (text), and what a float is made of. */
+  --glass-solid: oklch(95% 0.02 270);
+  --optic-body: var(--glass-solid);
+  --optic-pools:
+    radial-gradient(ellipse 80% 75% at 0% 0%, oklch(77% 0.145 245), transparent 72%),
+    radial-gradient(ellipse 75% 70% at 100% 0%, oklch(80% 0.145 345), transparent 70%),
+    radial-gradient(ellipse 80% 75% at 100% 100%, oklch(82% 0.135 185), transparent 72%),
+    radial-gradient(ellipse 75% 70% at 0% 100%, oklch(86% 0.135 78), transparent 70%),
+    linear-gradient(160deg, oklch(86% 0.085 270), oklch(84% 0.105 305));
+  /* A pane, and the thinner film its nested parts add. */
+  --optic-pane: oklch(100% 0 0 / 0.42);
+  --optic-film: oklch(100% 0 0 / 0.2);
+  /* Light: where it goes in, where it comes out, the two colours it splits
+     into, the thin line where none gets out, the shadow, the light in it. */
+  --optic-lit: oklch(100% 0 0 / 0.95);
+  --optic-exit: oklch(100% 0 0 / 0.72);
+  --optic-cool: oklch(80% 0.14 220 / 0.55);
+  --optic-warm: oklch(80% 0.15 345 / 0.45);
+  --optic-cool-near: oklch(74% 0.17 228 / 0.9);
+  --optic-warm-near: oklch(74% 0.2 350 / 0.8);
+  --optic-spot: oklch(100% 0 0 / 0.85);
+  /* In a stained block: the pointer's light, and how much brighter it glows where light leaves it. */
+  --optic-gleam: oklch(100% 0 0 / 0.08);
+  --optic-rise: 0.1;
+  /* An event: what the light is where it goes in, under the title. */
+  --optic-dip: oklch(100% 0 0 / 0.3);
+  --optic-line: oklch(42% 0.09 268 / 0.2);
+  --optic-shade: oklch(36% 0.1 272 / 0.2);
+  --optic-caustic: oklch(100% 0 0 / 0.8);
+  --optic-facet-lit: oklch(100% 0 0 / 0.55);
+  --optic-facet-dim: oklch(36% 0.1 272 / 0.12);
+  /* A clear block, and a field ground into the pane. */
+  --optic-block: oklch(100% 0 0 / 0.34);
+  --optic-block-hover: oklch(100% 0 0 / 0.46);
+  --optic-well: oklch(40% 0.06 268 / 0.07);
+  --optic-well-shade: oklch(36% 0.08 270 / 0.22);
+  /* A switch's bead, and how deep the stain is in its channel. */
+  --optic-bead: oklch(100% 0 0 / 0.94);
+  --optic-channel: 88%;
+  /* What a dialog lays over the screen behind it. */
+  --optic-dusk: oklch(36% 0.18 275 / 0.28);
+}
+[data-theme="opticdark"] {
+  --glass-solid: oklch(23% 0.03 268);
+  --optic-body: oklch(20% 0.06 272);
+  --optic-pools:
+    radial-gradient(ellipse 80% 75% at 0% 0%, oklch(48% 0.2 262), transparent 72%),
+    radial-gradient(ellipse 75% 70% at 100% 0%, oklch(46% 0.2 335), transparent 70%),
+    radial-gradient(ellipse 80% 75% at 100% 100%, oklch(47% 0.12 195), transparent 72%),
+    radial-gradient(ellipse 75% 70% at 0% 100%, oklch(44% 0.17 298), transparent 70%),
+    linear-gradient(160deg, oklch(29% 0.09 266), oklch(27% 0.1 292));
+  --optic-pane: oklch(18% 0.03 268 / 0.4);
+  --optic-film: oklch(30% 0.03 268 / 0.28);
+  --optic-lit: oklch(100% 0 0 / 0.5);
+  --optic-exit: oklch(100% 0 0 / 0.26);
+  --optic-cool: oklch(78% 0.13 220 / 0.32);
+  --optic-warm: oklch(72% 0.18 335 / 0.28);
+  --optic-cool-near: oklch(82% 0.14 215 / 0.95);
+  --optic-warm-near: oklch(72% 0.21 340 / 0.9);
+  --optic-spot: oklch(100% 0 0 / 0.08);
+  --optic-gleam: oklch(100% 0 0 / 0.26);
+  --optic-rise: 0.15;
+  --optic-dip: oklch(8% 0.04 268 / 0.46);
+  --optic-line: oklch(0% 0 0 / 0.35);
+  --optic-shade: oklch(5% 0.03 268 / 0.55);
+  --optic-caustic: oklch(85% 0.09 230 / 0.28);
+  --optic-facet-lit: oklch(100% 0 0 / 0.16);
+  --optic-facet-dim: oklch(5% 0.03 268 / 0.3);
+  --optic-block: oklch(100% 0 0 / 0.1);
+  --optic-block-hover: oklch(100% 0 0 / 0.12);
+  --optic-well: oklch(0% 0 0 / 0.2);
+  --optic-well-shade: oklch(0% 0 0 / 0.45);
+  --optic-bead: oklch(97% 0.008 266 / 0.92);
+  --optic-channel: 58%;
+  --optic-dusk: oklch(9% 0.06 275 / 0.5);
+}
+/* Named twice: web/src/styles/tokens.css gives every theme these, and comes later. */
+[data-theme][data-theme^="optic"] {
+  --fg-muted: color-mix(in oklab, var(--color-base-content) var(--fg-share-muted), var(--glass-solid));
+  --elevation-1: 0 1px 2px var(--optic-shade);
+  --elevation-2: 5px 12px 26px -10px var(--optic-shade);
+  --elevation-3: 12px 26px 60px -18px var(--optic-shade), 3px 7px 18px -8px var(--optic-shade);
+}
+[data-theme^="optic"] {
+  /* The rim every slab shares: thin on a card, on the polished edge of a pane, deep on a float. */
+  --optic-rim:
+    inset 1px 1px 0 var(--optic-lit),
+    inset -1px -1px 0 var(--optic-exit),
+    inset 5px 6px 10px -8px var(--optic-cool),
+    inset -5px -6px 10px -8px var(--optic-warm);
+  --optic-rim-pane:
+    inset 1.5px 1.5px 0.5px var(--optic-lit),
+    inset -1.5px -1.5px 0.5px var(--optic-exit),
+    inset 4px 5px 5px -3px var(--optic-cool),
+    inset -4px -5px 5px -3px var(--optic-warm);
+  --optic-rim-deep:
+    inset 1px 1.5px 0.5px var(--optic-lit),
+    inset -1px -1.5px 0.5px var(--optic-exit),
+    inset 4px 5px 6px -4px var(--optic-cool),
+    inset -4px -5px 6px -4px var(--optic-warm),
+    0 0 0 0.5px var(--optic-line);
+  /* What labels on a clear or a flat block are written in. */
+  --optic-ink: var(--color-base-content);
+  /* A block's light sits on its very edge and runs a little way in. */
+  --optic-lip: color-mix(in oklab, var(--optic-lit) 80%, transparent);
+  --optic-near: color-mix(in oklab, var(--optic-lit) 42%, transparent);
+  --optic-far: color-mix(in oklab, var(--optic-exit) 28%, transparent);
+  --optic-bevel: 6px;
+  /* A mail's text lies on its card: its frame paints nothing under it. */
+  --mail-paper: transparent;
+  /* Floats: the higher one sits, the more solid its middle. */
+  --optic-float-1: color-mix(in oklab, var(--optic-body) 62%, transparent);
+  --optic-float-2: color-mix(in oklab, var(--optic-body) 74%, transparent);
+  --optic-float-3: color-mix(in oklab, var(--optic-body) 86%, transparent);
+  --optic-frost: blur(18px) saturate(1.7);
+  --optic-frost-bar: blur(14px) saturate(1.5);
+}
+/* At night a float needs more light on its edge to stand out. */
+[data-theme="opticdark"] {
+  --optic-rim-deep:
+    inset 1px 1.5px 0.5px oklch(100% 0 0 / 0.72),
+    inset -1px -1.5px 0.5px oklch(100% 0 0 / 0.42),
+    inset 5px 6px 9px -4px oklch(78% 0.14 222 / 0.55),
+    inset -5px -6px 9px -4px oklch(70% 0.2 338 / 0.5),
+    0 0 0 0.5px var(--optic-line);
+}
+/* The wall. */
+[data-theme^="optic"] {
+  background-color: var(--glass-solid);
+  background-image: url("/static/img/optic-light.webp?v=1"), var(--optic-pools);
+  background-size: max(100vw, 160vh) auto, auto, auto, auto, auto, auto;
+  background-blend-mode: soft-light, normal, normal, normal, normal, normal;
+  background-attachment: fixed;
+}
+[data-theme^="optic"] body,
+[data-theme^="optic"] .shell {
+  background: none;
+}
+/* A drop-down list that the system draws can't show glass; one that the page draws is a float. */
+[data-theme^="optic"] option {
+  background-color: var(--glass-solid);
+  color: var(--color-base-content);
+}
+@supports (appearance: base-select) {
+  [data-theme^="optic"] :is(.select, .select select)::picker(select) {
+    border-color: transparent;
+    background-color: color-mix(in oklab, var(--optic-body) 95%, transparent);
+    box-shadow: var(--optic-rim-deep), var(--elevation-3);
+  }
+  [data-theme^="optic"] :is(.select, .select select) option:not(:hover, :focus-visible) {
+    background-color: transparent;
+  }
+}
+
+/* Panes. Round the windows and the rail the wall shows, so they read as slabs. */
+[data-theme^="optic"] .shell:is([data-layout="desktop"], [data-layout="tablet"]) {
+  gap: 0.5rem;
+  padding: 0.5rem;
+}
+[data-theme^="optic"] :is(.shell-rail, .shell-panel, .shell-main, .workspace-tile, .auth-card) {
+  border-color: transparent;
+  border-radius: var(--radius-box);
+  background-color: var(--optic-pane);
+  box-shadow: var(--elevation-2);
+}
+/* Only a tablet's side panel is placed by the app; its rim needs that everywhere. */
+[data-theme^="optic"] .shell:not([data-layout="tablet"]) .shell-panel {
+  position: relative;
+}
+/* A pane's content lies inside its rim, so nothing runs over the polished edge. */
+[data-theme^="optic"] :is(.shell-panel, .workspace-tile) {
+  padding: var(--optic-bevel);
+}
+/* The hairline round a window gives its place to the rim. */
+[data-theme^="optic"] .workspace-tile {
+  --optic-bevel: 7px;
+  border-width: 0;
+}
+[data-theme^="optic"] .shell-rail {
+  padding-inline: var(--optic-bevel);
+}
+/* A pane's polished rim: the wall once more, a little larger, so every line of
+   light breaks where it passes the edge, as behind a bevel. The lamp's light lies
+   on it. It has a layer of its own (will-change), or it would be drawn again with
+   every step that something in the pane scrolls. Where a background can't be fixed
+   to the window (iOS, a pane that is moving), the percentages keep the colours of
+   its corners right. */
+[data-theme^="optic"] :is(.shell-rail, .shell-bottom, .shell-panel, .workspace-tile, .auth-card) {
+  isolation: isolate;
+}
+[data-theme^="optic"] :is(.shell-rail, .shell-bottom, .shell-panel, .workspace-tile, .auth-card)::before {
+  position: absolute;
+  z-index: -1;
+  padding: var(--optic-bevel);
+  border-radius: inherit;
+  background-image: linear-gradient(135deg, var(--optic-facet-lit), transparent 30%, transparent 72%, var(--optic-facet-dim)), url("/static/img/optic-light.webp?v=1"), var(--optic-pools);
+  background-size: auto, calc(1.07 * max(100vw, 160vh)) auto, 107% 107%, 107% 107%, 107% 107%, 107% 107%, 107% 107%;
+  background-position: 0 0, -7vw -7vh, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-blend-mode: normal, soft-light, normal, normal, normal, normal, normal;
+  background-attachment: scroll, fixed, fixed, fixed, fixed, fixed, fixed;
+  content: "";
+  inset: 0;
+  box-shadow: var(--optic-rim-pane);
+  pointer-events: none;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  will-change: opacity;
+}
+/* Room for the windows' own ring and shadow, which the app cuts off at this box. */
+[data-theme^="optic"] .shell-main:has(> .workspace) {
+  overflow: clip;
+  overflow-clip-margin: 0.5rem;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+[data-theme^="optic"] .shell[data-layout="phone"] .shell-main {
+  border-radius: 0 0 var(--radius-box) var(--radius-box);
+  box-shadow: var(--optic-rim), var(--elevation-2);
+}
+[data-theme^="optic"] .workspace-tile[data-focused] {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-primary) 38%, transparent), var(--elevation-2);
+}
+/* What a screen paints again inside its pane is a film, not a second pane. */
+[data-theme^="optic"] :is(.shell-main > *, .shell-panel > *, .workspace-tile > *) {
+  --color-base-100: var(--optic-film);
+  --color-base-200: color-mix(in oklab, var(--optic-film) 70%, transparent);
+}
+[data-theme^="optic"] :is(.workspace-bar, .shell-panel-header, .kit-panes-list, .kit-panes-detail, .kit-panes-aside) {
+  border-color: var(--optic-line);
+}
+[data-theme^="optic"] .shell-bottom {
+  position: relative;
+  margin: 0.375rem 0.5rem calc(0.375rem + env(safe-area-inset-bottom));
+  padding-bottom: 0.25rem;
+  border: 0;
+  border-radius: var(--radius-box);
+  background-color: var(--optic-pane);
+  box-shadow: var(--elevation-2);
+}
+
+/* Cards and chips: thin slabs lying on the pane. An automatic tag keeps its dashes. */
+[data-theme^="optic"] :is(.settings-card, .card, .mail-card, .kit-chip:not(.tags-chip-auto), .is-wide > .keys-card, .admin-screen .settings-group) {
+  border-color: transparent;
+  box-shadow: var(--optic-rim), 0 0 0 0.5px var(--optic-line);
+}
+[data-theme^="optic"] .kit-chip {
+  --tone-bg: color-mix(in oklab, var(--tone) 16%, var(--optic-block));
+  --tone-bg-strong: color-mix(in oklab, var(--tone) 30%, var(--optic-block-hover));
+  &.kit-tone-neutral {
+    --tone-bg: var(--optic-block);
+    --tone-bg-strong: var(--optic-block-hover);
+  }
+}
+/* The chosen one is stained and keeps its ring; a neutral one takes the theme's colour. */
+[data-theme^="optic"] .kit-chip.kit-chip-selected {
+  --tone-bg-strong: color-mix(in oklab, var(--tone) 22%, var(--optic-block));
+  box-shadow: inset 0 0 0 1px var(--tone-fg), var(--optic-rim), 0 0 0 0.5px var(--optic-line);
+  &.kit-tone-neutral {
+    --tone: var(--color-primary);
+    --tone-bg-strong: color-mix(in oklab, var(--tone) 22%, var(--optic-block));
+  }
+  /* The app paints the same colour again under the pointer, which here would add up. */
+  & .kit-chip-main:hover {
+    background: color-mix(in oklab, var(--tone) 8%, transparent);
+  }
+}
+[data-theme="opticdark"] .kit-chip.kit-chip-selected {
+  --tone-fg: color-mix(in oklab, var(--tone) 18%, var(--color-base-content));
+}
+/* The sections' own cards. Their border often says something (chosen, late,
+   urgent), so it stays, and the rim lies inside it. */
+[data-theme^="optic"] :is(
+  .admin-board, .admin-recovery-device, .admin-table-wrap, .auth-link-card, .bk-card, .bk-summary, .bk-type-link, .bk-zone-panel,
+  .booking-card, .booking-question, .booking-ready-item, .cal-choice, .cal-import-list, .cal-subpanel, .chat-browse-scroll,
+  .contacts-address-editor, .contacts-merge-set, .devkit-block, .e2ee-approve-device, .e2ee-banner, .e2ee-key-change, .e2ee-locked,
+  .e2ee-words, .files-pick-list, .files-tile, .gitlab-card, .gitlab-lane, .gitlab-stat, .gitlab-strip, .help-topic, .keys-kit-email, .keys-way,
+  .lists-board-column, .lists-card, .lists-chat, .lists-group-choice, .lists-meeting, .lists-pv-card, .lists-schedule, .mail-attachment,
+  .mail-draft-chip, .mail-invite, .mail-reader-docked, .mail-rule-actions, .mail-rule-list, .mail-selection-action, .mail-travel-card,
+  .mail-upload, .meet-choice, .meet-join-card, .pl-checkin-mine, .pl-clients-card, .pl-clients-one-fact, .pl-clients-sees-page, .pl-leads-card, .pl-leads-column,
+  .pl-pick-option, .pl-start-welcome, .pl-team-card, .pl-teams-card, .pl-week-choice, .pl-week-day, .pl-week-three, .planner-template,
+  .plc-need, .polls-group-choice, .polls-option, .polls-outcome, .polls-rank-row, .profile-theme, .search-file, .search-names, .settings-list,
+  .share-card, .share-guest-card, .share-notice, .share-p2p-room, .tags-choice, .tags-items, .two-step-app, .vault-door
+):not([data-drop], [data-stale], .is-current) {
+  box-shadow: var(--optic-rim);
+}
+/* One that can be picked up or pressed thickens under the pointer. */
+[data-theme^="optic"] :is(
+  .auth-link-card, .bk-type-link, .booking-card, .cal-choice, .files-tile, .gitlab-card, .help-topic, .keys-way, .lists-card, .mail-attachment,
+  .mail-selection-action, .meet-choice, .pl-clients-card, .pl-leads-card, .pl-pick-option, .pl-team-card, .pl-teams-card, .pl-week-choice,
+  .planner-template, .polls-option, .polls-rank-row, .profile-theme, .search-file, .two-step-app, .vault-door
+):not([data-drop], [data-stale], .is-current, :disabled):hover {
+  box-shadow: var(--optic-rim-deep), var(--elevation-2);
+}
+
+/* Fields and the tab track: ground into the pane, so the light sits below. */
+[data-theme^="optic"] :is(.kit-input, .input, .textarea, .select, .kit-textarea, .kit-tabs-pill, .chat-input, .auth-input, .mail-rich-box):not(
+  .select-ghost, .blinks-reply-input, .mail-subject-field *, .mail-plain-editor *
+) {
+  --optic-edge: var(--optic-line);
+  --optic-halo: transparent;
+  border-color: transparent;
+  background-color: var(--optic-well);
+  box-shadow:
+    inset 0 1.5px 3px var(--optic-well-shade),
+    inset 0 0 0 1px var(--optic-edge),
+    0 1px 0 var(--optic-exit),
+    0 0 0 4px var(--optic-halo);
+}
+[data-theme^="optic"] :is(.kit-input, .input, .textarea, .select, .kit-textarea, .chat-input, .auth-input, .mail-rich-box) {
+  &:hover {
+    --optic-edge: color-mix(in oklab, var(--color-base-content) 40%, transparent);
+  }
+  &:focus-within {
+    --optic-edge: var(--color-primary);
+    --optic-halo: color-mix(in oklab, var(--color-primary) 26%, transparent);
+  }
+  &:is(.input-error, .textarea-error, .select-error, .auth-input-invalid) {
+    --optic-edge: var(--color-error);
+  }
+}
+[data-theme^="optic"] ::placeholder {
+  color: color-mix(in oklab, currentColor 68%, transparent);
+  opacity: 1;
+}
+
+/* Blocks. The lamp's side of the rim is lit and cool, the far side warm, and the light
+   that comes through falls behind. */
+[data-theme^="optic"],
+[data-theme^="optic"] :is(
+  .btn,
+  .chat-dock-fab,
+  .pl-pill,
+  .pl-strip,
+  .pl-timer
+) {
+  /* The lamp at the top left never goes out; the pointer's comes on top of it. */
+  --optic-x: calc(var(--optic-dx) * 0.6 - 0.4);
+  --optic-y: calc(var(--optic-dy) * 0.6 - 0.4);
+  --optic-rim-block:
+    inset calc(var(--optic-x) * -1px) calc(var(--optic-y) * -1.5px) 1px var(--optic-near),
+    inset calc(var(--optic-x) * 1px) calc(var(--optic-y) * 1.5px) 1px var(--optic-far),
+    inset calc(var(--optic-x) * -5px) calc(var(--optic-y) * -6px) 8px var(--optic-reach, -4px) var(--optic-cool),
+    inset calc(var(--optic-x) * 5px) calc(var(--optic-y) * 6px) 8px var(--optic-reach, -4px) var(--optic-warm);
+}
+[data-theme^="optic"] :is(
+  .btn:not(.btn-ghost, .btn-link),
+  .kit-tabs-pill .kit-tab[data-selected],
+  .auth-tab[aria-selected="true"],
+  .shell-nav-item[aria-current="page"] .shell-nav-icon,
+  .kit-ref-signbar .kit-ref-sign,
+  .chat-dock-fab,
+  .pl-pill,
+  .pl-strip,
+  .pl-timer
+) {
+  --optic-pool: var(--optic-shade);
+  --optic-hem: var(--optic-line);
+  border-color: var(--optic-lip);
+  background-color: var(--optic-block);
+  box-shadow:
+    inset 0 0 0 var(--optic-ring, 1px) var(--optic-lip),
+    inset 0 2px 5px var(--optic-press, transparent),
+    var(--optic-rim-block),
+    0 0 0 0.5px var(--optic-hem),
+    var(--optic-fall, 2px 6px 4px -4px var(--optic-caustic), 3px 10px 16px -8px var(--optic-pool));
+}
+/* A button's lip is its border; the others have none, so theirs is a ring. */
+[data-theme^="optic"] .btn {
+  --optic-ring: 0px;
+}
+[data-theme^="optic"] .shell-nav-item[aria-current="page"] {
+  & .shell-nav-icon {
+    background-color: color-mix(in oklab, var(--color-primary) 16%, var(--optic-block));
+  }
+  &:hover .shell-nav-icon {
+    background-color: color-mix(in oklab, var(--color-primary) 26%, var(--optic-block-hover));
+  }
+  &:active .shell-nav-icon {
+    --optic-press: var(--optic-shade);
+  }
+}
+[data-theme^="optic"] .kit-ref-signbar .kit-ref-sign {
+  &:hover {
+    background-color: var(--optic-block-hover);
+  }
+  &:active {
+    --optic-press: var(--optic-shade);
+    background-color: color-mix(in oklab, var(--color-primary) 24%, var(--optic-block));
+  }
+}
+/* The pointer brings a lamp close: its light is strong, a pool of it moves along inside, and
+   the colours reach further in, all the way round. */
+[data-theme^="optic"] :is(.btn:not(.btn-link), .chat-dock-fab, .pl-pill):not(:disabled, [aria-disabled="true"]):hover {
+  --optic-near: var(--optic-lit);
+  --optic-cool: var(--optic-cool-near);
+  --optic-warm: var(--optic-warm-near);
+  --optic-reach: -1px;
+  background-color: var(--optic-block-hover);
+  background-image: radial-gradient(4.5rem 3rem at calc(50% + var(--optic-dx) * 50%) calc(50% + var(--optic-dy) * 50%), var(--optic-spot), transparent 75%);
+  background-size: auto;
+}
+/* A quiet button turns to glass under the pointer. */
+[data-theme^="optic"] .btn.btn-ghost:not(:disabled, [aria-disabled="true"]):is(:hover, .btn-active, [aria-expanded="true"], [aria-pressed="true"]) {
+  border-color: var(--optic-lip);
+  background-color: var(--optic-block-hover);
+  box-shadow: var(--optic-rim-block), 0 0 0 0.5px var(--optic-line), 2px 6px 12px -8px var(--optic-shade);
+}
+/* Pressed, it sits closer to the pane: the light under it gathers. */
+[data-theme^="optic"] :is(.btn:not(.btn-ghost, .btn-link), .chat-dock-fab, .pl-pill):active {
+  --optic-press: var(--optic-shade);
+  --optic-fall: 1px 2px 3px -2px var(--optic-caustic), 1px 3px 6px -4px var(--optic-pool);
+}
+/* Stained blocks: colour through the whole thickness, so the wall still moves in them.
+   A soft or a quiet button with a colour is one only while it is in use, as in every theme. */
+[data-theme^="optic"] :is(
+  .btn:is(.btn-primary, .btn-secondary, .btn-accent, .btn-neutral, .btn-error, .btn-success, .btn-warning, .btn-info, [data-phase="done"], [data-phase="failed"]):is(
+    :not(.btn-soft, .btn-outline, .btn-dash, .btn-ghost, .btn-link),
+    :is(.btn-soft, .btn-ghost):where(:hover, :active, :focus-visible, .btn-active, [aria-pressed="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"], [aria-current=""]))
+  ),
+  .chat-dock-fab,
+  .pl-pill[aria-current],
+  .pl-strip,
+  .pl-timer
+):not(:disabled, .btn-disabled, [aria-disabled="true"]) {
+  --optic-stain: var(--btn-color, var(--color-primary));
+  --optic-pool: color-mix(in oklab, var(--optic-stain) 62%, transparent);
+  --optic-hem: color-mix(in oklab, var(--optic-stain) 70%, transparent);
+  background-color: color-mix(in oklab, var(--optic-stain) var(--optic-depth, 86%), transparent);
+  &.btn {
+    color: var(--btn-fg);
+  }
+  &:hover {
+    --optic-depth: 96%;
+    --optic-pour: var(--optic-gleam);
+  }
+  /* The light goes through the colour: deep where it goes in, glowing where it comes
+     out, and what splits off at the edge is a shade of the stain, never grey. */
+  @supports (color: oklch(from red l c h)) {
+    --optic-deep: oklch(from var(--optic-stain) calc(l - 0.11) c calc(h + 10));
+    --optic-glow: oklch(from var(--optic-stain) calc(l + var(--optic-rise)) calc(c * 0.95) calc(h - 20));
+    --optic-cool: var(--optic-deep);
+    --optic-warm: var(--optic-glow);
+    background-image:
+      radial-gradient(4.5rem 3rem at calc(50% + var(--optic-dx) * 50%) calc(50% + var(--optic-dy) * 50%), var(--optic-pour, transparent), transparent 75%),
+      radial-gradient(70% 130% at calc(50% - var(--optic-dx) * 38%) 125%, var(--optic-glow), transparent 72%),
+      linear-gradient(150deg, color-mix(in oklab, var(--optic-deep) 80%, transparent), transparent 58%);
+    background-size: auto;
+  }
+}
+/* These hang over whatever scrolls by, which would show in them like dirt. */
+[data-theme^="optic"] :is(.chat-dock-fab, .cal-fab, .pl-timer, .chat-latest) {
+  --optic-depth: 96%;
+}
+/* One that can't be used lies flat in the pane: no rim, no light in it. */
+[data-theme^="optic"] .btn.btn:not(.btn-ghost, .btn-link):is(:disabled, .btn-disabled, [aria-disabled="true"]) {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--optic-ink) 7%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--optic-line);
+}
+[data-theme^="optic"] .btn:is(:disabled, .btn-disabled, [aria-disabled="true"]) {
+  color: color-mix(in oklab, var(--optic-ink) 48%, transparent);
+}
+/* The app rings a plain button in the colour of its surface, which is clear here. */
+[data-theme^="optic"] .kit-btn-secondary {
+  outline-color: var(--optic-ink);
+}
+
+/* A switch is a bead of glass in a channel ground into the pane; on, the channel is stained. */
+[data-theme^="optic"] .toggle {
+  --optic-edge: color-mix(in oklab, var(--color-base-content) 46%, transparent);
+  border-color: transparent;
+  background-color: var(--optic-well);
+  box-shadow:
+    inset 0 2px 4px var(--optic-well-shade),
+    inset 0 0 0 1px var(--optic-edge),
+    0 1px 0 var(--optic-exit);
+  &::before {
+    background-color: var(--optic-bead);
+    box-shadow:
+      inset 2px 2px 3px -2px var(--optic-cool),
+      inset -2px -2px 3px -2px var(--optic-warm),
+      0 0 0 0.5px color-mix(in oklab, var(--color-neutral) 45%, transparent),
+      0 2px 5px var(--optic-shade);
+    transition: background-color 0.1s, translate 0.2s, inset-inline-start 0.2s, scale var(--motion-fast);
+  }
+  &:hover {
+    --optic-edge: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+  }
+  &:checked {
+    --optic-edge: color-mix(in oklab, var(--input-color) 70%, transparent);
+    background-color: color-mix(in oklab, var(--input-color) var(--optic-channel), transparent);
+  }
+  &:active:not(:disabled)::before {
+    scale: 1.14 0.94;
+  }
+}
+/* Boxes are ground into the pane; a chosen one is a small stained block. A box
+   to tick is square, so it never looks like a choice of one. */
+[data-theme^="optic"] .checkbox {
+  --radius-selector: calc(var(--size) * 0.28);
+}
+[data-theme^="optic"] :is(.checkbox:not(:checked, :indeterminate, [aria-checked="true"]), .radio, .kit-row-check:not(.kit-row-check-on)) {
+  background-color: var(--optic-well);
+  box-shadow: inset 0 1.5px 2.5px var(--optic-well-shade), 0 1px 0 var(--optic-exit);
+  &:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
+  }
+}
+[data-theme^="optic"] :is(.checkbox:is(:checked, :indeterminate, [aria-checked="true"]), .kit-row-check-on) {
+  --optic-stain: var(--input-color, var(--color-primary));
+  border-color: var(--optic-lip);
+  box-shadow:
+    inset 2px 2px 3px -2px var(--optic-cool),
+    inset -2px -2px 3px -2px var(--optic-warm),
+    0 0 0 0.5px color-mix(in oklab, var(--optic-stain) 70%, transparent),
+    1px 4px 7px -4px color-mix(in oklab, var(--optic-stain) 62%, transparent);
+}
+/* Avatars are beads. */
+[data-theme^="optic"] .kit-avatar:not(.kit-avatar-ring) {
+  box-shadow: var(--optic-rim-block), 0 0 0 0.5px var(--optic-line), 1px 3px 6px -3px var(--optic-shade);
+}
+
+/* The planner's running timer is a stained slab, and so is its pill on other screens. */
+[data-theme^="optic"] .pl-strip {
+  margin: 0.375rem 0.375rem 0;
+  border-radius: var(--radius-field);
+}
+/* Blocks that lie on something else than a pane. On that timer: darker or lighter
+   than it, away from their text. */
+[data-theme="optic"] :is(.pl-strip, .pl-timer) {
+  --optic-spot: oklch(100% 0 0 / 0.13);
+  --optic-block: oklch(20% 0.1 261 / 0.22);
+  --optic-block-hover: oklch(20% 0.1 261 / 0.38);
+}
+[data-theme="opticdark"] :is(.pl-strip, .pl-timer) {
+  --optic-block: oklch(100% 0 0 / 0.22);
+  --optic-block-hover: oklch(100% 0 0 / 0.38);
+}
+/* On other screens it is a pill. What lies in it is written in its colour, not in the page's. */
+[data-theme^="optic"] .pl-timer {
+  & .btn {
+    color: inherit;
+  }
+  & .pl-timer-link:hover {
+    background-color: var(--optic-block);
+  }
+  & .pl-timer-link:active {
+    background-color: var(--optic-block-hover);
+  }
+}
+/* On a dark ground of the screen's own (a story, an open picture): glass as at night, with
+   light labels. The sheet of who saw a story is a float like any other. */
+[data-theme="optic"] :is(.blinks-viewer-dialog, .chat-viewer, .blinks-compose-preview, .e2ee-scan-view) .btn:not(.blinks-viewers *) {
+  --optic-ink: var(--color-neutral-content);
+  --optic-lit: oklch(100% 0 0 / 0.5);
+  --optic-lip: oklch(100% 0 0 / 0.4);
+  --optic-near: oklch(100% 0 0 / 0.21);
+  --optic-far: oklch(100% 0 0 / 0.07);
+  --optic-spot: oklch(100% 0 0 / 0.13);
+  --optic-block: oklch(100% 0 0 / 0.12);
+  --optic-block-hover: oklch(100% 0 0 / 0.24);
+  --btn-rest-fg: var(--optic-ink);
+  outline-color: var(--optic-ink);
+  &:not(.btn-primary, .btn-error) {
+    --btn-fg: var(--optic-ink);
+  }
+}
+/* On a moving picture, and over the text of a chat: nearly solid. */
+[data-theme^="optic"] :is(.chat-gif-open, .chat-gif-toggle, .chat-jumps) {
+  --optic-block: var(--optic-float-3);
+  --optic-block-hover: var(--glass-solid);
+}
+
+/* Events: slabs stained in their calendar's colour, its stripe glowing into the glass.
+   A free one keeps its outline, one to answer its hatching. */
+[data-theme^="optic"] :is(.cal-col > .cal-ev, .cal-ev[data-bar], .cal-ev[data-drag]) {
+  --tone-bg: color-mix(in oklab, var(--tone) 34%, transparent);
+  --tone-bg-strong: color-mix(in oklab, var(--tone) 41%, transparent);
+  /* The neutral tone is the text's own colour. */
+  &.kit-tone-neutral {
+    --tone-bg: color-mix(in oklab, var(--tone) 12%, transparent);
+    --tone-bg-strong: color-mix(in oklab, var(--tone) 20%, transparent);
+  }
+  &:not([data-free]) {
+    box-shadow:
+      inset 0 1px 0 var(--optic-lit),
+      inset -1px -1px 0 var(--optic-exit),
+      inset 7px 0 8px -5px color-mix(in oklab, var(--tone) 70%, transparent),
+      0 0 0 0.5px color-mix(in oklab, var(--tone) 55%, transparent),
+      var(--optic-fall, 2px 5px 8px -4px color-mix(in oklab, var(--tone) 60%, transparent));
+  }
+  &:not([data-free], [data-answer="needs-action"]) {
+    background-image: linear-gradient(120deg, var(--optic-dip) 20%, transparent, color-mix(in oklab, var(--tone) 16%, transparent));
+  }
+  /* In one of a quarter of an hour the title fills it all: no light behind it. */
+  &[data-short] {
+    --optic-lit: transparent;
+  }
+  &:is(:hover, [data-drag]) {
+    --optic-fall: var(--elevation-2);
+  }
+}
+/* One being dragged lies over the others. */
+[data-theme^="optic"] .cal-ev[data-drag] {
+  --tone-bg-strong: color-mix(in oklab, var(--tone) 48%, var(--glass-solid));
+}
+
+/* Messages: clear glass for theirs, stained for yours. */
+[data-theme^="optic"] .chat-bubble {
+  box-shadow: var(--optic-rim), 0 0 0 0.5px var(--optic-line);
+}
+[data-theme^="optic"] .chat-bubble-theirs {
+  background: var(--optic-block);
+}
+[data-theme^="optic"] .chat-bubble-mine {
+  background: color-mix(in oklab, var(--color-primary) 24%, var(--optic-block));
+}
+[data-theme^="optic"] .chat-msg-mentioned .chat-bubble {
+  box-shadow: inset 3px 0 0 var(--color-primary), var(--optic-rim), 0 0 0 0.5px var(--optic-line);
+}
+
+/* The line under the pointer in a menu, and the chosen one in a list of choices: a lit slab. */
+[data-theme^="optic"] :is(
+  .kit-menu-item:is(:hover, :focus-visible, [data-open]):not([aria-disabled="true"]),
+  .kit-picker-option-active:not(.kit-ref-suggest-list *),
+  :is(.select, .select select) option:is(:hover, :focus-visible):not(:disabled)
+) {
+  background-color: color-mix(in oklab, var(--color-primary) 13%, var(--optic-block));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--optic-lip) 50%, transparent), var(--optic-rim-block), 0 0 0 0.5px var(--optic-line), 2px 5px 8px -5px var(--optic-shade);
+}
+[data-theme^="optic"] :is(.kit-menu-item:active:not([aria-disabled="true"]), :is(.select, .select select) option:active:not(:disabled)) {
+  background-color: color-mix(in oklab, var(--color-primary) 24%, var(--optic-block));
+  color: inherit;
+}
+
+/* Floats. */
+[data-theme^="optic"] :is(.kit-popover:not(.kit-tooltip), .kit-dialog-box:not(.blinks-viewer-dialog *, .chat-viewer *), .kit-toast, .chat-suggest-list, .chat-suggest-note, .mail-suggest, .files-transfers, .lists-activity-panel, .blinks-viewers, .pl-all-spots, .modal-box) {
+  border-color: transparent;
+  background-color: var(--optic-coat, var(--optic-float-2));
+  backdrop-filter: var(--optic-frost);
+  box-shadow: var(--optic-rim-deep), var(--elevation-3);
+}
+[data-theme^="optic"] .kit-dialog-box {
+  --optic-coat: var(--optic-float-1);
+}
+/* On a tablet the side panel lies over the screen. */
+[data-theme^="optic"] .shell[data-layout="tablet"] .shell-panel {
+  background-color: var(--optic-float-3);
+  backdrop-filter: var(--optic-frost);
+  box-shadow: var(--optic-rim-deep), var(--elevation-3);
+}
+/* The planner's side list, where there is no room for it beside the screen. */
+@container planner (max-width: 55.99rem) {
+  [data-theme^="optic"] .pl-rail {
+    border-color: transparent;
+    border-start-end-radius: var(--radius-box);
+    border-end-end-radius: var(--radius-box);
+    background-color: var(--optic-float-3);
+    backdrop-filter: var(--optic-frost);
+    box-shadow: var(--optic-rim-deep), var(--elevation-3);
+  }
+}
+/* The screen behind a dialog stays sharp: it is what the dialog's rim bends. */
+[data-theme^="optic"] .kit-dialog::backdrop {
+  background: var(--optic-dusk);
+  backdrop-filter: none;
+}
+/* A list's activity: beside the list, or over it where there is no room. */
+[data-theme^="optic"] .lists-activity-panel {
+  margin: 0.5rem;
+  border-radius: var(--radius-box);
+}
+@container lists-view (min-width: 40.01rem) {
+  [data-theme^="optic"] .lists-activity-panel {
+    top: 0.5rem;
+    max-height: calc(100% - 1rem);
+    margin-inline-start: 0;
+  }
+}
+/* Where a window being moved will land. */
+[data-theme^="optic"] .workspace-zone {
+  border-radius: var(--radius-box);
+}
+/* A toast's kind is a stain in the glass, deeper in its sign. */
+[data-theme^="optic"] .kit-toast {
+  &.alert-info { --optic-stain: var(--color-info); --optic-sign: var(--fg-info); }
+  &.alert-success { --optic-stain: var(--color-success); --optic-sign: var(--fg-success); }
+  &.alert-warning { --optic-stain: var(--color-warning); --optic-sign: var(--fg-warning); }
+  &.alert-error { --optic-stain: var(--color-error); --optic-sign: var(--fg-error); }
+}
+[data-theme^="optic"] .kit-toast:is(.alert-info, .alert-success, .alert-warning, .alert-error) {
+  background-color: color-mix(in oklab, var(--optic-stain) 22%, var(--optic-coat, var(--optic-float-2)));
+  box-shadow: var(--optic-rim-deep), 0 14px 34px -14px var(--optic-stain), var(--elevation-3);
+}
+[data-theme^="optic"] .kit-toast > .kit-icon {
+  color: var(--optic-sign, inherit);
+}
+/* One of these waits in every message, so it is nearly solid and has no blur of its own. */
+[data-theme^="optic"] .chat-msg-tools {
+  background-color: var(--optic-float-3);
+  box-shadow: var(--optic-rim-deep), var(--elevation-2);
+}
+/* So does the bar of tools over a mail row: a solid slab at the row's end, over the date. */
+[data-theme^="optic"] .mail-row-hover {
+  --mail-row-bg: var(--glass-solid);
+  --mail-tint-bg: transparent;
+  box-shadow: var(--optic-rim-deep), var(--elevation-2);
+}
+[data-theme^="optic"] .mail-row-hover:not(.mail-row-hover-floating) {
+  border-radius: var(--radius-field);
+  inset-block: 0.25rem;
+  inset-inline-end: 0.375rem;
+}
+/* Where a colour would be lost: a blue sign on a blue tint, a link that the app darkens
+   under the pointer, light words under a marker. */
+[data-theme^="optic"] button.kit-ref-guide-row:hover .kit-ref-guide-sign {
+  background-color: color-mix(in oklab, var(--glass-solid) 60%, transparent);
+}
+[data-theme^="optic"] :is(.kit-ref-guide-sign, .lists-take:is(:hover, :focus-visible)) {
+  color: var(--fg-accent);
+}
+[data-theme="opticdark"] .link-primary:hover {
+  color: color-mix(in oklab, var(--color-primary) 78%, #fff);
+}
+[data-theme="opticdark"] :is(.search-text mark, mark.mail-hit) {
+  background-color: color-mix(in oklab, var(--color-warning) 30%, transparent);
+}
+/* A column's faint title comes forward under the pointer. */
+[data-theme^="optic"] .files-head-btn:hover {
+  color: var(--color-base-content);
+}
+/* What lies right on top of a text or a picture hides it. */
+[data-theme^="optic"] :is(
+  .cal-more-chip, .cal-task[data-drag], .chat-call-chat, .chat-call-modal-card, .chat-dialog-loading-pill, .e2ee-banner.is-floating, .files-tile-check, .files-tile .files-more, .kit-ref-signbar,
+  .mail-link-status, .mail-pick-check, .mail-pick-shield, .notif-kind, .od-fe-picker-panel, .od-fe-signin-panel,
+  .pl-row[data-dense] .pl-row-end, .pl-row-under, .pl-today-ghost
+) {
+  --color-base-100: var(--glass-solid);
+  --color-base-200: var(--glass-solid);
+}
+/* The signs one can type, over a phone's keyboard: a slab that rises from the edge. */
+[data-theme^="optic"] .kit-ref-signbar {
+  border-top-color: transparent;
+  border-radius: var(--radius-box) var(--radius-box) 0 0;
+  box-shadow: var(--optic-rim), var(--elevation-3);
+}
+/* Where files are dropped: a cover over the screen. */
+[data-theme^="optic"] :is(.chat-drop, .kit-drop-hint) {
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--optic-float-3));
+}
+/* Where the app draws with the page's colour (a tick, the gap inside a ring), it has to show. */
+[data-theme^="optic"] :is(
+  .blinks-swatch, .cal-swatch-check, .chat-blinks-more, .kit-avatar-ring, .kit-presence, .lists-item[data-change="checked"] .lists-box,
+  .pl-clients-swatch > .pl-dot, .polls-option-mark, .polls-slot-face, .profile-photo, .profile-swatch
+) {
+  --color-base-100: var(--glass-solid);
+}
+/* What still loads: bars a little darker than the light pane they lie on. */
+[data-theme="optic"] .skeleton {
+  background-color: oklch(62% 0.07 268 / 0.3);
+}
+/* What stays put while a list passes under it. */
+[data-theme^="optic"] :is(
+  .sticky, .cal-tg-head, .cal-tg-allday, .pl-today-tabs, .cal-agenda-heading, .notif-day-title, .booking-savebar, .share-save-row, .pl-import-end, .lists-keybar,
+  .mail-composer .mail-format-bar:not(:empty), .is-phone .keys-actions
+) {
+  background-color: var(--optic-float-2);
+  backdrop-filter: var(--optic-frost-bar);
+}
+/* The title of a day, the buttons under a form, the tools over a text: slabs of their own. */
+[data-theme^="optic"] :is(
+  .cal-agenda-heading, .notif-day-title, .booking-savebar, .share-save-row, .pl-import-end, .lists-keybar, .mail-composer .mail-format-bar:not(:empty), .is-phone .keys-actions
+) {
+  border-color: transparent;
+  border-radius: var(--radius-field);
+  box-shadow: var(--optic-rim);
+  &:not(.notif-day-title) {
+    margin-inline: -0.5rem;
+    padding-inline: 0.5rem;
+  }
+  &:is(.cal-agenda-heading, .notif-day-title) {
+    padding-block: 0.375rem;
+  }
+  &:is(.booking-savebar, .share-save-row, .pl-import-end, .keys-actions) {
+    padding-block: 0.5rem;
+  }
+}
+/* On a phone the list goes to the pane's edge; the slab stays off it. */
+[data-theme][data-theme^="optic"] .shell[data-layout="phone"] {
+  & .cal-agenda-heading {
+    margin-inline: -0.125rem;
+    padding-inline: 0.625rem;
+  }
+  & .notif-day-title {
+    margin-inline: 0.375rem;
+    padding-inline: 0.625rem;
+  }
+}
+[data-theme^="optic"] :is(.files-line-no, .admin-table th, .contacts-mapping-table th, .pl-team-grid th) {
+  background-color: var(--optic-float-3);
+}
+
+/* List rows show the pane; a row being swiped stays solid over its colour. */
+[data-theme^="optic"] .kit-row-content {
+  background: transparent;
+}
+[data-theme^="optic"] .kit-row:hover .kit-row-content {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+[data-theme^="optic"] :is(.kit-row-selected, .kit-row-selected:hover) .kit-row-content {
+  background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+  box-shadow: inset var(--optic-mark, 0) 0 0 var(--color-primary), inset 0 1px 0 var(--optic-exit), inset 0 -1px 0 var(--optic-line);
+}
+[data-theme^="optic"] .kit-list:focus-visible .kit-row-active {
+  --optic-mark: 2px;
+}
+[data-theme^="optic"] :is(.kit-row:has(.kit-swipe-bg) .kit-row-content, .mail-row:has(> .kit-swipe-bg) > .mail-row-content) {
+  background: var(--glass-solid);
+  box-shadow: var(--optic-rim), var(--elevation-2);
+}
+
+/* In the theme picker, seen from any theme: a small wall of its own, with a pane's rim.
+   Named twice, or the picker's own rule wins. */
+[data-theme].profile-theme-preview[data-theme^="optic"] {
+  background: url("/static/img/optic-light.webp?v=1") 40% 30% / 190% auto, var(--optic-pools);
+  background-blend-mode: soft-light, normal, normal, normal, normal, normal;
+  box-shadow: var(--optic-rim);
+}
+
+/* With the lens on, it is the only backdrop filter, whatever a rule above says. A
+   float's frost and tint are then in the lens, which leaves its rim clear. */
+[data-theme^="optic"] [data-optic] {
+  backdrop-filter: var(--optic-filter) !important;
+}
+[data-theme^="optic"] [data-optic="float"] {
+  --optic-coat: transparent;
+}
+/* A menu opened from a menu lies on more text, so it is a little more solid. */
+[data-theme^="optic"] .kit-layer > .kit-popover:not(.kit-tooltip) ~ .kit-popover:not(.kit-tooltip) {
+  --optic-coat: var(--optic-float-3);
+}
+[data-theme^="optic"] .kit-layer > .kit-popover:not(.kit-tooltip) ~ [data-optic="float"]:not(.kit-tooltip) {
+  --optic-coat: color-mix(in oklab, var(--glass-solid) 34%, transparent);
+}
+.optic-coat {
+  flood-color: var(--optic-body);
+  flood-opacity: 0.7;
+}
+.optic-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+[data-theme^="optic"] :is(.btn, .pl-pill)[data-give] {
+  animation: optic-give calc(var(--motion-slow) * 1.3) ease-out;
+}
+/* The block gives way under the pointer; what takes the press must not, or one near the
+   edge would be lost. So an ::after stands where the block stood. The transform changes
+   nothing to see: it is what the ::after is placed by. */
+[data-theme^="optic"] :is(.btn, .pl-pill)[data-give]:active {
+  transform: scale(1);
+}
+[data-theme^="optic"] :is(.btn, .pl-pill)[data-give]:active::after {
+  position: absolute;
+  content: "";
+  inset: -4.2% -2.4%;
+}
+@keyframes optic-give {
+  25% { scale: 0.955 0.925; }
+  50% { scale: 1.02 1.03; }
+  75% { scale: 0.992; }
+}
+/* The stress in a pressed block, drawn over it and moving with it. */
+.optic-stress {
+  position: fixed;
+  z-index: 2147483000;
+  pointer-events: none;
+  animation: optic-give calc(var(--motion-slow) * 1.3) ease-out;
+}
+
+/* Whoever asks for less see-through, or for high contrast, gets solid slabs with the same rims. */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  [data-theme^="optic"] {
+    --color-base-100: var(--glass-solid);
+    --color-base-200: var(--glass-solid);
+    --optic-pane: var(--glass-solid);
+    --optic-float-1: var(--glass-solid);
+    --optic-float-2: var(--glass-solid);
+    --optic-float-3: var(--glass-solid);
+    --optic-frost: none;
+    --optic-frost-bar: none;
+  }
+  /* Asked for while the lens is on: it goes. */
+  [data-theme^="optic"] [data-optic] {
+    backdrop-filter: none !important;
+  }
+  [data-theme^="optic"] :is([data-optic="float"], .kit-layer > .kit-popover:not(.kit-tooltip) ~ [data-optic="float"]:not(.kit-tooltip)) {
+    --optic-coat: var(--glass-solid);
+  }
+}
+/* High contrast takes shadows away, so a float needs a line round it. */
+@media (forced-colors: active) {
+  [data-theme^="optic"] :is(.kit-popover:not(.kit-tooltip), .kit-dialog-box, .kit-toast, .chat-suggest-list, .chat-suggest-note, .mail-suggest, .files-transfers, .lists-activity-panel, .blinks-viewers, .pl-all-spots, .modal-box) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+}
+/* It takes gradients away too, but not the wall's picture. On paper that would be torn. */
+@media print, (forced-colors: active) {
+  [data-theme^="optic"],
+  [data-theme^="optic"] :is(.shell-rail, .shell-bottom, .shell-panel, .workspace-tile, .auth-card)::before {
+    background-image: none;
+  }
+}
