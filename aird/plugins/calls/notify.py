@@ -133,41 +133,6 @@ def _ringing_row(conn: sqlite3.Connection, call_id: str) -> dict | None:
     }
 
 
-def _cancel_group_ring(username: str, conversation_id: str, call_id: str) -> dict | None:
-    """Only the caller can cancel an unanswered group call for everyone."""
-    conn = _ring_conn()
-    if conn is None:
-        return None
-    try:
-        if not call_id:
-            # Old clients may omit the id. Only cancel an unambiguous ring
-            # started by this caller, not another call in the conversation.
-            rows = conn.execute(
-                "SELECT call_id FROM call_state WHERE conversation_id=? AND caller=? "
-                "AND state='ringing' LIMIT 2",
-                (conversation_id, username),
-            ).fetchall()
-            if len(rows) != 1:
-                return None
-            call_id = str(rows[0][0])
-        ringing = _ringing_row(conn, call_id)
-        if not ringing or ringing["conversation_id"] != conversation_id or ringing["caller"] != username:
-            return None
-        # An accept on another worker may have won since the read above.
-        changed = conn.execute(
-            "UPDATE call_state SET state='ended' WHERE call_id=? AND state='ringing' "
-            "AND conversation_id=? AND caller=?",
-            (call_id, conversation_id, username),
-        )
-        conn.commit()
-        return ringing if changed.rowcount else None
-    except Exception:
-        logger.debug("group call cancellation failed", exc_info=True)
-        return None
-    finally:
-        conn.close()
-
-
 def _peek_ringing(call_id: str) -> dict | None:
     if not call_id:
         return None
@@ -316,22 +281,20 @@ def clear_user_ring(username: str, conversation_id: str, call_id: str = "") -> N
     if conn is None:
         return
     try:
-        row = conn.execute(
-            "SELECT payload FROM call_rings WHERE username=?", (username,)
-        ).fetchone()
-        if not row:
-            return
-        try:
-            stored = json.loads(row[0])
-        except json.JSONDecodeError:
-            return
-        if not isinstance(stored, dict) or str(stored.get("conversation_id") or "") != conversation_id:
-            return
-        stored_id = str(stored.get("call_id") or "")
-        if call_id and stored_id and stored_id != call_id:
-            return
-        # A new ring may have arrived since the read, even on another worker.
-        conn.execute("DELETE FROM call_rings WHERE username=? AND payload=?", (username, row[0]))
+        if call_id:
+            row = conn.execute(
+                "SELECT payload FROM call_rings WHERE username=?", (username,)
+            ).fetchone()
+            if not row:
+                return
+            try:
+                stored = json.loads(row[0])
+            except json.JSONDecodeError:
+                stored = {}
+            stored_id = str(stored.get("call_id") or "")
+            if stored_id and stored_id != call_id:
+                return
+        conn.execute("DELETE FROM call_rings WHERE username=?", (username,))
         conn.commit()
     except Exception:
         logger.debug("user ring clear failed", exc_info=True)
@@ -721,29 +684,9 @@ def dispatch_call_signal(
             logger.warning("answered call push cancel failed", exc_info=True)
         _stop_own_rings(username, conversation_id, accepted_id)
         return
-    ended_id = str((extra or {}).get("call_id") or "")
-    conversation = chat_db.get_conversation(username, conversation_id) if signal_type == "call_end" else None
-    if conversation and conversation["kind"] == "group":
-        ringing = _cancel_group_ring(username, conversation_id, ended_id)
-        if ringing is None:
-            # A group call's participant leaves the LiveKit room. Other
-            # participants get its ParticipantDisconnected event, not a
-            # conversation-wide call_end (older clients also hang up on it).
-            get_chat_hub().broadcast_user_ids([actor_id], payload)
-            clear_user_ring(username, conversation_id, ended_id)
-            try:
-                drop_pending_calls(conversation_id, ended_id, username)
-            except Exception:
-                logger.warning("group call leave push cancel failed", exc_info=True)
-            push_now(username, _call_end_push(conversation_id, ended_id), ttl=30)
-            return
-        # The caller cancelled before anyone answered. Carry the precise
-        # call id even if the incoming signal was from an older client.
-        ended_id = ringing["call_id"]
-        payload["call_id"] = ended_id
-    else:
-        ringing = _peek_ringing(ended_id)
     get_chat_hub().broadcast_user_ids(ids, payload)
+    ended_id = str((extra or {}).get("call_id") or "")
+    ringing = _peek_ringing(ended_id)
     _settle_call(conversation_id, ended_id, "ended")
     clear_call_rings(username, conversation_id, ended_id)
     _stop_remote_rings(username, conversation_id, ended_id)
@@ -774,18 +717,6 @@ def _stop_own_rings(username: str, conversation_id: str, call_id: str) -> None:
     )
 
 
-def _call_end_push(conversation_id: str, call_id: str) -> dict:
-    return {
-        "title": "Call ended",
-        "body": "Call ended",
-        "kind": "call_end",
-        "type": "call_end",
-        "conversation_id": conversation_id,
-        "call_id": call_id,
-        "tag": f"aird-call-end-{call_id or conversation_id}",
-    }
-
-
 def _stop_remote_rings(username: str, conversation_id: str, call_id: str, *, include_self: bool = False) -> None:
     """Stop every other member's devices now (and *username*'s own with *include_self*).
 
@@ -800,7 +731,15 @@ def _stop_remote_rings(username: str, conversation_id: str, call_id: str, *, inc
     except Exception:
         logger.warning("call end members failed", exc_info=True)
         return
-    push_payload = _call_end_push(conversation_id, call_id)
+    push_payload = {
+        "title": "Call ended",
+        "body": "Call ended",
+        "kind": "call_end",
+        "type": "call_end",
+        "conversation_id": conversation_id,
+        "call_id": call_id,
+        "tag": f"aird-call-end-{call_id or conversation_id}",
+    }
     for member in members:
         if member["username"] == username and not include_self:
             continue

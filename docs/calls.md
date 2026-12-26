@@ -79,12 +79,8 @@ Commit the files under `aird/static/js/vendor/` after building, or run the scrip
 | `call_invite` | Server → members (after start with invite) |
 | `call_accept` | Client → hub → others |
 | `call_decline` | Client → hub |
-| `call_end` | Client → hub → other devices (see below) |
+| `call_end` | Client → hub |
 | `call_mode` | Client → hub → others (`audio` or `video`) |
-
-In a direct chat, `call_end` still ends the call for both people. In a group chat the caller can cancel a still-ringing invitation for everyone; once someone has answered, `call_end` is echoed only to the leaving person's devices. The other people stay in the LiveKit room and learn that the person left from LiveKit's participant-disconnected event. The existing alone/room lifecycle handles the remaining participant(s).
-
-Android and other clients keep sending the same `call_end` signal with `conversation_id` and `call_id`; there is no new signal or client upgrade required for this server-side distinction. For a legacy signal without a call id, the server cancels a group invitation globally only if it can identify one unambiguous unanswered invitation from that caller.
 
 In-call reactions and raise-hand go over the LiveKit data channel (`topic: aird.call`), not this socket.
 

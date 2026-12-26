@@ -1,7 +1,5 @@
 """Voice/video calls plugin (LiveKit token)."""
 
-import pytest
-
 from aird.plugins.calls.config import livekit_configured, room_name
 from aird.plugins.calls.token import create_participant_token
 
@@ -89,7 +87,6 @@ def _call_env(monkeypatch, tmp_path):
     monkeypatch.setattr(call_notify, "drop_pending_calls", lambda *a, **k: None)
     monkeypatch.setattr(call_notify, "push_now", lambda *a, **k: None)
     monkeypatch.setattr(call_notify.chat_db, "members_of", lambda username, conv: [])
-    monkeypatch.setattr(call_notify.chat_db, "get_conversation", lambda username, conv: {"kind": "dm"})
     return hub
 
 
@@ -182,152 +179,6 @@ def test_ended_call_is_not_missed(monkeypatch, tmp_path):
     hub.sent.clear()
     call_notify._expire_ring("alice", "c1", "k4")
     assert hub.sent == []
-
-
-def _group_call_env(monkeypatch, tmp_path):
-    hub = _call_env(monkeypatch, tmp_path)
-    monkeypatch.setattr(call_notify.chat_db, "get_conversation", lambda username, conv: {"kind": "group"})
-    monkeypatch.setattr(call_notify, "_member_ids", lambda username, conv: [1, 2, 3])
-    return hub
-
-
-@pytest.mark.parametrize("username, actor_id", [("alice", 1), ("bob", 2)])
-def test_answered_group_call_leave_reaches_only_the_leaver(monkeypatch, tmp_path, username, actor_id):
-    hub = _group_call_env(monkeypatch, tmp_path)
-    pushed = []
-    dropped = []
-    stopped = []
-    cleared = []
-    monkeypatch.setattr(call_notify, "push_now", lambda user, payload, ttl=None: pushed.append((user, payload)))
-    monkeypatch.setattr(call_notify, "drop_pending_calls", lambda *args: dropped.append(args))
-    monkeypatch.setattr(call_notify, "_stop_remote_rings", lambda *args: stopped.append(args))
-    monkeypatch.setattr(call_notify, "clear_call_rings", lambda *args: cleared.append(args))
-    members = [
-        {"username": "alice", "user_id": 1},
-        {"username": "bob", "user_id": 2},
-        {"username": "cleo", "user_id": 3},
-    ]
-    monkeypatch.setattr(call_notify.chat_db, "members_of", lambda username, conv: members)
-    call_notify._record_call("group1", "c1", "alice")
-    call_notify._settle_call("c1", "group1", "answered")
-    # An invite-more can ring another device while a group call is live.
-    call_notify.save_call_rings("cleo", "c1", "video", "group1")
-    assert call_notify.peek_call_ring(username) is not None
-    call_notify.dispatch_call_signal(
-        username=username, conversation_id="c1", actor_id=actor_id,
-        signal_type="call_end", extra={"call_id": "group1"},
-    )
-    assert hub.sent == [([actor_id], {
-        "type": "call_end", "conversation_id": "c1", "from": username, "call_id": "group1",
-    }, None)]
-    assert call_notify.call_status("group1") == "answered"
-    assert call_notify.peek_call_ring(username) is None
-    assert call_notify.peek_call_ring("bob" if username == "alice" else "alice") is not None
-    assert dropped == [("c1", "group1", username)]
-    assert [(user, payload["type"], payload["call_id"]) for user, payload in pushed] == [(username, "call_end", "group1")]
-    assert stopped == []
-    assert cleared == []
-
-
-@pytest.mark.parametrize("extra", [{"call_id": "group2"}, None])
-def test_group_caller_can_cancel_unanswered_invite(monkeypatch, tmp_path, extra):
-    hub = _group_call_env(monkeypatch, tmp_path)
-    stopped = []
-    monkeypatch.setattr(call_notify, "_stop_remote_rings", lambda *args: stopped.append(args))
-    call_notify._record_call("group2", "c1", "alice")
-    call_notify.dispatch_call_signal(
-        username="alice", conversation_id="c1", actor_id=1, signal_type="call_end", extra=extra,
-    )
-    assert hub.sent == [([1, 2, 3], {
-        "type": "call_end", "conversation_id": "c1", "from": "alice", "call_id": "group2",
-    }, None)]
-    assert call_notify.call_status("group2") == "ended"
-    assert stopped == [("alice", "c1", "group2")]
-
-
-def test_group_cancel_loses_to_concurrent_accept(monkeypatch, tmp_path):
-    hub = _group_call_env(monkeypatch, tmp_path)
-    call_notify._record_call("race", "c1", "alice")
-    read_ringing = call_notify._ringing_row
-
-    def read_then_accept(conn, call_id):
-        ringing = read_ringing(conn, call_id)
-        # The accept from a different worker wins between read and update.
-        call_notify._settle_call("c1", "race", "answered")
-        return ringing
-
-    monkeypatch.setattr(call_notify, "_ringing_row", read_then_accept)
-    call_notify.dispatch_call_signal(
-        username="alice", conversation_id="c1", actor_id=1,
-        signal_type="call_end", extra={"call_id": "race"},
-    )
-    assert hub.sent[0][0] == [1]
-    assert call_notify.call_status("race") == "answered"
-
-
-def test_legacy_group_end_does_not_cancel_ambiguous_invites(monkeypatch, tmp_path):
-    hub = _group_call_env(monkeypatch, tmp_path)
-    call_notify._record_call("one", "c1", "alice")
-    call_notify._record_call("two", "c1", "alice")
-    call_notify.dispatch_call_signal(
-        username="alice", conversation_id="c1", actor_id=1, signal_type="call_end",
-    )
-    assert hub.sent[0][0] == [1]
-    assert call_notify.call_status("one") == "ringing"
-    assert call_notify.call_status("two") == "ringing"
-
-
-def test_group_callee_ending_before_answer_does_not_cancel_invite(monkeypatch, tmp_path):
-    hub = _group_call_env(monkeypatch, tmp_path)
-    call_notify._record_call("group3", "c1", "alice")
-    call_notify.dispatch_call_signal(
-        username="bob", conversation_id="c1", actor_id=2,
-        signal_type="call_end", extra={"call_id": "group3"},
-    )
-    assert hub.sent[0][0] == [2]
-    assert call_notify.call_status("group3") == "ringing"
-
-
-def test_group_leave_without_call_id_does_not_end_answered_call(monkeypatch, tmp_path):
-    hub = _group_call_env(monkeypatch, tmp_path)
-    call_notify._record_call("group4", "c1", "alice")
-    call_notify._settle_call("c1", "group4", "answered")
-    call_notify.dispatch_call_signal(
-        username="alice", conversation_id="c1", actor_id=1, signal_type="call_end",
-    )
-    assert hub.sent[0][0] == [1]
-    assert call_notify.call_status("group4") == "answered"
-
-
-def test_legacy_group_leave_keeps_other_conversations_ring(monkeypatch, tmp_path):
-    _group_call_env(monkeypatch, tmp_path)
-    monkeypatch.setattr(call_notify.chat_db, "members_of", lambda username, conv: [
-        {"username": "alice", "user_id": 1},
-        {"username": "bob", "user_id": 2},
-    ])
-    call_notify._record_call("group5", "c1", "alice")
-    call_notify._settle_call("c1", "group5", "answered")
-    call_notify.save_call_rings("bob", "different", "audio", "other")
-    call_notify.dispatch_call_signal(
-        username="alice", conversation_id="c1", actor_id=1, signal_type="call_end",
-    )
-    assert call_notify.peek_call_ring("alice")["call_id"] == "other"
-
-
-def test_direct_call_end_still_reaches_both_people(monkeypatch, tmp_path):
-    hub = _call_env(monkeypatch, tmp_path)
-    stopped = []
-    monkeypatch.setattr(call_notify, "_stop_remote_rings", lambda *args: stopped.append(args))
-    call_notify._record_call("direct1", "c1", "alice")
-    call_notify._settle_call("c1", "direct1", "answered")
-    call_notify.dispatch_call_signal(
-        username="bob", conversation_id="c1", actor_id=2,
-        signal_type="call_end", extra={"call_id": "direct1"},
-    )
-    assert hub.sent == [([1, 2], {
-        "type": "call_end", "conversation_id": "c1", "from": "bob", "call_id": "direct1",
-    }, None)]
-    assert stopped == [("bob", "c1", "direct1")]
 
 
 def test_peek_missed_for_callee_not_caller(monkeypatch, tmp_path):
