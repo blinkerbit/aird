@@ -10,7 +10,7 @@ Pull requests are welcome. Small ones get merged fastest. If you use an AI codin
 
 ## Licence and the CLA: read this first
 
-Aird is owned by Viswanatha Srinivas Pothukuchi and published under the [Aird Source-Available License](LICENSE). It is not open source: it is free for personal and other non-commercial use, and every commercial use needs a paid licence from him.
+Aird is owned by Viswanatha Srinivas Pothukuchi and published under the [Aird Source-Available License](LICENSE). It is not open source: it is free for personal and home use, study, teaching and academic research, and any use by an organisation or for money needs his written permission or a paid licence from him.
 
 Before any pull request can be merged, you must sign the [Contributor License and Copyright Assignment Agreement](CLA.md). By signing it you:
 

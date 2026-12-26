@@ -162,6 +162,6 @@ If Aird is useful to you, a star helps other people find it.
 
 Copyright © 2025-2026 Viswanatha Srinivas Pothukuchi. All rights reserved.
 
-Aird is published under the [Aird Source-Available License](LICENSE). It is source-available, not open source. It's free for personal and other non-commercial use. Every commercial use, including hosting it as a service, needs a paid licence from Viswanatha Srinivas Pothukuchi (psviswanatha@gmail.com). It may not be used to train AI. It comes with no warranty of any kind.
+Aird is published under the [Aird Source-Available License](LICENSE). It is source-available, not open source. It's free for personal and home use (homelabs included), study, teaching and academic research. Every commercial use, including hosting it as a service, needs a paid licence from Viswanatha Srinivas Pothukuchi (psviswanatha@gmail.com). Trusts, charities and other organisations are welcome to write and ask for permission. It may not be used to train AI. It comes with no warranty of any kind.
 
 Versions released before 26 December 2026 stay under the terms they were released with (from 16 March 2026, the Business Source License 1.1). Contributions are accepted only under the [CLA](CLA.md).

@@ -98,7 +98,7 @@ setup(
     },
     long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
-    license="LicenseRef-Aird-Source-Available-1.0",
+    license="LicenseRef-Aird-Source-Available-1.1",
     license_files=["LICENSE"],
     classifiers=[
         "Development Status :: 4 - Beta",

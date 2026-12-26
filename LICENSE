@@ -1,5 +1,5 @@
 AIRD SOURCE-AVAILABLE LICENSE
-Version 1.0
+Version 1.1
 
 Copyright (c) 2025-2026 Viswanatha Srinivas Pothukuchi. All rights reserved.
 
@@ -38,10 +38,12 @@ the Software, You agree to it. If You do not agree, do not use the Software.
 
 1.6 "Non-Commercial Purpose" means use that is not intended for, and does
     not result in, commercial advantage or monetary compensation for You or
-    any other person. It includes: (a) personal use by an individual; (b)
-    use by a household; (c) study, teaching and academic research; and
-    (d) use by a registered charity or non-profit organisation for its own
-    internal, non-revenue-generating operations.
+    any other person. It includes: (a) personal use by an individual,
+    including on a home server (homelab); (b) use by a household; and (c)
+    study, teaching and academic research. Use for the activities or
+    operations of a trust, charity, society, non-profit or any other
+    organisation is not a Non-Commercial Purpose, even if it earns no
+    money, and needs the Licensor's written permission (Section 4.4).
 
 1.7 "Commercial Use" means any use that is not a Non-Commercial Purpose.
     Without limitation, Commercial Use includes: (a) any use by or for a
@@ -66,9 +68,9 @@ the Software, You agree to it. If You do not agree, do not use the Software.
     to download, view, run, copy and modify the Software, solely for a
     Non-Commercial Purpose.
 
-2.2 Evaluation. A business may install and run the Software internally for
-    up to thirty (30) days, only to evaluate whether to buy a commercial
-    licence. Evaluation does not include production use, use with real
+2.2 Evaluation. A business or other organisation may install and run the
+    Software internally for up to thirty (30) days, only to evaluate whether
+    to buy a commercial licence. Evaluation does not include production use, use with real
     customer data, or use that generates revenue.
 
 2.3 Contributing. You may fork the repository on GitHub and modify the
@@ -120,7 +122,13 @@ allow anyone else to:
     to any share of them, or may grant, sell or collect payment for any
     licence to the Software.
 
-4.3 Contact the Licensor at psviswanatha@gmail.com for commercial licensing.
+4.3 Contact the Licensor at psviswanatha@gmail.com for commercial licensing,
+    or to ask for any other permission under this License.
+
+4.4 The Licensor may, entirely at his discretion, permit a trust, charity or
+    other organisation to use the Software free of charge or on reduced
+    terms. Such a permission is valid only if he gives it in writing, and
+    only for the organisation and use it names.
 
 5. OWNERSHIP AND CONTRIBUTIONS
 
@@ -220,8 +228,10 @@ distributed under earlier terms, including a custom non-commercial licence
 and, from 16 March 2026, the Business Source License 1.1. The terms a
 version was released under continue to govern that version only, to the
 extent required by law. This License governs every version released on or
-after the Effective Date. Nothing in any earlier licence grants any person
-rights in material first published on or after the Effective Date.
+after the Effective Date; version 1.0 of this License applied to
+versions published earlier on that date. Nothing in any earlier licence
+grants any person rights in material first published on or after the
+Effective Date, except as version 1.0 did for those versions.
 
 13. GENERAL
 
