@@ -139,7 +139,6 @@
 
   "filter.name": "Filter by name",
   "filter.namePlaceholder": "Filter this folder",
-  "filter.namePlaceholderPhone": "Filter",
   "filter.type": "Type",
   "filter.typeCount": "{count, plural, one {# type} other {# types}}",
   "filter.ext": "Other types…",
