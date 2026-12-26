@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 
+from aird.db.users import display_names_for_usernames
 from aird.notifications.engine import deliver, drop_pending_calls, push_now
 from aird.plugins.chat import db as chat_db
 from aird.plugins.chat.service import get_chat_hub
@@ -346,22 +347,26 @@ def save_call_rings(
     call_id: str,
     *,
     targets: list[str] | None = None,
-) -> None:
+) -> str:
+    """Persist the invite and return the caller's public label for live delivery."""
+    display_name = caller
     try:
         members = chat_db.members_of(caller, conversation_id)
         target_set = {str(t).strip() for t in (targets or []) if str(t).strip()}
-        payload = json.dumps({
-            "type": "call_invite",
-            "conversation_id": conversation_id,
-            "from": caller,
-            "mode": "video" if mode == "video" else "audio",
-            "call_id": call_id,
-        })
         now = time.time()
         conn = _ring_conn()
         if conn is None:
-            return
+            return display_name
         try:
+            display_name = display_names_for_usernames(conn, [caller]).get(caller, caller)
+            payload = json.dumps({
+                "type": "call_invite",
+                "conversation_id": conversation_id,
+                "from": caller,
+                "from_display_name": display_name,
+                "mode": "video" if mode == "video" else "audio",
+                "call_id": call_id,
+            })
             for member in members:
                 name = member["username"]
                 if name == caller:
@@ -380,6 +385,7 @@ def save_call_rings(
             conn.close()
     except Exception:
         logger.warning("call ring save failed", exc_info=True)
+    return display_name
 
 
 def clear_call_rings(username: str, conversation_id: str, call_id: str = "") -> None:
@@ -456,7 +462,7 @@ def dispatch_call_invite(
     label = "Video call" if mode_name == "video" else "Voice call"
     # Store the ring first. A device that gets the invite can then ask
     # /api/chat/call-ring whether the call is still live.
-    save_call_rings(caller_username, conversation_id, mode, call_id, targets=targets)
+    display_name = save_call_rings(caller_username, conversation_id, mode, call_id, targets=targets)
     _record_call(call_id, conversation_id, caller_username, mode_name, targets)
     _arm_ring_timeout(caller_username, conversation_id, call_id)
     socket_payload = {
@@ -465,13 +471,15 @@ def dispatch_call_invite(
         "room": room,
         "mode": mode_name,
         "from": caller_username,
+        "from_display_name": display_name,
         "call_id": call_id,
         "ttl": _RING_TTL,
     }
     push_payload = {
         "title": label,
-        "body": f"{caller_username} is calling. Accept or decline.",
+        "body": f"{display_name} is calling. Accept or decline.",
         "sender": caller_username,
+        "from_display_name": display_name,
         "preview": label,
         "mode": mode_name,
         "kind": "call",
@@ -518,21 +526,23 @@ def dispatch_call_invite_more(
         return
     mode_name = "video" if mode == "video" else "audio"
     label = "Group video call" if mode_name == "video" else "Group voice call"
-    save_call_rings(caller_username, conversation_id, mode, call_id, targets=targets)
+    display_name = save_call_rings(caller_username, conversation_id, mode, call_id, targets=targets)
     socket_payload = {
         "type": "call_invite",
         "conversation_id": conversation_id,
         "room": room,
         "mode": mode_name,
         "from": caller_username,
+        "from_display_name": display_name,
         "call_id": call_id,
         "ttl": _RING_TTL,
         "group": True,
     }
     push_payload = {
         "title": label,
-        "body": f"{caller_username} invited you to a group call.",
+        "body": f"{display_name} invited you to a group call.",
         "sender": caller_username,
+        "from_display_name": display_name,
         "preview": label,
         "mode": mode_name,
         "kind": "call",

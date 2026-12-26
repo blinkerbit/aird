@@ -18,7 +18,7 @@ declare module '@legacy/chat-calls.js' {
     mode: 'audio' | 'video';
     callId: string;
     conversationId: string;
-    incoming: { conversation_id: string; call_id: string; from: string; mode: 'audio' | 'video' } | null;
+    incoming: { conversation_id: string; call_id: string; from: string; from_display_name?: string; mode: 'audio' | 'video' } | null;
     minimized: boolean;
     status: string;
     ending: boolean;

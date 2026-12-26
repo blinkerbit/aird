@@ -396,6 +396,7 @@ async function handlePush(event) {
       type: 'call_invite',
       conversation_id: convId,
       from: data.sender || title,
+      ...(data.from_display_name ? { from_display_name: data.from_display_name } : {}),
       mode: callMode,
       call_id: data.call_id,
     };
@@ -421,6 +422,7 @@ async function handlePush(event) {
         kind: isCall ? 'call' : 'chat',
         call_id: data.call_id || '',
         from: data.sender || title,
+        ...(isCall && data.from_display_name ? { from_display_name: data.from_display_name } : {}),
         mode: callMode,
         notify_id: data.notify_id || '',
       },
@@ -590,6 +592,7 @@ globalThis.addEventListener('notificationclick', (event) => {
       type: 'call_invite',
       conversation_id: data.conversation_id,
       from: data.from || note.title || 'Call',
+      ...(data.from_display_name ? { from_display_name: data.from_display_name } : {}),
       mode: data.mode || 'audio',
       call_id: data.call_id,
     };

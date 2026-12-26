@@ -19,6 +19,14 @@ describe('an incoming ring nobody settles', () => {
     vi.useRealTimers();
   });
 
+  it('keeps the display label separate from the caller identity in the legacy popup and snapshot', async () => {
+    globalThis.__AIRD_SHOW_CALL__({ type: 'call_invite', conversation_id: 'c1', call_id: 'named', from: 'ben', from_display_name: 'Ben: Brooks', mode: 'video' });
+    expect(callSnapshot().incoming).toMatchObject({ from: 'ben', from_display_name: 'Ben: Brooks' });
+    expect(document.querySelector('#chatCallIncomingText').textContent).toContain('Ben: Brooks');
+    await vi.advanceTimersByTimeAsync(INCOMING_RING_LIMIT_MS);
+    expect(callSnapshot().phase).toBe('idle');
+  });
+
   it('stops by itself a little after the server gives up, and a replay stays quiet', async () => {
     ring('k1');
     expect(callSnapshot().phase).toBe('incoming');

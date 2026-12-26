@@ -82,6 +82,8 @@ Commit the files under `aird/static/js/vendor/` after building, or run the scrip
 | `call_end` | Client → hub → other devices (see below) |
 | `call_mode` | Client → hub → others (`audio` or `video`) |
 
+Chat and Meet tokens use the account's display name for LiveKit's participant `name`, falling back to the login username. The participant `identity` still contains the username and session suffix. Incoming call invites (socket, ring replay and push) carry the same display label in `from_display_name`; `from` (or push `sender`) remains the login username. Clients that don't receive the new field can still use the username or their cached chat member label.
+
 In a direct chat, `call_end` still ends the call for both people. In a group chat the caller can cancel a still-ringing invitation for everyone; once someone has answered, `call_end` is echoed only to the leaving person's devices. The other people stay in the LiveKit room and learn that the person left from LiveKit's participant-disconnected event. The existing alone/room lifecycle handles the remaining participant(s).
 
 Android and other clients keep sending the same `call_end` signal with `conversation_id` and `call_id`; there is no new signal or client upgrade required for this server-side distinction. For a legacy signal without a call id, the server cancels a group invitation globally only if it can identify one unambiguous unanswered invitation from that caller.

@@ -93,6 +93,33 @@ def _call_env(monkeypatch, tmp_path):
     return hub
 
 
+@pytest.mark.parametrize("invite_more", [False, True])
+@pytest.mark.parametrize("name, expected", [(" Alice: Example ", "Alice: Example"), ("", "alice"), (None, "alice")])
+def test_call_invites_keep_identity_and_carry_public_display_name(monkeypatch, tmp_path, invite_more, name, expected):
+    _call_env(monkeypatch, tmp_path)
+    conn = call_notify._ring_conn()
+    conn.execute("CREATE TABLE users (username TEXT, display_name TEXT)")
+    conn.execute("INSERT INTO users VALUES (?, ?)", ("alice", name))
+    conn.commit()
+    conn.close()
+    members = [{"username": "alice", "user_id": 1}, {"username": "bob", "user_id": 2}]
+    delivered = []
+    monkeypatch.setattr(call_notify.chat_db, "members_of", lambda *args: members)
+    monkeypatch.setattr(call_notify.chat_db, "is_muted", lambda *args: False)
+    monkeypatch.setattr(call_notify, "_arm_ring_timeout", lambda *args: None)
+    monkeypatch.setattr(call_notify, "deliver", lambda **kwargs: delivered.append(kwargs))
+    dispatch = call_notify.dispatch_call_invite_more if invite_more else call_notify.dispatch_call_invite
+    dispatch(conversation_id="c1", caller_username="alice", caller_id=1, mode="video", room="room", call_id="k1", targets=["bob"])
+    assert len(delivered) == 1 and delivered[0]["username"] == "bob"
+    socket = delivered[0]["socket_payload"]
+    push = delivered[0]["push_payload"]
+    stored = call_notify.peek_call_ring("bob")
+    assert stored is not None
+    assert socket["from"] == stored["from"] == push["sender"] == "alice"
+    assert socket["from_display_name"] == stored["from_display_name"] == push["from_display_name"] == expected
+    assert push["body"].startswith(expected + " ")
+
+
 def test_unanswered_call_becomes_missed_once(monkeypatch, tmp_path):
     hub = _call_env(monkeypatch, tmp_path)
     call_notify._record_call("k1", "c1", "alice")

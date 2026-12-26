@@ -9,20 +9,24 @@ import { Dialog } from '@kit/dialog';
 import { toast } from '@kit/toast';
 import { t } from '@shell';
 import { acceptCall, callState, declineCall, onCallState, type CallInvite, type CallState } from '@lib/legacy/chat/calls';
-import { conversation, conversationName } from '../data/store';
+import { conversation, conversationName, memberName } from '../data/store';
 import { e2eeFlag, isE2EChat } from '../e2ee/state';
 import { acceptUrl, declineFallback, fallbackRing, silenceCall } from './runtime';
 
 function callerName(invite: CallInvite): string {
   const c = conversation(invite.conversation_id);
-  if (c?.kind === 'group') return invite.from ? `${invite.from} · ${conversationName(c)}` : conversationName(c);
-  return (c ? conversationName(c) : '') || invite.from || t('chat.call.someone');
+  const label = invite.from_display_name?.trim();
+  if (c?.kind === 'group') {
+    return invite.from ? `${label || memberName(c, invite.from)} · ${conversationName(c)}` : conversationName(c);
+  }
+  return label || (c ? conversationName(c) : '') || invite.from || t('chat.call.someone');
 }
 
 function inviteOf(ring: Readonly<Record<string, unknown>> | null): CallInvite | null {
   if (!ring) return null;
   const text = (key: string): string => (typeof ring[key] === 'string' ? ring[key] : '');
-  return { conversation_id: text('conversation_id'), call_id: text('call_id'), from: text('from'), mode: text('mode') === 'video' ? 'video' : 'audio' };
+  const label = text('from_display_name').trim();
+  return { conversation_id: text('conversation_id'), call_id: text('call_id'), from: text('from'), ...(label ? { from_display_name: label } : {}), mode: text('mode') === 'video' ? 'video' : 'audio' };
 }
 
 export function IncomingCall() {

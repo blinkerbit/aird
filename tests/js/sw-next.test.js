@@ -264,6 +264,21 @@ describe('PushPayloadV2 notifications', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('preserves the incoming caller display name without replacing the username', async () => {
+    const page = { id: 'a', url: ORIGIN + '/files', postMessage: vi.fn() };
+    globalThis.clients.matchAll.mockResolvedValue([page]);
+    const message = { kind: 'call', title: 'Video call', sender: 'ben', from_display_name: 'Ben: Brooks', conversation_id: 'c1', call_id: 'named', mode: 'video' };
+    await waitFor({ data: { json: () => message } }, 'push');
+    expect(page.postMessage).toHaveBeenCalledWith({ type: 'aird-call-invite', payload: {
+      type: 'call_invite', conversation_id: 'c1', from: 'ben', from_display_name: 'Ben: Brooks', mode: 'video', call_id: 'named',
+    } });
+    const [[, note]] = globalThis.registration.showNotification.mock.calls;
+    expect(note.data).toMatchObject({ from: 'ben', from_display_name: 'Ben: Brooks' });
+    await waitFor({ notification: { data: note.data, close: vi.fn() }, action: 'accept' }, 'notificationclick');
+    expect(globalThis.clients.openWindow).toHaveBeenCalledWith(expect.stringContaining('call_from=ben'));
+    expect(page.postMessage).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ from: 'ben', from_display_name: 'Ben: Brooks' }) }));
+  });
+
   it('stops the ring on every page when the call was answered on another device', async () => {
     const ringing = { tag: 'aird-call.c1.k1.video', data: { kind: 'call', call_id: 'k1', conversation_id: 'c1' }, close: vi.fn() };
     const other = { tag: 'aird-chat-c2', data: { kind: 'chat', conversation_id: 'c2' }, close: vi.fn() };
