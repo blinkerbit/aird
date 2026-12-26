@@ -27,7 +27,7 @@ pycparser==3.11
 pyopenssl==26.5.1
 pywebpush==2.5.0
 requests==2.34.2
-setuptools==83.0.0
+setuptools==84.2.1
 tornado==6.5.10
 urllib3==2.8.0
 watchdog==6.0.0
