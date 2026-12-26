@@ -214,6 +214,30 @@ export function clampRatio(ratio: number, avail = 0): number {
   return Math.min(1 - edge, Math.max(edge, ratio));
 }
 
+/** A pane narrower than this wraps its text badly and cuts off its buttons. */
+export const COMFORT_PX = 288;
+
+/** The width a tree asks for so that every pane in it is comfortable. */
+function comfortWidth(node: TileNode, gap: number): number {
+  if (node.kind === 'leaf') return COMFORT_PX;
+  const a = comfortWidth(node.a, gap);
+  const b = comfortWidth(node.b, gap);
+  return node.axis === 'row' ? a + gap + b : Math.max(a, b);
+}
+
+/**
+ * The ratio a split is drawn with. An even split (0.5, how every split starts)
+ * gives way when half the width is too little for the panes on one side: that side
+ * gets what it needs, or a fair share when nothing fits. A ratio set by hand stays.
+ */
+export function drawnRatio(split: Split, avail: number, gap: number): number {
+  if (split.axis !== 'row' || split.ratio !== 0.5 || avail <= 0) return clampRatio(split.ratio, avail);
+  const a = comfortWidth(split.a, gap);
+  const b = comfortWidth(split.b, gap);
+  if (a + b > avail) return clampRatio(a / (a + b), avail);
+  return clampRatio(Math.max(a, Math.min(avail - b, avail / 2)) / avail, avail);
+}
+
 function moveLeaf(tree: TileNode, tileId: string, targetId: string, edge: Edge): TileNode {
   if (tileId === targetId) return tree;
   const leaf = findLeaf(tree, tileId);
@@ -761,6 +785,8 @@ export interface GutterBox {
   readonly box: Box;
   /** The split's length without its gutter, for turning pixels into a ratio. */
   readonly avail: number;
+  /** The ratio on screen, which an even split may differ from (drawnRatio). */
+  readonly ratio: number;
   /** Where the split starts along its axis. */
   readonly start: number;
 }
@@ -773,15 +799,16 @@ export function placeTiles(node: TileNode, box: Box, gap: number, tiles: Map<str
   const row = node.axis === 'row';
   const length = row ? box.w : box.h;
   const avail = Math.max(0, length - gap);
-  const first = Math.round(clampRatio(node.ratio, avail) * avail);
+  const ratio = drawnRatio(node, avail, gap);
+  const first = Math.round(ratio * avail);
   const second = avail - first;
   if (row) {
     placeTiles(node.a, { x: box.x, y: box.y, w: first, h: box.h }, gap, tiles, gutters);
-    gutters.push({ split: node, box: { x: box.x + first, y: box.y, w: gap, h: box.h }, avail, start: box.x });
+    gutters.push({ split: node, box: { x: box.x + first, y: box.y, w: gap, h: box.h }, avail, ratio, start: box.x });
     placeTiles(node.b, { x: box.x + first + gap, y: box.y, w: second, h: box.h }, gap, tiles, gutters);
   } else {
     placeTiles(node.a, { x: box.x, y: box.y, w: box.w, h: first }, gap, tiles, gutters);
-    gutters.push({ split: node, box: { x: box.x, y: box.y + first, w: box.w, h: gap }, avail, start: box.y });
+    gutters.push({ split: node, box: { x: box.x, y: box.y + first, w: box.w, h: gap }, avail, ratio, start: box.y });
     placeTiles(node.b, { x: box.x, y: box.y + first + gap, w: box.w, h: second }, gap, tiles, gutters);
   }
   return { tiles, gutters };

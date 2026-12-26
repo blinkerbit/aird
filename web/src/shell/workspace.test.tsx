@@ -11,6 +11,7 @@ import { mailRefHref } from './drag-refs';
 import { WorkspaceView } from './workspace-view';
 import {
   axesOf,
+  COMFORT_PX,
   clampRatio,
   closeTile,
   conversationsOnScreen,
@@ -28,6 +29,7 @@ import {
   maximised,
   noteAddress,
   parseSaved,
+  placeTiles,
   reloadSaved,
   resetWorkspace,
   resizeSplit,
@@ -510,5 +512,50 @@ describe('workspace view', () => {
     fireEvent.keyDown(gutter, { key: 'ArrowLeft' });
     fireEvent.dblClick(gutter);
     expect(asSplit(workspace.value).ratio).toBeCloseTo(0.5);
+  });
+});
+
+describe('pane widths', () => {
+  const GAP = 6;
+  const pane = (id: string): Leaf => ({ kind: 'leaf', id, section: 'chat', path: '/chat' });
+  const beside = (a: TileNode, b: TileNode, ratio = 0.5): Split => ({ kind: 'split', id: `${a.id}|${b.id}`, axis: 'row', ratio, a, b });
+  const above = (a: TileNode, b: TileNode): Split => ({ kind: 'split', id: `${a.id}/${b.id}`, axis: 'column', ratio: 0.5, a, b });
+  const widths = (node: TileNode, total: number) => {
+    const { tiles } = placeTiles(node, { x: 0, y: 0, w: total, h: 800 }, GAP);
+    return leaves(node).map((leaf) => tiles.get(leaf.id)?.w ?? 0);
+  };
+  const [a, b, c, d] = [pane('a'), pane('b'), pane('c'), pane('d')] as const;
+
+  it('gives four panes room on a 1280px screen, however they were split', () => {
+    for (const node of [beside(a, beside(b, beside(c, d))), beside(beside(beside(a, b), c), d), beside(beside(a, b), beside(c, d)), beside(a, beside(beside(b, c), d))]) {
+      const got = widths(node, 1200);
+      expect(Math.min(...got)).toBeGreaterThanOrEqual(COMFORT_PX);
+      expect(got.reduce((sum, w) => sum + w, 0)).toBe(1200 - 3 * GAP);
+    }
+  });
+
+  it('keeps an even split even while both sides have room', () => {
+    expect(widths(beside(a, b), 1006)).toEqual([500, 500]);
+    expect(widths(beside(a, beside(b, c)), 1806)).toEqual([900, 447, 447]);
+  });
+
+  it('shares the width fairly when the panes do not all fit', () => {
+    const got = widths(beside(a, beside(b, c)), 612);
+    expect(Math.max(...got) - Math.min(...got)).toBeLessThanOrEqual(3);
+  });
+
+  it('counts panes stacked on each other once', () => {
+    expect(widths(beside(a, above(b, c)), 606)).toEqual([300, 300, 300]);
+  });
+
+  it('leaves a width set by hand alone', () => {
+    expect(widths(beside(a, b, 0.1), 1006)).toEqual([100, 900]);
+  });
+
+  it('tells the resize handle the width on screen', () => {
+    const { gutters } = placeTiles(beside(a, beside(b, beside(c, d))), { x: 0, y: 0, w: 1200, h: 800 }, GAP);
+    const outer = gutters.find((gutter) => gutter.split.a.id === 'a');
+    expect(Math.round((outer?.ratio ?? 0) * (outer?.avail ?? 0))).toBe(outer?.box.x);
+    expect(outer?.ratio).toBeLessThan(0.5);
   });
 });

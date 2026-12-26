@@ -271,7 +271,7 @@ function startResize(gutter: GutterBox, event: { currentTarget: EventTarget | nu
   if (typeof handle.setPointerCapture === 'function') handle.setPointerCapture(event.pointerId);
   handle.setAttribute('data-active', '');
   const ratio = (ev: PointerEvent) => {
-    if (!gutter.avail) return gutter.split.ratio;
+    if (!gutter.avail) return gutter.ratio;
     if (!row) return (ev.clientY - rect.top - gutter.start - GAP_PX / 2) / gutter.avail;
     const along = rtl ? rect.right - ev.clientX : ev.clientX - rect.left;
     return (along - gutter.start - GAP_PX / 2) / gutter.avail;
@@ -303,7 +303,7 @@ function nudge(gutter: GutterBox, event: KeyboardEvent): void {
   event.preventDefault();
   const flip = row && event.currentTarget instanceof Element && rtlOf(event.currentTarget);
   const grow = (event.key === ahead) !== flip;
-  resizeSplit(split.id, split.ratio + (grow ? NUDGE : -NUDGE), true, gutter.avail);
+  resizeSplit(split.id, gutter.ratio + (grow ? NUDGE : -NUDGE), true, gutter.avail);
 }
 
 function GutterView({ gutter }: Readonly<{ gutter: GutterBox }>) {
@@ -318,7 +318,7 @@ function GutterView({ gutter }: Readonly<{ gutter: GutterBox }>) {
       aria-label={t('core.shell.workspace.resize')}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(split.ratio * 100)}
+      aria-valuenow={Math.round(gutter.ratio * 100)}
       style={place(gutter.box)}
       onPointerDown={(event) => startResize(gutter, event)}
       onKeyDown={(event) => nudge(gutter, event)}
