@@ -27,6 +27,8 @@ export interface PanesProps {
   list: ComponentChildren;
   /** The open item, or null. */
   detail: ComponentChildren | null;
+  /** Already translated: name a detail pane that can be scrolled with the keyboard, even without focusable children. */
+  detailLabel?: string;
   /** In the item pane while nothing is open (tablets and desktops). */
   empty?: ComponentChildren;
   class?: string;
@@ -150,6 +152,20 @@ function AsideColumn({ aside, scope, saved }: Readonly<{ aside: ComponentChildre
   );
 }
 
+function DetailColumn({ column, label, children }: Readonly<{ column: number | null; label?: string; children: ComponentChildren }>) {
+  return (
+    <div
+      class="kit-panes-detail"
+      style={at(column)}
+      tabIndex={label ? 0 : undefined}
+      role={label ? 'group' : undefined}
+      aria-label={label || undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** A data attribute that is there or not. */
 function flag(on: boolean): '' | undefined {
   return on ? '' : undefined;
@@ -159,7 +175,7 @@ function present(node: ComponentChildren | null | undefined): boolean {
   return node !== null && node !== undefined;
 }
 
-export function Panes({ aside, asideLabel = '', asideOpen = false, onAsideClose = noop, list, detail, empty, scope, class: className }: Readonly<PanesProps>) {
+export function Panes({ aside, asideLabel = '', asideOpen = false, onAsideClose = noop, list, detail, detailLabel, empty, scope, class: className }: Readonly<PanesProps>) {
   const size = useBreakpoint();
   const inherited = useContext(PanesScope);
   const key = scope ?? inherited;
@@ -179,9 +195,9 @@ export function Panes({ aside, asideLabel = '', asideOpen = false, onAsideClose 
       </div>
       {split ? <Gutter scope={key} saved={widths.list} spec={listSpec} /> : null}
       {split || open ? (
-        <div class="kit-panes-detail" style={at(split ? listColumn + 1 : null)}>
+        <DetailColumn column={split ? listColumn + 1 : null} label={detailLabel}>
           {open ? detail : empty}
-        </div>
+        </DetailColumn>
       ) : null}
       {aside && !asideColumn ? (
         <Dialog open={asideOpen} onClose={onAsideClose} title={asideLabel} variant="sheet" size="sm">

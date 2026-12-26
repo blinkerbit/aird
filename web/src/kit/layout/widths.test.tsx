@@ -82,6 +82,7 @@ describe('pane gutters', () => {
     expect(narrow.container.querySelector('.kit-panes')?.getAttribute('data-layout')).toBe('phone');
     expect(narrow.container.querySelector('.kit-panes-list')?.getAttribute('aria-hidden')).toBe('true');
     expect(narrow.container.querySelector('.kit-panes-aside')).toBeNull();
+    expect(narrow.container.querySelector('.kit-panes-detail')?.hasAttribute('tabindex')).toBe(false);
     narrow.unmount();
 
     const wide = show('mail', 'desktop', true);

@@ -328,7 +328,7 @@ function Rail({ items, here, engine }: Readonly<{ items: readonly SectionManifes
   const bell = items.find((section) => section.id === BELL_SECTION);
   const listed = bell ? items.filter((section) => section !== bell) : items;
   return (
-    <div class="shell-rail">
+    <header class="shell-rail">
       <Brand />
       <nav class="shell-nav-scroll" aria-label={t('core.shell.nav')}>
       <ul class="shell-nav">
@@ -345,7 +345,7 @@ function Rail({ items, here, engine }: Readonly<{ items: readonly SectionManifes
         {bell ? <BellButton section={bell} /> : null}
         <AccountButton />
       </div>
-    </div>
+    </header>
   );
 }
 
