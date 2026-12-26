@@ -53,6 +53,7 @@ describe('tags screen', () => {
     expect(within(list).getByRole('link', { name: /Trip/ }).textContent).toContain('From ben');
     expect(within(list).getByRole('link', { name: /photos/ }).getAttribute('href')).toBe('/tags?abac=photos');
     expect(screen.getByText('Pick a tag')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Tag details' }).tabIndex).toBe(0);
 
     const find = within(list).getByRole('searchbox', { name: 'Find a tag' });
     fireEvent.input(find, { target: { value: 'wor' } });
@@ -70,7 +71,9 @@ describe('tags screen', () => {
 
   it('opens a tag with what it’s on, and untags a file with Undo', async () => {
     await show('/tags?tag=1');
-    const view = await screen.findByRole('article');
+    const detail = screen.getByRole('group', { name: 'Tag details' });
+    expect(detail.tabIndex).toBe(0);
+    const view = await within(detail).findByRole('article');
     expect(await within(view).findByRole('link', { name: 'Dinner?' })).toBeTruthy();
     expect(within(view).getByText('Shared with ben. They can open and change everything with this tag.')).toBeTruthy();
     const counts = within(view).getByRole('list', { name: 'What it’s on' }).textContent ?? '';

@@ -348,6 +348,19 @@ function counted(name: 'mail' | 'chat') {
 }
 
 describe('workspace view', () => {
+  it('names each tile distinctly from other tiles and its own screen', async () => {
+    manifests.value = testSections({ mail: () => Promise.resolve({ default: () => <section aria-label="Sections"><p>Mail</p></section> }) });
+    wideWorkspace.value = true;
+    workspace.value = mail;
+    focusedTile.value = 'mail';
+    render(<WorkspaceView />);
+    expect(await screen.findByRole('region', { name: 'Sections' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Sections tile 1' })).toBeTruthy();
+    act(() => duplicateTile('mail'));
+    expect(screen.getByRole('region', { name: 'Sections tile 1' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Sections tile 2' })).toBeTruthy();
+  });
+
   it('lights tile edges for a section drag and only the composer for a reference', () => {
     manifests.value = testSections({ mail: () => Promise.resolve({ default: () => <p>Mail</p> }) });
     wideWorkspace.value = true;

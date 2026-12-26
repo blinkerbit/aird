@@ -220,7 +220,7 @@ function TileBar({ leaf, title, alone }: Readonly<{ leaf: Leaf; title: string; a
   );
 }
 
-function LeafView({ leaf, box, hidden, alone }: Readonly<{ leaf: Leaf; box: Box | undefined; hidden: boolean; alone: boolean }>) {
+function LeafView({ leaf, box, hidden, alone, number }: Readonly<{ leaf: Leaf; box: Box | undefined; hidden: boolean; alone: boolean; number: number }>) {
   const focused = focusedTile.value === leaf.id;
   const resolved = resolvePath(leaf.path);
   const title = titleOf(leaf.section);
@@ -234,7 +234,7 @@ function LeafView({ leaf, box, hidden, alone }: Readonly<{ leaf: Leaf; box: Box 
       data-alone={alone ? '' : undefined}
       hidden={hidden}
       inert={hidden}
-      aria-label={title}
+      aria-label={t('core.shell.workspace.tileLabel', { title, number })}
       style={place(box)}
       onPointerDownCapture={(event) => notePress(event.target)}
     >
@@ -426,11 +426,11 @@ export function WorkspaceView() {
   return (
     <div class="workspace" ref={area} data-measured={measured ? '' : undefined}>
       {tree ? null : <EmptyWorkspace />}
-      {order.map((id) => {
+      {order.map((id, index) => {
         const leaf = all.find((item) => item.id === id);
         if (!leaf) return null;
         const hidden = alone !== null && alone !== id;
-        return <LeafView key={id} leaf={leaf} box={measured ? placed.tiles.get(id) : undefined} hidden={hidden} alone={alone === id} />;
+        return <LeafView key={id} leaf={leaf} box={measured ? placed.tiles.get(id) : undefined} hidden={hidden} alone={alone === id} number={index + 1} />;
       })}
       {measured ? placed.gutters.map((gutter) => <GutterView key={gutter.split.id} gutter={gutter} />) : null}
     </div>
