@@ -102,7 +102,7 @@ export function Toolbar(props: Readonly<ToolbarProps>) {
   return (
     <div class="files-toolbar" role="toolbar" aria-label={t('files.toolbar.label')}>
       <div class="files-toolbar-filters">
-        <SearchField label={t('files.filter.name')} placeholder={t('files.filter.namePlaceholder')} value={name} onValue={onName} size="sm" class="files-name-filter" />
+        <SearchField label={t('files.filter.name')} placeholder={t(phone ? 'files.filter.namePlaceholderPhone' : 'files.filter.namePlaceholder')} value={name} onValue={onName} size="sm" class="files-name-filter" />
         <MenuButton label={t('files.filter.type')} icon="filter" size="sm" variant={typeCount ? 'soft' : 'ghost'} entries={typeEntries(filter, onFilter)}>
           {phone ? null : typeLabel(typeCount)}
         </MenuButton>
