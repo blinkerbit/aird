@@ -14,8 +14,8 @@ the Software, You agree to it. If You do not agree, do not use the Software.
 
 1. DEFINITIONS
 
-1.1 "Licensor" means Viswanatha Srinivas Pothukuchi, the sole author and
-    copyright owner of Aird, and his heirs, successors and assigns.
+1.1 "Licensor" means Viswanatha Srinivas Pothukuchi, the creator and
+    publisher of Aird, and his heirs, successors and assigns.
 
 1.2 "Software" means Aird: its source code, object code, binaries, build
     scripts, documentation, designs, user interface, graphics, logos,
@@ -124,11 +124,12 @@ allow anyone else to:
 
 5. OWNERSHIP AND CONTRIBUTIONS
 
-5.1 The Licensor is and remains the sole and exclusive owner of all right,
-    title and interest, including all copyright, database rights, design
-    rights, trade secrets and other intellectual property rights, in and to
-    the Software and every version of it. This License is a licence, not a
-    sale or transfer of ownership.
+5.1 As between You and the Licensor, all right, title and interest,
+    including all copyright, database rights, design rights, trade secrets
+    and other intellectual property rights, in and to the Software and every
+    version of it belong to the Licensor, who owns them or holds them by
+    assignment or licence. Section 13.7 applies to third-party components.
+    This License is a licence, not a sale or transfer of ownership.
 
 5.2 Contributions are accepted only under the CLA. A Contributor receives
     no right, title, interest, licence, credit, payment or other benefit in
@@ -215,12 +216,12 @@ violation of any law or third-party right.
 12. EARLIER VERSIONS
 
 Versions of the Software released before the Effective Date were
-distributed under the Business Source License 1.1. Those terms continue to
-govern those earlier versions only, to the extent required by law. This
-License governs every version released on or after the Effective Date, and
-every Contribution submitted at any time. Nothing in any earlier licence
-grants any person rights in any version released on or after the Effective
-Date.
+distributed under earlier terms, including a custom non-commercial licence
+and, from 16 March 2026, the Business Source License 1.1. The terms a
+version was released under continue to govern that version only, to the
+extent required by law. This License governs every version released on or
+after the Effective Date. Nothing in any earlier licence grants any person
+rights in material first published on or after the Effective Date.
 
 13. GENERAL
 

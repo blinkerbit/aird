@@ -3,7 +3,7 @@
 Version 1.0 · Effective 26 December 2026
 
 This Agreement is between **Viswanatha Srinivas Pothukuchi** (the
-"**Owner**"), the sole author and copyright owner of Aird, and **You**, the
+"**Owner**"), the creator and publisher of Aird, and **You**, the
 person who signs it (the "**Contributor**"). Read it in full before you
 sign. If you do not agree to every term, do not submit a Contribution.
 
