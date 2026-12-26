@@ -8,7 +8,17 @@ Pull requests are welcome. Small ones get merged fastest. If you use an AI codin
 - [Help wanted](https://github.com/blinkerbit/aird/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) issues are bigger.
 - For a new feature, open a [discussion](https://github.com/blinkerbit/aird/discussions) or a feature request first. A typo or a small bug needs neither.
 
-Aird is under the [Business Source License 1.1](LICENSE).
+## Licence and the CLA: read this first
+
+Aird is owned by Viswanatha Srinivas Pothukuchi and published under the [Aird Source-Available License](LICENSE). It is not open source: it is free for personal and other non-commercial use, and every commercial use needs a paid licence from him.
+
+Before any pull request can be merged, you must sign the [Contributor License and Copyright Assignment Agreement](CLA.md). By signing it you:
+
+- **assign the copyright** in all your contributions, past and future, to Viswanatha Srinivas Pothukuchi;
+- **receive no payment**, royalty, revenue share or other benefit for them; and
+- get **no extra rights** in Aird beyond the public licence everyone has.
+
+A bot comments on your first pull request and tells you how to sign. If you don't want to agree to that, please don't open a pull request. If your employer or a client could own what you write, email [psviswanatha@gmail.com](mailto:psviswanatha@gmail.com) before you contribute.
 
 ## Set up
 

@@ -1,0 +1,52 @@
+name: cla
+
+# Every pull request author must sign CLA.md before it can be merged. The bot
+# comments on the pull request; the author signs by replying with the exact
+# sentence it asks for. Signatures are recorded in signatures/cla.json on the
+# cla-signatures branch, which must exist and must not be protected.
+#
+# pull_request_target is required so the check can comment on pull requests
+# from forks. This workflow never checks out or runs pull request code.
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  cla:
+    name: cla
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request &&
+       (github.event.comment.body == 'recheck' ||
+        github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'))
+    steps:
+      - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          path-to-document: "https://github.com/blinkerbit/aird/blob/main/CLA.md"
+          path-to-signatures: "signatures/cla.json"
+          branch: "cla-signatures"
+          allowlist: "blinkerbit,dependabot[bot]"
+          lock-pullrequest-aftermerge: false
+          custom-notsigned-prcomment: >-
+            Thank you for your pull request. Aird is owned by Viswanatha
+            Srinivas Pothukuchi, and it can only accept a contribution once its
+            author has signed the
+            [Contributor License and Copyright Assignment Agreement](https://github.com/blinkerbit/aird/blob/main/CLA.md).
+            The agreement assigns the copyright in all your contributions,
+            past and future, to the owner, without payment. Please read it in
+            full. To sign, reply to this pull request with the sentence below.
+          custom-pr-sign-comment: "I have read the CLA Document and I hereby sign the CLA"
+          custom-allsigned-prcomment: >-
+            Every author of this pull request has signed the CLA.

@@ -9,7 +9,7 @@
   <a href="https://codecov.io/gh/blinkerbit/aird"><img src="https://codecov.io/gh/blinkerbit/aird/graph/badge.svg" alt="Coverage"></a>
   <a href="https://sonarcloud.io/summary/new_code?id=blinkerbit_aird"><img src="https://sonarcloud.io/api/project_badges/measure?project=blinkerbit_aird&metric=alert_status" alt="Quality gate"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/blinkerbit/aird"><img src="https://api.scorecard.dev/projects/github.com/blinkerbit/aird/badge" alt="OpenSSF Scorecard"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSL%201.1-blue" alt="License: BSL 1.1"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-source--available-blue" alt="License: Aird Source-Available"></a>
 </p>
 
 <p align="center">
@@ -160,6 +160,8 @@ If Aird is useful to you, a star helps other people find it.
 
 ## License
 
-Business Source License 1.1 ([LICENSE](LICENSE)): source-available, not an OSI open-source license. It's free for non-production use, and for production use except a competing hosted service. It also may not be used to train AI. Each version becomes Apache 2.0 at its change date.
+Copyright © 2025-2026 Viswanatha Srinivas Pothukuchi. All rights reserved.
 
-For a commercial license, contact Viswanatha Srinivas P.
+Aird is published under the [Aird Source-Available License](LICENSE). It is source-available, not open source. It's free for personal and other non-commercial use. Every commercial use, including hosting it as a service, needs a paid licence from Viswanatha Srinivas Pothukuchi (psviswanatha@gmail.com). It may not be used to train AI. It comes with no warranty of any kind.
+
+Versions released before 26 December 2026 were published under the Business Source License 1.1. Contributions are accepted only under the [CLA](CLA.md).

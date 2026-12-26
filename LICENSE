@@ -1,30 +1,255 @@
-Business Source License 1.1
+AIRD SOURCE-AVAILABLE LICENSE
+Version 1.0
 
-License text copyright (c) 2017 MariaDB Corporation Ab, All Rights Reserved.
-"Business Source License" is a trademark of MariaDB Corporation Ab.
+Copyright (c) 2025-2026 Viswanatha Srinivas Pothukuchi. All rights reserved.
 
-Parameters
+Effective Date: 26 December 2026
 
-Licensor: Viswantha Srinivas P
-Licensed Work: Aird
-Additional Use Grant: You may make use of the Licensed Work, provided that you may not use the Licensed Work for a commercial File-Management-as-a-Service offering or similar competitive service. Furthermore, you may not use the Licensed Work, including its source code and documentation, to train, test, fine-tune, or otherwise improve any artificial intelligence or machine learning models, algorithms, or systems.
-Change Date: 10 years after the release date of a specific version of the Licensed Work.
-Change License: Apache License 2.0
+The source code of Aird is published so that people can read it, evaluate
+it and use it for personal and other non-commercial purposes. Publishing
+the source code is not a dedication to the public, does not make Aird open
+source, and does not transfer any ownership. Read this License carefully:
+by downloading, copying, installing, running, modifying or otherwise using
+the Software, You agree to it. If You do not agree, do not use the Software.
 
-Terms
+1. DEFINITIONS
 
-The Licensor hereby grants you the right to copy, modify, create derivative works, redistribute, and make non-production use of the Licensed Work. The Licensor may make an Additional Use Grant, above, permitting limited production use.
+1.1 "Licensor" means Viswanatha Srinivas Pothukuchi, the sole author and
+    copyright owner of Aird, and his heirs, successors and assigns.
 
-Effective on the Change Date, or the fourth anniversary of the first publicly available distribution of a specific version of the Licensed Work under this License, whichever comes first, the Licensor hereby grants you the rights provided under the Change License, and this Business Source License will terminate as to that version.
+1.2 "Software" means Aird: its source code, object code, binaries, build
+    scripts, documentation, designs, user interface, graphics, logos,
+    database schemas, wire contracts and all other material in this
+    repository or distributed by the Licensor under the name Aird, in every
+    version (including versions released after the Effective Date), and
+    every Contribution incorporated into it.
 
-If your use of the Licensed Work does not comply with the requirements currently in effect as described in this License, you must purchase a commercial license from the Licensor, its affiliated entities, or authorized resellers, or you must refrain from using the Licensed Work.
+1.3 "You" means the individual or legal entity using the Software. If You
+    use the Software on behalf of an entity, "You" includes that entity and
+    all entities that control, are controlled by, or are under common
+    control with it.
 
-All copies of the original and modified Licensed Work, and derivative works of the Licensed Work, are subject to this License. This License applies separately for each version of the Licensed Work and the Change Date may vary for each version of the Licensed Work released by Licensor.
+1.4 "Contribution" and "Contributor" have the meanings given in the Aird
+    Contributor License and Copyright Assignment Agreement (CLA.md).
 
-You must conspicuously display this License on each original or modified copy of the Licensed Work. If you receive the Licensed Work in original or modified form from a third party, the terms and conditions set forth in this License apply to your use of that work.
+1.5 "Derivative Work" means any work that is based on, derived from, or
+    contains all or any part of the Software, including modifications,
+    translations, ports, forks and works that link to or embed the Software.
 
-Any use of the Licensed Work in violation of this License will automatically terminate your rights under this License for the current and all other versions of the Licensed Work.
+1.6 "Non-Commercial Purpose" means use that is not intended for, and does
+    not result in, commercial advantage or monetary compensation for You or
+    any other person. It includes: (a) personal use by an individual; (b)
+    use by a household; (c) study, teaching and academic research; and
+    (d) use by a registered charity or non-profit organisation for its own
+    internal, non-revenue-generating operations.
 
-This License does not grant you any right in any trademark or logo of Licensor or its affiliates (provided that you may use a trademark or logo of Licensor as expressly required by this License).
+1.7 "Commercial Use" means any use that is not a Non-Commercial Purpose.
+    Without limitation, Commercial Use includes: (a) any use by or for a
+    for-profit business, government body, or their employees or
+    contractors in the course of their work, beyond an evaluation under
+    Section 2.2; (b) offering the Software or any Derivative Work, or any
+    of their functionality, to third parties as a hosted, managed, cloud,
+    "as-a-service" or similar offering; (c) selling, renting, leasing,
+    sublicensing or otherwise charging for the Software, a Derivative Work,
+    or access to either; (d) charging for installation, hosting, support,
+    maintenance, consulting or customisation that relies on the Software;
+    (e) bundling the Software or a Derivative Work with any product or
+    service that is sold or that generates revenue, including through
+    advertising; and (f) using the Software to build, train or improve a
+    competing product or service.
 
-TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSED WORK IS PROVIDED ON AN "AS IS" BASIS. LICENSOR HEREBY DISCLAIMS ALL WARRANTIES AND CONDITIONS, EXPRESS OR IMPLIED, INCLUDING (WITHOUT LIMITATION) WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND TITLE.
+2. LICENCE GRANT
+
+2.1 Non-commercial licence. Subject to Your continuing compliance with this
+    License, the Licensor grants You a personal, worldwide, royalty-free,
+    non-exclusive, non-transferable, non-sublicensable and revocable licence
+    to download, view, run, copy and modify the Software, solely for a
+    Non-Commercial Purpose.
+
+2.2 Evaluation. A business may install and run the Software internally for
+    up to thirty (30) days, only to evaluate whether to buy a commercial
+    licence. Evaluation does not include production use, use with real
+    customer data, or use that generates revenue.
+
+2.3 Contributing. You may fork the repository on GitHub and modify the
+    Software for the sole purpose of preparing and submitting a
+    Contribution to the Licensor under the CLA.
+
+2.4 Redistribution. You may share unmodified copies of the Software,
+    free of charge, for a Non-Commercial Purpose, provided that every copy
+    includes this License and all copyright, trademark and attribution
+    notices unchanged. You may not distribute a Derivative Work, in source
+    or binary form, except as a Contribution under Section 2.3, without the
+    Licensor's prior written permission.
+
+2.5 Reservation of rights. All rights not expressly granted in this License
+    are reserved by the Licensor. No licence is granted by implication,
+    estoppel or otherwise.
+
+3. RESTRICTIONS
+
+Except as expressly permitted in Section 2, You must not, and must not
+allow anyone else to:
+
+  (a) make any Commercial Use of the Software or a Derivative Work;
+  (b) remove, alter or obscure any copyright, licence, trademark or
+      attribution notice in the Software;
+  (c) use the Software, including its source code and documentation, to
+      train, test, fine-tune, evaluate or otherwise improve any artificial
+      intelligence or machine-learning model, algorithm or system, or
+      include it in any dataset used for those purposes;
+  (d) circumvent, disable or remove any licence check, feature limitation
+      or technical protection in the Software;
+  (e) claim authorship or ownership of the Software or any part of it,
+      represent that the Software or a Derivative Work is endorsed by the
+      Licensor, or register or attempt to register any copyright, patent,
+      design or trademark in the Software, its name or its logos; or
+  (f) relicense the Software, or any part of it, under any other terms.
+
+4. COMMERCIAL LICENCES
+
+4.1 Any Commercial Use requires a separate, written commercial licence
+    signed by the Licensor. Commercial licences are available only from the
+    Licensor, or from a reseller he has expressly authorised in writing.
+
+4.2 All fees, royalties, revenues and other monetary or non-monetary
+    benefits arising from licensing, selling, hosting, supporting or
+    otherwise commercially exploiting the Software belong exclusively to the
+    Licensor. No other person, including any Contributor, maintainer,
+    collaborator or member of any GitHub organisation or team, is entitled
+    to any share of them, or may grant, sell or collect payment for any
+    licence to the Software.
+
+4.3 Contact the Licensor at psviswanatha@gmail.com for commercial licensing.
+
+5. OWNERSHIP AND CONTRIBUTIONS
+
+5.1 The Licensor is and remains the sole and exclusive owner of all right,
+    title and interest, including all copyright, database rights, design
+    rights, trade secrets and other intellectual property rights, in and to
+    the Software and every version of it. This License is a licence, not a
+    sale or transfer of ownership.
+
+5.2 Contributions are accepted only under the CLA. A Contributor receives
+    no right, title, interest, licence, credit, payment or other benefit in
+    or from the Software, or from any Contribution, beyond the rights that
+    this License grants to every member of the public. Having made a
+    Contribution, holding repository access, or being listed as a
+    maintainer, collaborator or contributor does not create any ownership,
+    partnership, joint authorship, employment, agency or fiduciary
+    relationship with the Licensor.
+
+5.3 Modifications. If You make a Derivative Work, You own nothing in the
+    Software itself. Any improvement, fix or feature You submit to the
+    Licensor becomes subject to the CLA.
+
+6. TRADEMARKS
+
+"Aird", the Aird logos and associated names and designs are trademarks of
+the Licensor. This License grants no right to use them, except to state
+truthfully that an unmodified copy is Aird. You must not use them in the
+name of any product, service, domain name or company, or in a way that
+suggests a connection with or endorsement by the Licensor.
+
+7. PATENTS
+
+No patent licence is granted to You beyond what is strictly necessary to
+exercise the rights in Section 2 for the Software as provided by the
+Licensor. If You start any litigation or other proceeding alleging that the
+Software infringes any patent or other right, all licences granted to You
+under this License terminate on the date that proceeding is started.
+
+8. TERMINATION
+
+8.1 This License, and all rights granted to You under it, terminate
+    automatically and immediately, without notice, if You breach any of its
+    terms. The Licensor may also terminate it for any reason by written
+    notice to You.
+
+8.2 On termination You must immediately stop using the Software and destroy
+    all copies of the Software and Derivative Works in Your possession or
+    control. Sections 1, 3, 4.2, 5, 6, 9, 10, 11, 12 and 13 survive
+    termination.
+
+8.3 Termination does not limit any other right or remedy the Licensor may
+    have, including the right to damages and injunctive relief.
+
+9. NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITH ALL FAULTS AND
+WITHOUT WARRANTY OF ANY KIND. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE
+LAW, THE LICENSOR, AND EVERY CONTRIBUTOR, DISCLAIM ALL WARRANTIES,
+CONDITIONS, REPRESENTATIONS AND GUARANTEES, WHETHER EXPRESS, IMPLIED,
+STATUTORY OR OTHERWISE, INCLUDING ANY WARRANTY OF MERCHANTABILITY,
+SATISFACTORY QUALITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE,
+NON-INFRINGEMENT, ACCURACY, SECURITY, AVAILABILITY, OR THAT THE SOFTWARE
+WILL BE ERROR-FREE, UNINTERRUPTED OR FREE OF HARMFUL COMPONENTS, OR THAT ANY
+DATA WILL BE PRESERVED, ENCRYPTED OR KEPT CONFIDENTIAL. NO ADVICE OR
+INFORMATION, ORAL OR WRITTEN, CREATES ANY WARRANTY. YOU USE THE SOFTWARE
+ENTIRELY AT YOUR OWN RISK, AND YOU ALONE ARE RESPONSIBLE FOR BACKING UP
+YOUR DATA AND FOR THE SECURITY OF ANY SYSTEM ON WHICH YOU RUN IT.
+
+10. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT WILL THE
+LICENSOR OR ANY CONTRIBUTOR BE LIABLE TO YOU OR ANY THIRD PARTY, UNDER ANY
+THEORY OF LIABILITY (INCLUDING CONTRACT, TORT, NEGLIGENCE, STRICT LIABILITY
+OR STATUTE), FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL,
+EXEMPLARY OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF PROFITS, REVENUE,
+BUSINESS, GOODWILL, DATA OR PRIVACY, SECURITY BREACH, COST OF SUBSTITUTE
+GOODS OR SERVICES, OR BUSINESS INTERRUPTION, ARISING OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THIS LICENSE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGES. WHERE LIABILITY CANNOT BE EXCLUDED, THE
+LICENSOR'S TOTAL AGGREGATE LIABILITY IS LIMITED TO THE GREATER OF THE
+AMOUNT YOU PAID THE LICENSOR FOR THE SOFTWARE IN THE TWELVE (12) MONTHS
+BEFORE THE CLAIM, AND ONE THOUSAND INDIAN RUPEES (INR 1,000).
+
+11. INDEMNITY
+
+You will defend, indemnify and hold harmless the Licensor from and against
+all claims, losses, liabilities, damages, costs and expenses (including
+reasonable legal fees) arising out of or relating to Your use of the
+Software, Your Derivative Works, Your breach of this License, or Your
+violation of any law or third-party right.
+
+12. EARLIER VERSIONS
+
+Versions of the Software released before the Effective Date were
+distributed under the Business Source License 1.1. Those terms continue to
+govern those earlier versions only, to the extent required by law. This
+License governs every version released on or after the Effective Date, and
+every Contribution submitted at any time. Nothing in any earlier licence
+grants any person rights in any version released on or after the Effective
+Date.
+
+13. GENERAL
+
+13.1 Governing law and jurisdiction. This License, and any dispute or claim
+     arising out of or in connection with it or the Software, is governed by
+     the laws of the Republic of India, without regard to its conflict-of-law
+     rules. The courts having jurisdiction over the place where the Licensor
+     ordinarily resides in India have exclusive jurisdiction, except that
+     the Licensor may seek injunctive or other equitable relief in any court
+     of competent jurisdiction anywhere in the world.
+
+13.2 Changes. The Licensor may publish new versions of this License. A new
+     version applies to versions of the Software released with it.
+
+13.3 Severability. If any provision of this License is held unenforceable,
+     it will be enforced to the maximum extent permissible and the remaining
+     provisions will remain in full force.
+
+13.4 No waiver. A failure or delay by the Licensor in enforcing any right is
+     not a waiver of that right.
+
+13.5 Assignment. You may not assign or transfer this License. The Licensor
+     may assign it, or any right under it, without restriction.
+
+13.6 Entire agreement. This License, together with any written commercial
+     licence signed by the Licensor, is the entire agreement between You and
+     the Licensor about the Software. Only a written document signed by the
+     Licensor can vary it.
+
+13.7 Third-party components. The Software may include or depend on
+     third-party components that are licensed under their own terms. Those
+     terms govern those components only.
