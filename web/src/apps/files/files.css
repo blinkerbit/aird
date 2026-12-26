@@ -1083,6 +1083,7 @@
   }
   .files-top-phone .files-name-filter {
     max-width: none;
+    min-width: 0;
   }
   .files-row.files-row-phone {
     grid-template-columns: 1.125rem 2.25rem minmax(0, 1fr) 1.75rem;
