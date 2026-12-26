@@ -23,6 +23,7 @@ from aird.plugins.calls.notify import (
     dispatch_call_invite,
     dispatch_call_invite_more,
     dispatch_call_signal,
+    note_joined,
     peek_missed,
     read_call_ring,
 )
@@ -109,6 +110,7 @@ class ChatCallHandler(BaseHandler, XSRFTokenMixin):
             identity=f"{username}:{uuid.uuid4().hex[:8]}",
             name=username,
         )
+        note_joined(call_id, conversation_id, username)
         if body.get("invite_more") and supplied_call_id:
             dispatch_call_invite_more(
                 conversation_id=conversation_id,

@@ -82,6 +82,14 @@ Commit the files under `aird/static/js/vendor/` after building, or run the scrip
 | `call_end` | Client → hub |
 | `call_mode` | Client → hub → others (`audio` or `video`) |
 
+`call_end` means "I hung up". The server keeps the list of people in each call (`aird/plugins/calls/roster.py`) and decides what it means for the others:
+
+- **Two people in the chat:** the call ends for both.
+- **A group:** the call goes on while two others are in it, or one is and someone is still being rung. Then only the devices of the person who left get `call_end`; the others see them leave the LiveKit room. Otherwise it ends for everyone.
+- **A caller who hangs up before anyone answers** cancels the call for everyone.
+
+A client sends the same signal as before in every case, always with the `call_id`.
+
 In-call reactions and raise-hand go over the LiveKit data channel (`topic: aird.call`), not this socket.
 
 ## What the web call includes

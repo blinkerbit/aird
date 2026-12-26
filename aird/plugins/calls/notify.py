@@ -9,6 +9,7 @@ import threading
 import time
 
 from aird.notifications.engine import deliver, drop_pending_calls, push_now
+from aird.plugins.calls import roster
 from aird.plugins.chat import db as chat_db
 from aird.plugins.chat.service import get_chat_hub
 
@@ -106,6 +107,70 @@ def _settle_call(conversation_id: str, call_id: str, state: str) -> None:
         conn.commit()
     except Exception:
         logger.debug("call state update failed", exc_info=True)
+    finally:
+        conn.close()
+
+
+def note_joined(call_id: str, conversation_id: str, username: str) -> None:
+    """Put *username* on the call's list of people (roster.py)."""
+    conn = _ring_conn() if call_id and username else None
+    if conn is None:
+        return
+    try:
+        roster.enter(conn, call_id, conversation_id, username)
+    except Exception:
+        logger.warning("call roster save failed", exc_info=True)
+    finally:
+        conn.close()
+
+
+def _someone_still_ringing(conn: sqlite3.Connection, call_id: str, besides: str) -> bool:
+    rows = conn.execute(
+        "SELECT payload FROM call_rings WHERE username != ? AND created_at > ?",
+        (besides, time.time() - _RING_TTL),
+    ).fetchall()
+    for (raw,) in rows:
+        try:
+            ring = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(ring, dict) and str(ring.get("call_id") or "") == call_id:
+            return True
+    return False
+
+
+def _call_goes_on(username: str, conversation_id: str, call_id: str) -> bool:
+    """*username* hangs up: does the call carry on without them?
+
+    Only in a group. It does while two others are in it, or one is and someone is
+    still being rung. A caller who gives up before any answer cancels the call.
+    """
+    conn = _ring_conn() if call_id else None
+    if conn is None:
+        return False
+    try:
+        others = roster.leave(conn, call_id, conversation_id, username)
+        if not others or len(chat_db.members_of(username, conversation_id)) <= 2:
+            return False
+        ringing = _ringing_row(conn, call_id)
+        if ringing and ringing["caller"] == username:
+            return False
+        return len(others) >= 2 or _someone_still_ringing(conn, call_id, username)
+    except Exception:
+        logger.warning("call roster read failed", exc_info=True)
+        return False
+    finally:
+        conn.close()
+
+
+def _close_roster(call_id: str) -> None:
+    conn = _ring_conn() if call_id else None
+    if conn is None:
+        return
+    try:
+        roster.close(conn, call_id)
+    except Exception:
+        logger.debug("call roster clear failed", exc_info=True)
     finally:
         conn.close()
 
@@ -684,8 +749,14 @@ def dispatch_call_signal(
             logger.warning("answered call push cancel failed", exc_info=True)
         _stop_own_rings(username, conversation_id, accepted_id)
         return
-    get_chat_hub().broadcast_user_ids(ids, payload)
     ended_id = str((extra or {}).get("call_id") or "")
+    if signal_type == "call_end" and _call_goes_on(username, conversation_id, ended_id):
+        # LiveKit shows the others who left. Only this person's own devices hear the end.
+        get_chat_hub().broadcast_user_ids([actor_id], payload)
+        clear_user_ring(username, conversation_id, ended_id)
+        return
+    _close_roster(ended_id)
+    get_chat_hub().broadcast_user_ids(ids, payload)
     ringing = _peek_ringing(ended_id)
     _settle_call(conversation_id, ended_id, "ended")
     clear_call_rings(username, conversation_id, ended_id)
