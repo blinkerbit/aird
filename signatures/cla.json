@@ -1,3 +1,12 @@
 {
-   "signedContributors": []
+  "signedContributors": [
+    {
+      "name": "vamseekrishna25",
+      "id": 9658248,
+      "comment_id": 8090296787,
+      "created_at": "2026-12-26T10:00:46Z",
+      "repoId": 994311406,
+      "pullRequestNo": 223
+    }
+  ]
 }
