@@ -1046,6 +1046,21 @@ class TestBuildAppContext:
         assert app is not None
         assert "app_context" in app.settings
 
+    def test_tornado_accepts_the_websocket_ping_settings_as_they_are(self):
+        from tornado.websocket import WebSocketProtocol13, _WebSocketParams
+
+        from aird.main import _build_application
+
+        settings = _build_application().settings
+        params = _WebSocketParams(
+            ping_interval=settings["websocket_ping_interval"],
+            ping_timeout=settings.get("websocket_ping_timeout"),
+        )
+        link = WebSocketProtocol13(MagicMock(), False, params)
+        with patch("tornado.websocket.de_dupe_gen_log") as warned:
+            assert link.ping_timeout == link.ping_interval == 20
+        warned.assert_not_called()
+
     def test_run_cleanup_logs_deleted(self):
         with patch("aird.main.constants.DB_CONN", MagicMock()), patch(
             "aird.main.cleanup_expired_shares", return_value=2

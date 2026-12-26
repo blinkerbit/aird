@@ -626,8 +626,8 @@ def _build_application():
         "admin_login_url": "/admin/login",
         "cloud_manager": constants.CLOUD_MANAGER,
         # Detect half-open phone sockets and drop dead registrations.
+        # A missed answer closes the socket after the same time (Tornado's default).
         "websocket_ping_interval": 20,
-        "websocket_ping_timeout": 40,
     }
     settings["app_context"] = _build_app_context()
     return make_app(
