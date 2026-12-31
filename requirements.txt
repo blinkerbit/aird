@@ -12,7 +12,7 @@ chardet==7.6.0
 charset-normalizer==3.5.3
 cryptography==50.0.2
 frozenlist==1.8.0
-http-ece==1.2.2
+http-ece==1.2.3
 idna==3.22
 ldap3==2.9.1
 multidict==7.1.0
