@@ -171,4 +171,4 @@ def logo(handler: Any) -> str:
         src = html.escape(handler.static_url("img/logo-icon.png"), quote=True)
     except Exception:
         src = "/static/img/logo-icon.png"
-    return f'<span class="auth-brand" aria-label="Aird"><img class="auth-mark" src="{src}" alt="" aria-hidden="true">{WORDMARK_SVG}</span>'
+    return f'<span class="auth-brand" role="img" aria-label="Aird"><img class="auth-mark" src="{src}" alt="" aria-hidden="true">{WORDMARK_SVG}</span>'
