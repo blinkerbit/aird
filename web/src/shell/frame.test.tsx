@@ -69,6 +69,16 @@ describe('the bell in the rail', () => {
     manifests.value = [section('files', 10), section('mail', 20), BELL];
   });
 
+  it('places the home link in the site banner on the rail', () => {
+    for (const size of ['desktop', 'tablet'] as const) {
+      const view = show(size);
+      const banner = screen.getByRole('banner');
+      expect(within(banner).getByRole('link', { name: 'Aird' }).getAttribute('href')).toBe('/');
+      expect(within(banner).getByRole('navigation', { name: 'Sections' })).toBeTruthy();
+      view.unmount();
+    }
+  });
+
   it('sits above Account with its count, not among the sections', () => {
     show('desktop');
     const nav = screen.getByRole('navigation', { name: 'Sections' });

@@ -307,6 +307,10 @@
     min-height: 0;
     overflow: auto;
   }
+  .kit-panes-detail:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
   .kit-panes-aside,
   .kit-panes[data-layout='tablet'] > .kit-panes-list,
   .kit-panes[data-layout='desktop'] > .kit-panes-list {

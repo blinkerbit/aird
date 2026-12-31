@@ -91,6 +91,7 @@
   "shell.workspace.closed": "Closed",
   "shell.workspace.move": "Move",
   "shell.workspace.menu": "Tile actions",
+  "shell.workspace.tileLabel": "{title} tile {number}",
   "shell.workspace.emptyDrop": "Drag a section here, or choose one from the side.",
   "shell.workspace.resize": "Resize tiles",
   "shell.workspace.maximise": "Show only this tile",

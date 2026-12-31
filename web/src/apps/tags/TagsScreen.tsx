@@ -127,6 +127,7 @@ export default function TagsScreen({ params, query }: Readonly<RouteProps>) {
       </header>
       <Panes
         class="tags-panes"
+        detailLabel={t('tags.view.detail')}
         list={<Rail overview={overview} selected={{ tag: tagId, abac }} onNew={() => setEditing({ tag: null })} onEdit={actions.onEdit} onDelete={actions.onDelete} />}
         detail={name || tagId || abac ? <Detail overview={overview.data} name={name} tagId={tagId} abac={abac} version={version} admin={admin} actions={actions} /> : null}
         empty={<EmptyState icon="tag" title={t('tags.pick.title')} body={t('tags.pick.body')} />}
