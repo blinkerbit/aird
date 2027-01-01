@@ -622,6 +622,8 @@ class TestServerRuntimeExtended:
       cpuinfo = "core id\t: 0\ncore id\t: 1\n"
       with patch("aird.server_runtime.sys.platform", "linux"), patch(
           "builtins.open", mock_open(read_data=cpuinfo)
+      ), patch("aird.server_runtime.os.cpu_count", return_value=4), patch(
+          "aird.server_runtime._available_logical_cpus", return_value=4
       ):
           assert detect_physical_cpu_count() == 2
 
